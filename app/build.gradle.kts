@@ -13,7 +13,9 @@ android {
 
     defaultConfig {
         applicationId = "com.cirava.app"
-        minSdk = 26
+        // 28 is the floor for passkeys via Credential Manager (docs/adr/0004). Android
+        // 8.x devices are a negligible share and poorly suited to background location.
+        minSdk = 28
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
@@ -54,7 +56,9 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.hilt.android)
     ksp(libs.hilt.android.compiler)
+    implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

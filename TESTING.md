@@ -26,6 +26,25 @@ Gradle's status directly (`./gradlew ... > log; echo $?`).
 Fast, no device. Domain logic (`domain/`), palette contrast guards, and any ViewModel
 logic live here.
 
+Identity coverage (`domain/identity`, `data/identity`, `core/security`,
+`core/navigation`): expiry boundaries against a fixed clock, every session state ×
+onboarding flag through `RouteResolver`, the codec's failure paths (empty, truncated,
+trailing bytes, bad version, bad enum, invariant violation → all `Corrupt`),
+`LocalIdentityRepository` failing closed on `Corrupt` and `KeyUnavailable`, sign-out
+without a successful read, `beginSignIn` reporting `NoBackend`, and the `Secret`
+guarantee that a printed `StoredSession` never contains its token.
+
+## Instrumented identity tests
+
+`KeystoreCredentialStoreTest` runs against the real Android Keystore and only means
+something on hardware: round trip, ciphertext-is-not-plaintext, single-bit tamper →
+`Corrupt`, truncation → `Corrupt`, clear removes file *and key*, atomic overwrite, and
+an old file restored after clear does not decrypt.
+
+JUnit 4 rule that bit once: `@Test` methods must return `Unit`. A test written as
+`fun x() = runBlocking { … assertThrows(…) }` infers the exception type as its return
+type and the whole class fails to initialise. Declare `: Unit`.
+
 ## Instrumented tests (device)
 
 On a stock Android device or emulator:

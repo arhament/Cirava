@@ -40,22 +40,26 @@ arbitrary, the ADR explains what was tried and why this won.
 ```
 com.cirava.app
 ├── core/
-│   ├── design/        ← created — Spacing, Shapes, Typography, semantic color roles
-│   ├── navigation/     ← created — CiravaNavHost, route definitions
-│   ├── common/         ← not yet created — cross-cutting utilities (dispatchers, Result
-│   │                     wrappers, extension functions) once more than one feature needs them
-│   ├── model/          ← not yet created — value types shared by 2+ features
-│   └── security/       ← not yet created — auth/session boundary, encrypted storage
-│                          helpers, sensitive-data guards (see Security below)
+│   ├── design/        ← created — tokens, state primitives, components
+│   ├── navigation/     ← created — CiravaNavHost (three nested graphs), RouteResolver
+│   ├── security/       ← created — Secret (credential material that cannot be printed)
+│   ├── common/         ← not yet created — cross-cutting utilities once 2+ features need them
+│   └── model/          ← not yet created — value types shared by 2+ features
 ├── data/
-│   ├── local/          ← not yet created — Room DAOs/entities, DataStore
-│   ├── remote/         ← not yet created — API services, DTOs
-│   └── repository/     ← not yet created — repository implementations
+│   ├── identity/       ← created — SecureCredentialStore, KeystoreCredentialStore,
+│   │                     LocalIdentityRepository, StoredSessionCodec
+│   ├── onboarding/     ← created — OnboardingStateStore (non-sensitive flag)
+│   ├── local/          ← not yet created — Room, if/when a feature needs it
+│   └── remote/         ← not yet created — API clients, when a backend exists
 ├── domain/
-│   ├── model/          ← not yet created — domain entities (no Android/Room/Retrofit types)
-│   └── usecase/        ← not yet created — one class per user intent (e.g. `SignInUseCase`)
+│   ├── identity/       ← created — Session, SessionState, AuthAttemptState,
+│   │                     SessionPolicy, IdentityRepository (see SECURITY.md)
+│   ├── location/       ← created — LocationFix, LocationAvailability, LocationFreshness
+│   └── usecase/        ← not yet created — one class per user intent, when logic warrants it
+├── di/                 ← created — Hilt modules (IdentityModule)
 └── features/
-    ├── auth/           ← not yet created
+    ├── onboarding/     ← created — OnboardingScreen
+    ├── auth/           ← created — SessionGateViewModel, AuthEntryScreen, SessionScreen
     ├── home/           ← not yet created
     ├── circles/        ← not yet created
     ├── location/       ← not yet created
@@ -90,11 +94,14 @@ bind — the first repository interface/implementation pair is what introduces t
 
 ## Navigation philosophy
 
-A single `CiravaNavHost` (`core/navigation/CiravaNavHost.kt`) owns one `NavHost` and one
-`NavController`. Today it has one route. The graph is designed to grow into nested graphs
-— an unauthenticated graph (auth/onboarding) and an authenticated graph (home and
-feature screens) — added when auth exists, not stubbed out in advance with placeholder
-screens.
+A single `CiravaNavHost` (`core/navigation/CiravaNavHost.kt`) owns one `NavHost` with
+three nested graphs: `onboarding`, `auth`, `main`. The start graph is chosen by the pure
+`RouteResolver` from `SessionState` and the onboarding flag; the launch gate
+(`SessionGateViewModel`) waits for the stored session to be evaluated before rendering
+anything, so the app never shows a provisional screen and then corrects itself. When
+`SessionState` changes underneath the user (sign-out, expiry), the host navigates to
+the matching graph with the back stack cleared. The host takes state and callbacks, not
+a ViewModel, so it is testable with no DI.
 
 ## Testing philosophy
 
@@ -133,9 +140,10 @@ Supporting principles:
   data (a circle member's location, a shared trip) must go through an authorization check
   in the domain layer before reaching the repository — not something enforced only by a
   backend that a client-side bug could bypass in the UI.
-- **Encrypted local storage.** Once local persistence of sensitive data begins, it uses
-  `EncryptedSharedPreferences`/Android Keystore-backed storage, not plain `SharedPreferences`
-  or an unencrypted Room database.
+- **Encrypted local storage.** Sensitive persistence uses an Android Keystore-backed
+  AES-GCM key over an app-private file (`data/identity/KeystoreCredentialStore`), never
+  plain `SharedPreferences` or an unencrypted database. `EncryptedSharedPreferences` is
+  deprecated and is not used — see `docs/adr/0005-credential-storage.md`.
 - **No secrets in source control.** API keys, signing credentials, and tokens live outside
   the repository (local `local.properties`/environment/secret manager), never hardcoded.
 - **No logging of raw personal data.** Location coordinates, phone numbers, and precise
