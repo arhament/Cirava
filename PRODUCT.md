@@ -1,0 +1,230 @@
+# Cirava — Product Definition
+
+Cirava is a private safety, location and coordination app for families and friends.
+
+It exists to answer one human question — *"are the people I care about okay?"* — without
+creating the anxiety, resentment or surveillance dynamic that question usually brings.
+
+## The promise
+
+> I know what Cirava knows.
+> I know who can see me.
+> I know when information is stale.
+> I know why I received an alert.
+> I control my privacy.
+> And when something important happens, Cirava helps me act.
+
+Every feature is judged against whether it makes that promise more true.
+
+## Positioning
+
+Cirava competes on **trust**, not on tracking capability. Incumbents in this category
+have well-documented weaknesses around data handling, stale-location honesty, battery
+cost and the experience of the person *being* located (see `COMPETITIVE_ANALYSIS.md`,
+where each claim is marked verified or hypothesis). Cirava's strategy is to treat those
+as product requirements rather than acceptable trade-offs.
+
+We use competitors as reference points for problems, never as templates for solutions.
+We do not copy competitor UI, wording, branding or implementations.
+
+## Pillars
+
+1. **Truth-in-location** — never present a position as more certain or more current than
+   it is. Availability and freshness are modelled as separate facts
+   (`domain/location/`), so "available but stale" is representable and visible.
+2. **Consent-symmetric privacy** — being located is as visible as locating. Mutual
+   visibility by default and an undisableable view audit log (ADR 0003).
+3. **Graduated autonomy** — permissions trend toward more freedom over time. "Parent"
+   does not mean "everything" and "teen" does not mean "nothing".
+4. **Data dignity** — minimum collection, minimum retention, transparent use, real
+   deletion and export. Cirava's business will never be built on selling location data.
+5. **Battery intelligence** — adaptive, context-aware collection. Prefer OS-managed
+   primitives (geofences, activity recognition) over continuous polling.
+6. **Notification intelligence** — distinguish *important* from *interesting*. Alert on
+   anomalies, not on every event.
+7. **Self-healing reliability** — detect degraded tracking (OEM restrictions, battery
+   optimisation, revoked permissions) and say so honestly with a route to fixing it.
+8. **Safety-first design** — safety is always reachable in one action, hard to trigger
+   accidentally, and never claims capabilities it does not have.
+
+## Cirava Product Principles / Feature Approval Gate
+
+Every significant feature must pass **all** of the following before it is built. A
+feature that fails any gate is redesigned or dropped — not shipped with a caveat.
+
+**1. Promise alignment.** Does it make at least one line of the product promise more
+true? A feature that only adds capability without adding clarity or trust does not pass.
+
+**2. Honesty.** Can it be implemented without ever implying something the system does not
+actually know? If it needs to imply freshness, certainty, delivery or safety coverage it
+cannot guarantee, it fails.
+
+**3. Consent legibility.** Can an affected person tell, without going looking, that this
+feature is operating on them and who can see the result? Features that observe people
+must be visible to the observed.
+
+**4. Abuse resistance.** How does this behave in the hands of a controlling partner,
+parent or peer? If it enables covert monitoring, it fails outright — no setting, tier or
+role may turn visibility off.
+
+**5. Minimum data.** Does it collect and retain the least it can? If it needs more data
+than its own function requires, it fails.
+
+**6. Battery and reliability cost.** Is the cost known, bounded, and justified by the
+value? "We'll measure later" is acceptable at design time only if a measurement plan
+exists before release.
+
+**7. Notification worthiness.** If it notifies, does it earn the interruption? Can it be
+grouped, digested, or made anomaly-triggered instead?
+
+**8. Degradation behaviour.** What does it do offline, with stale data, with permission
+denied or revoked, after process death, and under OEM background restriction? Undefined
+behaviour in any of these is an incomplete feature.
+
+**9. Accessibility.** Does it work with a screen reader, at 200% type, with reduced
+motion, and without relying on colour alone? Safety signals especially.
+
+**10. Verifiability.** Can it be tested? Safety-critical features carry a higher
+standard and need failure-path tests, not just happy-path.
+
+**11. Honest scope.** Does it avoid claiming emergency or third-party capability that is
+not actually implemented and legally supported?
+
+**12. Net simplicity.** Does the product get easier to understand with this in it? Do not
+build for feature-count parity. We want better outcomes, not more features.
+
+## Roadmap
+
+Phases are dependency-ordered. Do not implement a later phase while an earlier
+dependency is unresolved.
+
+| Phase | Scope | Status |
+|---|---|---|
+| 0 | Foundation — architecture, security principles, design system, testing | ✅ Complete |
+| 1 | Product/UX foundation — principles, state model, primitives, docs | ✅ This milestone |
+| 2 | Identity — onboarding, accounts, authentication, sessions, recovery | Not started |
+| 3 | Circles — creation, invitations, roles, permissions, membership | Not started |
+| 4 | Location — permission flows, foreground/background, freshness, battery | Not started |
+| 5 | Map + Places — live map, member states, saved places, geofences | Not started |
+| 6 | Safety — SOS, check-ins, trip monitoring, safety rules | Not started |
+| 7 | Notifications — priorities, grouping, digests, budgets | Not started |
+| 8 | Gatherings — events, RSVP, navigation handoff, arrival | Not started |
+| 9 | Driving — trip detection, ETA, summaries, coaching | Not started |
+| 10 | Connection — messaging, shared lists, coordination | Not started |
+| 11 | Advanced privacy — view audit UI, temporary sharing, export, deletion | Not started |
+| 12 | Intelligence — assistant, smart rules, summaries, anomaly detection | Not started |
+| 13 | Care — elder/care mode, inactivity, check-in escalation | Not started |
+| 14 | Premium — history depth, analytics, multi-circle, customisation | Not started |
+
+Before each phase, candidate features are scored on user value, safety value, trust
+value, differentiation, technical complexity, privacy risk, battery impact, reliability
+risk and maintenance cost. Highest total product value wins, not highest marketing
+appeal.
+
+---
+
+## Circles: permanent and temporary
+
+Cirava has two kinds of circle, and the creation flow forks on a single question:
+**"Is this an ongoing relationship, or a specific occasion?"**
+
+**Permanent circles** (Family, Household, Close Friends) persist. Membership is
+long-lived, permissions are negotiated, and graduated autonomy applies over time.
+
+**Temporary circles** (a trip, a wedding, a hike, a concert) carry an expiry from the
+moment they are created. They:
+
+- display a visible countdown everywhere they appear — a temporary circle that hides its
+  countdown is a permanent circle in disguise, so the countdown is non-optional chrome;
+- stop all sharing at expiry, automatically;
+- notify members before expiry, with a one-tap extend;
+- dissolve without anyone having to remember to clean up.
+
+This matters because it removes the main reason people grant permanent access: needing
+it once. Most real sharing needs are episodic, and the product should match that.
+
+---
+
+## Gatherings (Phase 8)
+
+A first-class product entity, not a variant of a Place or a chat message. Gatherings
+exist because coordinating "come to this address, here's the pin, tell me when you
+arrive" currently requires a messaging app plus a maps app plus guesswork — and because
+it turns the *always-on* sharing model into *sharing exactly during this occasion*.
+
+### Lifecycle
+
+`Draft → Invited → Active → Concluded → Expired`
+
+Expiry is intrinsic, not a cleanup job: a gathering that has ended has no sharing
+authority, and its temporary circle dissolves with it.
+
+### Entity concepts
+
+- **Venue** — a saved Place *or* an ad-hoc map pin with a label. Ad-hoc venues do not
+  pollute the user's saved Places.
+- **Time window** — start and end. Drives the arrival geofence lifetime and the sharing
+  expiry, so nothing outlives the event.
+- **Attendees** — invitees with an **RSVP** (Going / Maybe / Can't) and a per-attendee
+  sharing choice. Attendance and location sharing are separate decisions: coming to a
+  wedding does not mean broadcasting your route to it.
+- **Host policy** — whether arrivals are announced to the group. If announcements are on,
+  attendees can see that they are on. An arrival the arriving person cannot see being
+  shared would fail gate 3.
+- **ETA** — opt-in, live while en route, auto-stopping at arrival or event end.
+- **Arrival** — detected by a geofence registered only for accepted attendees, only
+  within the time window plus a buffer.
+- **Temporary sharing grant** — scoped to this gathering, auto-expiring with it.
+
+### Flow
+
+1. **Create** — host picks a type (dinner, wedding, function, trip, custom), sets the
+   venue, time window and guest list, and adds a note.
+2. **Invite** — invitees receive **one** notification with inline RSVP. Not a stream.
+3. **Gathering screen** — venue on the map, a **Navigate** action, who's coming, and
+   opted-in ETAs.
+4. **Navigate** — hands off to the user's own navigation app via a platform intent.
+   Cirava does not rebuild turn-by-turn navigation; competing with mature navigation
+   would fail gate 12.
+5. **"On my way"** — one tap shares live ETA with attendees until arrival or event end.
+6. **Arrive** — the attendee is told they've arrived and who else is there. The host is
+   told only under the host policy above.
+7. **Conclude** — sharing stops, the temporary circle dissolves, the gathering becomes
+   history.
+
+### Why this fits the pillars
+
+Arrival detection is an OS-managed geofence rather than continuous GPS, so the feature
+is close to free on battery — the clearest demonstration of the battery-intelligence
+pillar. And every share it creates is bounded by an event that ends.
+
+### Known constraints
+
+- Android limits geofences to roughly 100 per app, so a geofence budget manager must
+  prioritise active gatherings alongside core Places.
+- Inviting people who do not use Cirava requires a scoped, expiring, revocable link.
+  That needs a security design review before implementation, and is deliberately
+  sequenced after Phase 11.
+
+---
+
+## What Cirava will not do
+
+- No covert or hidden tracking mode, in any tier, role or configuration.
+- No sale of user location or personal data, including "aggregated" audience segments.
+- No claimed emergency-services capability that is not actually implemented.
+- No engagement mechanics that manufacture anxiety to drive usage.
+- No paywalling of safety-critical functionality.
+
+## Proposed, not settled
+
+The following are **proposed policy** and are not final until the security, privacy and
+data architecture is designed:
+
+- automatic deletion of live location traces on gathering or temporary-circle expiry;
+- retention windows for location history and for the view audit log;
+- what "delete my data" guarantees end to end, including backups and derived data;
+- export format and scope.
+
+These are recorded here so they are not quietly forgotten, and are explicitly not
+commitments yet.

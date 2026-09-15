@@ -1,9 +1,8 @@
 package com.cirava.app.ui.theme
 
-import androidx.compose.ui.graphics.Color
+import com.cirava.app.testing.contrastRatio
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.pow
 
 /**
  * Guards the accessibility guarantee stated in Color.kt.
@@ -11,6 +10,10 @@ import kotlin.math.pow
  * An earlier revision of the light palette shipped a warning role at 3.79:1 while
  * claiming AA compliance. This computes the ratios instead of trusting the comment,
  * so a future palette change fails here rather than in a user's hands.
+ *
+ * Freshness and safety states are conveyed by shape and text as well as colour (see
+ * FreshnessBadge), but these roles still have to pass on their own: colour is the
+ * reinforcement, and reinforcement that cannot be read is not reinforcement.
  */
 class CiravaExtendedColorsContrastTest {
 
@@ -39,22 +42,6 @@ class CiravaExtendedColorsContrastTest {
                 ratio >= AA_NORMAL_TEXT
             )
         }
-    }
-
-    private fun contrastRatio(a: Color, b: Color): Double {
-        val luminanceA = relativeLuminance(a)
-        val luminanceB = relativeLuminance(b)
-        return (maxOf(luminanceA, luminanceB) + 0.05) / (minOf(luminanceA, luminanceB) + 0.05)
-    }
-
-    private fun relativeLuminance(color: Color): Double =
-        0.2126 * linearize(color.red) +
-            0.7152 * linearize(color.green) +
-            0.0722 * linearize(color.blue)
-
-    private fun linearize(channel: Float): Double {
-        val value = channel.toDouble()
-        return if (value <= 0.03928) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
     }
 
     private companion object {

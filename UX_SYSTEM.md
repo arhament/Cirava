@@ -1,0 +1,177 @@
+# Cirava — UX System
+
+The design system behind the product promise in `PRODUCT.md`. Tokens and components
+described here exist in `core/design/`; the location semantics live in
+`domain/location/`.
+
+## Design principles
+
+1. **Honesty over comfort.** An uncertain answer, shown honestly, beats a confident
+   wrong one. Cirava would rather say "18 minutes ago" than "just now".
+2. **Absence of data is information.** "Stopped sharing", "offline", "never had a fix"
+   and "stale" are four different facts. They must never look alike, because collapsing
+   them lets Cirava imply someone is hiding when their battery died.
+3. **Consent is visible.** Sharing state is never something a user has to go looking
+   for.
+4. **Calm by default.** Urgency is reserved for genuine urgency. Everything else waits,
+   groups, or digests.
+5. **Explain, then act.** Every alert says why it fired. Every permission says what it
+   buys.
+6. **Earned autonomy.** Interfaces should make relationships freer over time, not
+   permanently controlling.
+7. **Safety is one action away** from anywhere in the app.
+
+## Information architecture
+
+Five destinations:
+
+**Map · Circles · Gatherings · Safety · You**
+
+Plus a globally reachable **"Who can see me right now"** surface — current viewers,
+active shares, and every countdown — because principle 3 is worthless if the answer is
+three taps deep. `SharingIndicator` is the always-visible entry point to it.
+
+## State modelling
+
+Cirava deliberately does **not** funnel every screen through one universal sealed state
+type. A single god-state forces domains to represent states that do not apply to them,
+and — worse — tempts the opposite: flattening genuinely distinct states into whichever
+generic bucket is closest.
+
+The rule instead:
+
+- **Each domain models the states that actually apply to it.** Location has availability
+  and freshness; a circle invitation has pending/accepted/declined/expired; they should
+  not share a type just to share a container.
+- **Shared *primitives* are reusable, not mandatory.** `CiravaStateContainer`,
+  `EmptyState`, `ErrorState`, `OfflineBanner`, `DegradedBanner` and `PermissionPrompt`
+  are building blocks any domain may adopt.
+- **`CiravaStateContainer` owns no state type.** It inspects nothing and decides
+  nothing; it is layout only. The caller has already decided what to show.
+
+### States every data surface must have an answer for
+
+Not a type to implement — a checklist to satisfy, enforced by the Feature Approval Gate:
+
+happy path · loading · refreshing · empty · recoverable error · permanent error ·
+offline · stale · permission denied · permission revoked mid-session · degraded ·
+process death · configuration change · light and dark · reduced motion · screen reader
+
+## Location truth model
+
+Two orthogonal axes, in `domain/location/`:
+
+**`LocationAvailability`** — *can* we see it, and on what terms:
+`Available(fix)` · `Offline(lastKnown?)` · `NotShared` · `PermissionRestricted(reason)` ·
+`NeverAvailable`
+
+**`LocationFreshness`** — how old what we have is:
+`Live` · `Recent` · `Aging` · `Stale`
+
+They are separate so combinations stay representable:
+
+| Combination | Meaning |
+|---|---|
+| `Available` + `Recent` | A current position |
+| `Available` + `Stale` | **We hold a position and must not present it as current** |
+| `Offline(lastKnown)` + any freshness | Device unreachable; last-known shown with its age |
+| `Offline(null)` | Device unreachable and nothing to show |
+| `NotShared` | A person's choice. Carries no position and cannot be stale |
+| `PermissionRestricted` | The OS is withholding. Actionable, and not the person's doing |
+| `NeverAvailable` | No fix has ever existed for this member |
+
+`LocationStateCombinationTest` pins this: if the axes were ever merged, those cases stop
+compiling.
+
+`LocationPrecision.Approximate` is orthogonal again — zone-level sharing is a *choice*
+and can be perfectly fresh. It must never render as a degradation.
+
+### Freshness thresholds are provisional
+
+`FreshnessPolicy.InitialDefaults` (30s / 5m / 30m) are **initial policy defaults, not
+product constants.** They are defensible starting points, not measurements, because no
+location engine or telemetry exists yet. Phase 4 must re-derive them from the real
+distribution of update intervals per device state. Thresholds are a constructor
+parameter precisely so that re-deriving them is configuration, not refactoring. Do not
+encode these numbers into user-facing copy or marketing as guarantees.
+
+## Components
+
+| Component | Job |
+|---|---|
+| `CiravaStateContainer` | Consistent layout for surface-filling state messages. Owns no state. |
+| `EmptyState` | Nothing exists yet — always offers the action that would fill it. |
+| `ErrorState` | Something failed. Retry offered only when retrying could help. |
+| `OfflineBanner` | No connectivity; on-screen data is last-known and says so. |
+| `DegradedBanner` | Working but impaired. Must name the cause and offer the fix. |
+| `PermissionPrompt` | Explains the benefit before asking. Denial is a valid answer. |
+| `SharingIndicator` | Am I sharing, with how many people, until when. |
+| `FreshnessBadge` | How old a reading is — by shape *and* text. |
+
+Banners qualify content rather than replacing it: when a location is stale, hiding the
+map would be less honest than showing it with the caveat attached.
+
+## Accessibility
+
+- **Contrast:** WCAG AA (4.5:1) for normal text, enforced by
+  `CiravaExtendedColorsContrastTest` and `ThemeContrastTest` rather than asserted in a
+  comment. An earlier palette shipped a warning role at 3.79:1 while claiming
+  compliance; that is why these are tests.
+- **Never colour alone.** `FreshnessBadge` encodes state as shape (solid / thick ring /
+  thin ring / struck-through) plus a text label. A colour-blind user reading a safety
+  signal is a requirement, not a nicety.
+- **Touch targets** ≥ 48dp.
+- **Dynamic type** to 200% without clipping; `CiravaStateContainer` caps message width
+  for readable measure.
+- **Screen reader:** meaningful `contentDescription` on composite indicators;
+  `FreshnessBadge` announces "Stale, updated 2 hours ago" as one node rather than
+  leaking its decorative glyph.
+- **Reduced motion** honoured via `rememberReducedMotionEnabled()`.
+- Map surfaces need a defined TalkBack traversal order and a non-map equivalent —
+  specified before the map is built (Phase 5).
+
+## Motion
+
+Motion explains state change and spatial relationship. It is never decoration and never
+delays comprehension of a safety-relevant state.
+
+- `INSTANT_MILLIS` (100ms) — toggles, selection, badge changes.
+- `STANDARD_MILLIS` (200ms) — content swaps, banner enter/exit.
+- `EXPRESSIVE_MILLIS` (300ms) — sheets, full-surface transitions.
+
+Under reduced motion, degrade to opacity or nothing — do not merely run the same
+animation faster. The setting expresses a sensitivity, not impatience.
+
+## Elevation
+
+Depth via Material 3 tonal surfaces, not drop shadows, which read as mud in dark mode.
+Levels are semantic: `flat` · `raised` · `floating` · `overlay`.
+
+## Colour and iconography
+
+Cirava owns its palette. Material You dynamic colour is off by default and semantic
+roles are never wallpaper-derived (ADR 0002), because a danger state that shifts hue per
+device is a safety defect.
+
+**Semantic role discipline:**
+
+- `danger` is reserved for genuine safety events. A stale location is *uncertainty*, so
+  `FreshnessBadge` uses `warning` — overloading `danger` would blunt it where it matters.
+- `success` / `warning` / `info` carry status, never brand decoration.
+
+**Iconography:** one family, one optical weight, a closed set for state and safety
+meanings, and safety icons are never reused for other purposes. Phase 1 adds no icon
+dependency: `FreshnessBadge` draws its glyph, which keeps the set closed and the
+dependency graph clean.
+
+## Notification philosophy
+
+**Anomaly-first.** "Sara hasn't arrived at school by 08:30" — not "Sara entered
+geofence", "Sara left geofence", "Sara's battery changed".
+
+- A notification budget per circle per day; grouping and digests before individual
+  alerts.
+- Quiet hours respected.
+- Every alert explains why it fired.
+- **Safety-critical alerts bypass every budget and never batch.** The budget exists to
+  protect attention so that the alerts that matter still land.
