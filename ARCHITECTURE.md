@@ -5,6 +5,9 @@ architectural principles established for the project and the target package layo
 is meant to grow into. It is a living document — update it whenever a structural decision
 changes, not just when a section becomes obviously wrong.
 
+Decisions with lasting consequences are recorded in `docs/adr/`. If a choice here looks
+arbitrary, the ADR explains what was tried and why this won.
+
 ## Principles
 
 - **Single module today.** Everything lives in `:app`. Package boundaries below give the
@@ -106,7 +109,22 @@ screens.
 ## Security & privacy (first-class, not an afterthought)
 
 Cirava handles location and identity data for a safety product. These principles apply
-from the first feature onward, even though no sensitive-data code exists yet:
+from the first feature onward, even though no sensitive-data code exists yet.
+
+**Committed product guarantees** (see `docs/adr/0003-consent-symmetric-visibility.md`):
+
+- **Symmetric visibility by default** — if someone can see your location, you can see
+  theirs. Configurable per circle, but symmetry is the default state.
+- **An undisableable view audit log** — every member always sees who viewed their
+  location and when. No tier, role, or circle owner can turn this off.
+- **No covert tracking mode, ever.** Anyone being located always has a persistent,
+  visible indication of it. This closes the app's worst abuse vector.
+- **No sale of user data** — not to brokers, insurers, or as "aggregated" segments.
+
+These are architectural constraints, not settings: a location read is an authorized,
+logged operation, never a cache lookup.
+
+Supporting principles:
 
 - **No direct data access from UI/ViewModel.** All location, identity, and social-graph
   ("circles") data crosses an explicit repository interface. Nothing in `features/*` or

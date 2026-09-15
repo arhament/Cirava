@@ -2,9 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- allowBackup is false by design. Cirava persists location history, circle
+         membership and session material; Android auto-backup would replicate that to
+         the user's cloud account outside our control and outside our retention rules.
+         The rules files below additionally deny-list everything as defense in depth,
+         so flipping this flag alone cannot start leaking data. A deliberate,
+         user-controlled encrypted export/restore is the intended path instead. -->
     <application
         android:name=".CiravaApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"

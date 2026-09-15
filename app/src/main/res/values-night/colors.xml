@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Must stay identical to DarkColorScheme.background in ui/theme/Theme.kt. -->
+    <color name="cirava_window_background">#1C1B1F</color>
+</resources>

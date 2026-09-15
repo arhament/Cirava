@@ -23,14 +23,17 @@ android {
 
     buildTypes {
         release {
+            // Code and resource optimization (R8). Cirava ships location and identity
+            // handling; release builds must be shrunk and obfuscated. Project keep
+            // rules live in src/main/keepRules/.
             optimization {
-                enable = false
+                enable = true
             }
         }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures {
         compose = true

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Dark counterpart of Theme.Cirava. Without this the platform Light parent
+         would paint a light window behind a dark Compose UI on first frame. -->
+    <style name="Theme.Cirava" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/cirava_window_background</item>
+    </style>
+</resources>

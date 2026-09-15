@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Must stay identical to LightColorScheme.background in ui/theme/Theme.kt.
+         This paints before Compose renders; a mismatch shows as a launch flash. -->
+    <color name="cirava_window_background">#FFFBFE</color>
+</resources>
