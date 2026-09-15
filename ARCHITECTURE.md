@@ -1,0 +1,128 @@
+# Cirava Architecture
+
+Cirava is a Kotlin + Jetpack Compose Android application. This document describes the
+architectural principles established for the project and the target package layout it
+is meant to grow into. It is a living document — update it whenever a structural decision
+changes, not just when a section becomes obviously wrong.
+
+## Principles
+
+- **Single module today.** Everything lives in `:app`. Package boundaries below give the
+  same separation multi-module builds provide, without the Gradle configuration overhead
+  multiple modules impose on a project with no features yet. Module extraction is
+  revisited once a real boundary (build time, ownership, reuse across apps) justifies it.
+- **Unidirectional data flow, one direction of dependency.**
+
+  ```
+  UI (Compose)
+    ↓ user events
+  ViewModel (StateFlow<UiState>)
+    ↓ invokes
+  Use Case (domain)
+    ↓ invokes
+  Repository (interface, domain-owned)
+    ↓ implemented by
+  Local / Remote data sources (data layer)
+  ```
+
+  Dependencies only point downward. `domain` never imports `data` or `ui` types; `data`
+  implements interfaces `domain` defines. UI never talks to a repository or data source
+  directly — it goes through a ViewModel.
+- **Create structure when it holds real code, not before.** A package boundary is
+  documented here before it physically exists. It is created in the codebase the moment
+  the first real class needs it — never as an empty stub "for appearance."
+
+## Package layout
+
+```
+com.cirava.app
+├── core/
+│   ├── design/        ← created — Spacing, Shapes, Typography, semantic color roles
+│   ├── navigation/     ← created — CiravaNavHost, route definitions
+│   ├── common/         ← not yet created — cross-cutting utilities (dispatchers, Result
+│   │                     wrappers, extension functions) once more than one feature needs them
+│   ├── model/          ← not yet created — value types shared by 2+ features
+│   └── security/       ← not yet created — auth/session boundary, encrypted storage
+│                          helpers, sensitive-data guards (see Security below)
+├── data/
+│   ├── local/          ← not yet created — Room DAOs/entities, DataStore
+│   ├── remote/         ← not yet created — API services, DTOs
+│   └── repository/     ← not yet created — repository implementations
+├── domain/
+│   ├── model/          ← not yet created — domain entities (no Android/Room/Retrofit types)
+│   └── usecase/        ← not yet created — one class per user intent (e.g. `SignInUseCase`)
+└── features/
+    ├── auth/           ← not yet created
+    ├── home/           ← not yet created
+    ├── circles/        ← not yet created
+    ├── location/       ← not yet created
+    ├── places/         ← not yet created
+    ├── safety/         ← not yet created
+    ├── driving/        ← not yet created
+    ├── messaging/      ← not yet created
+    └── profile/        ← not yet created
+```
+
+Each `features/<name>` package, when created, holds its own `ui/` (screens + ViewModel)
+and stays free of other features' types. Cross-feature navigation happens through routes
+registered in `core/navigation`, not direct imports between feature packages.
+
+## State management
+
+- ViewModels expose a single `StateFlow<UiState>` per screen (sealed class or data class
+  representing everything the screen needs to render). No exposed `MutableStateFlow`,
+  no multiple ad-hoc flows per screen.
+- Compose collects with `collectAsStateWithLifecycle()` (from `lifecycle-runtime-compose`,
+  already a dependency) so collection stops when the screen is backgrounded.
+- One-off events (navigation, snackbars) use a separate `Channel`/`SharedFlow`, never
+  folded into the state object, to avoid re-firing on configuration change.
+
+## Dependency injection
+
+Hilt is wired at the application root (`CiravaApplication`, `@HiltAndroidApp`) and on
+`MainActivity` (`@AndroidEntryPoint`). No modules exist yet because there is nothing to
+bind — the first repository interface/implementation pair is what introduces the first
+`@Module`/`@Binds`. `androidx.hilt:hilt-navigation-compose` is added when the first
+`@HiltViewModel` needs scoping to a navigation destination.
+
+## Navigation philosophy
+
+A single `CiravaNavHost` (`core/navigation/CiravaNavHost.kt`) owns one `NavHost` and one
+`NavController`. Today it has one route. The graph is designed to grow into nested graphs
+— an unauthenticated graph (auth/onboarding) and an authenticated graph (home and
+feature screens) — added when auth exists, not stubbed out in advance with placeholder
+screens.
+
+## Testing philosophy
+
+- JVM unit tests (`app/src/test`) cover ViewModels and use cases — pure Kotlin, no
+  Android framework dependency, fast.
+- Instrumented/Compose UI tests (`app/src/androidTest`) cover screen behavior that needs
+  a real or simulated Android environment.
+- A test is written when there is real logic to verify. No tests are added that merely
+  assert placeholder/stub behavior — a passing test on fake code is worse than no test,
+  because it looks like coverage that doesn't exist.
+
+## Security & privacy (first-class, not an afterthought)
+
+Cirava handles location and identity data for a safety product. These principles apply
+from the first feature onward, even though no sensitive-data code exists yet:
+
+- **No direct data access from UI/ViewModel.** All location, identity, and social-graph
+  ("circles") data crosses an explicit repository interface. Nothing in `features/*` or
+  `ui/` touches Room, DataStore, or a network client directly.
+- **Explicit authorization boundary.** Any use case that reads or writes another person's
+  data (a circle member's location, a shared trip) must go through an authorization check
+  in the domain layer before reaching the repository — not something enforced only by a
+  backend that a client-side bug could bypass in the UI.
+- **Encrypted local storage.** Once local persistence of sensitive data begins, it uses
+  `EncryptedSharedPreferences`/Android Keystore-backed storage, not plain `SharedPreferences`
+  or an unencrypted Room database.
+- **No secrets in source control.** API keys, signing credentials, and tokens live outside
+  the repository (local `local.properties`/environment/secret manager), never hardcoded.
+- **No logging of raw personal data.** Location coordinates, phone numbers, and precise
+  timestamps of a person's movement are never written to logs or crash reports in
+  plaintext.
+- **`core/security`** (not yet created) becomes the home for the auth/session boundary
+  and shared encrypted-storage helpers once the first feature needs them — centralizing
+  security-sensitive code instead of scattering it per-feature.
