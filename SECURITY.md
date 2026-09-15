@@ -34,7 +34,7 @@ Concepts are kept separate; there is no single "User" object.
 | `Session` — description only; never the token | IMPLEMENTED | `Session.kt` |
 | Trusted device list, recognition, per-device revocation | REQUIRES BACKEND | — |
 | Profile (display name, image) | PLANNED for Phase 3b; not created until a screen needs it | — |
-| Circle membership, authorization | Phase 3 (Circles) and later | — |
+| Circle membership, roles, permission boundary | IMPLEMENTED (Phase 4) — ADRs 0006, 0007 | `domain/circle`, `domain/permission` |
 | Recovery methods | REQUIRES BACKEND | — |
 
 ## Authentication strategy
@@ -120,11 +120,35 @@ Documented so it is not forgotten, and not faked in the client:
 | Automated registration | Rate limits per IP/device, proof-of-work or attestation if abused |
 | Session theft | Short access tokens, rotating refresh tokens, revocation list, device binding |
 | Recovery abuse | Recovery only via verified email + re-enrolment; alert all devices on recovery |
-| Invitation abuse | Phase 3 (Circles): invite caps, expiry, revocation |
+| Invitation abuse | Client: expiry, single use, recipient binding, revocation (IMPLEMENTED, ADR 0008). Server: caps, rate limits, recipient blocking |
 
 Client-side contributions: `FLAG_SECURE` on auth surfaces (**IMPLEMENTED**), no
 credential in logs (**IMPLEMENTED**, tested), no persistent session without an
 explicit sign-in.
+
+## Circles, membership and the permission boundary
+
+Full reasoning in `docs/adr/0006`, `0007`, `0008`. The one question every later
+capability asks — *may this person do this, to this resource, under this
+relationship, right now?* — is answered by `PermissionEvaluator`, which is pure,
+deterministic and returns its reason with every decision.
+
+| Aspect | Status | Notes |
+|---|---|---|
+| Circle domain, kinds, computed expiry | IMPLEMENTED | Temporary circles cannot exist without an end; expiry is recomputed on every check |
+| Membership state machine (7 states, tested table) | IMPLEMENTED | Terminal states have no exits; a removed member is denied everything, including viewing |
+| Roles: Owner / Admin / Member, one owner | IMPLEMENTED | Role is an input, never a bypass; no `allowEverything` branch exists |
+| Permission evaluator, 11 actions, explainable decisions | IMPLEMENTED | Portable rule table; the server must enforce the same policy independently |
+| Consent-gated actions (location, history, safety data) | PLANNED | Require an explicit grant from the resource owner in the context; no role substitutes. Deliberately absent until the grant model exists |
+| Invitations: unguessable token, expiry, single use, recipient binding, revocation, self-accept refused | IMPLEMENTED | Token is a `Secret`; acceptance grants exactly `Member` |
+| Invitation delivery, caps, rate limits, recipient blocking | REQUIRES BACKEND | The invite screen says delivery is unavailable and never shows the token |
+| Audit events for every sensitive change | IMPLEMENTED (local) | `CircleEvent` names actor, target, time; identifiers only. Durable log REQUIRES BACKEND |
+| Multi-account collaboration, cross-device state | REQUIRES BACKEND | `LocalCircleRepository` is in-memory and says so |
+
+Abuse considerations addressed structurally: **leaving is every member's right**
+(only the sole owner must transfer first); **there is no stealth membership** — every
+active member can see every membership; **temporary cannot become permanent**; **a
+role change or removal takes effect on the very next evaluation**.
 
 ## Privacy constraints
 

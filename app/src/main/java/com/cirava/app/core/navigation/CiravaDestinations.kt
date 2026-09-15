@@ -21,6 +21,15 @@ object CiravaDestinations {
 
     object Main {
         const val GRAPH = "main"
+        const val CIRCLES = "main/circles"
+        const val CREATE_CIRCLE = "main/circles/new"
         const val SESSION = "main/session"
+
+        const val CIRCLE_ID_ARG = "circleId"
+        const val CIRCLE_DETAIL = "main/circles/{$CIRCLE_ID_ARG}"
+        const val CIRCLE_INVITE = "main/circles/{$CIRCLE_ID_ARG}/invite"
+
+        fun circleDetail(circleId: String): String = "main/circles/$circleId"
+        fun circleInvite(circleId: String): String = "main/circles/$circleId/invite"
     }
 }

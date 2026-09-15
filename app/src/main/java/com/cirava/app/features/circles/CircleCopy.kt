@@ -1,0 +1,119 @@
+package com.cirava.app.features.circles
+
+import com.cirava.app.domain.circle.CircleError
+import com.cirava.app.domain.circle.CircleKind
+import com.cirava.app.domain.circle.CircleLifecycle
+import com.cirava.app.domain.circle.InvitationRejection
+import com.cirava.app.domain.circle.MembershipState
+import com.cirava.app.domain.circle.Role
+import com.cirava.app.domain.permission.Action
+import com.cirava.app.domain.permission.Basis
+import com.cirava.app.domain.permission.Decision
+import com.cirava.app.domain.permission.DenialReason
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * Every domain reason rendered as something a person can act on. Permission
+ * explanations are the product: "why can't I?" must never be answered with a code.
+ */
+internal object CircleCopy {
+
+    fun role(role: Role): String = when (role) {
+        Role.Owner -> "Owner"
+        Role.Admin -> "Admin"
+        Role.Member -> "Member"
+    }
+
+    fun membershipState(state: MembershipState): String = when (state) {
+        MembershipState.Invited -> "Invited"
+        MembershipState.Pending -> "Awaiting confirmation"
+        MembershipState.Active -> "Active"
+        MembershipState.Suspended -> "Suspended"
+        MembershipState.Removed -> "Removed"
+        MembershipState.Left -> "Left"
+        MembershipState.Expired -> "Ended"
+    }
+
+    fun lifecycle(lifecycle: CircleLifecycle): String = when (lifecycle) {
+        CircleLifecycle.Active -> "Active"
+        CircleLifecycle.Expired -> "Ended"
+        CircleLifecycle.Dissolved -> "Dissolved"
+    }
+
+    fun kind(kind: CircleKind, now: Instant): String = when (kind) {
+        CircleKind.Permanent -> "Ongoing"
+        is CircleKind.Temporary -> {
+            val left = Duration.between(now, kind.expiresAt)
+            if (left.isNegative || left.isZero) "Ended" else "Ends in ${duration(left)}"
+        }
+    }
+
+    fun duration(d: Duration): String {
+        val days = d.toDays()
+        val hours = d.toHours() % 24
+        val minutes = d.toMinutes() % 60
+        return when {
+            days > 0 -> "${days}d ${hours}h"
+            hours > 0 -> "${hours}h ${minutes}m"
+            else -> "${maxOf(minutes, 1)}m"
+        }
+    }
+
+    fun action(action: Action): String = when (action) {
+        Action.ViewCircle -> "See this circle"
+        Action.ViewMembers -> "See who's in it"
+        Action.UpdateCircle -> "Rename the circle"
+        Action.DissolveCircle -> "Dissolve the circle"
+        Action.LeaveCircle -> "Leave the circle"
+        Action.InviteMember -> "Invite someone"
+        Action.RevokeInvitation -> "Cancel an invitation"
+        Action.ConfirmMember -> "Confirm someone who joined by link"
+        Action.RemoveMember -> "Remove a member"
+        Action.ChangeMemberRole -> "Change a member's role"
+        Action.TransferOwnership -> "Hand over ownership"
+    }
+
+    fun decision(decision: Decision): String = when (decision) {
+        is Decision.Allowed -> when (decision.basis) {
+            Basis.ActiveMembership -> "Yes — you're an active member"
+            Basis.OwnerRole -> "Yes — you're the owner"
+            Basis.AdminRole -> "Yes — you're an admin"
+            Basis.Inviter -> "Yes — you sent it"
+        }
+        is Decision.Denied -> "No — ${denial(decision.reason)}"
+    }
+
+    fun denial(reason: DenialReason): String = when (reason) {
+        DenialReason.NotAMember -> "you're not in this circle"
+        DenialReason.MembershipNotActive -> "your membership isn't active"
+        DenialReason.CircleNotActive -> "this circle has ended"
+        DenialReason.InsufficientRole -> "only the owner or an admin can do this"
+        DenialReason.CannotActOnSelf -> "you can't do this to yourself"
+        DenialReason.CannotActOnOwner -> "the owner can't be changed this way"
+        DenialReason.OwnerMustTransferFirst -> "hand ownership to someone else first"
+        DenialReason.TargetNotFound -> "that person isn't in this circle"
+        DenialReason.TargetNotActiveMember -> "that person isn't an active member yet"
+        DenialReason.ResourceMismatch -> "this belongs to a different circle"
+    }
+
+    fun error(error: CircleError): String = when (error) {
+        CircleError.CircleNotFound -> "That circle no longer exists."
+        CircleError.MembershipNotFound -> "That person isn't in this circle."
+        is CircleError.Denied -> "You can't do that: ${denial(error.reason)}."
+        is CircleError.InvalidMembershipTransition ->
+            "That change isn't possible from ${membershipState(error.from).lowercase()}."
+        is CircleError.InvalidInvitationTransition -> "That invitation can no longer be changed."
+        is CircleError.InvitationRejected -> when (error.reason) {
+            InvitationRejection.NotFound -> "That invitation doesn't exist."
+            InvitationRejection.NotPending -> "That invitation has already been used or cancelled."
+            InvitationRejection.Expired -> "That invitation has expired."
+            InvitationRejection.Exhausted -> "That invitation has already been used."
+            InvitationRejection.WrongRecipient -> "That invitation was for someone else."
+            InvitationRejection.CircleNotActive -> "That circle has ended."
+            InvitationRejection.InviterCannotAccept -> "You sent this invitation, so you can't accept it."
+            InvitationRejection.AlreadyMember -> "You're already in this circle."
+        }
+        is CircleError.InvalidInput -> error.message
+    }
+}

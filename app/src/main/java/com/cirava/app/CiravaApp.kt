@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cirava.app.core.navigation.CiravaNavHost
 import com.cirava.app.features.auth.GateState
 import com.cirava.app.features.auth.SessionGateViewModel
+import com.cirava.app.features.circles.CirclesViewModel
 
 /**
  * Root of the composable tree. Waits for the launch gate to resolve, then hands the
@@ -15,20 +16,24 @@ import com.cirava.app.features.auth.SessionGateViewModel
  * rather than a placeholder that gets replaced.
  */
 @Composable
-fun CiravaApp(viewModel: SessionGateViewModel = viewModel()) {
-    val gate by viewModel.gateState.collectAsStateWithLifecycle()
-    val sessionState by viewModel.sessionState.collectAsStateWithLifecycle()
-    val attemptState by viewModel.attemptState.collectAsStateWithLifecycle()
+fun CiravaApp(
+    gate: SessionGateViewModel = viewModel(),
+    circles: CirclesViewModel = viewModel()
+) {
+    val gateState by gate.gateState.collectAsStateWithLifecycle()
+    val sessionState by gate.sessionState.collectAsStateWithLifecycle()
+    val attemptState by gate.attemptState.collectAsStateWithLifecycle()
 
-    when (val current = gate) {
+    when (val current = gateState) {
         GateState.Resolving -> Unit
         is GateState.Ready -> CiravaNavHost(
             startGraph = current.startGraph,
             sessionState = sessionState,
             attemptState = attemptState,
-            onOnboardingFinished = viewModel::completeOnboarding,
-            onSignIn = viewModel::signIn,
-            onSignOut = viewModel::signOut
+            circles = circles,
+            onOnboardingFinished = gate::completeOnboarding,
+            onSignIn = gate::signIn,
+            onSignOut = gate::signOut
         )
     }
 }

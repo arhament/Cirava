@@ -34,6 +34,24 @@ trailing bytes, bad version, bad enum, invariant violation → all `Corrupt`),
 without a successful read, `beginSignIn` reporting `NoBackend`, and the `Secret`
 guarantee that a printed `StoredSession` never contains its token.
 
+## Circle tests
+
+JVM: the exhaustive membership (49 pairs) and invitation (36 pairs) transition tables;
+`CircleLifecyclePolicy` at the expiry boundary; the `PermissionEvaluator` rule table,
+denial-first (non-member, removed member, expired circle, self-promotion, admin doing
+owner-only work, removing the owner, sole owner leaving, wrong-circle resource, and the
+structural assertion that no location action exists); the services over the real
+in-memory repository: replay, theft, expiry, revocation, self-acceptance, link-join
+confirmation, removal revoking access on the next evaluation, one-owner transfer,
+temporary expiry reconciliation, and events naming actor and time without the token.
+
+Instrumented (`CircleFlowTest`): the real ViewModel, services, evaluator and
+repository driven through the real screens on the Xiaomi. Only identity is a test
+double (`testing/TestIdentity`), because sign-in requires a backend. Covers create →
+detail as owner with the evaluator's reasons rendered, temporary circle ending, the
+honest invitation screen (create link, cancel, no token shown), disabled create until
+the name is valid, dissolve, and the honest "what is shared" area.
+
 ## Instrumented identity tests
 
 `KeystoreCredentialStoreTest` runs against the real Android Keystore and only means

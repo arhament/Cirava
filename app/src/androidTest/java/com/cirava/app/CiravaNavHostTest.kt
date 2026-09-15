@@ -9,68 +9,62 @@ import com.cirava.app.core.navigation.CiravaNavHost
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.AuthAttemptState
 import com.cirava.app.domain.identity.AuthenticationMethod
-import com.cirava.app.domain.identity.DeviceId
-import com.cirava.app.domain.identity.Session
 import com.cirava.app.domain.identity.SessionState
 import com.cirava.app.domain.identity.UnavailableReason
+import com.cirava.app.testing.TestCircles
+import com.cirava.app.testing.TestIdentity
 import com.cirava.app.ui.theme.CiravaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 
 /**
  * The navigation host renders the right graph for a given standing, and the graphs
- * wire their callbacks. No ViewModel, no DI: the host takes state and lambdas.
+ * wire their callbacks. No DI: the host takes state, lambdas and a real circle stack.
  */
 class CiravaNavHostTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
 
-    private val session = Session(
-        accountId = AccountId("acct_nav"),
-        deviceId = DeviceId("dev_nav"),
-        method = AuthenticationMethod.Passkey,
-        issuedAt = Instant.parse("2026-09-15T10:00:00Z"),
-        expiresAt = Instant.parse("2026-10-15T10:00:00Z")
-    )
+    private val now = Instant.parse("2026-09-15T10:00:00Z")
+    private val clock = Clock.fixed(now, ZoneOffset.UTC)
+    private val me = AccountId("acct_nav")
 
-    @Test
-    fun freshInstall_rendersOnboardingStartDestination() {
+    private fun host(startGraph: String, sessionState: SessionState, attempt: AuthAttemptState = AuthAttemptState.Idle,
+                     onOnboardingFinished: () -> Unit = {}, onSignIn: (AuthenticationMethod) -> Unit = {}, onSignOut: () -> Unit = {}) {
+        val identity = TestIdentity(sessionState)
+        val circles = TestCircles.viewModel(identity, clock)
         composeTestRule.setContent {
             CiravaTheme {
                 CiravaNavHost(
-                    startGraph = CiravaDestinations.Onboarding.GRAPH,
-                    sessionState = SessionState.Unauthenticated,
-                    attemptState = AuthAttemptState.Idle,
-                    onOnboardingFinished = {},
-                    onSignIn = {},
-                    onSignOut = {}
+                    startGraph = startGraph,
+                    sessionState = sessionState,
+                    attemptState = attempt,
+                    circles = circles,
+                    onOnboardingFinished = onOnboardingFinished,
+                    onSignIn = onSignIn,
+                    onSignOut = onSignOut
                 )
             }
         }
+    }
+
+    @Test
+    fun freshInstall_rendersOnboardingStartDestination() {
+        host(CiravaDestinations.Onboarding.GRAPH, SessionState.Unauthenticated)
         composeTestRule.onNodeWithText("Know the people you care about are okay").assertIsDisplayed()
     }
 
     @Test
     fun onboarding_getStarted_marksCompleteAndLandsOnAuth() {
         var completed = false
-        composeTestRule.setContent {
-            CiravaTheme {
-                CiravaNavHost(
-                    startGraph = CiravaDestinations.Onboarding.GRAPH,
-                    sessionState = SessionState.Unauthenticated,
-                    attemptState = AuthAttemptState.Idle,
-                    onOnboardingFinished = { completed = true },
-                    onSignIn = {},
-                    onSignOut = {}
-                )
-            }
-        }
+        host(CiravaDestinations.Onboarding.GRAPH, SessionState.Unauthenticated, onOnboardingFinished = { completed = true })
         repeat(3) { composeTestRule.onNodeWithText("Next").performClick() }
         composeTestRule.onNodeWithText("Get started").performClick()
-
         assertEquals(true, completed)
         composeTestRule.onNodeWithText("Sign in to Cirava").assertIsDisplayed()
     }
@@ -78,18 +72,11 @@ class CiravaNavHostTest {
     @Test
     fun authGraph_unavailableAttempt_saysSoPlainly() {
         var requested: AuthenticationMethod? = null
-        composeTestRule.setContent {
-            CiravaTheme {
-                CiravaNavHost(
-                    startGraph = CiravaDestinations.Auth.GRAPH,
-                    sessionState = SessionState.Unauthenticated,
-                    attemptState = AuthAttemptState.Unavailable(UnavailableReason.NoBackend),
-                    onOnboardingFinished = {},
-                    onSignIn = { requested = it },
-                    onSignOut = {}
-                )
-            }
-        }
+        host(
+            CiravaDestinations.Auth.GRAPH, SessionState.Unauthenticated,
+            attempt = AuthAttemptState.Unavailable(UnavailableReason.NoBackend),
+            onSignIn = { requested = it }
+        )
         composeTestRule.onNodeWithText("Sign-in isn't available yet").assertIsDisplayed()
         composeTestRule.onNodeWithText("Continue").performClick()
         assertEquals(AuthenticationMethod.Passkey, requested)
@@ -97,36 +84,18 @@ class CiravaNavHostTest {
 
     @Test
     fun expiredSession_explainsWhy() {
-        composeTestRule.setContent {
-            CiravaTheme {
-                CiravaNavHost(
-                    startGraph = CiravaDestinations.Auth.GRAPH,
-                    sessionState = SessionState.Expired(session),
-                    attemptState = AuthAttemptState.Idle,
-                    onOnboardingFinished = {},
-                    onSignIn = {},
-                    onSignOut = {}
-                )
-            }
-        }
+        val expired = (TestIdentity.authenticated(me, now).sessionState.value as SessionState.Authenticated).session
+        host(CiravaDestinations.Auth.GRAPH, SessionState.Expired(expired))
         composeTestRule.onNodeWithText("Your session ended").assertIsDisplayed()
     }
 
     @Test
-    fun authenticated_rendersSessionScreenAndSignOutIsVisible() {
+    fun authenticated_startsOnCirclesAndReachesSessionScreen() {
         var signedOut = false
-        composeTestRule.setContent {
-            CiravaTheme {
-                CiravaNavHost(
-                    startGraph = CiravaDestinations.Main.GRAPH,
-                    sessionState = SessionState.Authenticated(session),
-                    attemptState = AuthAttemptState.Idle,
-                    onOnboardingFinished = {},
-                    onSignIn = {},
-                    onSignOut = { signedOut = true }
-                )
-            }
-        }
+        val state = TestIdentity.authenticated(me, now).sessionState.value
+        host(CiravaDestinations.Main.GRAPH, state, onSignOut = { signedOut = true })
+        composeTestRule.onNodeWithText("No circles yet").assertIsDisplayed()
+        composeTestRule.onNodeWithText("You").performClick()
         composeTestRule.onNodeWithText("You're signed in").assertIsDisplayed()
         composeTestRule.onNodeWithText("Sign out of this device").performClick()
         assertEquals(true, signedOut)

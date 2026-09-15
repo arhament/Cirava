@@ -103,7 +103,7 @@ dependency is unresolved.
 | 0 | Foundation — architecture, security principles, design system, testing | ✅ Complete |
 | 1 | Product/UX foundation — principles, state model, primitives, docs | ✅ This milestone |
 | 2 | Identity — onboarding, accounts, authentication, sessions, recovery | 3a ✅ client infrastructure, onboarding, session gate, secure store, sign-out. 3b (functional sign-in) requires a backend — see `SECURITY.md` |
-| 3 | Circles — creation, invitations, roles, permissions, membership | Not started |
+| 3 | Circles — creation, invitations, roles, permissions, membership | ✅ Domain, state machines, permission boundary, invitations, local repository, overview/create/detail/invite UI. Delivery and multi-account collaboration require a backend — `SECURITY.md` |
 | 4 | Location — permission flows, foreground/background, freshness, battery | Not started |
 | 5 | Map + Places — live map, member states, saved places, geofences | Not started |
 | 6 | Safety — SOS, check-ins, trip monitoring, safety rules | Not started |

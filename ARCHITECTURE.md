@@ -48,18 +48,26 @@ com.cirava.app
 ├── data/
 │   ├── identity/       ← created — SecureCredentialStore, KeystoreCredentialStore,
 │   │                     LocalIdentityRepository, StoredSessionCodec
+│   ├── circle/         ← created — LocalCircleRepository (in-memory, process-lifetime)
 │   ├── onboarding/     ← created — OnboardingStateStore (non-sensitive flag)
 │   ├── local/          ← not yet created — Room, if/when a feature needs it
 │   └── remote/         ← not yet created — API clients, when a backend exists
 ├── domain/
 │   ├── identity/       ← created — Session, SessionState, AuthAttemptState,
 │   │                     SessionPolicy, IdentityRepository (see SECURITY.md)
-│   ├── location/       ← created — LocationFix, LocationAvailability, LocationFreshness
-│   └── usecase/        ← not yet created — one class per user intent, when logic warrants it
-├── di/                 ← created — Hilt modules (IdentityModule)
+│   ├── circle/         ← created — Circle, Membership + transitions, Invitation +
+│   │   │                 transitions, CircleEvent, CircleRepository, CircleOutcome
+│   │   └── service/    ← created — CircleAuthorization, CircleService,
+│   │                     MembershipService, InvitationService (ADR 0006, 0008)
+│   ├── permission/     ← created — Action, Resource, AuthorizationContext, Decision,
+│   │                     PermissionEvaluator (ADR 0007)
+│   └── location/       ← created — LocationFix, LocationAvailability, LocationFreshness
+├── di/                 ← created — Hilt modules (IdentityModule, CircleModule)
 └── features/
     ├── onboarding/     ← created — OnboardingScreen
     ├── auth/           ← created — SessionGateViewModel, AuthEntryScreen, SessionScreen
+    ├── circles/        ← created — CirclesViewModel (implements CirclesHost), overview,
+    │                     create, detail, invite screens, CircleCopy
     ├── home/           ← not yet created
     ├── circles/        ← not yet created
     ├── location/       ← not yet created

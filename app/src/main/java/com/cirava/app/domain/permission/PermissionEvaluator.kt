@@ -1,0 +1,122 @@
+package com.cirava.app.domain.permission
+
+import com.cirava.app.domain.circle.CircleLifecyclePolicy
+import com.cirava.app.domain.circle.MembershipState
+import com.cirava.app.domain.circle.Role
+import com.cirava.app.domain.identity.AccountId
+
+/**
+ * The single place that answers: *may this subject perform this action on this
+ * resource, under this relationship, right now?*
+ *
+ * Properties that everything above relies on:
+ * - **Pure and deterministic.** Same inputs, same decision. No I/O, no UI, no clock
+ *   reads — `now` arrives in the context.
+ * - **Explainable.** Every decision names its basis or reason.
+ * - **Role is not a bypass.** There is no `if (owner) allow`. Ownership unlocks
+ *   specific management actions in the table below and nothing else.
+ * - **Portable.** The rule table is written so the backend can enforce the same
+ *   policy independently; the client's decision is a view, never the authority.
+ *
+ * Gate rules run before any action rule: a circle that is not active, or a subject
+ * who is not an active member, is denied everything — a removed member does not get
+ * to *view* the circle they were removed from.
+ */
+object PermissionEvaluator {
+
+    fun evaluate(
+        subject: AccountId,
+        action: Action,
+        resource: Resource,
+        context: AuthorizationContext
+    ): Decision {
+        gate(subject, resource, context)?.let { return it }
+
+        val membership = context.subjectMembership!!
+        return when (action) {
+            Action.ViewCircle,
+            Action.ViewMembers -> Decision.Allowed(Basis.ActiveMembership)
+
+            Action.LeaveCircle ->
+                if (membership.role == Role.Owner) Decision.Denied(DenialReason.OwnerMustTransferFirst)
+                else Decision.Allowed(Basis.ActiveMembership)
+
+            Action.UpdateCircle,
+            Action.InviteMember,
+            Action.ConfirmMember -> managerOnly(membership.role)
+
+            Action.DissolveCircle -> ownerOnly(membership.role)
+
+            Action.RevokeInvitation -> when {
+                resource !is Resource.InvitationResource -> Decision.Denied(DenialReason.ResourceMismatch)
+                resource.inviter == subject -> Decision.Allowed(Basis.Inviter)
+                else -> managerOnly(membership.role)
+            }
+
+            Action.RemoveMember -> onMember(subject, resource, context) { target ->
+                when {
+                    target.role == Role.Owner -> Decision.Denied(DenialReason.CannotActOnOwner)
+                    target.state.isTerminal -> Decision.Denied(DenialReason.TargetNotActiveMember)
+                    membership.role == Role.Owner -> Decision.Allowed(Basis.OwnerRole)
+                    membership.role == Role.Admin && target.role == Role.Member ->
+                        Decision.Allowed(Basis.AdminRole)
+                    else -> Decision.Denied(DenialReason.InsufficientRole)
+                }
+            }
+
+            Action.ChangeMemberRole,
+            Action.TransferOwnership -> onMember(subject, resource, context) { target ->
+                when {
+                    membership.role != Role.Owner -> Decision.Denied(DenialReason.InsufficientRole)
+                    action == Action.ChangeMemberRole && target.role == Role.Owner ->
+                        Decision.Denied(DenialReason.CannotActOnOwner)
+                    target.state != MembershipState.Active ->
+                        Decision.Denied(DenialReason.TargetNotActiveMember)
+                    else -> Decision.Allowed(Basis.OwnerRole)
+                }
+            }
+        }
+    }
+
+    private fun gate(subject: AccountId, resource: Resource, context: AuthorizationContext): Decision? {
+        if (resource.circleId != context.circle.id) return Decision.Denied(DenialReason.ResourceMismatch)
+        if (!CircleLifecyclePolicy.isActive(context.circle, context.now)) {
+            return Decision.Denied(DenialReason.CircleNotActive)
+        }
+        val membership = context.subjectMembership
+            ?: return Decision.Denied(DenialReason.NotAMember)
+        if (membership.accountId != subject || membership.circleId != context.circle.id) {
+            return Decision.Denied(DenialReason.ResourceMismatch)
+        }
+        if (membership.state != MembershipState.Active) {
+            return Decision.Denied(DenialReason.MembershipNotActive)
+        }
+        return null
+    }
+
+    private fun managerOnly(role: Role): Decision = when (role) {
+        Role.Owner -> Decision.Allowed(Basis.OwnerRole)
+        Role.Admin -> Decision.Allowed(Basis.AdminRole)
+        Role.Member -> Decision.Denied(DenialReason.InsufficientRole)
+    }
+
+    private fun ownerOnly(role: Role): Decision =
+        if (role == Role.Owner) Decision.Allowed(Basis.OwnerRole)
+        else Decision.Denied(DenialReason.InsufficientRole)
+
+    private inline fun onMember(
+        subject: AccountId,
+        resource: Resource,
+        context: AuthorizationContext,
+        rule: (target: com.cirava.app.domain.circle.Membership) -> Decision
+    ): Decision {
+        if (resource !is Resource.MemberResource) return Decision.Denied(DenialReason.ResourceMismatch)
+        if (resource.accountId == subject) return Decision.Denied(DenialReason.CannotActOnSelf)
+        val target = context.targetMembership
+            ?: return Decision.Denied(DenialReason.TargetNotFound)
+        if (target.accountId != resource.accountId || target.circleId != resource.circleId) {
+            return Decision.Denied(DenialReason.ResourceMismatch)
+        }
+        return rule(target)
+    }
+}

@@ -164,6 +164,25 @@ meanings, and safety icons are never reused for other purposes. Phase 1 adds no 
 dependency: `FreshnessBadge` draws its glyph, which keeps the set closed and the
 dependency graph clean.
 
+## Circles UX
+
+The circle detail screen establishes the mental model top to bottom: **identity →
+people → what is shared → what I can do → actions**. "What is shared" is an honest
+reserved area — it says nothing is shared yet rather than showing a map of nothing.
+
+Permission is never communicated by colour alone and never by a disabled button alone:
+every action the evaluator refuses shows its reason in words ("No — hand ownership to
+someone else first"), and the "What you can do here" section renders the evaluator's
+real decisions with their basis. Role labels are always spelled out.
+
+Temporary circles are visually distinct everywhere they appear: the kind label reads
+"Ends in 1d 4h" instead of "Ongoing", and the detail screen carries a banner stating
+that everyone's membership ends with the circle. A temporary circle that looked like a
+permanent one would be a permanent one in disguise.
+
+Creation forks on one question — *ongoing, or for an occasion?* — before anything
+else is asked.
+
 ## Notification philosophy
 
 **Anomaly-first.** "Sara hasn't arrived at school by 08:30" — not "Sara entered
