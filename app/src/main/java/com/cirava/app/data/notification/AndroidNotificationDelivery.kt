@@ -40,7 +40,7 @@ class AndroidNotificationDelivery @Inject constructor(
         NotificationChannelKind.entries.forEach { kind ->
             val importance = when (kind) {
                 NotificationChannelKind.General -> NotificationManager.IMPORTANCE_DEFAULT
-                NotificationChannelKind.Important, NotificationChannelKind.Security -> NotificationManager.IMPORTANCE_HIGH
+                NotificationChannelKind.Important, NotificationChannelKind.Security, NotificationChannelKind.Safety -> NotificationManager.IMPORTANCE_HIGH
             }
             manager.createNotificationChannel(
                 NotificationChannel(kind.id, kind.title, importance).apply {
@@ -82,7 +82,12 @@ class AndroidNotificationDelivery @Inject constructor(
     private fun base(channel: NotificationChannelKind, target: NotificationTarget): NotificationCompat.Builder =
         NotificationCompat.Builder(context, channel.id)
             .setSmallIcon(R.drawable.ic_cirava_notification)
-            .setCategory(if (channel == NotificationChannelKind.Security) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_SOCIAL)
+            .setCategory(
+                when (channel) {
+                    NotificationChannelKind.Security, NotificationChannelKind.Safety -> NotificationCompat.CATEGORY_STATUS
+                    NotificationChannelKind.General, NotificationChannelKind.Important -> NotificationCompat.CATEGORY_SOCIAL
+                }
+            )
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)

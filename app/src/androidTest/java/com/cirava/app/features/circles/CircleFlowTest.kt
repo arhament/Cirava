@@ -21,7 +21,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestLocation
 import com.cirava.app.testing.TestMap
+import com.cirava.app.domain.notification.AppForegroundState
 import com.cirava.app.testing.TestNotifications
+import com.cirava.app.testing.TestSafety
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.ui.theme.CiravaTheme
 import org.junit.Before
@@ -68,6 +70,7 @@ class CircleFlowTest {
                     map = mapStack.mapViewModel,
                     places = mapStack.placesViewModel,
                     notifications = TestNotifications.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, stack).viewModel,
+                    safety = TestSafety.stack(identity, clock, stack, AppForegroundState()).viewModel,
                     onOnboardingFinished = {},
                     onSignIn = {},
                     onSignOut = {}

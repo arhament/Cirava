@@ -302,6 +302,8 @@ class PermissionEvaluatorTest {
     private fun resourceFor(action: Action, target: AccountId): Resource = when (action) {
         Action.RemoveMember, Action.ChangeMemberRole, Action.TransferOwnership, Action.ViewLocation -> Resource.MemberResource(circleId, target)
         Action.RevokeInvitation -> Resource.InvitationResource(circleId, InvitationId("inv"), inviter = target)
+        Action.StartSafetySession, Action.CompleteSafetySession, Action.CancelSafetySession,
+        Action.ViewSafety, Action.AcknowledgeSafetyAlert, Action.ResolveSafetyAlert -> Resource.SafetyResource(circleId, target)
         else -> circleRes
     }
 }

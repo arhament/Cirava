@@ -14,6 +14,7 @@ import com.cirava.app.features.map.MapViewModel
 import com.cirava.app.features.notifications.NotificationsViewModel
 import com.cirava.app.features.notifications.PendingTargetStore
 import com.cirava.app.features.place.PlacesViewModel
+import com.cirava.app.features.safety.SafetyViewModel
 
 /**
  * Root of the composable tree. Waits for the launch gate to resolve, then hands the
@@ -29,6 +30,7 @@ fun CiravaApp(
     map: MapViewModel = viewModel(),
     places: PlacesViewModel = viewModel(),
     notifications: NotificationsViewModel = viewModel(),
+    safety: SafetyViewModel = viewModel(),
     pendingTargets: PendingTargetStore? = null
 ) {
     val gateState by gate.gateState.collectAsStateWithLifecycle()
@@ -47,6 +49,7 @@ fun CiravaApp(
             map = map,
             places = places,
             notifications = notifications,
+            safety = safety,
             pendingTarget = pendingTarget,
             onTargetConsumed = { pendingTargets?.consume() },
             onOnboardingFinished = gate::completeOnboarding,

@@ -217,6 +217,31 @@ tap would not be allowed to show**; **the actor never receives their own action,
 no one can make Cirava tell a target "you are being watched" through a notification**;
 **a session-ended notice cannot be silenced by a circle setting**.
 
+## Safety
+
+Full reasoning in `docs/adr/0019` – `0022`.
+
+| Aspect | Status | Notes |
+|---|---|---|
+| Who may start / confirm / cancel / resolve | IMPLEMENTED, tested | The subject only (`NotTheSubject` for anyone else, owner included). The same `PermissionEvaluator`; no role is read on any safety path |
+| Who may see and acknowledge an alert | IMPLEMENTED, tested | Active members of the audience circle the subject chose; the subject cannot acknowledge their own; a removed or expired member sees nothing, re-checked on every read and every tap |
+| Audience | IMPLEMENTED | A circle the subject is an active member of, chosen per session; recipients are its active members at event time. No trusted-contact list outside circles; no "everyone in every circle" |
+| Location in safety data | NONE, by design | Sessions, alerts, events and notifications carry no coordinate, address or place; the alert screen links to the map, where the location-sharing grant decides (ADR 0012) |
+| Notes and journey labels | IMPLEMENTED | Free text typed by the subject, ≤120 / ≤60 chars, encrypted at rest, shown only in-app to the subject (note) or the authorized audience (label); never in a notification or a log |
+| Persistence | IMPLEMENTED, tested on hardware | `KeystoreSafetyRepository`: AES-256-GCM Keystore record, own alias, atomic writes, fail-closed on tampering (`Corrupt` / `KeyUnavailable` → explicit UI + reset) |
+| Retention | IMPLEMENTED, tested | Open records kept; ended ones for 7 days; ≤50 records; applied on load and write. No history, no export |
+| Deadlines | IMPLEMENTED (local) | Evaluated on reads, foreground and a foreground ticker; found once, however late, with the gap recorded. Not noticed while the app is closed — stated in the UI. No alarm, no service (ADR 0020) |
+| Reaching other people | BACKEND REQUIRED | `SafetySyncGateway` interface, no binding; every audience delivery is `AwaitingRemoteCapability`; every surface says alerts stay on this phone. Nothing on the device simulates delivery, acknowledgement or another member |
+| Emergency services | NONE, by design | Never called, never claimed. A static line tells the person to call their local number themselves |
+| Urgent notifications | IMPLEMENTED, tested | Only a help request or a missed check-in reaching its audience; crosses quiet hours and the budget; still deduplicated; un-mutable in-app; own HIGH channel. Lock screen: "A safety alert needs your attention" |
+| Abuse limits | IMPLEMENTED, tested | One running session per person; one open help request per person per circle; one miss per session; the audience must have agreed to be in a circle with the subject |
+| Logging | IMPLEMENTED | Reason codes and identifiers only (Phase 7 `DecisionRecord`); no note, label, position or notification text is ever rendered into a log |
+
+Abuse considerations addressed structurally: **a safety alert cannot be pointed at
+someone who has not joined a circle with the subject**; **an alert cannot reveal a
+position the location grant would not**; **no role can start, end or silence someone
+else's check-in**; **the app never says anyone was told**.
+
 ## Privacy constraints
 
 - Never logged: tokens, codes, precise location, profile data. `Secret` enforces the
@@ -244,4 +269,6 @@ Recorded honestly:
 Issue and refresh sessions; run the WebAuthn relying party; send and verify email
 codes; maintain the session/device list with revocation; enforce every authorization
 decision; write the view audit log; enforce the abuse controls above; never accept a
-client's claim about who it is.
+client's claim about who it is. For safety: carry alerts to the audience's phones and
+their acknowledgements back (`SafetySyncGateway`), notice a deadline when every phone
+is off, and be the only source of Sent / Delivered / Failed.

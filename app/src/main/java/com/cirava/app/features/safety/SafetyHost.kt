@@ -1,0 +1,99 @@
+package com.cirava.app.features.safety
+
+import com.cirava.app.domain.circle.Circle
+import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.safety.SafetyAlert
+import com.cirava.app.domain.safety.SafetyAlertId
+import com.cirava.app.domain.safety.SafetyAlertResolution
+import com.cirava.app.domain.safety.SafetyPreferences
+import com.cirava.app.domain.safety.SafetySession
+import com.cirava.app.domain.safety.SafetySessionId
+import com.cirava.app.domain.safety.SafetySessionKind
+import com.cirava.app.domain.safety.SafetyStoreStatus
+import kotlinx.coroutines.flow.StateFlow
+import java.time.Duration
+import java.time.Instant
+
+/** A circle the person may ask to check on them, and how many others would be waited on. */
+data class AudienceOption(val circle: Circle, val otherMembers: Int)
+
+data class AlertRow(
+    val alert: SafetyAlert,
+    val circleName: String,
+    /** The alert is about the signed-in person. */
+    val isMine: Boolean,
+    val acknowledgedByMe: Boolean
+)
+
+sealed interface SafetyOverviewState {
+    data object NoSession : SafetyOverviewState
+    data object Loading : SafetyOverviewState
+
+    /** The store cannot be trusted; nothing is shown from it and nothing can be started until it is reset. */
+    data class Unavailable(val status: SafetyStoreStatus) : SafetyOverviewState
+
+    data class Content(
+        val activeSession: SafetySession?,
+        val activeCircleName: String?,
+        val myOpenAlerts: List<AlertRow>,
+        val audienceOpenAlerts: List<AlertRow>,
+        /** Ended sessions and resolved alerts still within retention, newest first. */
+        val recentSessions: List<SafetySession>,
+        val recentAlerts: List<AlertRow>,
+        val audiences: List<AudienceOption>,
+        val now: Instant
+    ) : SafetyOverviewState {
+        val hasSomethingOpen: Boolean get() = activeSession != null || myOpenAlerts.isNotEmpty() || audienceOpenAlerts.isNotEmpty()
+    }
+}
+
+sealed interface SafetyAlertDetailState {
+    data object Loading : SafetyAlertDetailState
+
+    /** Does not exist, or may no longer be seen by this person. Nothing from it is shown. */
+    data object Unavailable : SafetyAlertDetailState
+
+    data class Content(val row: AlertRow, val session: SafetySession?, val now: Instant) : SafetyAlertDetailState
+}
+
+data class SafetySettingsState(
+    val preferences: SafetyPreferences,
+    val audiences: List<AudienceOption>
+)
+
+sealed interface SafetyMessage {
+    data class Success(val text: String) : SafetyMessage
+    data class Failure(val text: String) : SafetyMessage
+}
+
+/**
+ * What the safety screens need from whoever drives them. `SafetyViewModel` is the
+ * production implementation; the navigation host depends only on this.
+ */
+interface SafetyHost {
+    val overview: StateFlow<SafetyOverviewState>
+    val alertDetail: StateFlow<SafetyAlertDetailState>
+    val settings: StateFlow<SafetySettingsState>
+    val message: StateFlow<SafetyMessage?>
+
+    fun now(): Instant
+
+    /** A safety screen became / stopped being visible: the remaining-time ticker runs only while one is. */
+    fun screenStarted()
+    fun screenStopped()
+
+    fun start(audience: CircleId, kind: SafetySessionKind, note: String?, duration: Duration)
+    fun confirmOkay()
+    fun cancelSession(id: SafetySessionId)
+    fun requestHelp(audience: CircleId)
+
+    fun selectAlert(id: SafetyAlertId)
+    fun acknowledge(id: SafetyAlertId)
+    fun resolve(id: SafetyAlertId, resolution: SafetyAlertResolution)
+
+    fun setDefaultAudience(id: CircleId?)
+    fun setDefaultDuration(duration: Duration)
+
+    fun resetStore()
+    fun clearMessage()
+}

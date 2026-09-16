@@ -1,6 +1,7 @@
 package com.cirava.app.domain.notification
 
 import com.cirava.app.domain.event.EventCategory
+import com.cirava.app.domain.event.EventPriority
 import kotlinx.coroutines.flow.StateFlow
 import java.time.DayOfWeek
 import java.time.Instant
@@ -13,8 +14,8 @@ import java.time.ZoneId
  * be later than [end] (22:00 → 07:00), in which case the window crosses midnight and
  * belongs to the day it started on.
  *
- * Whether a future safety event may cross this window is that phase's decision
- * (docs/adr/0016); nothing here bypasses it yet because nothing yet needs to.
+ * An `Urgent` safety alert crosses this window (docs/adr/0022); the policy, not this
+ * class, makes that exception.
  */
 data class QuietPeriod(
     val enabled: Boolean,
@@ -48,16 +49,20 @@ data class QuietPeriod(
  * One switch per category that actually produces events, plus the quiet period.
  * Security has no switch: a session ending is something a person must not be able to
  * mute by accident; the OS channel remains their escape hatch (docs/adr/0016).
+ * [safetyEnabled] governs *routine* safety activity (a check-in starting or ending);
+ * an urgent alert bypasses it — see [isEnabled] (docs/adr/0022).
  */
 data class NotificationPreferences(
     val circleEnabled: Boolean = true,
     val locationEnabled: Boolean = true,
+    val safetyEnabled: Boolean = true,
     val quiet: QuietPeriod = QuietPeriod.Default
 ) {
-    fun isEnabled(category: EventCategory): Boolean = when (category) {
+    fun isEnabled(category: EventCategory, priority: EventPriority): Boolean = when (category) {
         EventCategory.Circle -> circleEnabled
         EventCategory.Location -> locationEnabled
         EventCategory.Security -> true
+        EventCategory.Safety -> safetyEnabled || priority == EventPriority.Urgent
     }
 
     companion object {

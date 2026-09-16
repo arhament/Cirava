@@ -31,6 +31,7 @@ import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.notification.NotificationTarget
 import com.cirava.app.domain.notification.TargetResolution
 import com.cirava.app.domain.place.PlaceId
+import com.cirava.app.domain.safety.SafetyAlertId
 import com.cirava.app.features.auth.AuthEntryScreen
 import com.cirava.app.features.auth.SessionScreen
 import com.cirava.app.features.circles.CircleCopy
@@ -54,6 +55,15 @@ import com.cirava.app.features.place.PlaceDetailScreen
 import com.cirava.app.features.place.PlaceMessage
 import com.cirava.app.features.place.PlacesHost
 import com.cirava.app.features.place.PlacesListScreen
+import com.cirava.app.features.safety.SafetyAlertScreen
+import com.cirava.app.features.safety.SafetyCopy
+import com.cirava.app.features.safety.SafetyHomeScreen
+import com.cirava.app.features.safety.SafetyHost
+import com.cirava.app.features.safety.SafetyMessage
+import com.cirava.app.features.safety.SafetyOverviewState
+import com.cirava.app.features.safety.SafetySettingsScreen
+import com.cirava.app.features.safety.StartCheckInScreen
+import java.time.Instant
 
 /**
  * The app's navigation graph. Three nested graphs — onboarding, auth, main — and one
@@ -62,7 +72,7 @@ import com.cirava.app.features.place.PlacesListScreen
  * cleared so nothing from the previous standing is reachable by pressing back.
  *
  * Takes state, callbacks and hosts ([CirclesHost], [LocationHost], [MapHost], [PlacesHost],
- * [NotificationsHost]) rather than ViewModels so it can be
+ * [NotificationsHost], [SafetyHost]) rather than ViewModels so it can be
  * composed in a test with no DI at all.
  */
 @Composable
@@ -75,6 +85,7 @@ fun CiravaNavHost(
     map: MapHost,
     places: PlacesHost,
     notifications: NotificationsHost,
+    safety: SafetyHost,
     onOnboardingFinished: () -> Unit,
     onSignIn: (AuthenticationMethod) -> Unit,
     onSignOut: () -> Unit,
@@ -116,6 +127,12 @@ fun CiravaNavHost(
         snackbar.showSnackbar(when (m) { is PlaceMessage.Success -> m.text; is PlaceMessage.Failure -> m.text })
         places.clearMessage()
     }
+    val safetyMessage by safety.message.collectAsStateWithLifecycle()
+    LaunchedEffect(safetyMessage) {
+        val m = safetyMessage ?: return@LaunchedEffect
+        snackbar.showSnackbar(when (m) { is SafetyMessage.Success -> m.text; is SafetyMessage.Failure -> m.text })
+        safety.clearMessage()
+    }
 
     // A tapped notification or in-app banner: re-authorize *now*, then route or say why not
     // (docs/adr/0018). Signed out drops the target: the auth graph is the only honest place.
@@ -132,6 +149,7 @@ fun CiravaNavHost(
         if (pendingTarget != null) onTargetConsumed()
     }
     val inApp by notifications.inApp.collectAsStateWithLifecycle()
+    val safetyOverview by safety.overview.collectAsStateWithLifecycle()
 
     Box(modifier = modifier) {
         NavHost(
@@ -180,7 +198,9 @@ fun CiravaNavHost(
                         onOpen = { id -> navController.navigate(CiravaDestinations.Main.circleDetail(id.value)) },
                         onOpenAccount = { navController.navigate(CiravaDestinations.Main.SESSION) },
                         onOpenLocation = { navController.navigate(CiravaDestinations.Main.LOCATION) },
-                        onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) }
+                        onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) },
+                        onOpenSafety = { navController.navigate(CiravaDestinations.Main.SAFETY) },
+                        safetyStatus = safetyStatusLine(safetyOverview, circles.now())
                     )
                 }
 
@@ -334,6 +354,41 @@ fun CiravaNavHost(
                     }
                 }
 
+                composable(CiravaDestinations.Main.SAFETY) {
+                    SafetyHomeScreen(
+                        host = safety,
+                        onBack = { navController.popBackStack(CiravaDestinations.Main.CIRCLES, inclusive = false) },
+                        onStartCheckIn = { navController.navigate(CiravaDestinations.Main.SAFETY_NEW) },
+                        onOpenAlert = { id -> navController.navigate(CiravaDestinations.Main.safetyAlert(id.value)) },
+                        onOpenSettings = { navController.navigate(CiravaDestinations.Main.SAFETY_SETTINGS) }
+                    )
+                }
+
+                composable(CiravaDestinations.Main.SAFETY_NEW) {
+                    StartCheckInScreen(
+                        host = safety,
+                        onStarted = { navController.popBackStack(CiravaDestinations.Main.SAFETY, inclusive = false) },
+                        onCancel = { navController.popBackStack() }
+                    )
+                }
+
+                composable(
+                    route = CiravaDestinations.Main.SAFETY_ALERT,
+                    arguments = listOf(navArgument(CiravaDestinations.Main.ALERT_ID_ARG) { type = NavType.StringType })
+                ) { entry ->
+                    val id = SafetyAlertId(entry.arguments!!.getString(CiravaDestinations.Main.ALERT_ID_ARG)!!)
+                    SafetyAlertScreen(
+                        host = safety,
+                        alertId = id,
+                        onBack = { navController.popBackStack(CiravaDestinations.Main.SAFETY, inclusive = false).also { popped -> if (!popped) navController.navigate(CiravaDestinations.Main.SAFETY) } },
+                        onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) }
+                    )
+                }
+
+                composable(CiravaDestinations.Main.SAFETY_SETTINGS) {
+                    SafetySettingsScreen(host = safety, onBack = { navController.popBackStack() })
+                }
+
                 composable(CiravaDestinations.Main.NOTIFICATIONS) {
                     NotificationSettingsScreen(host = notifications, onBack = { navController.popBackStack() })
                 }
@@ -368,4 +423,17 @@ private fun routeFor(target: NotificationTarget): String = when (target) {
     NotificationTarget.OpenLocationSharing -> CiravaDestinations.Main.LOCATION
     NotificationTarget.OpenSession -> CiravaDestinations.Main.SESSION
     NotificationTarget.OpenNotificationSettings -> CiravaDestinations.Main.NOTIFICATIONS
+    NotificationTarget.OpenSafety -> CiravaDestinations.Main.SAFETY
+    is NotificationTarget.OpenSafetyAlert -> CiravaDestinations.Main.safetyAlert(target.alertId.value)
+}
+
+/** One calm line for the circles screen, or none: the home experience stays a list of circles. */
+private fun safetyStatusLine(state: SafetyOverviewState, now: Instant): String? {
+    val content = state as? SafetyOverviewState.Content ?: return null
+    return when {
+        content.myOpenAlerts.isNotEmpty() -> "Safety: your alert is open — confirm you're okay"
+        content.audienceOpenAlerts.isNotEmpty() -> "Safety: someone in your circles needs attention"
+        content.activeSession != null -> "Safety: check-in running · ${SafetyCopy.remaining(content.activeSession, now).lowercase()}"
+        else -> null
+    }
 }

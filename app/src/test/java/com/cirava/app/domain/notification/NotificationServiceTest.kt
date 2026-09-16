@@ -6,11 +6,15 @@ import com.cirava.app.domain.circle.Circle
 import com.cirava.app.domain.circle.CircleKind
 import com.cirava.app.domain.circle.Role
 import com.cirava.app.domain.circle.getOrNull
+import com.cirava.app.domain.safety.getOrNull
 import com.cirava.app.domain.circle.service.CircleAuthorization
 import com.cirava.app.domain.circle.service.CircleService
 import com.cirava.app.domain.circle.service.InvitationService
 import com.cirava.app.domain.circle.service.MembershipService
 import com.cirava.app.domain.event.CircleEventAdapter
+import com.cirava.app.domain.event.SafetyEventAdapter
+import com.cirava.app.domain.safety.service.SafetyService
+import com.cirava.app.testing.MemorySafetyRepository
 import com.cirava.app.domain.event.EventKind
 import com.cirava.app.domain.event.EventPriority
 import com.cirava.app.domain.identity.AccountId
@@ -100,8 +104,10 @@ class NotificationServiceTest {
         val delivery = RecordingDelivery()
         val prefs = Prefs()
         val foreground = AppForegroundState()
-        val service = NotificationService(identity, repo, CircleEventAdapter(repo), prefs, delivery, foreground, clock, ZoneOffset.UTC, scope).also { it.start() }
-        val resolver = NotificationTargetResolver(identity, authz)
+        val safety = MemorySafetyRepository()
+        val safetyService = SafetyService(safety, repo, authz, foreground, clock, scope)
+        val service = NotificationService(identity, repo, CircleEventAdapter(repo), safety, SafetyEventAdapter(repo), prefs, delivery, foreground, clock, ZoneOffset.UTC, scope).also { it.start() }
+        val resolver = NotificationTargetResolver(identity, authz, safety)
 
         suspend fun familyOwnedBy(owner: AccountId, others: List<AccountId> = emptyList()): Circle {
             val c = circles.create(owner, "Family", CircleKind.Permanent).getOrNull()!!
@@ -313,5 +319,112 @@ class NotificationServiceTest {
         w.identity.state.value = SessionState.Unauthenticated
         assertEquals(TargetResolution.RequiresSignIn, w.resolver.resolve(target))
         assertEquals(TargetResolution.RequiresSignIn, w.resolver.resolve(NotificationTarget.OpenSession))
+    }
+
+    // ---- safety (docs/adr/0022) -----------------------------------------------------------
+
+    private val hour = java.time.Duration.ofHours(1)
+
+    @Test
+    fun `someone asking my circle for help reaches me urgently on the safety channel, with an alert target and no names`() = world { w ->
+        val c = w.familyOwnedBy(sara, listOf(me))
+        settle(w)
+        val alert = w.safetyService.requestHelp(sara, c.id).getOrNull()!!
+        advanceUntilIdle()
+        val n = w.delivery.shown.single()
+        assertEquals(EventKind.HelpRequested(alert.id), n.event.kind)
+        assertEquals(EventPriority.Urgent, n.event.priority)
+        assertEquals(NotificationChannelKind.Safety, n.channel)
+        assertEquals(NotificationTarget.OpenSafetyAlert(alert.id), n.target)
+        assertEquals("Someone asked for help", n.title)
+        assertEquals("A safety alert needs your attention", n.publicText)
+        assertEquals("safety:${c.id.value}", n.groupKey)
+        assertTrue(!n.text.contains("acct_") && !n.text.contains(alert.id.value))
+    }
+
+    @Test
+    fun `my own check-in tells me nothing, its miss tells me once and my circle urgently, my confirmation resolves it`() = world { w ->
+        val c = w.familyOwnedBy(me, listOf(sara))
+        settle(w)
+        val s = w.safetyService.start(me, c.id, com.cirava.app.domain.safety.SafetySessionKind.CheckIn, null, hour).getOrNull()!!
+        advanceUntilIdle()
+        assertTrue(w.delivery.shown.isEmpty())
+        assertTrue(w.service.inApp.value.isEmpty())
+
+        now = start.plus(hour)
+        val alert = w.safetyService.evaluateDeadlines().single()
+        advanceUntilIdle()
+        val mine = w.delivery.shown.single()
+        assertEquals(EventKind.CheckInMissed(alert.id), mine.event.kind)
+        assertEquals(EventPriority.Important, mine.event.priority)
+        assertEquals(NotificationChannelKind.Safety, mine.channel)
+        assertEquals("Your check-in time passed", mine.title)
+        assertTrue(mine.text.contains("can't reach Family from this phone yet"))
+
+        // Evaluating again raises nothing new: the miss was recorded once.
+        w.safetyService.evaluateDeadlines()
+        advanceUntilIdle()
+        assertEquals(1, w.delivery.shown.size)
+
+        // Now as Sara (the audience) on this device, the same fact would have been urgent.
+        w.identity.state.value = SessionState.Authenticated(w.session.copy(accountId = sara))
+        settle(w)
+        val e = com.cirava.app.domain.event.SafetyEventAdapter(w.repo).forRecipient(w.safety.appended.last(), sara)!!
+        assertEquals(EventPriority.Urgent, e.priority)
+        w.service.evaluate(e)
+        assertEquals(NotificationTarget.OpenSafetyAlert(alert.id), w.delivery.shown.single().target)
+        assertEquals(TargetResolution.Navigate(NotificationTarget.OpenSafetyAlert(alert.id)), w.resolver.resolve(NotificationTarget.OpenSafetyAlert(alert.id)))
+
+        // Back as me: confirming resolves the alert and tells the audience, not me.
+        w.identity.state.value = SessionState.Authenticated(w.session)
+        settle(w)
+        val result = w.safetyService.confirmOkay(me).getOrNull()!!
+        assertTrue(result is com.cirava.app.domain.safety.service.OkayResult.AlertResolved)
+        advanceUntilIdle()
+        assertTrue(w.delivery.shown.isEmpty())
+        assertEquals(com.cirava.app.domain.safety.SafetySessionState.Missed, w.safety.getSession(s.id)!!.state)
+    }
+
+    @Test
+    fun `an acknowledgement reaches the subject, routine safety activity obeys the switch, an alert crosses quiet hours`() = world { w ->
+        val c = w.familyOwnedBy(sara, listOf(me))
+        settle(w)
+        w.prefs.state.value = NotificationPreferences(safetyEnabled = false)
+        w.safetyService.start(sara, c.id, com.cirava.app.domain.safety.SafetySessionKind.CheckIn, null, hour)
+        advanceUntilIdle()
+        assertTrue(w.delivery.shown.isEmpty())
+        assertEquals(NotificationDecision.Suppress(DecisionReason.CategoryMuted), w.service.recentDecisions.value.first().decision)
+
+        w.prefs.state.value = NotificationPreferences(quiet = QuietPeriod(enabled = true, days = java.time.DayOfWeek.entries.toSet(), start = java.time.LocalTime.of(0, 0), end = java.time.LocalTime.of(23, 59)))
+        val alert = w.safetyService.requestHelp(sara, c.id).getOrNull()!!
+        advanceUntilIdle()
+        assertEquals(NotificationDecision.DeliverNow("safety:${c.id.value}", DecisionReason.Urgent), w.service.recentDecisions.value.first().decision)
+        assertEquals(1, w.delivery.shown.size)
+
+        // I acknowledge; Sara (the subject) is the one told — not me, and not on this device as me.
+        settle(w)
+        w.safetyService.acknowledge(me, alert.id)
+        advanceUntilIdle()
+        assertTrue(w.delivery.shown.isEmpty())
+        w.identity.state.value = SessionState.Authenticated(w.session.copy(accountId = sara))
+        val e = com.cirava.app.domain.event.SafetyEventAdapter(w.repo).forRecipient(w.safety.appended.last(), sara)!!
+        assertEquals(EventKind.SafetyAlertAcknowledged(alert.id), e.kind)
+        assertEquals(me, e.actor)
+    }
+
+    @Test
+    fun `a tapped alert target is re-authorized now - removal and sign-out both close it`() = world { w ->
+        val c = w.familyOwnedBy(sara, listOf(me))
+        val alert = w.safetyService.requestHelp(sara, c.id).getOrNull()!!
+        val target = NotificationTarget.OpenSafetyAlert(alert.id)
+        assertEquals(TargetResolution.Navigate(target), w.resolver.resolve(target))
+        assertEquals(TargetResolution.Unavailable, w.resolver.resolve(NotificationTarget.OpenSafetyAlert(com.cirava.app.domain.safety.SafetyAlertId("nope"))))
+        assertEquals(TargetResolution.Navigate(NotificationTarget.OpenSafety), w.resolver.resolve(NotificationTarget.OpenSafety))
+
+        w.members.remove(sara, c.id, me)
+        assertEquals(TargetResolution.Unavailable, w.resolver.resolve(target))
+
+        w.identity.state.value = SessionState.Unauthenticated
+        assertEquals(TargetResolution.RequiresSignIn, w.resolver.resolve(target))
     }
 }

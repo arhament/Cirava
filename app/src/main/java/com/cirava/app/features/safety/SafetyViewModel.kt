@@ -1,0 +1,215 @@
+package com.cirava.app.features.safety
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.circle.CircleLifecyclePolicy
+import com.cirava.app.domain.circle.CircleRepository
+import com.cirava.app.domain.circle.MembershipState
+import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.identity.IdentityRepository
+import com.cirava.app.domain.identity.SessionState
+import com.cirava.app.domain.safety.SafetyAlert
+import com.cirava.app.domain.safety.SafetyAlertCause
+import com.cirava.app.domain.safety.SafetyAlertId
+import com.cirava.app.domain.safety.SafetyAlertResolution
+import com.cirava.app.domain.safety.SafetyOutcome
+import com.cirava.app.domain.safety.SafetyPreferencesStore
+import com.cirava.app.domain.safety.SafetyRepository
+import com.cirava.app.domain.safety.SafetySessionId
+import com.cirava.app.domain.safety.SafetySessionKind
+import com.cirava.app.domain.safety.SafetySessionState
+import com.cirava.app.domain.safety.SafetyStoreStatus
+import com.cirava.app.domain.safety.service.OkayResult
+import com.cirava.app.domain.safety.service.SafetyService
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import javax.inject.Inject
+
+/**
+ * Drives every safety screen from one re-authorized read: whenever the store, the
+ * circles, the session or the clock tick changes, [SafetyService.visibleTo] is asked
+ * again — which also evaluates deadlines, so a miss is recorded within a tick of its
+ * time while a safety screen is open, and on the next read otherwise (docs/adr/0020).
+ * The ticker runs only while a safety screen is visible.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class SafetyViewModel @Inject constructor(
+    identity: IdentityRepository,
+    private val repository: SafetyRepository,
+    private val circles: CircleRepository,
+    private val service: SafetyService,
+    private val preferences: SafetyPreferencesStore,
+    private val clock: Clock
+) : ViewModel(), SafetyHost {
+
+    private val subject: StateFlow<AccountId?> = identity.sessionState
+        .map { (it as? SessionState.Authenticated)?.session?.accountId }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val visibleScreens = MutableStateFlow(0)
+    private val ticker = visibleScreens.flatMapLatest { count ->
+        if (count <= 0) flowOf(clock.instant())
+        else flow {
+            while (true) {
+                emit(clock.instant())
+                delay(TICK_MILLIS)
+            }
+        }
+    }
+
+    // Observes each circle's memberships, not just my circle list: someone joining or leaving
+    // changes who would be waited on, and the count must follow.
+    private val audiences: StateFlow<List<AudienceOption>> = subject
+        .flatMapLatest { me ->
+            if (me == null) flowOf(emptyList())
+            else circles.observeCirclesFor(me).flatMapLatest { list ->
+                val now = clock.instant()
+                val active = list.filter { CircleLifecyclePolicy.isActive(it, now) }
+                if (active.isEmpty()) flowOf(emptyList())
+                else combine(active.map { circle -> circles.observeMemberships(circle.id).map { circle to it } }) { pairs ->
+                    pairs.mapNotNull { (circle, memberships) ->
+                        val mine = memberships.firstOrNull { it.accountId == me }
+                        if (mine?.state != MembershipState.Active) null
+                        else AudienceOption(circle, memberships.count { it.state == MembershipState.Active && it.accountId != me })
+                    }
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    override val overview: StateFlow<SafetyOverviewState> =
+        combine(subject, repository.status, repository.observeSessions(), repository.observeAlerts(), audiences, ticker) { values ->
+            @Suppress("UNCHECKED_CAST")
+            Inputs(values[0] as AccountId?, values[1] as SafetyStoreStatus, values[4] as List<AudienceOption>)
+        }
+            .mapLatest { (me, status, options) ->
+                when {
+                    me == null -> SafetyOverviewState.NoSession
+                    status == SafetyStoreStatus.Loading -> SafetyOverviewState.Loading
+                    status != SafetyStoreStatus.Ready -> SafetyOverviewState.Unavailable(status)
+                    else -> content(me, options)
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SafetyOverviewState.Loading)
+
+    private data class Inputs(val me: AccountId?, val status: SafetyStoreStatus, val audiences: List<AudienceOption>)
+
+    private suspend fun content(me: AccountId, options: List<AudienceOption>): SafetyOverviewState.Content {
+        val view = service.visibleTo(me)
+        val names = mutableMapOf<CircleId, String>()
+        suspend fun name(id: CircleId): String = names.getOrPut(id) { circles.getCircle(id)?.displayName ?: "a circle" }
+        suspend fun row(alert: SafetyAlert) = AlertRow(alert, name(alert.audience), alert.subject == me, alert.acknowledgedBy(me))
+        val active = view.activeSession
+        return SafetyOverviewState.Content(
+            activeSession = active,
+            activeCircleName = active?.let { name(it.audience) },
+            myOpenAlerts = view.openAlerts.filter { it.subject == me }.map { row(it) },
+            audienceOpenAlerts = view.openAlerts.filter { it.subject != me }.map { row(it) },
+            recentSessions = view.sessions.filter { it.state != SafetySessionState.Active }.take(RECENT_LIMIT),
+            recentAlerts = view.alerts.filter { it.state.isTerminal }.take(RECENT_LIMIT).map { row(it) },
+            audiences = options,
+            now = view.now
+        )
+    }
+
+    private val selected = MutableStateFlow<SafetyAlertId?>(null)
+    override val alertDetail: StateFlow<SafetyAlertDetailState> =
+        combine(subject, selected, repository.observeAlerts(), repository.observeSessions(), ticker) { me, id, _, _, now -> Triple(me, id, now) }
+            .mapLatest { (me, id, now) ->
+                if (me == null || id == null) return@mapLatest SafetyAlertDetailState.Unavailable
+                val alert = service.alertVisibleTo(me, id) ?: return@mapLatest SafetyAlertDetailState.Unavailable
+                val session = (alert.cause as? SafetyAlertCause.MissedCheckIn)?.let { repository.getSession(it.sessionId) }
+                SafetyAlertDetailState.Content(
+                    row = AlertRow(alert, circles.getCircle(alert.audience)?.displayName ?: "a circle", alert.subject == me, alert.acknowledgedBy(me)),
+                    session = session,
+                    now = now
+                )
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SafetyAlertDetailState.Loading)
+
+    override val settings: StateFlow<SafetySettingsState> =
+        combine(preferences.preferences, audiences) { p, options -> SafetySettingsState(p, options) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SafetySettingsState(preferences.preferences.value, emptyList()))
+
+    private val messageFlow = MutableStateFlow<SafetyMessage?>(null)
+    override val message: StateFlow<SafetyMessage?> = messageFlow.asStateFlow()
+
+    override fun now(): Instant = clock.instant()
+
+    override fun screenStarted() { visibleScreens.value += 1 }
+    override fun screenStopped() { visibleScreens.value = (visibleScreens.value - 1).coerceAtLeast(0) }
+
+    override fun start(audience: CircleId, kind: SafetySessionKind, note: String?, duration: Duration) = act {
+        service.start(it, audience, kind, note, duration).report { "Check-in started. Confirm you're okay before it ends." }
+    }
+
+    override fun confirmOkay() = act {
+        service.confirmOkay(it).report { result ->
+            when (result) {
+                is OkayResult.SessionCompleted -> "Thanks — your check-in is complete."
+                is OkayResult.AlertResolved -> "Thanks — your alert is resolved."
+            }
+        }
+    }
+
+    override fun cancelSession(id: SafetySessionId) = act { service.cancel(it, id).report { "Check-in cancelled." } }
+
+    override fun requestHelp(audience: CircleId) = act {
+        service.requestHelp(it, audience).report { SafetyCopy.HELP_RECORDED }
+    }
+
+    override fun selectAlert(id: SafetyAlertId) { selected.value = id }
+
+    override fun acknowledge(id: SafetyAlertId) = act { service.acknowledge(it, id).report { "Acknowledged. They'll see that you have." } }
+
+    override fun resolve(id: SafetyAlertId, resolution: SafetyAlertResolution) = act {
+        service.resolve(it, id, resolution).report { "Alert resolved." }
+    }
+
+    override fun setDefaultAudience(id: CircleId?) = preferences.update { it.copy(defaultAudience = id) }
+    override fun setDefaultDuration(duration: Duration) = preferences.update { it.copy(defaultDuration = duration) }
+
+    override fun resetStore() {
+        viewModelScope.launch {
+            repository.reset()
+            messageFlow.value = SafetyMessage.Success("Safety records were cleared. You can start again.")
+        }
+    }
+
+    override fun clearMessage() { messageFlow.value = null }
+
+    private fun act(block: suspend (AccountId) -> Unit) {
+        val me = subject.value ?: run { messageFlow.value = SafetyMessage.Failure("Sign in first."); return }
+        viewModelScope.launch { block(me) }
+    }
+
+    private fun <T> SafetyOutcome<T>.report(success: (T) -> String) {
+        messageFlow.value = when (this) {
+            is SafetyOutcome.Ok -> SafetyMessage.Success(success(value))
+            is SafetyOutcome.Err -> SafetyMessage.Failure(SafetyCopy.error(error))
+        }
+    }
+
+    private companion object {
+        const val TICK_MILLIS = 1_000L
+        const val RECENT_LIMIT = 5
+    }
+}

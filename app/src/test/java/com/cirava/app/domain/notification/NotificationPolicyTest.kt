@@ -8,6 +8,8 @@ import com.cirava.app.domain.event.EventKind
 import com.cirava.app.domain.event.EventPriority
 import com.cirava.app.domain.event.SessionEndReason
 import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.safety.SafetyAlertId
+import com.cirava.app.domain.safety.SafetySessionId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -184,5 +186,47 @@ class NotificationPolicyTest {
         assertThrows(IllegalArgumentException::class.java) {
             CiravaEvent(EventId("x"), now, EventCategory.Security, EventPriority.Normal, me, null, null, EventKind.MemberJoined)
         }
+    }
+
+    // ---- safety and Urgent (docs/adr/0022) -------------------------------------------
+
+    private val urgent = event(EventKind.HelpRequested(SafetyAlertId("a1")), EventPriority.Urgent, EventCategory.Safety, id = "u1")
+    private val routineSafety = event(EventKind.SafetySessionStarted(SafetySessionId("s1")), EventPriority.Normal, EventCategory.Safety, id = "r1")
+
+    @Test
+    fun `the safety switch mutes routine safety activity and never an urgent alert`() {
+        val prefs = NotificationPreferences(safetyEnabled = false, circleEnabled = false, locationEnabled = false)
+        assertEquals(NotificationDecision.Suppress(DecisionReason.CategoryMuted), NotificationPolicy.decide(routineSafety, context(prefs)))
+        assertEquals(NotificationDecision.DeliverNow("safety:c1", DecisionReason.Urgent), NotificationPolicy.decide(urgent, context(prefs)))
+        // The subject's own Important line about their missed deadline is routine for the switch's purposes.
+        val mine = event(EventKind.CheckInMissed(SafetyAlertId("a1")), EventPriority.Important, EventCategory.Safety, actor = null, id = "m1")
+        assertEquals(NotificationDecision.Suppress(DecisionReason.CategoryMuted), NotificationPolicy.decide(mine, context(prefs)))
+        assertEquals(NotificationDecision.DeliverNow("safety:c1"), NotificationPolicy.decide(mine, context()))
+    }
+
+    @Test
+    fun `urgent crosses quiet hours and the budget, but is still deduplicated and still a line in the foreground`() {
+        val quiet = QuietPeriod(enabled = true, days = DayOfWeek.entries.toSet(), start = LocalTime.of(16, 0), end = LocalTime.of(18, 0))
+        assertEquals(NotificationDecision.Defer(DecisionReason.QuietPeriod), NotificationPolicy.decide(routineSafety, context(NotificationPreferences(quiet = quiet))))
+        assertEquals(NotificationDecision.DeliverNow("safety:c1", DecisionReason.Urgent), NotificationPolicy.decide(urgent, context(NotificationPreferences(quiet = quiet))))
+
+        val ledger = DeliveryLedger()
+        repeat(5) { i -> ledger.record(event(id = "e$i", actor = AccountId("acct_$i"), category = EventCategory.Safety, kind = EventKind.SafetySessionStarted(SafetySessionId("s$i"))), "safety:c1", now.minusSeconds(60L * i)) }
+        assertEquals(NotificationDecision.Group("safety:c1", DecisionReason.OverBudget), NotificationPolicy.decide(event(EventKind.SafetySessionStarted(SafetySessionId("s9")), EventPriority.Normal, EventCategory.Safety, actor = AccountId("acct_new"), id = "n"), context(ledger = ledger)))
+        assertEquals(NotificationDecision.DeliverNow("safety:c1", DecisionReason.Urgent), NotificationPolicy.decide(urgent, context(ledger = ledger)))
+
+        ledger.record(urgent, "safety:c1", now.minusSeconds(30))
+        assertEquals(NotificationDecision.Suppress(DecisionReason.Duplicate), NotificationPolicy.decide(urgent.copy(id = EventId("u2")), context(ledger = ledger)))
+        // A different alert is a different fact.
+        assertTrue(NotificationPolicy.decide(event(EventKind.HelpRequested(SafetyAlertId("a2")), EventPriority.Urgent, EventCategory.Safety, id = "u3"), context(ledger = ledger)) is NotificationDecision.DeliverNow)
+
+        assertEquals(NotificationDecision.InAppOnly(DecisionReason.AppInForeground), NotificationPolicy.decide(urgent, context(foreground = true)))
+    }
+
+    @Test
+    fun `safety groups apart from circle chatter`() {
+        assertEquals("safety:c1", NotificationPolicy.groupKey(urgent))
+        assertEquals("safety:c1", NotificationPolicy.groupKey(routineSafety))
+        assertTrue(NotificationPolicy.groupKey(event()) != NotificationPolicy.groupKey(routineSafety))
     }
 }

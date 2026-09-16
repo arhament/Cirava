@@ -200,6 +200,46 @@ under the test rule's unconfined effect dispatcher ("The current thread must hav
 looper") — re-share such flows through a ViewModel `stateIn` so composition reads on
 the main thread.
 
+## Safety tests
+
+JVM: `SafetyStateMachineTest` — both transition tables exhaustively (every pair),
+the inclusive deadline boundary (one millisecond before is running, the instant is
+missed, a day later still missed once), ended sessions never re-evaluated, remaining
+time never negative, every record invariant (terminal fields, a miss observed before
+its deadline, blank or over-long notes and labels, self-acknowledgement, duplicate
+acknowledgement, the subject in the audience), retention (open kept, old dropped, a
+session kept while its alert is open, newest-first cap). `SafetyAuthorizationTest` —
+subject vs owner/admin/member for every action, removed/expired/suspended/invited/
+pending/left, stranger, ended circle, cross-circle and wrong-resource rejection, and
+that a safety allow never unlocks `ViewLocation`. `SafetyServiceTest` — over the real
+circle services: start (audience recorded, event appended), one running session per
+person, denials and bounds, "I'm okay" completing / cancelling / refusing twice, a
+deadline recorded once whether evaluated 1 ms or 9 hours late and never twice, reads
+and the foreground evaluating deadlines, a late "I'm okay" resolving the alert without
+rewriting the missed session, help idempotence, acknowledgement rules, visibility by
+audience circle only, and an untrusted store refusing to record. `SafetyEventAdapterTest`
+— the addressing table and the model's refusal of any other `Urgent`.
+`NotificationPolicyTest` and `NotificationServiceTest` gain the Urgent rules and the
+whole pipeline (help request → safety channel → alert target; my own check-in tells me
+nothing; the miss tells me once; acknowledgement reaches the subject; the tapped alert
+re-authorized after removal and sign-out). `StoredSafetyCodecTest` — round trips,
+version, truncation, trailing bytes, flipped bytes, duplicate ids, preferences codec.
+
+Instrumented: `KeystoreSafetyRepositoryTest` — real Keystore and file system: survives
+a new instance, nothing readable on disk (note, label, ids), empty store, overwrite,
+tamper → `Corrupt` → writes refused → evidence untouched → reset recovers, retention on
+write and load. `SafetyFlowTest` through the real screens with a `MutableClock`: no
+circle → the explanation; a journey check-in started from the form, shown running with
+"Ends in 1 h", the calm line on Circles, completed by "I'm okay" (no notification to
+me); a 30-minute check-in whose deadline the test clock passes and the foreground
+ticker finds within a second (alert raised, in-app line "Your check-in time passed",
+late "I'm okay" resolves the alert and the session stays missed); someone else's help
+request in the background → a real `cirava.safety` notification with the private lock-
+screen text (or none when denied), tapped → re-authorized alert → acknowledged →
+unavailable after removal; the two-step help dialog; the corrupt-store state and reset;
+settings persisting. Run `SafetyFlowTest` under both permission states, as the
+notification classes are.
+
 ## Compose rule and the "No compose hierarchies" failure
 
 `CiravaNavHostTest` and `CircleFlowTest` now use `createAndroidComposeRule<ComponentActivity>()`

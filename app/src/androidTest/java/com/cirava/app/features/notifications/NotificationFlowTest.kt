@@ -36,6 +36,7 @@ import com.cirava.app.testing.TestIdentity
 import com.cirava.app.testing.TestLocation
 import com.cirava.app.testing.TestMap
 import com.cirava.app.testing.TestNotifications
+import com.cirava.app.testing.TestSafety
 import com.cirava.app.ui.theme.CiravaTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -83,8 +84,10 @@ class NotificationFlowTest {
         circles = TestCircles.stack(identity, clock)
         val location = TestLocation.stack(context, identity, clock, circles.repository, circles.grants)
         val map = TestMap.stack(context, identity, clock, location)
-        notifications = TestNotifications.stack(context, identity, clock, circles)
+        val safetyRepo = TestSafety.MemoryRepository()
+        notifications = TestNotifications.stack(context, identity, clock, circles, safety = safetyRepo)
         notifications.foreground.set(foreground)
+        val safety = TestSafety.stack(identity, clock, circles, notifications.foreground, safetyRepo)
         val sessionState = identity.sessionState.value
         composeTestRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         composeTestRule.setContent {
@@ -98,6 +101,7 @@ class NotificationFlowTest {
                     map = map.mapViewModel,
                     places = map.placesViewModel,
                     notifications = notifications.viewModel,
+                    safety = safety.viewModel,
                     onOnboardingFinished = {},
                     onSignIn = {},
                     onSignOut = {},

@@ -8,10 +8,13 @@ import com.cirava.app.domain.event.EventCategory
 import com.cirava.app.domain.event.EventId
 import com.cirava.app.domain.event.EventKind
 import com.cirava.app.domain.event.EventPriority
+import com.cirava.app.domain.event.SafetyEventAdapter
 import com.cirava.app.domain.event.SessionEndReason
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.IdentityRepository
 import com.cirava.app.domain.identity.SessionState
+import com.cirava.app.domain.safety.SafetyEvent
+import com.cirava.app.domain.safety.SafetyRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,9 +47,9 @@ data class DecisionRecord(val event: CiravaEvent, val decision: NotificationDeci
 /**
  * Event → policy → delivery, for this device's signed-in person.
  *
- * Sources: the circle repository's event stream (already authorized by the services
- * that produced them) and the identity repository's session transitions. Nothing is
- * polled; nothing is scheduled; a deferred notification waits in memory for the next
+ * Sources: the circle and safety repositories' event streams (already authorized by
+ * the services that produced them) and the identity repository's session
+ * transitions. Nothing is polled; nothing is scheduled; a deferred notification waits in memory for the next
  * evaluation or the app returning to the foreground.
  */
 @Singleton
@@ -54,6 +57,8 @@ class NotificationService @Inject constructor(
     private val identity: IdentityRepository,
     private val circles: CircleRepository,
     private val adapter: CircleEventAdapter,
+    private val safety: SafetyRepository,
+    private val safetyAdapter: SafetyEventAdapter,
     private val preferences: NotificationPreferencesStore,
     private val delivery: NotificationDelivery,
     private val foreground: AppForegroundState,
@@ -81,6 +86,7 @@ class NotificationService @Inject constructor(
         if (started) return
         started = true
         scope.launch { circles.events.collect { event -> onCircleEvent(event) } }
+        scope.launch { safety.events.collect { event -> onSafetyEvent(event) } }
         scope.launch { identity.sessionState.collect { state -> onSessionState(state) } }
         // Coming back to the app re-evaluates what quiet hours held: it is shown in-app then.
         scope.launch { foreground.isForeground.collect { if (it) flushDeferred() } }
@@ -89,6 +95,12 @@ class NotificationService @Inject constructor(
     private suspend fun onCircleEvent(event: CircleEvent) {
         val me = subject() ?: return
         val cirava = adapter.forRecipient(event, me) ?: return
+        evaluate(cirava)
+    }
+
+    private suspend fun onSafetyEvent(event: SafetyEvent) {
+        val me = subject() ?: return
+        val cirava = safetyAdapter.forRecipient(event, me) ?: return
         evaluate(cirava)
     }
 

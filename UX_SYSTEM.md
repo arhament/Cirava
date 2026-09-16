@@ -280,12 +280,59 @@ activity in one of your circles."
 if the answer changed, the person sees "This isn't available to you any more", not the
 circle. Signed out, they see sign-in.
 
-**Settings are three real things**: circle activity, location sharing, quiet hours —
-and the honest permission state with the one action that can change it. Security
-notices say plainly that they cannot be switched off here.
+**Settings are four real things**: circle activity, location sharing, safety activity
+(check-ins starting and ending), quiet hours — and the honest permission state with the
+one action that can change it. Safety alerts and security notices say plainly that
+they cannot be switched off here.
 
 **Permission is asked with a reason**, from the settings screen or a banner, never at
 launch. The in-app banner is the notification's twin: same words, same "Open" route.
+
+## Safety UX
+
+**Calm by default.** Safety lives one tap from Circles ("Safety" in the header) and,
+only while something is running or open, one quiet line on the Circles screen
+("Safety: check-in running · ends in 42 min"). The rest of the app never looks like an
+emergency dashboard; there is no red, no pulse, no siren.
+
+**Two actions, both deliberate.** *Start a check-in* is a form: who (a circle you are
+in, with how many others), how long (30 min / 1 h / 2 h / 4 h), what kind (a check-in,
+or "heading somewhere" with a label you type — never a map pin), an optional note that
+stays on the phone. *Ask for help* is two steps — a button, then a dialog that names
+the circle and says what it is not ("not an emergency call") — nothing happens on the
+first tap.
+
+**One honest line everywhere an audience is implied**: "Alerts are recorded on this
+phone. Cirava can't yet deliver them to anyone else's phone — if you need someone now,
+tell them directly." It appears on the safety home, the start form, the help dialog,
+every alert, and settings. "If you're in immediate danger, call your local emergency
+number. Cirava does not contact emergency services." sits under the actions.
+
+**States say what the system knows.** A running check-in shows "Ends in 42 min" (whole
+minutes, never seconds of false precision) and "until 18:30". Past its time: "Time is
+up — confirm you're okay". An alert shows "Open — nobody has acknowledged it yet" /
+"Acknowledged by 1 person" / "Resolved — confirmed okay at 18:41", and the delivery
+truth: "2 people in the circle · 1 acknowledged on this phone · 1 not reachable from
+this phone (no remote delivery yet)". A miss found late says when it was due and when
+the phone noticed.
+
+**"I'm okay" is always the same button**, whatever state the person is in: it
+completes a running check-in or resolves the alert a miss raised. An audience member
+sees "I've seen this" and "Open the map" — with the reminder that a position is there
+only if the subject chose to share it.
+
+**Unavailable is a state, not an error.** A store that fails integrity says "Safety
+records can't be read" and offers one action (clear and start again); a tapped alert
+the person may no longer see says "This isn't available to you any more" and shows
+nothing from it; no circle yet → "A check-in needs someone to check on you".
+
+**Settings are two defaults and the plain rules**: default circle, default length,
+then the explanations — who can act, when a deadline is noticed, what stays on the
+phone, that alerts carry no location, retention, and what cannot be muted.
+
+**Accessibility:** every card carries a merged content description ("Check-in, Family
+is waiting, ends in 42 min"); audience rows are radio-role selectable; no state is
+conveyed by colour alone; targets are Material buttons.
 
 ## Notification philosophy
 
@@ -296,5 +343,7 @@ geofence", "Sara left geofence", "Sara's battery changed".
   alerts.
 - Quiet hours respected.
 - Every alert explains why it fired.
-- **Safety-critical alerts bypass every budget and never batch.** The budget exists to
+- **Safety-critical alerts bypass every budget and never batch** — implemented in Phase 8
+  as `Urgent` (a help request or a missed check-in reaching its audience; ADR 0022);
+  still deduplicated, still a line in-app when the person is looking. The budget exists to
   protect attention so that the alerts that matter still land.

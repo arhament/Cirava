@@ -18,7 +18,10 @@ enum class DecisionReason {
     AppInForeground,
     QuietPeriod,
     OverBudget,
-    Deliver
+    Deliver,
+
+    /** Delivered past quiet hours and the budget because it is a safety alert (docs/adr/0022). */
+    Urgent
 }
 
 /**
@@ -73,8 +76,7 @@ class DeliveryLedger(private val retain: Duration = 24.hours) {
  * ones are folded into its group summary.
  *
  * ## INITIAL POLICY DEFAULTS — SUBJECT TO TELEMETRY / UX VALIDATION
- * Nothing here is measured. Important events bypass the budget; a future safety
- * phase defines its own.
+ * Nothing here is measured. Important and Urgent events bypass the budget.
  */
 data class NotificationBudgetPolicy(
     val perGroupPerWindow: Int = 5,
@@ -115,11 +117,13 @@ object NotificationPolicy {
 
     fun groupKey(event: CiravaEvent): String? = when (event.category) {
         EventCategory.Circle, EventCategory.Location -> "circle:${event.circleId!!.value}"
+        // Safety stands apart from circle chatter, per circle, so a folded "3 updates" never hides an alert.
+        EventCategory.Safety -> "safety:${event.circleId!!.value}"
         EventCategory.Security -> null
     }
 
     fun decide(event: CiravaEvent, context: PolicyContext): NotificationDecision {
-        if (!context.preferences.isEnabled(event.category)) return NotificationDecision.Suppress(DecisionReason.CategoryMuted)
+        if (!context.preferences.isEnabled(event.category, event.priority)) return NotificationDecision.Suppress(DecisionReason.CategoryMuted)
 
         val dedupSince = context.now.minus(context.dedupWindow.toJavaDuration())
         if (context.ledger.deliveredSince(event.dedupKey, dedupSince)) return NotificationDecision.Suppress(DecisionReason.Duplicate)
@@ -131,6 +135,10 @@ object NotificationPolicy {
             return if (event.category == EventCategory.Security) NotificationDecision.Suppress(DecisionReason.AppInForeground)
             else NotificationDecision.InAppOnly(DecisionReason.AppInForeground)
         }
+
+        // Urgent: someone asked for help, or did not confirm. It crosses quiet hours and the
+        // budget (docs/adr/0022); the switch and the dedup above still applied.
+        if (event.priority == EventPriority.Urgent) return NotificationDecision.DeliverNow(groupKey(event), DecisionReason.Urgent)
 
         if (context.preferences.quiet.isActive(context.now, context.zone)) return NotificationDecision.Defer(DecisionReason.QuietPeriod)
 

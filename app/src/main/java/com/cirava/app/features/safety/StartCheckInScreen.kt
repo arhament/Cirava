@@ -1,0 +1,173 @@
+package com.cirava.app.features.safety
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cirava.app.core.design.CiravaSpacing
+import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.safety.SafetyPreferences
+import com.cirava.app.domain.safety.SafetySession
+import com.cirava.app.domain.safety.SafetySessionKind
+import java.time.Duration
+
+/**
+ * "Check on me if I haven't confirmed by then." Every choice is explicit: who, how
+ * long, what kind, an optional note. Nothing starts until the last button.
+ */
+@Composable
+fun StartCheckInScreen(
+    host: SafetyHost,
+    onStarted: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val settings by host.settings.collectAsStateWithLifecycle()
+    StartCheckInContent(
+        audiences = settings.audiences,
+        preferences = settings.preferences,
+        onStart = { audience, kind, note, duration ->
+            host.start(audience, kind, note, duration)
+            onStarted()
+        },
+        onCancel = onCancel,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun StartCheckInContent(
+    audiences: List<AudienceOption>,
+    preferences: SafetyPreferences,
+    onStart: (CircleId, SafetySessionKind, String?, Duration) -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val defaultAudience = audiences.firstOrNull { it.circle.id == preferences.defaultAudience } ?: audiences.firstOrNull()
+    var audience by remember(audiences) { mutableStateOf(defaultAudience?.circle?.id) }
+    var duration by remember { mutableStateOf(preferences.defaultDuration) }
+    var journey by remember { mutableStateOf(false) }
+    var label by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+
+    val labelValid = !journey || (label.isNotBlank() && label.length <= SafetySession.MAX_LABEL_LENGTH)
+    val noteValid = note.length <= SafetySession.MAX_NOTE_LENGTH
+    val canStart = audience != null && labelValid && noteValid
+
+    Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
+        ) {
+            TextButton(onClick = onCancel) { Text("Safety") }
+            Text("Start a check-in", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "If you haven't confirmed you're okay by the time you choose, Cirava records that and raises an alert for the circle you pick.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Text("Who should be waiting", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            audiences.forEach { option ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectable(selected = audience == option.circle.id, role = Role.RadioButton, onClick = { audience = option.circle.id })
+                        .semantics { contentDescription = "${option.circle.displayName}, ${option.otherMembers} other ${if (option.otherMembers == 1) "member" else "members"}" }
+                ) {
+                    RadioButton(selected = audience == option.circle.id, onClick = null)
+                    Column(modifier = Modifier.padding(start = CiravaSpacing.sm)) {
+                        Text(option.circle.displayName, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            if (option.otherMembers == 0) "Nobody else is in this circle yet" else "${option.otherMembers} other ${if (option.otherMembers == 1) "member" else "members"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Text("How long", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
+                SafetyPreferences.DURATION_CHOICES.forEach { choice ->
+                    FilterChip(
+                        selected = duration == choice,
+                        onClick = { duration = choice },
+                        label = { Text(SafetyCopy.duration(choice)) }
+                    )
+                }
+            }
+
+            Text("What kind", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
+                FilterChip(selected = !journey, onClick = { journey = false }, label = { Text("Check-in") })
+                FilterChip(selected = journey, onClick = { journey = true }, label = { Text("Heading somewhere") })
+            }
+            if (journey) {
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("Where to (a word or two)") },
+                    supportingText = { Text("A label for your circle to read — not a place on the map, not an address.") },
+                    isError = !labelValid && label.isNotEmpty(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Note (optional)") },
+                supportingText = { Text("${note.length}/${SafetySession.MAX_NOTE_LENGTH}. Stays on this phone.") },
+                isError = !noteValid,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Text(SafetyCopy.REMOTE_LIMITATION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            Button(
+                onClick = {
+                    val kind = if (journey) SafetySessionKind.Journey(label.trim()) else SafetySessionKind.CheckIn
+                    onStart(audience!!, kind, note.takeIf { it.isNotBlank() }, duration)
+                },
+                enabled = canStart,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Start check-in") }
+            Text(
+                "Check on me if I haven't confirmed in ${SafetyCopy.duration(duration)}.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

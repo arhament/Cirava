@@ -84,6 +84,12 @@ internal object CircleCopy {
         Action.ChangeMemberRole -> "Change a member's role"
         Action.TransferOwnership -> "Hand over ownership"
         Action.ViewLocation -> "See someone's location"
+        Action.StartSafetySession -> "Ask this circle to check on you"
+        Action.CompleteSafetySession -> "Confirm you're okay"
+        Action.CancelSafetySession -> "Cancel your check-in"
+        Action.ViewSafety -> "See safety alerts here"
+        Action.AcknowledgeSafetyAlert -> "Acknowledge someone's alert"
+        Action.ResolveSafetyAlert -> "Resolve your own alert"
     }
 
     fun decision(decision: Decision): String = when (decision) {
@@ -93,6 +99,8 @@ internal object CircleCopy {
             Basis.AdminRole -> "Yes — you're an admin"
             Basis.Inviter -> "Yes — you sent it"
             Basis.LocationGrant -> "Yes — they chose to share it with you"
+            Basis.SafetySubject -> "Yes — it's about you"
+            Basis.SafetyAudience -> "Yes — they chose this circle"
         }
         is Decision.Denied -> "No — ${denial(decision.reason)}"
     }
@@ -112,6 +120,7 @@ internal object CircleCopy {
         DenialReason.LocationGrantExpired -> "their sharing with you has ended"
         DenialReason.LocationGrantRevoked -> "they stopped sharing with you"
         DenialReason.NotTheGranter -> "only the person sharing can stop it"
+        DenialReason.NotTheSubject -> "only the person it's about can do this"
     }
 
     fun error(error: CircleError): String = when (error) {

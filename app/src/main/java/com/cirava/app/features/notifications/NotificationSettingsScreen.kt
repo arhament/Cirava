@@ -73,6 +73,7 @@ fun NotificationSettingsScreen(
         onBack = onBack,
         onCircle = host::setCircleEnabled,
         onLocation = host::setLocationEnabled,
+        onSafety = host::setSafetyEnabled,
         onQuietEnabled = host::setQuietEnabled,
         onQuietWindow = host::setQuietWindow,
         onRequestPermission = {
@@ -100,6 +101,7 @@ fun NotificationSettingsContent(
     onBack: () -> Unit,
     onCircle: (Boolean) -> Unit,
     onLocation: (Boolean) -> Unit,
+    onSafety: (Boolean) -> Unit,
     onQuietEnabled: (Boolean) -> Unit,
     onQuietWindow: (LocalTime, LocalTime) -> Unit,
     onRequestPermission: () -> Unit,
@@ -119,7 +121,7 @@ fun NotificationSettingsContent(
             TextButton(onClick = onBack) { Text("You") }
             Text("Notifications", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                "Cirava notifies you when something matters — someone joins, sharing changes, your session ends — not every time something happens.",
+                "Cirava notifies you when something matters — someone joins, sharing changes, someone needs you, your session ends — not every time something happens.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -141,8 +143,9 @@ fun NotificationSettingsContent(
 
             SwitchRow("Circle activity", "Who joined, left, or changed role; a circle ending.", p.circleEnabled, onCircle)
             SwitchRow("Location sharing", "Someone starting or stopping sharing with you.", p.locationEnabled, onLocation)
+            SwitchRow("Safety activity", "Someone in your circles starting or finishing a check-in.", p.safetyEnabled, onSafety)
             Text(
-                "Security notices — your session ending — can't be switched off here. Android's own channel settings still apply.",
+                "Safety alerts — someone asking for help or not confirming they're okay — and security notices can't be switched off here. Android's own channel settings still apply.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -192,7 +195,7 @@ private fun SettingsPreview() {
     CiravaTheme {
         NotificationSettingsContent(
             state = NotificationSettingsState(NotificationPreferences.Default, NotificationPermissionStatus.Denied, false),
-            onBack = {}, onCircle = {}, onLocation = {}, onQuietEnabled = {}, onQuietWindow = { _, _ -> },
+            onBack = {}, onCircle = {}, onLocation = {}, onSafety = {}, onQuietEnabled = {}, onQuietWindow = { _, _ -> },
             onRequestPermission = {}, onOpenSettings = {}
         )
     }

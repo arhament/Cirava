@@ -59,7 +59,8 @@ class AndroidNotificationDeliveryTest {
         assertEquals(NotificationManager.IMPORTANCE_DEFAULT, manager.getNotificationChannel(NotificationChannelKind.General.id).importance)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(NotificationChannelKind.Important.id).importance)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(NotificationChannelKind.Security.id).importance)
-        assertEquals(3, manager.notificationChannels.count { it.id.startsWith("cirava.") })
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(NotificationChannelKind.Safety.id).importance)
+        assertEquals(4, manager.notificationChannels.count { it.id.startsWith("cirava.") })
         println("CIRAVA-NOTIF channels ok enabled=$enabled")
     }
 

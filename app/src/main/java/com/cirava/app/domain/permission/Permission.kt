@@ -29,7 +29,16 @@ enum class Action {
     RemoveMember,
     ChangeMemberRole,
     TransferOwnership,
-    ViewLocation
+    ViewLocation,
+
+    // Safety (docs/adr/0019). The subject alone starts, ends and resolves their own workflow;
+    // the audience circle's active members may view it and acknowledge an alert. No role is read.
+    StartSafetySession,
+    CompleteSafetySession,
+    CancelSafetySession,
+    ViewSafety,
+    AcknowledgeSafetyAlert,
+    ResolveSafetyAlert
 }
 
 sealed interface Resource {
@@ -46,6 +55,12 @@ sealed interface Resource {
         override val circleId: CircleId,
         val invitationId: InvitationId,
         val inviter: AccountId
+    ) : Resource
+
+    /** A safety session or alert: the circle it is visible to and the person it is about. */
+    data class SafetyResource(
+        override val circleId: CircleId,
+        val subject: AccountId
     ) : Resource
 }
 
@@ -73,7 +88,13 @@ enum class Basis {
     Inviter,
 
     /** The target explicitly granted this. The only basis on which location is ever visible. */
-    LocationGrant
+    LocationGrant,
+
+    /** It is the subject's own safety workflow. */
+    SafetySubject,
+
+    /** An active member of the circle the subject chose as audience. */
+    SafetyAudience
 }
 
 /** Why an action was refused. Shown to users; "why can't I do this?" */
@@ -93,7 +114,10 @@ enum class DenialReason {
     LocationGrantRevoked,
 
     /** Only the person who gave consent may withdraw it. */
-    NotTheGranter
+    NotTheGranter,
+
+    /** Only the person a safety workflow is about may start, end or resolve it. */
+    NotTheSubject
 }
 
 sealed interface Decision {

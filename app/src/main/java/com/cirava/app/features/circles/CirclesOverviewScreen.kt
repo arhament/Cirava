@@ -3,6 +3,7 @@ package com.cirava.app.features.circles
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,7 +51,10 @@ fun CirclesOverviewScreen(
     onOpenAccount: () -> Unit,
     onOpenLocation: () -> Unit,
     onOpenMap: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenSafety: (() -> Unit)? = null,
+    /** One line about a running check-in or an open alert; null keeps the screen a plain list. */
+    safetyStatus: String? = null
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
@@ -62,11 +66,24 @@ fun CirclesOverviewScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Circles", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-                Row {
+                // Wraps onto a second line on narrow phones rather than clipping the last entry.
+                FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                    if (onOpenSafety != null) TextButton(onClick = onOpenSafety) { Text("Safety") }
                     TextButton(onClick = onOpenMap) { Text("Map") }
                     TextButton(onClick = onOpenLocation) { Text("Your location") }
                     TextButton(onClick = onOpenAccount) { Text("You") }
                 }
+            }
+            if (safetyStatus != null && onOpenSafety != null) {
+                Text(
+                    safetyStatus,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenSafety)
+                        .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)
+                )
             }
 
             when (state) {

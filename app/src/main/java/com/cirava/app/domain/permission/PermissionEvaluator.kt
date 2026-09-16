@@ -27,6 +27,11 @@ import com.cirava.app.domain.location.share.GrantState
  * [Action.ViewLocation] is consent-gated: after the gate, the *only* thing consulted
  * is a grant from the target to the subject. The subject's role is never read on that
  * path, so an owner without a grant is denied exactly like a member without one.
+ *
+ * Safety actions are subject-gated: the person a session or alert is about may start,
+ * end and resolve it; any other active member of the audience circle may view it and
+ * acknowledge an alert. An owner has no more say over someone else's safety workflow
+ * than a member.
  */
 object PermissionEvaluator {
 
@@ -82,6 +87,24 @@ object PermissionEvaluator {
                 }
             }
 
+            Action.StartSafetySession,
+            Action.CompleteSafetySession,
+            Action.CancelSafetySession,
+            Action.ResolveSafetyAlert -> onSafety(resource) { safety ->
+                if (safety.subject == subject) Decision.Allowed(Basis.SafetySubject)
+                else Decision.Denied(DenialReason.NotTheSubject)
+            }
+
+            Action.ViewSafety -> onSafety(resource) { safety ->
+                if (safety.subject == subject) Decision.Allowed(Basis.SafetySubject)
+                else Decision.Allowed(Basis.SafetyAudience)
+            }
+
+            Action.AcknowledgeSafetyAlert -> onSafety(resource) { safety ->
+                if (safety.subject == subject) Decision.Denied(DenialReason.CannotActOnSelf)
+                else Decision.Allowed(Basis.SafetyAudience)
+            }
+
             Action.ViewLocation -> onMember(subject, resource, context) { target ->
                 val grant = context.locationGrant
                 when {
@@ -127,6 +150,17 @@ object PermissionEvaluator {
     private fun ownerOnly(role: Role): Decision =
         if (role == Role.Owner) Decision.Allowed(Basis.OwnerRole)
         else Decision.Denied(DenialReason.InsufficientRole)
+
+    /**
+     * Safety rules read exactly two facts after the gate: that the resource is a safety
+     * resource, and whether the subject *is* the person it is about. The gate has already
+     * required an active membership of the audience circle, which is what makes the
+     * subject an audience member; no role is consulted on any safety path (docs/adr/0019).
+     */
+    private inline fun onSafety(resource: Resource, rule: (Resource.SafetyResource) -> Decision): Decision {
+        if (resource !is Resource.SafetyResource) return Decision.Denied(DenialReason.ResourceMismatch)
+        return rule(resource)
+    }
 
     private inline fun onMember(
         subject: AccountId,

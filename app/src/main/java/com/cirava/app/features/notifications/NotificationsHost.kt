@@ -38,6 +38,7 @@ interface NotificationsHost {
 
     fun setCircleEnabled(enabled: Boolean)
     fun setLocationEnabled(enabled: Boolean)
+    fun setSafetyEnabled(enabled: Boolean)
     fun setQuietEnabled(enabled: Boolean)
     fun setQuietWindow(start: LocalTime, end: LocalTime)
 

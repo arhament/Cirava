@@ -1,6 +1,7 @@
 package com.cirava.app.domain.notification
 
 import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.safety.SafetyAlertId
 
 /**
  * Where a notification leads. Typed, so no route string lives in delivery code, and
@@ -12,6 +13,10 @@ sealed interface NotificationTarget {
     data object OpenLocationSharing : NotificationTarget
     data object OpenSession : NotificationTarget
     data object OpenNotificationSettings : NotificationTarget
+    data object OpenSafety : NotificationTarget
+
+    /** Re-authorized as `ViewSafety` on the alert's audience and subject at tap time (docs/adr/0018, 0019). */
+    data class OpenSafetyAlert(val alertId: SafetyAlertId) : NotificationTarget
 }
 
 /**
@@ -27,6 +32,8 @@ object NotificationTargetCodec {
         NotificationTarget.OpenLocationSharing -> "location" to null
         NotificationTarget.OpenSession -> "session" to null
         NotificationTarget.OpenNotificationSettings -> "notifications" to null
+        NotificationTarget.OpenSafety -> "safety" to null
+        is NotificationTarget.OpenSafetyAlert -> "safety-alert" to target.alertId.value
     }
 
     fun decode(type: String?, id: String?): NotificationTarget? = when (type) {
@@ -34,6 +41,8 @@ object NotificationTargetCodec {
         "location" -> NotificationTarget.OpenLocationSharing
         "session" -> NotificationTarget.OpenSession
         "notifications" -> NotificationTarget.OpenNotificationSettings
+        "safety" -> NotificationTarget.OpenSafety
+        "safety-alert" -> id?.takeIf { it.isNotBlank() }?.let { NotificationTarget.OpenSafetyAlert(SafetyAlertId(it)) }
         else -> null
     }
 }

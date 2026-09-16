@@ -58,6 +58,8 @@ com.cirava.app
 │   ├── map/            ← created — ManifestMapConfiguration (is a key present)
 │   ├── notification/   ← created — AndroidNotificationDelivery (the only NotificationManager caller),
 │   │                     SharedPreferencesNotificationPreferencesStore + codec
+│   ├── safety/         ← created — KeystoreSafetyRepository (encrypted sessions+alerts, retention),
+│   │                     StoredSafetyCodec, SharedPreferencesSafetyPreferencesStore + codec
 │   ├── onboarding/     ← created — OnboardingStateStore (non-sensitive flag)
 │   ├── local/          ← not yet created — Room, if/when a feature needs it
 │   └── remote/         ← not yet created — API clients, when a backend exists
@@ -79,15 +81,20 @@ com.cirava.app
 │                         LocationShareRepository, LocationSharingService (ADR 0012)
 │   ├── map/            ← created — MapMarker, MapViewport, MemberLocation(+Source),
 │   │                     MapAvailability/MapConfiguration, MapPresenter (ADR 0013)
-│   ├── event/          ← created — CiravaEvent, EventKind/Category/Priority, CircleEventAdapter
+│   ├── event/          ← created — CiravaEvent, EventKind/Category/Priority (incl. Safety, Urgent),
+│   │                     CircleEventAdapter, SafetyEventAdapter
 │   ├── notification/   ← created — NotificationPolicy, DeliveryLedger, BudgetPolicy, Preferences,
 │   │                     QuietPeriod, Notification + Templates, Target + Codec + Resolver,
 │   │                     NotificationDelivery (+ RemotePushDelivery interface), NotificationService (ADR 0016–0018)
+│   ├── safety/         ← created — SafetySession(+Kind, State, Transitions, Policy), SafetyAlert(+Cause,
+│   │   │                 State, Transitions, DeliveryStatus), SafetyEvent, SafetyPreferences,
+│   │   │                 SafetyRetentionPolicy, SafetyRepository, SafetySyncGateway (interface only)
+│   │   └── service/    ← created — SafetyService (ADR 0019–0021)
 │   └── place/          ← created — Place, PlaceScope, PlaceSource, PlaceVisibility,
 │       │                 PlaceRepository, PlaceService, PlaceOutcome (ADR 0015)
 │       └── search/     ← created — provider-neutral search contract, error model,
 │                         PlaceSearchCoordinator (cost policy); no provider yet (ADR 0014)
-├── di/                 ← created — Hilt modules (IdentityModule, CircleModule, LocationModule, MapModule, NotificationModule)
+├── di/                 ← created — Hilt modules (IdentityModule, CircleModule, LocationModule, MapModule, NotificationModule, SafetyModule)
 └── features/
     ├── onboarding/     ← created — OnboardingScreen
     ├── auth/           ← created — SessionGateViewModel, AuthEntryScreen, SessionScreen
@@ -101,7 +108,7 @@ com.cirava.app
     ├── notifications/  ← created — NotificationsViewModel (NotificationsHost), PendingTargetStore,
     │                     settings screen, in-app banners
     ├── home/           ← not yet created
-    ├── safety/         ← not yet created
+    ├── safety/         ← created — SafetyViewModel (SafetyHost), home / start check-in / alert / settings screens, SafetyCopy
     ├── driving/        ← not yet created
     ├── messaging/      ← not yet created
     └── profile/        ← not yet created
@@ -193,6 +200,42 @@ tap ─▶ MainActivity(singleTop) ─▶ PendingTargetStore ─▶ Notification
   navigation host owns `routeFor(target)`.
 - **Preferences** are plain SharedPreferences behind `NotificationPreferencesStore`
   with a versioned codec — settings, not secrets.
+
+## Safety (Phase 8)
+
+```
+SafetyService (authorized, locked) ─▶ SafetyRepository (Keystore file, retention) ─▶ .events ─┐
+  ├─ start / confirmOkay / cancel / requestHelp / acknowledge / resolve                        ├─▶ NotificationService
+  └─ evaluateDeadlines(now)  ◀── every read · foreground · safety-screen ticker (1 s)          │     └─ SafetyEventAdapter → CiravaEvent(Safety, …Urgent)
+SafetySyncGateway ── interface only, no binding: nothing reaches another phone (BACKEND REQUIRED)
+tap ─▶ NotificationTarget.OpenSafetyAlert(id) ─▶ NotificationTargetResolver (ViewSafety, now) ─▶ alert │ unavailable │ sign-in
+```
+
+- **Two aggregates.** `SafetySession` (`Active → Completed | Cancelled | Missed`) and
+  `SafetyAlert` (`Open → Acknowledged → Resolved`), both with exhaustive transition
+  tables and self-checking invariants (ADR 0019). A check-in confirmation completes a
+  session; it is not a record.
+- **Deadlines are evaluated, not scheduled.** `SafetySessionPolicy` derives `Missed`
+  from the clock on every read; `SafetyService.evaluateDeadlines` records it once and
+  raises the alert. Triggers: every read the screens make, the app coming to the
+  foreground, the safety screens' ticker. No alarm, no WorkManager, no service; a miss
+  found late carries `missedObservedAt` and the UI states the gap (ADR 0020).
+- **Authorization is the same evaluator.** Six safety actions on
+  `Resource.SafetyResource(circleId, subject)`; subject-only for start/end/resolve,
+  audience (active members of the chosen circle) for view/acknowledge; no role read.
+- **No position anywhere in safety data.** Alerts link to the map; visibility there is
+  the location-sharing grant's decision (ADR 0012).
+- **Persistence** is the ADR 0015 shape: `KeystoreSafetyRepository` + `StoredSafetyCodec`
+  under alias `cirava.safety.v1`, fail-closed, with `SafetyRetentionPolicy` (7 days /
+  50 records, INITIAL DEFAULTS) applied on load and write (ADR 0021).
+- **Notifications** ride the Phase 7 pipeline: `EventCategory.Safety`,
+  `EventPriority.Urgent` (audience-facing help request / missed check-in only),
+  channel `cirava.safety` (HIGH) for alerts, `safety:<circleId>` grouping,
+  `safetyEnabled` switch for routine activity only (ADR 0022).
+- **Honesty is structural.** Every audience delivery is
+  `DeliveryStatus.AwaitingRemoteCapability`; `SafetyCopy.REMOTE_LIMITATION` and
+  `EMERGENCY_LINE` appear on every surface that implies reaching someone. Nothing calls
+  emergency services; nothing claims delivery.
 
 ## State management
 

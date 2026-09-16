@@ -14,7 +14,10 @@ import com.cirava.app.domain.event.SessionEndReason
 enum class NotificationChannelKind(val id: String, val title: String, val description: String) {
     General("cirava.general", "Circle activity", "Who joined, left, or changed in your circles"),
     Important("cirava.important", "Important changes", "Sharing granted or withdrawn, ownership, removal"),
-    Security("cirava.security", "Security", "Your session and account")
+    Security("cirava.security", "Security", "Your session and account"),
+
+    /** Separate so a person can give it its own sound and it can never be muted together with routine activity (docs/adr/0022). */
+    Safety("cirava.safety", "Safety alerts", "Someone asked for help or didn't confirm they're okay")
 }
 
 /**
@@ -58,6 +61,16 @@ object NotificationTemplates {
                 SessionEndReason.Expired -> "Your Cirava session ended" to "Sign in again to keep using Cirava on this phone."
                 SessionEndReason.Revoked -> "Your Cirava session was revoked" to "Sign in again. If this wasn't you, review your account."
             }
+            // Safety: relationship words only; the note, the label and any position stay in the app (docs/adr/0017, 0022).
+            is EventKind.SafetySessionStarted -> "Someone asked to be checked on" to "In $circle. You'll hear from Cirava if they don't confirm in time."
+            is EventKind.SafetySessionCompleted -> "Someone is okay" to "In $circle. They confirmed before their time ran out."
+            is EventKind.SafetySessionCancelled -> "A check-in was cancelled" to "In $circle. Nothing more is expected."
+            is EventKind.CheckInMissed ->
+                if (event.priority == EventPriority.Urgent) "Someone didn't confirm they're okay" to "In $circle. Their check-in time passed without a word. Open Cirava to see it and let them know you've seen it."
+                else "Your check-in time passed" to "You didn't confirm in time. Cirava can't reach $circle from this phone yet — tell them yourself, then confirm here."
+            is EventKind.HelpRequested -> "Someone asked for help" to "In $circle. Open Cirava to see it and let them know you've seen it."
+            is EventKind.SafetyAlertAcknowledged -> "Someone has seen your alert" to "A member of $circle acknowledged it."
+            is EventKind.SafetyAlertResolved -> "Someone is okay" to "In $circle. They resolved their alert."
         }
         return Notification(
             event = event,
@@ -65,13 +78,15 @@ object NotificationTemplates {
             target = targetFor(event),
             title = title,
             text = text,
-            publicText = publicText(event.category),
+            publicText = publicText(event.category, event.priority),
             groupKey = groupKey
         )
     }
 
     fun channelFor(event: CiravaEvent): NotificationChannelKind = when {
         event.category == EventCategory.Security -> NotificationChannelKind.Security
+        // Alerts (urgent to the audience, important to the subject) have their own channel; routine safety activity is circle activity.
+        event.category == EventCategory.Safety && event.priority >= EventPriority.Important -> NotificationChannelKind.Safety
         event.priority == EventPriority.Important -> NotificationChannelKind.Important
         else -> NotificationChannelKind.General
     }
@@ -80,12 +95,21 @@ object NotificationTemplates {
         EventCategory.Circle -> NotificationTarget.OpenCircle(event.circleId!!)
         EventCategory.Location -> NotificationTarget.OpenLocationSharing
         EventCategory.Security -> NotificationTarget.OpenSession
+        EventCategory.Safety -> when (val kind = event.kind) {
+            is EventKind.CheckInMissed -> NotificationTarget.OpenSafetyAlert(kind.alertId)
+            is EventKind.HelpRequested -> NotificationTarget.OpenSafetyAlert(kind.alertId)
+            is EventKind.SafetyAlertAcknowledged -> NotificationTarget.OpenSafetyAlert(kind.alertId)
+            is EventKind.SafetyAlertResolved -> NotificationTarget.OpenSafetyAlert(kind.alertId)
+            else -> NotificationTarget.OpenSafety
+        }
     }
 
-    fun publicText(category: EventCategory): String = when (category) {
+    fun publicText(category: EventCategory, priority: EventPriority = EventPriority.Normal): String = when (category) {
         EventCategory.Circle -> "New activity in one of your circles"
         EventCategory.Location -> "A location-sharing change"
         EventCategory.Security -> "A Cirava security notice"
+        EventCategory.Safety ->
+            if (priority >= EventPriority.Important) "A safety alert needs your attention" else "Safety activity in one of your circles"
     }
 
     fun groupSummary(count: Int, circleName: String?): String =

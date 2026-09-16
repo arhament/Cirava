@@ -3,27 +3,36 @@ package com.cirava.app.domain.event
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.circle.Role
 import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.safety.SafetyAlertId
+import com.cirava.app.domain.safety.SafetySessionId
 import java.time.Instant
 
 @JvmInline
 value class EventId(val value: String)
 
-/** Only categories with a real producer exist (docs/adr/0016). */
+/** Only categories with a real producer exist (docs/adr/0016, 0022). */
 enum class EventCategory {
     Circle,
     Location,
-    Security
+    Security,
+    Safety
 }
 
 /**
  * Product importance, not Android importance. The mapping to a channel happens at
  * delivery; a producer chooses one of these by what the event *means*, never by how
- * loud it should be. `Urgent` arrives with the safety phase and its bypass policy.
+ * loud it should be.
+ *
+ * `Urgent` is reserved for a safety alert addressed to its audience — someone asked for
+ * help, or did not confirm by the time they asked to be checked on. It crosses quiet
+ * hours and the attention budget and has no switch; it is still deduplicated and
+ * still becomes an in-app line when the person is looking (docs/adr/0022).
  */
 enum class EventPriority {
     Informational,
     Normal,
-    Important
+    Important,
+    Urgent
 }
 
 /**
@@ -43,6 +52,19 @@ sealed interface EventKind {
     data object LocationShareGranted : EventKind
     data object LocationShareRevoked : EventKind
     data class SessionEnded(val reason: SessionEndReason) : EventKind
+
+    // Safety (docs/adr/0022). Each carries the identifier the tap will re-authorize, nothing else.
+    data class SafetySessionStarted(val sessionId: SafetySessionId) : EventKind
+    data class SafetySessionCompleted(val sessionId: SafetySessionId) : EventKind
+    data class SafetySessionCancelled(val sessionId: SafetySessionId) : EventKind
+    data class CheckInMissed(val alertId: SafetyAlertId) : EventKind
+    data class HelpRequested(val alertId: SafetyAlertId) : EventKind
+    data class SafetyAlertAcknowledged(val alertId: SafetyAlertId) : EventKind
+    data class SafetyAlertResolved(val alertId: SafetyAlertId) : EventKind
+
+    val isSafety: Boolean
+        get() = this is SafetySessionStarted || this is SafetySessionCompleted || this is SafetySessionCancelled ||
+            this is CheckInMissed || this is HelpRequested || this is SafetyAlertAcknowledged || this is SafetyAlertResolved
 }
 
 enum class SessionEndReason {
@@ -70,7 +92,11 @@ data class CiravaEvent(
         require((category == EventCategory.Security) == (kind is EventKind.SessionEnded)) {
             "Security events are session events and vice versa"
         }
-        require(category == EventCategory.Security || circleId != null) { "circle and location events name their circle" }
+        require((category == EventCategory.Safety) == kind.isSafety) { "Safety events are safety kinds and vice versa" }
+        require(priority != EventPriority.Urgent || (category == EventCategory.Safety && (kind is EventKind.CheckInMissed || kind is EventKind.HelpRequested))) {
+            "Urgent is reserved for a missed check-in or a request for help"
+        }
+        require(category == EventCategory.Security || circleId != null) { "circle, location and safety events name their circle" }
     }
 
     /**

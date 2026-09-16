@@ -10,6 +10,8 @@ import com.cirava.app.domain.event.EventKind
 import com.cirava.app.domain.event.EventPriority
 import com.cirava.app.domain.event.SessionEndReason
 import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.safety.SafetyAlertId
+import com.cirava.app.domain.safety.SafetySessionId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -27,8 +29,8 @@ class NotificationContractsTest {
     private val sara = AccountId("acct_sara_secret")
     private val circle = CircleId("c1-secret-id")
 
-    private fun event(kind: EventKind, category: EventCategory = EventCategory.Circle, priority: EventPriority = EventPriority.Normal) =
-        CiravaEvent(EventId("e"), now, category, priority, me, if (category == EventCategory.Security) null else sara, if (category == EventCategory.Security) null else circle, kind)
+    private fun event(kind: EventKind, category: EventCategory = EventCategory.Circle, priority: EventPriority = EventPriority.Normal, actor: AccountId? = sara) =
+        CiravaEvent(EventId("e"), now, category, priority, me, if (category == EventCategory.Security) null else actor, if (category == EventCategory.Security) null else circle, kind)
 
     // ---- targets ---------------------------------------------------------------------
 
@@ -36,7 +38,8 @@ class NotificationContractsTest {
     fun `targets round-trip through two strings and garbage decodes to nothing`() {
         val targets = listOf(
             NotificationTarget.OpenCircle(CircleId("abc")), NotificationTarget.OpenLocationSharing,
-            NotificationTarget.OpenSession, NotificationTarget.OpenNotificationSettings
+            NotificationTarget.OpenSession, NotificationTarget.OpenNotificationSettings,
+            NotificationTarget.OpenSafety, NotificationTarget.OpenSafetyAlert(SafetyAlertId("alert-1"))
         )
         targets.forEach { t ->
             val (type, id) = NotificationTargetCodec.encode(t)
@@ -45,6 +48,8 @@ class NotificationContractsTest {
         assertNull(NotificationTargetCodec.decode("bogus", "x"))
         assertNull(NotificationTargetCodec.decode("circle", null))
         assertNull(NotificationTargetCodec.decode("circle", " "))
+        assertNull(NotificationTargetCodec.decode("safety-alert", null))
+        assertNull(NotificationTargetCodec.decode("safety-alert", ""))
         assertNull(NotificationTargetCodec.decode(null, null))
     }
 
@@ -53,6 +58,13 @@ class NotificationContractsTest {
         assertEquals(NotificationTarget.OpenCircle(circle), NotificationTemplates.targetFor(event(EventKind.MemberJoined)))
         assertEquals(NotificationTarget.OpenLocationSharing, NotificationTemplates.targetFor(event(EventKind.LocationShareGranted, EventCategory.Location, EventPriority.Important)))
         assertEquals(NotificationTarget.OpenSession, NotificationTemplates.targetFor(event(EventKind.SessionEnded(SessionEndReason.Expired), EventCategory.Security, EventPriority.Important)))
+        // An alert leads to itself (re-authorized on tap); routine safety activity leads to the safety home.
+        assertEquals(NotificationTarget.OpenSafetyAlert(SafetyAlertId("a1")), NotificationTemplates.targetFor(event(EventKind.HelpRequested(SafetyAlertId("a1")), EventCategory.Safety, EventPriority.Urgent)))
+        assertEquals(NotificationTarget.OpenSafetyAlert(SafetyAlertId("a1")), NotificationTemplates.targetFor(event(EventKind.CheckInMissed(SafetyAlertId("a1")), EventCategory.Safety, EventPriority.Important, actor = null)))
+        assertEquals(NotificationTarget.OpenSafety, NotificationTemplates.targetFor(event(EventKind.SafetySessionStarted(SafetySessionId("s1")), EventCategory.Safety, EventPriority.Normal)))
+        // The lock screen distinguishes an alert from routine safety activity, and names nothing either way.
+        assertEquals("A safety alert needs your attention", NotificationTemplates.publicText(EventCategory.Safety, EventPriority.Urgent))
+        assertEquals("Safety activity in one of your circles", NotificationTemplates.publicText(EventCategory.Safety, EventPriority.Normal))
     }
 
     // ---- channels ------------------------------------------------------------------
@@ -62,7 +74,11 @@ class NotificationContractsTest {
         assertEquals(NotificationChannelKind.General, NotificationTemplates.channelFor(event(EventKind.MemberJoined)))
         assertEquals(NotificationChannelKind.Important, NotificationTemplates.channelFor(event(EventKind.RemovedFromCircle, priority = EventPriority.Important)))
         assertEquals(NotificationChannelKind.Security, NotificationTemplates.channelFor(event(EventKind.SessionEnded(SessionEndReason.Revoked), EventCategory.Security, EventPriority.Important)))
-        assertEquals(3, NotificationChannelKind.entries.size)
+        assertEquals(NotificationChannelKind.Safety, NotificationTemplates.channelFor(event(EventKind.HelpRequested(SafetyAlertId("a1")), EventCategory.Safety, EventPriority.Urgent)))
+        assertEquals(NotificationChannelKind.Safety, NotificationTemplates.channelFor(event(EventKind.CheckInMissed(SafetyAlertId("a1")), EventCategory.Safety, EventPriority.Important)))
+        // Routine safety activity is circle activity; only alerts get the safety channel.
+        assertEquals(NotificationChannelKind.General, NotificationTemplates.channelFor(event(EventKind.SafetySessionStarted(SafetySessionId("s1")), EventCategory.Safety, EventPriority.Normal)))
+        assertEquals(4, NotificationChannelKind.entries.size)
     }
 
     // ---- privacy -------------------------------------------------------------------
@@ -77,9 +93,17 @@ class NotificationContractsTest {
             event(EventKind.LocationShareGranted, EventCategory.Location, EventPriority.Important),
             event(EventKind.LocationShareRevoked, EventCategory.Location, EventPriority.Important),
             event(EventKind.SessionEnded(SessionEndReason.Expired), EventCategory.Security, EventPriority.Important),
-            event(EventKind.SessionEnded(SessionEndReason.Revoked), EventCategory.Security, EventPriority.Important)
+            event(EventKind.SessionEnded(SessionEndReason.Revoked), EventCategory.Security, EventPriority.Important),
+            event(EventKind.SafetySessionStarted(SafetySessionId("s-1")), EventCategory.Safety, EventPriority.Normal),
+            event(EventKind.SafetySessionCompleted(SafetySessionId("s-1")), EventCategory.Safety, EventPriority.Informational),
+            event(EventKind.SafetySessionCancelled(SafetySessionId("s-1")), EventCategory.Safety, EventPriority.Informational),
+            event(EventKind.CheckInMissed(SafetyAlertId("a-1")), EventCategory.Safety, EventPriority.Urgent),
+            event(EventKind.CheckInMissed(SafetyAlertId("a-1")), EventCategory.Safety, EventPriority.Important, actor = null),
+            event(EventKind.HelpRequested(SafetyAlertId("a-1")), EventCategory.Safety, EventPriority.Urgent),
+            event(EventKind.SafetyAlertAcknowledged(SafetyAlertId("a-1")), EventCategory.Safety, EventPriority.Important),
+            event(EventKind.SafetyAlertResolved(SafetyAlertId("a-1")), EventCategory.Safety, EventPriority.Normal)
         )
-        val forbidden = listOf("acct_", "secret", "c1-", "tok_", "http", "°", "latitude")
+        val forbidden = listOf("acct_", "secret", "c1-", "tok_", "http", "°", "latitude", "s-1", "a-1")
         kinds.forEach { e ->
             val n = NotificationTemplates.render(e, "Family", "circle:c1")
             val texts = listOf(n.title, n.text, n.publicText)
@@ -102,15 +126,22 @@ class NotificationContractsTest {
     @Test
     fun `preferences round-trip and anything malformed falls back to the defaults`() {
         val p = NotificationPreferences(
-            circleEnabled = false, locationEnabled = true,
+            circleEnabled = false, locationEnabled = true, safetyEnabled = false,
             quiet = QuietPeriod(enabled = true, days = setOf(DayOfWeek.MONDAY, DayOfWeek.SUNDAY), start = LocalTime.of(21, 30), end = LocalTime.of(6, 45))
         )
         assertEquals(p, NotificationPreferencesCodec.decode(NotificationPreferencesCodec.encode(p)))
+        assertTrue(NotificationPreferencesCodec.encode(p).startsWith("v2|"))
+        // A Phase 7 record (no safety switch) still decodes, with the switch at its default.
+        assertEquals(
+            NotificationPreferences(circleEnabled = false, locationEnabled = true, safetyEnabled = true, quiet = QuietPeriod(true, setOf(DayOfWeek.MONDAY), LocalTime.of(22, 0), LocalTime.of(7, 0))),
+            NotificationPreferencesCodec.decode("v1|false|true|true|1|22:00|07:00")
+        )
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v2|false|true|true|1|22:00|07:00"))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode(null))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v0|true|true|false|1|22:00|07:00"))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v1|maybe|true|false|1|22:00|07:00"))
-        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v1|true|true|true|9|22:00|07:00"))
-        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v1|true|true|true|1|22:00|22:00"))
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v2|true|true|true|true|9|22:00|07:00"))
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v2|true|true|true|true|1|22:00|22:00"))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("garbage"))
     }
 }
