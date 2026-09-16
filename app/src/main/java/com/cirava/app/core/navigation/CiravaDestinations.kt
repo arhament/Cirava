@@ -26,6 +26,10 @@ object CiravaDestinations {
         const val SESSION = "main/session"
         const val LOCATION = "main/location"
         const val MAP = "main/map"
+        const val NOTIFICATIONS = "main/notifications"
+
+        /** Where a tapped notification lands when its subject is no longer available to this person. */
+        const val UNAVAILABLE = "main/unavailable"
         const val PLACES = "main/places"
 
         const val PLACE_ID_ARG = "placeId"

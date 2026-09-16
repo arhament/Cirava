@@ -1,0 +1,57 @@
+package com.cirava.app.features.notifications
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.cirava.app.core.design.CiravaSpacing
+import com.cirava.app.domain.notification.InAppMessage
+import com.cirava.app.ui.theme.LocalCiravaExtendedColors
+
+/**
+ * The in-app delivery path: the same lines a system notification would carry, shown
+ * as banners while the person is looking at the app. "Open" routes through the same
+ * re-authorization a tapped notification gets; "Dismiss" just clears the line.
+ */
+@Composable
+fun InAppNotificationBanners(
+    messages: List<InAppMessage>,
+    onOpen: (InAppMessage) -> Unit,
+    onDismiss: (InAppMessage) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (messages.isEmpty()) return
+    val colors = LocalCiravaExtendedColors.current
+    Column(modifier = modifier.fillMaxWidth()) {
+        messages.take(MAX_VISIBLE).forEach { m ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.info)
+                    .padding(horizontal = CiravaSpacing.md, vertical = CiravaSpacing.sm)
+                    .semantics { contentDescription = "${m.title}. ${m.text}" },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(m.title, style = MaterialTheme.typography.bodyMedium, color = colors.onInfo)
+                    Text(m.text, style = MaterialTheme.typography.bodySmall, color = colors.onInfo)
+                }
+                TextButton(onClick = { onOpen(m); onDismiss(m) }) { Text("Open", color = colors.onInfo) }
+                TextButton(onClick = { onDismiss(m) }) { Text("Dismiss", color = colors.onInfo) }
+            }
+        }
+    }
+}
+
+private const val MAX_VISIBLE = 3

@@ -194,6 +194,29 @@ Full reasoning in `docs/adr/0013` – `0015`.
 | Place search / autocomplete / details | PLANNED (Phase 6b) | Contract, error model and cost policy exist and are tested; the production surface says search isn't available |
 | Location history, geofences, arrival | NOT IMPLEMENTED | The map shows the latest sample only |
 
+## Notifications and deep links
+
+Full reasoning in `docs/adr/0016` – `0018`.
+
+| Aspect | Status | Notes |
+|---|---|---|
+| Events only from authorized operations | IMPLEMENTED | The stream carries what the circle services appended after their own authorization; the adapter re-reads memberships after the change, so a removed member is not addressed |
+| Security events | IMPLEMENTED (local) | `Authenticated → Expired \| Revoked` only; suppressed while the app is in the foreground (the auth screen already says it). New sign-in / device removed REQUIRE BACKEND |
+| Lock-screen content | IMPLEMENTED, tested | `VISIBILITY_PRIVATE` + a public version naming nothing; templates never contain a name, id, place, coordinate, address, token or invitation secret |
+| Payload | IMPLEMENTED | Two extras: target type and id. A target is not a token |
+| Tap re-authorization | IMPLEMENTED, tested on hardware | Session checked now; circle targets run `PermissionEvaluator(ViewCircle)` now; revoked access → an explicit unavailable state; signed out → the target is dropped |
+| No trampolines / immutable PendingIntent / singleTop | IMPLEMENTED | Android 12+ requirements |
+| `POST_NOTIFICATIONS` | IMPLEMENTED | Requested only from the settings screen or an in-app banner; never at launch or onboarding; permanent denial → Android settings; delivery checks `areNotificationsEnabled` and catches the withdrawn-permission `SecurityException` |
+| Channels | IMPLEMENTED | Three, by meaning; Security is separate so it cannot be muted together with the rest |
+| Security switch in preferences | NONE, by design | Security cannot be muted in-app; the OS channel remains the person's control |
+| Remote push | BACKEND REQUIRED | `RemotePushDelivery` interface only; no FCM, no token, no registration |
+| Notification history | NOT IMPLEMENTED | Last 50 decisions in memory as reason codes for diagnostics; nothing persisted |
+
+Abuse considerations addressed structurally: **a notification cannot reveal what the
+tap would not be allowed to show**; **the actor never receives their own action, so
+no one can make Cirava tell a target "you are being watched" through a notification**;
+**a session-ended notice cannot be silenced by a circle setting**.
+
 ## Privacy constraints
 
 - Never logged: tokens, codes, precise location, profile data. `Secret` enforces the

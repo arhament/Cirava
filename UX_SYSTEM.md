@@ -261,6 +261,32 @@ absent and says so: "Place search isn't available on this build yet."
 **A store that cannot be trusted says so** and offers exactly one action, clearing it,
 with the consequence stated.
 
+## Notification UX
+
+**Important > frequent.** Cirava notifies because an event matters to the person, not
+because it happened. Every notification passes the same pure policy, in the product's
+order of respect: the person's own switch, never twice, not while they are looking
+(then it is a line in the app), not during their quiet hours (then it waits, and
+shows in-app when they return), not beyond a circle's attention budget (then it folds
+into "3 updates in Family"), and only then delivered — grouped per circle, except
+security, which stands alone.
+
+**Words that claim nothing they cannot show.** "Someone invited you to join Family."
+"Someone stopped sharing with you." "Your Cirava session ended." No names (there are
+none yet), no ids, no places, no positions. On the lock screen, less still: "New
+activity in one of your circles."
+
+**Tapping is a question, not a key.** A tapped notification asks the evaluator *now*;
+if the answer changed, the person sees "This isn't available to you any more", not the
+circle. Signed out, they see sign-in.
+
+**Settings are three real things**: circle activity, location sharing, quiet hours —
+and the honest permission state with the one action that can change it. Security
+notices say plainly that they cannot be switched off here.
+
+**Permission is asked with a reason**, from the settings screen or a banner, never at
+launch. The in-app banner is the notification's twin: same words, same "Open" route.
+
 ## Notification philosophy
 
 **Anomaly-first.** "Sara hasn't arrived at school by 08:30" — not "Sara entered

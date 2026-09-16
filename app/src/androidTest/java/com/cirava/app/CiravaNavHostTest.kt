@@ -1,7 +1,10 @@
 package com.cirava.app
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.isRoot
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.cirava.app.core.navigation.CiravaDestinations
@@ -15,6 +18,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestLocation
 import com.cirava.app.testing.TestMap
+import com.cirava.app.testing.TestNotifications
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.ui.theme.CiravaTheme
 import org.junit.Assert.assertEquals
@@ -31,7 +35,9 @@ import java.time.ZoneOffset
 class CiravaNavHostTest {
 
     @get:Rule
-    val composeTestRule = createComposeRule()
+    // An explicit ActivityScenario: the rule waits for RESUMED before the test body runs,
+    // which createComposeRule() did not guarantee on MIUI (TESTING.md, "No compose hierarchies").
+    val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
     private val now = Instant.parse("2026-09-15T10:00:00Z")
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
@@ -39,6 +45,7 @@ class CiravaNavHostTest {
 
     private fun host(startGraph: String, sessionState: SessionState, attempt: AuthAttemptState = AuthAttemptState.Idle,
                      onOnboardingFinished: () -> Unit = {}, onSignIn: (AuthenticationMethod) -> Unit = {}, onSignOut: () -> Unit = {}) {
+        composeTestRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         val identity = TestIdentity(sessionState)
         val stack = TestCircles.stack(identity, clock)
         val circles = stack.viewModel
@@ -55,12 +62,14 @@ class CiravaNavHostTest {
                     location = location,
                     map = mapStack.mapViewModel,
                     places = mapStack.placesViewModel,
+                    notifications = TestNotifications.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, stack).viewModel,
                     onOnboardingFinished = onOnboardingFinished,
                     onSignIn = onSignIn,
                     onSignOut = onSignOut
                 )
             }
         }
+        composeTestRule.waitUntil(5_000) { composeTestRule.onAllNodes(isRoot()).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

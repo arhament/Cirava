@@ -31,7 +31,8 @@ import java.time.format.FormatStyle
 fun SessionScreen(
     session: Session,
     onSignOut: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenNotifications: (() -> Unit)? = null
 ) {
     val expires = DateTimeFormatter
         .ofLocalizedDateTime(FormatStyle.MEDIUM)
@@ -58,6 +59,9 @@ fun SessionScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
+            onOpenNotifications?.let { open ->
+                OutlinedButton(onClick = open) { Text("Notifications") }
+            }
             OutlinedButton(onClick = onSignOut) {
                 Text("Sign out of this device")
             }

@@ -1,0 +1,193 @@
+package com.cirava.app.domain.notification
+
+import com.cirava.app.domain.circle.CircleEvent
+import com.cirava.app.domain.circle.CircleRepository
+import com.cirava.app.domain.event.CircleEventAdapter
+import com.cirava.app.domain.event.CiravaEvent
+import com.cirava.app.domain.event.EventCategory
+import com.cirava.app.domain.event.EventId
+import com.cirava.app.domain.event.EventKind
+import com.cirava.app.domain.event.EventPriority
+import com.cirava.app.domain.event.SessionEndReason
+import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.identity.IdentityRepository
+import com.cirava.app.domain.identity.SessionState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Whether the app has a visible activity. Written by the activity; read by policy. */
+@Singleton
+class AppForegroundState @Inject constructor() {
+    private val mutable = MutableStateFlow(false)
+    val isForeground: StateFlow<Boolean> = mutable.asStateFlow()
+    fun set(foreground: Boolean) { mutable.value = foreground }
+}
+
+/** A line shown inside the app instead of, or as well as, a system notification. */
+data class InAppMessage(val id: String, val title: String, val text: String, val target: NotificationTarget)
+
+/** One decision, kept for diagnostics: reason codes and identifiers only. */
+data class DecisionRecord(val event: CiravaEvent, val decision: NotificationDecision, val at: Instant)
+
+/**
+ * Event → policy → delivery, for this device's signed-in person.
+ *
+ * Sources: the circle repository's event stream (already authorized by the services
+ * that produced them) and the identity repository's session transitions. Nothing is
+ * polled; nothing is scheduled; a deferred notification waits in memory for the next
+ * evaluation or the app returning to the foreground.
+ */
+@Singleton
+class NotificationService @Inject constructor(
+    private val identity: IdentityRepository,
+    private val circles: CircleRepository,
+    private val adapter: CircleEventAdapter,
+    private val preferences: NotificationPreferencesStore,
+    private val delivery: NotificationDelivery,
+    private val foreground: AppForegroundState,
+    private val clock: Clock,
+    private val zone: ZoneId,
+    private val scope: CoroutineScope
+) {
+    private val ledger = DeliveryLedger()
+    private val mutex = Mutex()
+    private val deferred = ArrayDeque<CiravaEvent>()
+    private val groupCounts = mutableMapOf<String, Int>()
+
+    private val inAppMutable = MutableStateFlow<List<InAppMessage>>(emptyList())
+    val inApp: StateFlow<List<InAppMessage>> = inAppMutable.asStateFlow()
+
+    private val recentMutable = MutableStateFlow<List<DecisionRecord>>(emptyList())
+    /** The last decisions, newest first, for diagnostics and tests. Never persisted. */
+    val recentDecisions: StateFlow<List<DecisionRecord>> = recentMutable.asStateFlow()
+
+    private var started = false
+    private var lastSession: SessionState? = null
+
+    /** Idempotent. Called once by the application; tests call it on their own stack. */
+    fun start() {
+        if (started) return
+        started = true
+        scope.launch { circles.events.collect { event -> onCircleEvent(event) } }
+        scope.launch { identity.sessionState.collect { state -> onSessionState(state) } }
+        // Coming back to the app re-evaluates what quiet hours held: it is shown in-app then.
+        scope.launch { foreground.isForeground.collect { if (it) flushDeferred() } }
+    }
+
+    private suspend fun onCircleEvent(event: CircleEvent) {
+        val me = subject() ?: return
+        val cirava = adapter.forRecipient(event, me) ?: return
+        evaluate(cirava)
+    }
+
+    private suspend fun onSessionState(state: SessionState) {
+        val previous = lastSession
+        lastSession = state
+        val reason = when {
+            previous is SessionState.Authenticated && state is SessionState.Expired -> SessionEndReason.Expired
+            previous is SessionState.Authenticated && state is SessionState.Revoked -> SessionEndReason.Revoked
+            else -> return
+        }
+        // The person whose session ended is the recipient; the actor is the platform, not them.
+        val event = CiravaEvent(
+            id = EventId(UUID.randomUUID().toString()),
+            occurredAt = clock.instant(),
+            category = EventCategory.Security,
+            priority = EventPriority.Important,
+            recipient = previous.session.accountId,
+            actor = null,
+            circleId = null,
+            kind = EventKind.SessionEnded(reason)
+        )
+        evaluate(event)
+    }
+
+    /** The whole pipeline for one event. Public so tests can submit deterministic events. */
+    suspend fun evaluate(event: CiravaEvent) = mutex.withLock {
+        drainDeferredIfQuietOver()
+        evaluateLocked(event)
+    }
+
+    /** Re-evaluates what was held during a quiet period. Called on foreground and before any new evaluation. */
+    suspend fun flushDeferred() = mutex.withLock {
+        val held = deferred.toList()
+        deferred.clear()
+        held.forEach { evaluateLocked(it) }
+    }
+
+    private suspend fun drainDeferredIfQuietOver() {
+        if (deferred.isEmpty() || preferences.preferences.value.quiet.isActive(clock.instant(), zone)) return
+        val held = deferred.toList()
+        deferred.clear()
+        held.forEach { evaluateLocked(it) }
+    }
+
+    private suspend fun evaluateLocked(event: CiravaEvent) {
+        val now = clock.instant()
+        val context = PolicyContext(
+            preferences = preferences.preferences.value,
+            now = now,
+            zone = zone,
+            appInForeground = foreground.isForeground.value,
+            ledger = ledger
+        )
+        val decision = NotificationPolicy.decide(event, context)
+        when (decision) {
+            is NotificationDecision.DeliverNow -> deliver(event, decision.groupKey, now)
+            is NotificationDecision.Group -> fold(event, decision.groupKey, now)
+            is NotificationDecision.Defer -> deferred.addLast(event)
+            is NotificationDecision.InAppOnly -> showInApp(event)
+            is NotificationDecision.Suppress -> Unit
+        }
+        // Recorded after delivery, so an observer that sees the decision can also see its effect.
+        record(event, decision, now)
+    }
+
+    fun dismissInApp(id: String) = inAppMutable.update { list -> list.filterNot { it.id == id } }
+
+    private suspend fun deliver(event: CiravaEvent, groupKey: String?, now: Instant) {
+        val notification = NotificationTemplates.render(event, circleName(event), groupKey)
+        val count = groupKey?.let { groupCounts.merge(it, 1, Int::plus) } ?: 0
+        delivery.ensureChannels()
+        delivery.show(notification, count, groupKey?.let { NotificationTemplates.groupSummary(count, circleName(event)) })
+        ledger.record(event, groupKey, now)
+    }
+
+    private suspend fun fold(event: CiravaEvent, groupKey: String, now: Instant) {
+        val count = groupCounts.merge(groupKey, 1, Int::plus)!!
+        val notification = NotificationTemplates.render(event, circleName(event), groupKey)
+        delivery.showGroupSummaryOnly(groupKey, notification.channel, count, NotificationTemplates.groupSummary(count, circleName(event)), notification.target)
+        ledger.record(event, groupKey, now)
+    }
+
+    private suspend fun showInApp(event: CiravaEvent) {
+        val n = NotificationTemplates.render(event, circleName(event), null)
+        inAppMutable.update { it + InAppMessage(event.id.value, n.title, n.text, n.target) }
+    }
+
+    private suspend fun circleName(event: CiravaEvent): String? =
+        event.circleId?.let { circles.getCircle(it)?.displayName }
+
+    private suspend fun subject(): AccountId? =
+        (identity.sessionState.value as? SessionState.Authenticated)?.session?.accountId
+
+    private fun record(event: CiravaEvent, decision: NotificationDecision, at: Instant) {
+        recentMutable.update { (listOf(DecisionRecord(event, decision, at)) + it).take(RECENT_LIMIT) }
+    }
+
+    private companion object {
+        const val RECENT_LIMIT = 50
+    }
+}

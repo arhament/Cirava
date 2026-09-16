@@ -1,0 +1,123 @@
+package com.cirava.app.data.notification
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.cirava.app.MainActivity
+import com.cirava.app.R
+import com.cirava.app.domain.notification.Notification
+import com.cirava.app.domain.notification.NotificationChannelKind
+import com.cirava.app.domain.notification.NotificationDelivery
+import com.cirava.app.domain.notification.NotificationPermissionStatus
+import com.cirava.app.domain.notification.NotificationTarget
+import com.cirava.app.domain.notification.NotificationTargetCodec
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * The only class that posts to the platform. It renders what the domain decided,
+ * with the privacy defaults from docs/adr/0017 applied to every notification:
+ * `VISIBILITY_PRIVATE` with a public version that names nothing, no sensitive payload
+ * — only a typed target as two extras — and an *activity* content intent (no
+ * trampoline through a receiver or service, as Android 12+ requires).
+ */
+@Singleton
+class AndroidNotificationDelivery @Inject constructor(
+    @param:ApplicationContext private val context: Context
+) : NotificationDelivery {
+
+    private val manager = NotificationManagerCompat.from(context)
+
+    override fun permission(): NotificationPermissionStatus =
+        if (manager.areNotificationsEnabled()) NotificationPermissionStatus.Granted else NotificationPermissionStatus.Denied
+
+    override fun ensureChannels() {
+        NotificationChannelKind.entries.forEach { kind ->
+            val importance = when (kind) {
+                NotificationChannelKind.General -> NotificationManager.IMPORTANCE_DEFAULT
+                NotificationChannelKind.Important, NotificationChannelKind.Security -> NotificationManager.IMPORTANCE_HIGH
+            }
+            manager.createNotificationChannel(
+                NotificationChannel(kind.id, kind.title, importance).apply {
+                    description = kind.description
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+                }
+            )
+        }
+    }
+
+    override fun show(notification: Notification, groupCount: Int, groupSummary: String?) {
+        if (permission() == NotificationPermissionStatus.Denied) return
+        val builder = base(notification.channel, notification.target)
+            .setContentTitle(notification.title)
+            .setContentText(notification.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notification.text))
+            .setPublicVersion(publicVersion(notification.channel, notification.publicText).build())
+        notification.groupKey?.let { builder.setGroup(it) }
+        postSafely(idFor(notification.event.id.value), builder.build())
+        if (notification.groupKey != null && groupSummary != null && groupCount >= 2) {
+            postSummary(notification.groupKey, notification.channel, groupSummary, notification.target)
+        }
+    }
+
+    override fun showGroupSummaryOnly(groupKey: String, channel: NotificationChannelKind, groupCount: Int, groupSummary: String, target: NotificationTarget) {
+        if (permission() == NotificationPermissionStatus.Denied) return
+        postSummary(groupKey, channel, groupSummary, target)
+    }
+
+    private fun postSummary(groupKey: String, channel: NotificationChannelKind, summary: String, target: NotificationTarget) {
+        val builder = base(channel, target)
+            .setContentTitle(summary)
+            .setGroup(groupKey)
+            .setGroupSummary(true)
+            .setPublicVersion(publicVersion(channel, "Updates in one of your circles").build())
+        postSafely(idFor("summary:$groupKey"), builder.build())
+    }
+
+    private fun base(channel: NotificationChannelKind, target: NotificationTarget): NotificationCompat.Builder =
+        NotificationCompat.Builder(context, channel.id)
+            .setSmallIcon(R.drawable.ic_cirava_notification)
+            .setCategory(if (channel == NotificationChannelKind.Security) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_SOCIAL)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(contentIntent(target))
+
+    private fun publicVersion(channel: NotificationChannelKind, text: String): NotificationCompat.Builder =
+        NotificationCompat.Builder(context, channel.id)
+            .setSmallIcon(R.drawable.ic_cirava_notification)
+            .setContentTitle("Cirava")
+            .setContentText(text)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+
+    private fun contentIntent(target: NotificationTarget): PendingIntent {
+        val (type, id) = NotificationTargetCodec.encode(target)
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = ACTION_OPEN_TARGET
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(NotificationTargetCodec.KEY_TYPE, type)
+            id?.let { putExtra(NotificationTargetCodec.KEY_ID, it) }
+        }
+        // A distinct request code per target so intents with different extras are not merged.
+        return PendingIntent.getActivity(context, (type + (id ?: "")).hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun postSafely(id: Int, notification: android.app.Notification) {
+        try {
+            manager.notify(id, notification)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS was withdrawn between the check and the post. Nothing to show; nothing to log.
+        }
+    }
+
+    private fun idFor(key: String): Int = key.hashCode()
+
+    companion object {
+        const val ACTION_OPEN_TARGET = "com.cirava.app.OPEN_TARGET"
+    }
+}

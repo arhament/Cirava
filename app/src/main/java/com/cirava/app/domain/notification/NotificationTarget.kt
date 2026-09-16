@@ -1,0 +1,50 @@
+package com.cirava.app.domain.notification
+
+import com.cirava.app.domain.circle.CircleId
+
+/**
+ * Where a notification leads. Typed, so no route string lives in delivery code, and
+ * carrying an identifier only — never content, never a credential. Tapping re-checks
+ * authorization at that moment (docs/adr/0018); a target is not a token.
+ */
+sealed interface NotificationTarget {
+    data class OpenCircle(val circleId: CircleId) : NotificationTarget
+    data object OpenLocationSharing : NotificationTarget
+    data object OpenSession : NotificationTarget
+    data object OpenNotificationSettings : NotificationTarget
+}
+
+/**
+ * The one place a target becomes two strings and back. Anything unrecognised decodes
+ * to `null`, which the host treats as "open the app normally".
+ */
+object NotificationTargetCodec {
+    const val KEY_TYPE = "cirava.target.type"
+    const val KEY_ID = "cirava.target.id"
+
+    fun encode(target: NotificationTarget): Pair<String, String?> = when (target) {
+        is NotificationTarget.OpenCircle -> "circle" to target.circleId.value
+        NotificationTarget.OpenLocationSharing -> "location" to null
+        NotificationTarget.OpenSession -> "session" to null
+        NotificationTarget.OpenNotificationSettings -> "notifications" to null
+    }
+
+    fun decode(type: String?, id: String?): NotificationTarget? = when (type) {
+        "circle" -> id?.takeIf { it.isNotBlank() }?.let { NotificationTarget.OpenCircle(CircleId(it)) }
+        "location" -> NotificationTarget.OpenLocationSharing
+        "session" -> NotificationTarget.OpenSession
+        "notifications" -> NotificationTarget.OpenNotificationSettings
+        else -> null
+    }
+}
+
+/** What the host does with a tapped target once authorization has been re-checked. */
+sealed interface TargetResolution {
+    data class Navigate(val target: NotificationTarget) : TargetResolution
+
+    /** Signed out, expired, revoked: the auth graph is the only honest place; the target is dropped. */
+    data object RequiresSignIn : TargetResolution
+
+    /** The person may no longer see what the notification referred to. Shown as such, never as stale content. */
+    data object Unavailable : TargetResolution
+}

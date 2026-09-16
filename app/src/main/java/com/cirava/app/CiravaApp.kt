@@ -4,12 +4,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.cirava.app.core.navigation.CiravaNavHost
 import com.cirava.app.features.auth.GateState
 import com.cirava.app.features.auth.SessionGateViewModel
 import com.cirava.app.features.circles.CirclesViewModel
 import com.cirava.app.features.location.LocationViewModel
 import com.cirava.app.features.map.MapViewModel
+import com.cirava.app.features.notifications.NotificationsViewModel
+import com.cirava.app.features.notifications.PendingTargetStore
 import com.cirava.app.features.place.PlacesViewModel
 
 /**
@@ -24,11 +27,14 @@ fun CiravaApp(
     circles: CirclesViewModel = viewModel(),
     location: LocationViewModel = viewModel(),
     map: MapViewModel = viewModel(),
-    places: PlacesViewModel = viewModel()
+    places: PlacesViewModel = viewModel(),
+    notifications: NotificationsViewModel = viewModel(),
+    pendingTargets: PendingTargetStore? = null
 ) {
     val gateState by gate.gateState.collectAsStateWithLifecycle()
     val sessionState by gate.sessionState.collectAsStateWithLifecycle()
     val attemptState by gate.attemptState.collectAsStateWithLifecycle()
+    val pendingTarget by (pendingTargets?.pending ?: MutableStateFlow(null)).collectAsStateWithLifecycle()
 
     when (val current = gateState) {
         GateState.Resolving -> Unit
@@ -40,6 +46,9 @@ fun CiravaApp(
             location = location,
             map = map,
             places = places,
+            notifications = notifications,
+            pendingTarget = pendingTarget,
+            onTargetConsumed = { pendingTargets?.consume() },
             onOnboardingFinished = gate::completeOnboarding,
             onSignIn = gate::signIn,
             onSignOut = gate::signOut

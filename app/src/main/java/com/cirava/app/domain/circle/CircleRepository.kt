@@ -33,5 +33,8 @@ interface CircleRepository {
     suspend fun saveInvitation(invitation: Invitation)
 
     suspend fun appendEvent(event: CircleEvent)
+
+    /** Every event as it is appended, for the notification pipeline. Hot; late subscribers see only what follows. */
+    val events: Flow<CircleEvent>
     suspend fun eventsFor(circleId: CircleId): List<CircleEvent>
 }

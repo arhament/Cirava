@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
+    <!-- Requested only from the Notifications settings screen or an in-app banner, never
+         at launch or during onboarding (docs/adr/0016). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- allowBackup is false by design. Cirava persists location history, circle
          membership and session material; Android auto-backup would replicate that to
          the user's cloud account outside our control and outside our retention rules.
@@ -35,6 +39,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.Cirava"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

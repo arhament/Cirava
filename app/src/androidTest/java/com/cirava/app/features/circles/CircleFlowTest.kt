@@ -4,7 +4,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
@@ -19,6 +21,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestLocation
 import com.cirava.app.testing.TestMap
+import com.cirava.app.testing.TestNotifications
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.ui.theme.CiravaTheme
 import org.junit.Before
@@ -36,7 +39,9 @@ import java.time.ZoneOffset
 class CircleFlowTest {
 
     @get:Rule
-    val composeTestRule = createComposeRule()
+    // An explicit ActivityScenario: the rule waits for RESUMED before the test body runs,
+    // which createComposeRule() did not guarantee on MIUI (TESTING.md, "No compose hierarchies").
+    val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
     private val now = Instant.parse("2026-09-15T10:00:00Z")
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
@@ -44,6 +49,7 @@ class CircleFlowTest {
 
     @Before
     fun launchSignedIn() {
+        composeTestRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         val identity = TestIdentity.authenticated(me, now)
         val stack = TestCircles.stack(identity, clock)
         val circles = stack.viewModel
@@ -61,12 +67,14 @@ class CircleFlowTest {
                     location = location,
                     map = mapStack.mapViewModel,
                     places = mapStack.placesViewModel,
+                    notifications = TestNotifications.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, stack).viewModel,
                     onOnboardingFinished = {},
                     onSignIn = {},
                     onSignOut = {}
                 )
             }
         }
+        composeTestRule.waitUntil(5_000) { composeTestRule.onAllNodes(hasText("No circles yet")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun createCircle(name: String, temporary: Boolean = false) {

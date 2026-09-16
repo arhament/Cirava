@@ -1,12 +1,17 @@
 package com.cirava.app.core.navigation
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -17,11 +22,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navigation
+import com.cirava.app.core.design.component.CiravaStateContainer
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AuthAttemptState
 import com.cirava.app.domain.identity.AuthenticationMethod
 import com.cirava.app.domain.identity.SessionState
 import com.cirava.app.domain.location.Coordinate
+import com.cirava.app.domain.notification.NotificationTarget
+import com.cirava.app.domain.notification.TargetResolution
 import com.cirava.app.domain.place.PlaceId
 import com.cirava.app.features.auth.AuthEntryScreen
 import com.cirava.app.features.auth.SessionScreen
@@ -37,12 +45,15 @@ import com.cirava.app.features.location.LocationScreen
 import com.cirava.app.features.map.MapEvent
 import com.cirava.app.features.map.MapHost
 import com.cirava.app.features.map.MapScreen
+import com.cirava.app.features.notifications.InAppNotificationBanners
+import com.cirava.app.features.notifications.NotificationSettingsScreen
+import com.cirava.app.features.notifications.NotificationsHost
+import com.cirava.app.features.onboarding.OnboardingScreen
 import com.cirava.app.features.place.CreatePlaceScreen
 import com.cirava.app.features.place.PlaceDetailScreen
 import com.cirava.app.features.place.PlaceMessage
 import com.cirava.app.features.place.PlacesHost
 import com.cirava.app.features.place.PlacesListScreen
-import com.cirava.app.features.onboarding.OnboardingScreen
 
 /**
  * The app's navigation graph. Three nested graphs — onboarding, auth, main — and one
@@ -50,7 +61,8 @@ import com.cirava.app.features.onboarding.OnboardingScreen
  * changes underneath them (sign-out, expiry) the graph follows, with the back stack
  * cleared so nothing from the previous standing is reachable by pressing back.
  *
- * Takes state, callbacks and hosts ([CirclesHost], [LocationHost], [MapHost], [PlacesHost]) rather than ViewModels so it can be
+ * Takes state, callbacks and hosts ([CirclesHost], [LocationHost], [MapHost], [PlacesHost],
+ * [NotificationsHost]) rather than ViewModels so it can be
  * composed in a test with no DI at all.
  */
 @Composable
@@ -62,11 +74,14 @@ fun CiravaNavHost(
     location: LocationHost,
     map: MapHost,
     places: PlacesHost,
+    notifications: NotificationsHost,
     onOnboardingFinished: () -> Unit,
     onSignIn: (AuthenticationMethod) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
-    navController: NavHostController = rememberNavController()
+    navController: NavHostController = rememberNavController(),
+    pendingTarget: NotificationTarget? = null,
+    onTargetConsumed: () -> Unit = {}
 ) {
     LaunchedEffect(sessionState) {
         val current = navController.currentDestination?.parent?.route ?: startGraph
@@ -101,6 +116,22 @@ fun CiravaNavHost(
         snackbar.showSnackbar(when (m) { is PlaceMessage.Success -> m.text; is PlaceMessage.Failure -> m.text })
         places.clearMessage()
     }
+
+    // A tapped notification or in-app banner: re-authorize *now*, then route or say why not
+    // (docs/adr/0018). Signed out drops the target: the auth graph is the only honest place.
+    var tapped by remember { mutableStateOf<NotificationTarget?>(null) }
+    val target = pendingTarget ?: tapped
+    LaunchedEffect(target) {
+        val t = target ?: return@LaunchedEffect
+        when (val resolution = notifications.resolve(t)) {
+            is TargetResolution.Navigate -> navController.navigate(routeFor(resolution.target)) { launchSingleTop = true }
+            TargetResolution.Unavailable -> navController.navigate(CiravaDestinations.Main.UNAVAILABLE) { launchSingleTop = true }
+            TargetResolution.RequiresSignIn -> Unit
+        }
+        tapped = null
+        if (pendingTarget != null) onTargetConsumed()
+    }
+    val inApp by notifications.inApp.collectAsStateWithLifecycle()
 
     Box(modifier = modifier) {
         NavHost(
@@ -295,12 +326,46 @@ fun CiravaNavHost(
                 composable(CiravaDestinations.Main.SESSION) {
                     val session = (sessionState as? SessionState.Authenticated)?.session
                     if (session != null) {
-                        SessionScreen(session = session, onSignOut = onSignOut)
+                        SessionScreen(
+                            session = session,
+                            onSignOut = onSignOut,
+                            onOpenNotifications = { navController.navigate(CiravaDestinations.Main.NOTIFICATIONS) }
+                        )
+                    }
+                }
+
+                composable(CiravaDestinations.Main.NOTIFICATIONS) {
+                    NotificationSettingsScreen(host = notifications, onBack = { navController.popBackStack() })
+                }
+
+                composable(CiravaDestinations.Main.UNAVAILABLE) {
+                    CiravaStateContainer {
+                        Text("This isn't available to you any more", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            "The notification pointed at something you can no longer see — for example a circle you're not in now. Nothing from it is shown.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = { navController.popBackStack(CiravaDestinations.Main.CIRCLES, inclusive = false) }) { Text("Back to circles") }
                     }
                 }
             }
         }
 
+        InAppNotificationBanners(
+            messages = if (sessionState is SessionState.Authenticated) inApp else emptyList(),
+            onOpen = { tapped = it.target },
+            onDismiss = { notifications.dismissInApp(it.id) },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
+}
+
+/** The one mapping from a typed target to a route. Lives here, next to the routes. */
+private fun routeFor(target: NotificationTarget): String = when (target) {
+    is NotificationTarget.OpenCircle -> CiravaDestinations.Main.circleDetail(target.circleId.value)
+    NotificationTarget.OpenLocationSharing -> CiravaDestinations.Main.LOCATION
+    NotificationTarget.OpenSession -> CiravaDestinations.Main.SESSION
+    NotificationTarget.OpenNotificationSettings -> CiravaDestinations.Main.NOTIFICATIONS
 }

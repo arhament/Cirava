@@ -157,6 +157,60 @@ When a restricted key is placed in `local.properties`, the same suite exercises 
 Text-field tests: `performTextInput` inserts at the field's current cursor, which for a
 pre-filled field is the start. Clear first (`performTextClearance()`), then type.
 
+## Notification tests
+
+JVM: `NotificationPolicyTest` — the table, refusal first (muted category with security
+unmutable; duplicate inside and outside the window, distinct kinds never collapsing;
+informational → in-app; foreground → in-app, security suppressed; quiet hours
+deferring, crossing midnight, per-day, per-zone; over budget folding into the group
+while Important bypasses; group keys; ledger retention; determinism; event invariants).
+`NotificationContractsTest` — target codec round trip and garbage, category → target,
+priority → channel, **every template rendered and asserted free of names, ids, places,
+tokens**, preferences codec round trip and malformed fallbacks.
+`NotificationServiceTest` — the pipeline over the real circle services and a recording
+delivery: my own actions never notify me; invitation, join (managers only), removal,
+sharing granted/revoked, dissolution once per member; foreground → in-app line; muted
+→ suppressed with reason; quiet hours hold and the foreground flushes in-app; the
+sixth routine update folds; session expiry notifies in the background and not in the
+foreground; sign-out is not an event; a tapped circle target is re-authorized now
+(Navigate → Unavailable after removal → RequiresSignIn after sign-out).
+
+Instrumented: `AndroidNotificationDeliveryTest` against the real `NotificationManager`
+— three channels with the right importance, permission reported honestly, a posted
+notification's title/text, `VISIBILITY_PRIVATE`, public version free of the circle
+name, group key, channel, content intent present and no `cirava.*` extras on the
+notification itself; a second line creating one group summary; security on its own
+channel. `NotificationFlowTest` through the real screens — foreground grant → banner →
+"Open" → location screen; background invitation → real system notification (or none
+when denied); tapped circle target opens the circle then shows "This isn't available
+to you any more" after removal; the settings screen shows the real permission state
+and its switches change the preferences; the production `MainActivity` launched with a
+target while signed out lands on sign-in without crashing. Run the two classes under
+both permission states:
+
+```
+adb shell pm grant  com.cirava.app android.permission.POST_NOTIFICATIONS
+adb shell pm revoke com.cirava.app android.permission.POST_NOTIFICATIONS
+```
+
+Two things learned on the Xiaomi: `notify()` lands asynchronously — assert after a
+bounded poll, never immediately; and a `StateFlow` written from a background thread
+and collected directly by composition resumes the collector *inline on that thread*
+under the test rule's unconfined effect dispatcher ("The current thread must have a
+looper") — re-share such flows through a ViewModel `stateIn` so composition reads on
+the main thread.
+
+## Compose rule and the "No compose hierarchies" failure
+
+`CiravaNavHostTest` and `CircleFlowTest` now use `createAndroidComposeRule<ComponentActivity>()`
+(explicit `ActivityScenario`, moved to RESUMED before `setContent`, then a `waitUntil`
+for the first expected node) like every later class. The remaining occurrences of "No
+compose hierarchies found" were traced with logcat to the phone being used during a
+run: the browser, Instagram and the MIUI launcher took the foreground at 14:33 on
+2026-09-16 while `CircleFlowTest` was running, which sends the test activity to the
+background. **Do not use the phone while a suite runs.** Three consecutive fully green
+runs were recorded once it was left alone.
+
 ## Instrumented identity tests
 
 `KeystoreCredentialStoreTest` runs against the real Android Keystore and only means

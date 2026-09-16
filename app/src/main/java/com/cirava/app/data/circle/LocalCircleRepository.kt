@@ -10,7 +10,9 @@ import com.cirava.app.domain.circle.InvitationToken
 import com.cirava.app.domain.circle.Membership
 import com.cirava.app.domain.identity.AccountId
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -89,7 +91,13 @@ class LocalCircleRepository @Inject constructor() : CircleRepository {
         it.copy(invitations = it.invitations + (invitation.id to invitation))
     }
 
-    override suspend fun appendEvent(event: CircleEvent) = write { it.copy(events = it.events + event) }
+    private val eventStream = MutableSharedFlow<CircleEvent>(extraBufferCapacity = 64)
+    override val events: Flow<CircleEvent> = eventStream.asSharedFlow()
+
+    override suspend fun appendEvent(event: CircleEvent) {
+        write { it.copy(events = it.events + event) }
+        eventStream.emit(event)
+    }
 
     override suspend fun eventsFor(circleId: CircleId): List<CircleEvent> =
         store.value.events.filter { it.circleId == circleId }

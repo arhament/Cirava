@@ -56,6 +56,8 @@ com.cirava.app
 │   │                     session and places; ADR 0005, 0015)
 │   ├── place/          ← created — KeystorePlaceRepository, StoredPlacesCodec
 │   ├── map/            ← created — ManifestMapConfiguration (is a key present)
+│   ├── notification/   ← created — AndroidNotificationDelivery (the only NotificationManager caller),
+│   │                     SharedPreferencesNotificationPreferencesStore + codec
 │   ├── onboarding/     ← created — OnboardingStateStore (non-sensitive flag)
 │   ├── local/          ← not yet created — Room, if/when a feature needs it
 │   └── remote/         ← not yet created — API clients, when a backend exists
@@ -77,11 +79,15 @@ com.cirava.app
 │                         LocationShareRepository, LocationSharingService (ADR 0012)
 │   ├── map/            ← created — MapMarker, MapViewport, MemberLocation(+Source),
 │   │                     MapAvailability/MapConfiguration, MapPresenter (ADR 0013)
+│   ├── event/          ← created — CiravaEvent, EventKind/Category/Priority, CircleEventAdapter
+│   ├── notification/   ← created — NotificationPolicy, DeliveryLedger, BudgetPolicy, Preferences,
+│   │                     QuietPeriod, Notification + Templates, Target + Codec + Resolver,
+│   │                     NotificationDelivery (+ RemotePushDelivery interface), NotificationService (ADR 0016–0018)
 │   └── place/          ← created — Place, PlaceScope, PlaceSource, PlaceVisibility,
 │       │                 PlaceRepository, PlaceService, PlaceOutcome (ADR 0015)
 │       └── search/     ← created — provider-neutral search contract, error model,
 │                         PlaceSearchCoordinator (cost policy); no provider yet (ADR 0014)
-├── di/                 ← created — Hilt modules (IdentityModule, CircleModule, LocationModule, MapModule)
+├── di/                 ← created — Hilt modules (IdentityModule, CircleModule, LocationModule, MapModule, NotificationModule)
 └── features/
     ├── onboarding/     ← created — OnboardingScreen
     ├── auth/           ← created — SessionGateViewModel, AuthEntryScreen, SessionScreen
@@ -92,6 +98,8 @@ com.cirava.app
     ├── map/            ← created — MapViewModel (MapHost), MapScreen, GoogleMapAdapter
     │                     (the ONLY file importing Google Maps types)
     ├── place/          ← created — PlacesViewModel (PlacesHost), list/create/detail screens
+    ├── notifications/  ← created — NotificationsViewModel (NotificationsHost), PendingTargetStore,
+    │                     settings screen, in-app banners
     ├── home/           ← not yet created
     ├── safety/         ← not yet created
     ├── driving/        ← not yet created
@@ -162,6 +170,29 @@ MemberLocationSource (Allowed only) ┘         ▼
   data-source interface, error model and the cost policy (`PlaceSearchCoordinator`),
   tested against a fake; production binds `UnavailablePlaceSearchDataSource` until
   Phase 6b (ADR 0014).
+
+## Events and notifications (Phase 7)
+
+```
+services (authorized) ─▶ CircleRepository.events ─┐
+IdentityRepository.sessionState (Expired/Revoked) ─┼─▶ NotificationService
+                                                    │     ├─ CircleEventAdapter → CiravaEvent (addressed, immutable)
+                                                    │     ├─ NotificationPolicy.decide(event, PolicyContext) → NotificationDecision(reason)
+                                                    │     └─ deliver: AndroidNotificationDelivery │ in-app banners │ deferred (quiet hours)
+tap ─▶ MainActivity(singleTop) ─▶ PendingTargetStore ─▶ NotificationTargetResolver ─▶ route │ unavailable │ sign-in
+```
+
+- **Event ≠ notification.** `domain/event` holds the facts; `domain/notification` holds
+  the decisions. The policy is pure and has no Android import (ADR 0016).
+- **Nothing polls.** The service subscribes to the in-process event stream and the
+  session state; the activity writes `AppForegroundState`; deferred events wait in
+  memory. There is no WorkManager, alarm, service or FCM. `RemotePushDelivery` is an
+  interface with no implementation (BACKEND REQUIRED).
+- **Privacy is in the templates and the delivery** (ADR 0017); **authorization is in
+  the resolver** (ADR 0018). Delivery knows nothing about Compose navigation; the
+  navigation host owns `routeFor(target)`.
+- **Preferences** are plain SharedPreferences behind `NotificationPreferencesStore`
+  with a versioned codec — settings, not secrets.
 
 ## State management
 
