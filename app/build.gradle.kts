@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -21,6 +23,13 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // The Maps key lives in local.properties (git-ignored) as MAPS_API_KEY and reaches
+        // the manifest only through this placeholder. Absent or empty, the app renders an
+        // honest "Map isn't configured on this build" state and never initialises Maps.
+        // An Android API key is not a server secret, but it is billable and must be
+        // restricted to this package and signing certificate (SECURITY.md).
+        manifestPlaceholders["mapsApiKey"] = localProperty("MAPS_API_KEY")
     }
 
     buildTypes {
@@ -57,6 +66,7 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.android.compiler)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.maps.compose)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -65,4 +75,13 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+}
+
+/** Reads one key from the developer's local.properties; empty when absent. Never logged. */
+fun localProperty(name: String): String {
+    val file = rootProject.file("local.properties")
+    if (!file.exists()) return ""
+    val properties = Properties()
+    file.inputStream().use { properties.load(it) }
+    return properties.getProperty(name, "").trim()
 }

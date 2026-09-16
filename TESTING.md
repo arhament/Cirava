@@ -116,6 +116,47 @@ Listener hygiene is checked outside the tests too: `adb shell dumpsys location` 
 every `+registration`/`-registration` for `com.cirava.app`; the counts must match after
 a run.
 
+## Map and place tests
+
+JVM: `Place` invariants (name trimmed and bounded, address bounded, timestamps ordered,
+coordinate redacted from `toString`), `PlaceVisibility` (owner only), `PlaceService`
+over an in-memory repository (create/rename/move/delete, another person changes
+nothing, a refusing store is reported as `StorageUnavailable`), `StoredPlacesCodec`
+(round trip; empty, truncated, trailing, wrong version, unknown ordinal, impossible
+count, domain invariant, duplicate id → all corrupt), `MapPresenter` (no own marker
+without a coordinate; freshness/mode/radius copied never inferred; stale never labelled
+like live; last-known keeps saying so; member marker only with an `Allowed` decision, a
+coordinate and a non-stale reading; initial viewport never fabricated), and
+`PlaceSearchCoordinator` against a fake provider (minimum length, debounce into one
+request, dedup, one session across autocomplete + details then dropped, cancel sends
+nothing, bias coarsened, named errors, the production binding says NotConfigured).
+
+Instrumented: `KeystorePlaceRepositoryTest` runs against the real Keystore — save then
+read from a **new instance**, ciphertext contains no plaintext, other-owner
+invisibility, delete/overwrite atomicity (no `.tmp` left), single-bit tamper → `Corrupt`
+→ writes refused → bytes untouched → `reset` recovers, truncation → `Corrupt`, empty
+store is `Ready`. `MapScreenStateTest` drives the real stack through the real screens:
+the build's real map availability is asserted (no key → "Map isn't configured on this
+build"), the own-location card mirrors the location screen, "Show my location" →
+position → "Save here as a place" → name → detail → rename → a fresh repository
+instance reads the renamed place → delete → the list is empty; the places list says
+search is unavailable; a **test-only** `MemberLocationSource` with one granted and one
+denied entry proves the denied one never appears.
+
+**Process death:** the repository holds nothing in memory that a new instance does not
+reload from disk and the Keystore, and the test reads through a new instance — that is
+the same path a relaunch takes. A literal `am force-stop` between write and read was
+not scripted (the test cleans up after itself); the Keystore key's survival across
+process death is the same property Phase 3's session store relies on.
+
+**Tile rendering is not yet hardware-verified.** No key is configured on this build; the
+adapter compiles against maps-compose 8.3.1 and the no-key state is the verified one.
+When a restricted key is placed in `local.properties`, the same suite exercises the
+`Available` branch, and camera/marker rendering should be walked by hand.
+
+Text-field tests: `performTextInput` inserts at the field's current cursor, which for a
+pre-filled field is the start. Clear first (`performTextClearance()`), then type.
+
 ## Instrumented identity tests
 
 `KeystoreCredentialStoreTest` runs against the real Android Keystore and only means

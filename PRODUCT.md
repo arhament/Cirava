@@ -109,7 +109,7 @@ dependency is unresolved.
 | 2 | Identity — onboarding, accounts, authentication, sessions, recovery | 3a ✅ client infrastructure, onboarding, session gate, secure store, sign-out. 3b (functional sign-in) requires a backend — see `SECURITY.md` |
 | 3 | Circles — creation, invitations, roles, permissions, membership | ✅ Domain, state machines, permission boundary, invitations, local repository, overview/create/detail/invite UI. Delivery and multi-account collaboration require a backend — `SECURITY.md` |
 | 4 | Location — permission flows, foreground/background, freshness, battery | ✅ Foreground engine, Truth-in-Location model and screen, permission flow, sampling policy, location-sharing grant boundary (`ViewLocation`), telemetry. Background collection, sharing controls, and any second person seeing a position REQUIRE BACKEND — `SECURITY.md`, ADRs 0009–0012 |
-| 5 | Map + Places — live map, member states, saved places, geofences | Not started |
+| 5 | Map + Places — live map, member states, saved places, geofences | ✅ Maps Compose behind one adapter, truthful own-location marker, grant-gated member markers (no producer yet), private saved places encrypted on device, map-pick and save-my-position creation, rename/move/delete. Tiles need a restricted key (EXTERNAL PROVIDER REQUIRED); Places search is Phase 6b; geofences are a later phase — ADRs 0013–0015 |
 | 6 | Safety — SOS, check-ins, trip monitoring, safety rules | Not started |
 | 7 | Notifications — priorities, grouping, digests, budgets | Not started |
 | 8 | Gatherings — events, RSVP, navigation handoff, arrival | Not started |

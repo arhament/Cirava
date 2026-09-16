@@ -25,6 +25,19 @@ object CiravaDestinations {
         const val CREATE_CIRCLE = "main/circles/new"
         const val SESSION = "main/session"
         const val LOCATION = "main/location"
+        const val MAP = "main/map"
+        const val PLACES = "main/places"
+
+        const val PLACE_ID_ARG = "placeId"
+        const val LAT_ARG = "lat"
+        const val LNG_ARG = "lng"
+        const val PLACE_DETAIL = "main/places/{$PLACE_ID_ARG}"
+        const val PLACE_NEW = "main/places/new/{$LAT_ARG}/{$LNG_ARG}"
+
+        fun placeDetail(placeId: String): String = "main/places/$placeId"
+
+        /** Coordinates travel as plain decimal strings; the receiving screen re-validates them. */
+        fun placeNew(latitude: Double, longitude: Double): String = "main/places/new/$latitude/$longitude"
 
         const val CIRCLE_ID_ARG = "circleId"
         const val CIRCLE_DETAIL = "main/circles/{$CIRCLE_ID_ARG}"

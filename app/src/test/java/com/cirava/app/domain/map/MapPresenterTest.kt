@@ -1,0 +1,172 @@
+package com.cirava.app.domain.map
+
+import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.location.Coordinate
+import com.cirava.app.domain.location.LocationAccuracyMode
+import com.cirava.app.domain.location.LocationFreshness
+import com.cirava.app.domain.location.LocationPresentationModel
+import com.cirava.app.domain.location.LocationRemediation
+import com.cirava.app.domain.location.LocationSource
+import com.cirava.app.domain.permission.Basis
+import com.cirava.app.domain.permission.Decision
+import com.cirava.app.domain.permission.DenialReason
+import com.cirava.app.domain.place.Place
+import com.cirava.app.domain.place.PlaceId
+import com.cirava.app.domain.place.PlaceScope
+import com.cirava.app.domain.place.PlaceSource
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+
+/**
+ * What may be drawn, and — denial first — what may not: no own marker without a
+ * position, no member marker without an Allowed decision, a fresh position or a
+ * non-stale reading, no invented radius, and stale never indistinguishable from live.
+ */
+class MapPresenterTest {
+
+    private val now = Instant.parse("2026-09-16T12:00:00Z")
+    private val here = Coordinate(48.85, 2.29)
+    private val me = AccountId("acct_me")
+    private val sara = AccountId("acct_sara")
+
+    private fun presentation(
+        coordinate: Coordinate? = here,
+        freshness: LocationFreshness? = LocationFreshness.Live,
+        radius: Float? = 20f,
+        mode: LocationAccuracyMode? = LocationAccuracyMode.Precise,
+        lastKnown: Boolean = false,
+        age: String? = "8s ago"
+    ) = LocationPresentationModel(
+        headline = "x", detail = null, remediation = LocationRemediation.StopCollecting,
+        coordinate = coordinate, accuracyRadiusMeters = radius, accuracyMode = mode, freshness = freshness,
+        ageLabel = age, capturedAt = now, source = LocationSource.Unknown, isLastKnown = lastKnown,
+        isCollecting = true, caveats = emptyList()
+    )
+
+    private val noPosition = LocationPresentationModel(
+        headline = "Cirava doesn't have location access", detail = null, remediation = LocationRemediation.RequestPermission,
+        coordinate = null, accuracyRadiusMeters = null, accuracyMode = null, freshness = null, ageLabel = null,
+        capturedAt = null, source = null, isLastKnown = false, isCollecting = false, caveats = emptyList()
+    )
+
+    private fun place(id: String = "p1", name: String = "Home") =
+        Place(PlaceId(id), me, PlaceScope.Private, name, Coordinate(48.9, 2.4), null, PlaceSource.UserCreated, now, now)
+
+    // ---- own location ----------------------------------------------------------------
+
+    @Test
+    fun `no coordinate means no own marker, whatever else is known`() {
+        assertNull(MapPresenter.ownMarker(noPosition))
+        assertTrue(MapPresenter.markers(noPosition, emptyList(), emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `the own marker copies freshness, mode, radius and age — never invents them`() {
+        val m = MapPresenter.ownMarker(presentation())!!
+        assertEquals(MarkerKind.OwnLocation, m.kind)
+        assertEquals(LocationFreshness.Live, m.freshness)
+        assertEquals(20f, m.accuracyRadiusMeters)
+        assertEquals(LocationAccuracyMode.Precise, m.accuracyMode)
+        assertEquals("You · Live · 8s ago", m.label)
+        assertEquals("Your location, updated 8s ago, live, precise, within about 20 metres.", m.accessibleDescription)
+
+        val noRadius = MapPresenter.ownMarker(presentation(radius = null))!!
+        assertNull(noRadius.accuracyRadiusMeters)
+        assertFalse(noRadius.accessibleDescription.contains("within"))
+    }
+
+    @Test
+    fun `a stale reading is never presented like a live one`() {
+        val live = MapPresenter.ownMarker(presentation(freshness = LocationFreshness.Live))!!
+        val stale = MapPresenter.ownMarker(presentation(freshness = LocationFreshness.Stale, age = "2h 5m ago"))!!
+        assertNotEquals(live.label, stale.label)
+        assertTrue(stale.label.contains("Stale"))
+        assertTrue(stale.accessibleDescription.contains("stale"))
+        assertEquals(LocationFreshness.Stale, stale.freshness)
+    }
+
+    @Test
+    fun `a last-known position keeps saying so`() {
+        val m = MapPresenter.ownMarker(presentation(lastKnown = true))!!
+        assertTrue(m.isLastKnown)
+        assertTrue(m.label.startsWith("You · last known"))
+        assertTrue(m.accessibleDescription.startsWith("Your last known location"))
+    }
+
+    @Test
+    fun `approximate is named, not hidden`() {
+        val m = MapPresenter.ownMarker(presentation(mode = LocationAccuracyMode.Approximate, radius = 2000f))!!
+        assertEquals(LocationAccuracyMode.Approximate, m.accuracyMode)
+        assertTrue(m.accessibleDescription.contains("approximate"))
+    }
+
+    // ---- places -----------------------------------------------------------------------
+
+    @Test
+    fun `a place marker states privacy and origin`() {
+        val m = MapPresenter.placeMarker(place())
+        assertEquals(MarkerKind.Place, m.kind)
+        assertEquals(PlaceId("p1"), m.placeId)
+        assertEquals("Home. Private place, added by you.", m.accessibleDescription)
+        assertNull(m.freshness)
+        assertNull(m.accuracyRadiusMeters)
+    }
+
+    // ---- members ----------------------------------------------------------------------
+
+    @Test
+    fun `a denied decision suppresses the member marker even with a fresh position`() {
+        val denied = MemberLocation(sara, presentation(), Decision.Denied(DenialReason.NoLocationGrant))
+        assertNull(MapPresenter.memberMarker(denied))
+        assertTrue(MapPresenter.markers(noPosition, emptyList(), listOf(denied)).none { it.kind == MarkerKind.Member })
+    }
+
+    @Test
+    fun `an allowed member without a position or with a stale one is not drawn`() {
+        val allowed = Decision.Allowed(Basis.LocationGrant)
+        assertNull(MapPresenter.memberMarker(MemberLocation(sara, noPosition, allowed)))
+        assertNull(MapPresenter.memberMarker(MemberLocation(sara, presentation(freshness = LocationFreshness.Stale), allowed)))
+        assertNull(MapPresenter.memberMarker(MemberLocation(sara, presentation(freshness = null), allowed)))
+    }
+
+    @Test
+    fun `an allowed, recent member is drawn and says why`() {
+        val m = MapPresenter.memberMarker(MemberLocation(sara, presentation(freshness = LocationFreshness.Recent, age = "3 min ago"), Decision.Allowed(Basis.LocationGrant)))!!
+        assertEquals(MarkerKind.Member, m.kind)
+        assertEquals(sara, m.account)
+        assertEquals("acct_sara · Recent · 3 min ago", m.label)
+        assertTrue(m.accessibleDescription.endsWith("shared with you by their choice."))
+    }
+
+    @Test
+    fun `markers are assembled in order own, places, members`() {
+        val list = MapPresenter.markers(
+            presentation(),
+            listOf(place("p1"), place("p2", "Work")),
+            listOf(MemberLocation(sara, presentation(freshness = LocationFreshness.Recent), Decision.Allowed(Basis.LocationGrant)))
+        )
+        assertEquals(listOf(MarkerKind.OwnLocation, MarkerKind.Place, MarkerKind.Place, MarkerKind.Member), list.map { it.kind })
+        assertEquals(list.size, list.map { it.id }.toSet().size)
+    }
+
+    // ---- viewport ---------------------------------------------------------------------
+
+    @Test
+    fun `the initial viewport is the person, else a place, else the world — never a made-up position`() {
+        assertEquals(MapViewport(here, MapViewport.LOCATION_ZOOM), MapPresenter.initialViewport(presentation(), listOf(place())))
+        assertEquals(MapViewport(place().coordinate, MapViewport.PLACE_ZOOM), MapPresenter.initialViewport(noPosition, listOf(place())))
+        assertEquals(MapViewport.World, MapPresenter.initialViewport(noPosition, emptyList()))
+    }
+
+    @Test
+    fun `a viewport cannot carry an impossible zoom`() {
+        assertThrows(IllegalArgumentException::class.java) { MapViewport(here, 0f) }
+        assertThrows(IllegalArgumentException::class.java) { MapViewport(here, 22f) }
+    }
+}

@@ -26,6 +26,12 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Cirava">
+        <!-- Injected from local.properties by app/build.gradle.kts; empty when no key is
+             configured, which the app detects and reports honestly. Never a literal. -->
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${mapsApiKey}" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

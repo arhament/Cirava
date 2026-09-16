@@ -52,6 +52,10 @@ com.cirava.app
 │   ├── location/       ← created — AndroidLocationDataSource (the only android.location
 │   │                     caller), DeviceLocationRepository (the engine),
 │   │                     LocalLocationShareRepository (in-memory grants)
+│   ├── security/       ← created — KeystoreRecordFile (AES-GCM Keystore file, shared by
+│   │                     session and places; ADR 0005, 0015)
+│   ├── place/          ← created — KeystorePlaceRepository, StoredPlacesCodec
+│   ├── map/            ← created — ManifestMapConfiguration (is a key present)
 │   ├── onboarding/     ← created — OnboardingStateStore (non-sensitive flag)
 │   ├── local/          ← not yet created — Room, if/when a feature needs it
 │   └── remote/         ← not yet created — API clients, when a backend exists
@@ -71,16 +75,24 @@ com.cirava.app
 │       │                 LocationPresentationModel, LocationTelemetry (ADR 0009–0011)
 │       └── share/      ← created — LocationShareGrant, GrantPolicy,
 │                         LocationShareRepository, LocationSharingService (ADR 0012)
-├── di/                 ← created — Hilt modules (IdentityModule, CircleModule, LocationModule)
+│   ├── map/            ← created — MapMarker, MapViewport, MemberLocation(+Source),
+│   │                     MapAvailability/MapConfiguration, MapPresenter (ADR 0013)
+│   └── place/          ← created — Place, PlaceScope, PlaceSource, PlaceVisibility,
+│       │                 PlaceRepository, PlaceService, PlaceOutcome (ADR 0015)
+│       └── search/     ← created — provider-neutral search contract, error model,
+│                         PlaceSearchCoordinator (cost policy); no provider yet (ADR 0014)
+├── di/                 ← created — Hilt modules (IdentityModule, CircleModule, LocationModule, MapModule)
 └── features/
     ├── onboarding/     ← created — OnboardingScreen
     ├── auth/           ← created — SessionGateViewModel, AuthEntryScreen, SessionScreen
     ├── circles/        ← created — CirclesViewModel (implements CirclesHost), overview,
     │                     create, detail, invite screens, CircleCopy
     ├── location/       ← created — LocationViewModel (implements LocationHost),
-    │                     LocationScreen, LocationCopy
+    │                     OwnLocationPresenter (shared derivation), LocationScreen, LocationCopy
+    ├── map/            ← created — MapViewModel (MapHost), MapScreen, GoogleMapAdapter
+    │                     (the ONLY file importing Google Maps types)
+    ├── place/          ← created — PlacesViewModel (PlacesHost), list/create/detail screens
     ├── home/           ← not yet created
-    ├── map/, places/   ← not yet created — will consume LocationPresentationModel only
     ├── safety/         ← not yet created
     ├── driving/        ← not yet created
     ├── messaging/      ← not yet created
@@ -124,6 +136,32 @@ LocationScreen ──▶ LocationViewModel (LocationHost)
 - **Consent is a separate object.** `LocationShareGrant` lives in `domain/location/share`
   and is consulted by `PermissionEvaluator` for `Action.ViewLocation` and by nothing
   else. No role reaches it (ADR 0012).
+
+## The map and places (Phase 6)
+
+```
+OwnLocationPresenter ──┐
+PlaceRepository (visible to me) ─┼─▶ MapViewModel ─▶ MapScreenState(markers, viewport, availability)
+MemberLocationSource (Allowed only) ┘         ▼
+                                       MapScreen ─▶ GoogleMapAdapter ─▶ maps-compose
+```
+
+- **The map renders; it never decides.** `MapPresenter` (pure, `domain/map`) is the only
+  producer of `MapMarker`s: the own marker exists only when Phase 5's presentation has a
+  coordinate; a member marker only when the evaluator's decision is `Allowed` and the
+  reading is not stale; a place marker only for a place `PlaceVisibility` lets this
+  person see. `GoogleMapAdapter` is the single file that imports vendor types (ADR 0013).
+- **No key, no map — honestly.** `ManifestMapConfiguration` reads whether a key was
+  injected at build time; `NotConfigured` skips map initialisation and the screen says
+  so while location and places keep working. The non-map creation path ("Save here as
+  a place") is what makes places usable on such a build and under TalkBack.
+- **Places are private, encrypted user content.** `KeystorePlaceRepository` writes the
+  whole list through `KeystoreRecordFile` (the Phase 3 mechanism, generalised), fails
+  closed on corruption, and never repairs (ADR 0015).
+- **Search is a contract without a provider.** `domain/place/search` defines the
+  data-source interface, error model and the cost policy (`PlaceSearchCoordinator`),
+  tested against a fake; production binds `UnavailablePlaceSearchDataSource` until
+  Phase 6b (ADR 0014).
 
 ## State management
 

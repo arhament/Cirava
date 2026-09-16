@@ -49,6 +49,7 @@ fun CirclesOverviewScreen(
     onOpen: (CircleId) -> Unit,
     onOpenAccount: () -> Unit,
     onOpenLocation: () -> Unit,
+    onOpenMap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
@@ -62,6 +63,7 @@ fun CirclesOverviewScreen(
             ) {
                 Text("Circles", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                 Row {
+                    TextButton(onClick = onOpenMap) { Text("Map") }
                     TextButton(onClick = onOpenLocation) { Text("Your location") }
                     TextButton(onClick = onOpenAccount) { Text("You") }
                 }
@@ -147,7 +149,7 @@ private fun OverviewPreview() {
                     CircleSummary(trip, CircleLifecycle.Active, Role.Member, m(trip.id, Role.Member))
                 )
             ),
-            now = now, onCreate = {}, onOpen = {}, onOpenAccount = {}, onOpenLocation = {}
+            now = now, onCreate = {}, onOpen = {}, onOpenAccount = {}, onOpenLocation = {}, onOpenMap = {}
         )
     }
 }
@@ -158,7 +160,7 @@ private fun OverviewEmptyPreview() {
     CiravaTheme(darkTheme = true) {
         CirclesOverviewScreen(
             state = CirclesOverviewState.Content(emptyList()),
-            now = Instant.EPOCH, onCreate = {}, onOpen = {}, onOpenAccount = {}, onOpenLocation = {}
+            now = Instant.EPOCH, onCreate = {}, onOpen = {}, onOpenAccount = {}, onOpenLocation = {}, onOpenMap = {}
         )
     }
 }

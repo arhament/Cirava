@@ -7,11 +7,15 @@ espressoCore = "3.7.0"
 lifecycle = "2.11.0"
 activityCompose = "1.12.4"
 kotlin = "2.2.10"
-composeBom = "2026.02.01"
+# 2026.03.00 is the BOM maps-compose 8.3.1 is built against (docs/adr/0013).
+composeBom = "2026.03.00"
 navigationCompose = "2.10.1"
 hilt = "2.59.2"
 ksp = "2.2.10-2.0.2"
 coroutines = "1.9.0"
+# 8.3.1 is the newest maps-compose compiled with Kotlin <= 2.3, which AGP 9.4's built-in
+# Kotlin 2.2 compiler can read; 8.4.0+ are compiled with 2.4 (docs/adr/0013).
+mapsCompose = "8.3.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -35,6 +39,7 @@ hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref
 hilt-android-compiler = { group = "com.google.dagger", name = "hilt-android-compiler", version.ref = "hilt" }
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
+maps-compose = { group = "com.google.maps.android", name = "maps-compose", version.ref = "mapsCompose" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

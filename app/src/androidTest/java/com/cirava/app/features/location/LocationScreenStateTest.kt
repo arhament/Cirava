@@ -28,6 +28,7 @@ import com.cirava.app.domain.location.LocationPermissionStatus
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.testing.TestLocation
+import com.cirava.app.testing.TestMap
 import com.cirava.app.ui.theme.CiravaTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -70,6 +71,7 @@ class LocationScreenStateTest {
         val identity = TestIdentity.authenticated(me, clock.instant())
         circles = TestCircles.stack(identity, clock)
         location = TestLocation.stack(context, identity, clock, circles.repository, circles.grants)
+        val mapStack = TestMap.stack(context, identity, clock, location)
         val sessionState = identity.sessionState.value
         composeTestRule.setContent {
             CiravaTheme {
@@ -79,6 +81,8 @@ class LocationScreenStateTest {
                     attemptState = AuthAttemptState.Idle,
                     circles = circles.viewModel,
                     location = location.viewModel,
+                    map = mapStack.mapViewModel,
+                    places = mapStack.placesViewModel,
                     onOnboardingFinished = {},
                     onSignIn = {},
                     onSignOut = {}

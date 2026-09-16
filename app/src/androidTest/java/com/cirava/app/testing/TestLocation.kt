@@ -11,6 +11,7 @@ import com.cirava.app.domain.location.SamplingPolicy
 import com.cirava.app.domain.location.TimestampPolicy
 import com.cirava.app.domain.location.share.LocationSharingService
 import com.cirava.app.features.location.LocationViewModel
+import com.cirava.app.features.location.OwnLocationPresenter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +27,7 @@ object TestLocation {
     class Stack(
         val dataSource: AndroidLocationDataSource,
         val repository: DeviceLocationRepository,
+        val presenter: OwnLocationPresenter,
         val viewModel: LocationViewModel
     )
 
@@ -38,13 +40,13 @@ object TestLocation {
     ): Stack {
         val dataSource = AndroidLocationDataSource(context.applicationContext, clock, TimestampPolicy.InitialDefaults)
         val repository = DeviceLocationRepository(dataSource, SamplingPolicy.InitialDefaults, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        val presenter = OwnLocationPresenter(repository, FreshnessPolicy.InitialDefaults, clock)
         val viewModel = LocationViewModel(
             identity = identity,
             repository = repository,
-            sharing = LocationSharingService(circles, grants, clock),
-            freshness = FreshnessPolicy.InitialDefaults,
-            clock = clock
+            presenter = presenter,
+            sharing = LocationSharingService(circles, grants, clock)
         )
-        return Stack(dataSource, repository, viewModel)
+        return Stack(dataSource, repository, presenter, viewModel)
     }
 }

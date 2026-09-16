@@ -21,6 +21,8 @@ import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AuthAttemptState
 import com.cirava.app.domain.identity.AuthenticationMethod
 import com.cirava.app.domain.identity.SessionState
+import com.cirava.app.domain.location.Coordinate
+import com.cirava.app.domain.place.PlaceId
 import com.cirava.app.features.auth.AuthEntryScreen
 import com.cirava.app.features.auth.SessionScreen
 import com.cirava.app.features.circles.CircleCopy
@@ -32,6 +34,14 @@ import com.cirava.app.features.circles.CreateCircleScreen
 import com.cirava.app.features.circles.InviteMemberScreen
 import com.cirava.app.features.location.LocationHost
 import com.cirava.app.features.location.LocationScreen
+import com.cirava.app.features.map.MapEvent
+import com.cirava.app.features.map.MapHost
+import com.cirava.app.features.map.MapScreen
+import com.cirava.app.features.place.CreatePlaceScreen
+import com.cirava.app.features.place.PlaceDetailScreen
+import com.cirava.app.features.place.PlaceMessage
+import com.cirava.app.features.place.PlacesHost
+import com.cirava.app.features.place.PlacesListScreen
 import com.cirava.app.features.onboarding.OnboardingScreen
 
 /**
@@ -40,7 +50,7 @@ import com.cirava.app.features.onboarding.OnboardingScreen
  * changes underneath them (sign-out, expiry) the graph follows, with the back stack
  * cleared so nothing from the previous standing is reachable by pressing back.
  *
- * Takes state, callbacks and hosts ([CirclesHost], [LocationHost]) rather than ViewModels so it can be
+ * Takes state, callbacks and hosts ([CirclesHost], [LocationHost], [MapHost], [PlacesHost]) rather than ViewModels so it can be
  * composed in a test with no DI at all.
  */
 @Composable
@@ -50,6 +60,8 @@ fun CiravaNavHost(
     attemptState: AuthAttemptState,
     circles: CirclesHost,
     location: LocationHost,
+    map: MapHost,
+    places: PlacesHost,
     onOnboardingFinished: () -> Unit,
     onSignIn: (AuthenticationMethod) -> Unit,
     onSignOut: () -> Unit,
@@ -82,6 +94,12 @@ fun CiravaNavHost(
             }
         )
         circles.clearMessage()
+    }
+    val placeMessage by places.message.collectAsStateWithLifecycle()
+    LaunchedEffect(placeMessage) {
+        val m = placeMessage ?: return@LaunchedEffect
+        snackbar.showSnackbar(when (m) { is PlaceMessage.Success -> m.text; is PlaceMessage.Failure -> m.text })
+        places.clearMessage()
     }
 
     Box(modifier = modifier) {
@@ -130,7 +148,8 @@ fun CiravaNavHost(
                         onCreate = { navController.navigate(CiravaDestinations.Main.CREATE_CIRCLE) },
                         onOpen = { id -> navController.navigate(CiravaDestinations.Main.circleDetail(id.value)) },
                         onOpenAccount = { navController.navigate(CiravaDestinations.Main.SESSION) },
-                        onOpenLocation = { navController.navigate(CiravaDestinations.Main.LOCATION) }
+                        onOpenLocation = { navController.navigate(CiravaDestinations.Main.LOCATION) },
+                        onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) }
                     )
                 }
 
@@ -189,6 +208,88 @@ fun CiravaNavHost(
 
                 composable(CiravaDestinations.Main.LOCATION) {
                     LocationScreen(host = location, onBack = { navController.popBackStack() })
+                }
+
+                composable(CiravaDestinations.Main.MAP) {
+                    val event by map.event.collectAsStateWithLifecycle()
+                    LaunchedEffect(event) {
+                        when (val e = event ?: return@LaunchedEffect) {
+                            is MapEvent.CreatePlaceAt -> navController.navigate(
+                                CiravaDestinations.Main.placeNew(e.coordinate.latitude, e.coordinate.longitude)
+                            )
+                            is MapEvent.PlaceMoved -> navController.popBackStack()
+                            is MapEvent.Failed -> snackbar.showSnackbar(e.text)
+                        }
+                        map.consumeEvent()
+                    }
+                    MapScreen(
+                        map = map,
+                        location = location,
+                        onBack = { navController.popBackStack() },
+                        onOpenPlaces = { navController.navigate(CiravaDestinations.Main.PLACES) }
+                    )
+                }
+
+                composable(CiravaDestinations.Main.PLACES) {
+                    val list by places.list.collectAsStateWithLifecycle()
+                    PlacesListScreen(
+                        state = list,
+                        onBack = { navController.popBackStack(CiravaDestinations.Main.CIRCLES, inclusive = false) },
+                        onOpen = { id -> navController.navigate(CiravaDestinations.Main.placeDetail(id.value)) },
+                        onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) },
+                        onReset = places::resetStore
+                    )
+                }
+
+                composable(
+                    route = CiravaDestinations.Main.PLACE_NEW,
+                    arguments = listOf(
+                        navArgument(CiravaDestinations.Main.LAT_ARG) { type = NavType.StringType },
+                        navArgument(CiravaDestinations.Main.LNG_ARG) { type = NavType.StringType }
+                    )
+                ) { entry ->
+                    val coordinate = runCatching {
+                        Coordinate(
+                            entry.arguments!!.getString(CiravaDestinations.Main.LAT_ARG)!!.toDouble(),
+                            entry.arguments!!.getString(CiravaDestinations.Main.LNG_ARG)!!.toDouble()
+                        )
+                    }.getOrNull()
+                    val created by places.created.collectAsStateWithLifecycle()
+                    LaunchedEffect(created) {
+                        val id = created ?: return@LaunchedEffect
+                        places.consumeCreated()
+                        navController.navigate(CiravaDestinations.Main.placeDetail(id.value)) {
+                            popUpTo(CiravaDestinations.Main.PLACE_NEW) { inclusive = true }
+                        }
+                    }
+                    if (coordinate == null) {
+                        LaunchedEffect(Unit) { navController.popBackStack() }
+                    } else {
+                        CreatePlaceScreen(
+                            coordinate = coordinate,
+                            onSave = { name -> places.create(name, coordinate) },
+                            onCancel = { navController.popBackStack() }
+                        )
+                    }
+                }
+
+                composable(
+                    route = CiravaDestinations.Main.PLACE_DETAIL,
+                    arguments = listOf(navArgument(CiravaDestinations.Main.PLACE_ID_ARG) { type = NavType.StringType })
+                ) { entry ->
+                    val id = PlaceId(entry.arguments!!.getString(CiravaDestinations.Main.PLACE_ID_ARG)!!)
+                    LaunchedEffect(id) { places.select(id) }
+                    val detail by places.detail.collectAsStateWithLifecycle()
+                    PlaceDetailScreen(
+                        place = detail,
+                        onBack = { navController.popBackStack() },
+                        onRename = { name -> places.rename(id, name) },
+                        onMove = {
+                            detail?.let { map.beginMove(it.id, it.name) }
+                            navController.navigate(CiravaDestinations.Main.MAP)
+                        },
+                        onDelete = { places.delete(id); navController.popBackStack() }
+                    )
                 }
 
                 composable(CiravaDestinations.Main.SESSION) {

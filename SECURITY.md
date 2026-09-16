@@ -177,6 +177,23 @@ Abuse considerations addressed structurally: **membership is not consent**; **an
 cannot see a member who has not chosen to share**; **a grant cannot be revoked on
 someone's behalf**; **nothing runs when the screen is not visible**.
 
+## Maps, places and the API key
+
+Full reasoning in `docs/adr/0013` – `0015`.
+
+| Aspect | Status | Notes |
+|---|---|---|
+| Google Maps key | EXTERNAL PROVIDER REQUIRED | Lives only in the developer's git-ignored `local.properties` as `MAPS_API_KEY`; injected into the manifest placeholder at build time; never in source, `BuildConfig`, logs or chat. Absent → "Map isn't configured on this build"; the SDK is not initialised |
+| Key restrictions (to apply in Google Cloud before use) | REQUIRED | Android app restriction: package `com.cirava.app` + the SHA-1 of the signing certificate (debug now, release later — separate keys per certificate); API restriction: Maps SDK for Android only (Places API (New) added in Phase 6b); quota alerts set. An Android key is billable, not a server secret: restriction is what limits abuse |
+| Map renders only Cirava's markers | IMPLEMENTED | Platform "my location" layer off; every marker comes from `MapPresenter` over the Phase 5 truth, visible places, and `Allowed` member decisions. The camera cannot reveal an unauthorized member: there is no marker to reveal |
+| Member markers | IMPLEMENTED (rule), REQUIRES BACKEND (data) | `NoMemberLocations` is the only production source. Tests supply a labelled test-only source to prove suppression of denied and stale entries |
+| Saved places private by default | IMPLEMENTED | `PlaceScope.Private` only; `PlaceVisibility` is the single rule; circle membership exposes nothing |
+| Saved places encrypted at rest | IMPLEMENTED, tested on hardware | `KeystoreRecordFile`: AES-256-GCM Keystore key, associated-data bound, atomic writes; tamper or truncation → `Corrupt`, writes refused, evidence untouched, explicit reset only |
+| Screen capture on the map | IMPLEMENTED | `FLAG_SECURE`, as on auth surfaces |
+| Coordinates off-device | NONE | No Places provider is bound; the search bias coordinate is coarsened to ~1 km by design for when one is (ADR 0014) |
+| Place search / autocomplete / details | PLANNED (Phase 6b) | Contract, error model and cost policy exist and are tested; the production surface says search isn't available |
+| Location history, geofences, arrival | NOT IMPLEMENTED | The map shows the latest sample only |
+
 ## Privacy constraints
 
 - Never logged: tokens, codes, precise location, profile data. `Secret` enforces the

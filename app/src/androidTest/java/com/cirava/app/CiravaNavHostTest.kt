@@ -14,6 +14,7 @@ import com.cirava.app.domain.identity.UnavailableReason
 import androidx.test.platform.app.InstrumentationRegistry
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestLocation
+import com.cirava.app.testing.TestMap
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.ui.theme.CiravaTheme
 import org.junit.Assert.assertEquals
@@ -41,7 +42,9 @@ class CiravaNavHostTest {
         val identity = TestIdentity(sessionState)
         val stack = TestCircles.stack(identity, clock)
         val circles = stack.viewModel
-        val location = TestLocation.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, stack.repository, stack.grants).viewModel
+        val locationStack = TestLocation.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, stack.repository, stack.grants)
+        val location = locationStack.viewModel
+        val mapStack = TestMap.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, locationStack)
         composeTestRule.setContent {
             CiravaTheme {
                 CiravaNavHost(
@@ -50,6 +53,8 @@ class CiravaNavHostTest {
                     attemptState = attempt,
                     circles = circles,
                     location = location,
+                    map = mapStack.mapViewModel,
+                    places = mapStack.placesViewModel,
                     onOnboardingFinished = onOnboardingFinished,
                     onSignIn = onSignIn,
                     onSignOut = onSignOut

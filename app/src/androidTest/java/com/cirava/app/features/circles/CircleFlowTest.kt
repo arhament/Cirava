@@ -18,6 +18,7 @@ import com.cirava.app.domain.identity.AuthAttemptState
 import androidx.test.platform.app.InstrumentationRegistry
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestLocation
+import com.cirava.app.testing.TestMap
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.ui.theme.CiravaTheme
 import org.junit.Before
@@ -46,7 +47,9 @@ class CircleFlowTest {
         val identity = TestIdentity.authenticated(me, now)
         val stack = TestCircles.stack(identity, clock)
         val circles = stack.viewModel
-        val location = TestLocation.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, stack.repository, stack.grants).viewModel
+        val locationStack = TestLocation.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, stack.repository, stack.grants)
+        val location = locationStack.viewModel
+        val mapStack = TestMap.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, locationStack)
         val sessionState = identity.sessionState.value
         composeTestRule.setContent {
             CiravaTheme {
@@ -56,6 +59,8 @@ class CircleFlowTest {
                     attemptState = AuthAttemptState.Idle,
                     circles = circles,
                     location = location,
+                    map = mapStack.mapViewModel,
+                    places = mapStack.placesViewModel,
                     onOnboardingFinished = {},
                     onSignIn = {},
                     onSignOut = {}

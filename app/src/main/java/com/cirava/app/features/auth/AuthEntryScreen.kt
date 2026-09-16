@@ -1,7 +1,5 @@
 package com.cirava.app.features.auth
 
-import android.view.WindowManager
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -9,11 +7,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import com.cirava.app.core.design.component.CiravaStateContainer
+import com.cirava.app.core.design.component.SecureWindow
 import com.cirava.app.core.design.component.DegradedBanner
 import com.cirava.app.domain.identity.AuthAttemptState
 import com.cirava.app.domain.identity.AuthenticationMethod
@@ -95,19 +93,6 @@ fun AuthEntryScreen(
                 Text(if (attemptState is AuthAttemptState.InProgress) "Signing in…" else "Continue")
             }
         }
-    }
-}
-
-/**
- * Blocks screenshots and screen recording while an authentication surface is visible.
- * Cheap, and it removes an easy channel for a code or a recovery hint to leak.
- */
-@Composable
-private fun SecureWindow() {
-    val window = LocalActivity.current?.window ?: return
-    DisposableEffect(window) {
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
 }
 

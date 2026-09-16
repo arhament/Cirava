@@ -227,6 +227,40 @@ Circle detail's "What is shared" now reads the same grants in both directions pe
 member ("they can't see your location · you can't see theirs") and says plainly that
 choosing to share arrives with the Cirava service.
 
+## Map and places UX
+
+The map is a rendering surface for the Phase 5 truth, not a new source of it. Every
+mark on the canvas is built by `MapPresenter` from the same `LocationPresentationModel`
+the location screen shows, so the two can never disagree.
+
+**A blank map never means "no location."** Availability of the *map* (a key was built
+in) and availability of a *position* (permission, services, a sample) are separate
+facts with separate copy: "Map isn't configured on this build" keeps the location card
+and the places working underneath it.
+
+**The canvas is never the only place information lives.** Below it: the own-location
+truth card with the same remediations as the location screen, the selected marker in
+words, and an "On this map" list of every marker's accessible description ("Your
+location, updated 8s ago, live, precise, within about 20 metres."). TalkBack reads that
+list; the canvas is decoration for it.
+
+**Freshness and accuracy on the canvas, without colour alone:** the marker title
+carries freshness and age; stale and last-known markers are translucent; an accuracy
+ring is drawn only from a real radius, dashed for approximate; a member marker's title
+ends with why it is there.
+
+**Camera:** follows the person until they pan; then it stays put until Recenter.
+Nothing yanks the view back.
+
+**Places:** private by default and labelled so on every surface ("Private — only you ·
+Added by you"). Creation is a name over a coordinate the person already chose — a
+long-press, "Save this spot" for the view centre, or "Save here as a place" from their
+own position (the non-map path, and the only one on a build without a key). Search is
+absent and says so: "Place search isn't available on this build yet."
+
+**A store that cannot be trusted says so** and offers exactly one action, clearing it,
+with the consequence stated.
+
 ## Notification philosophy
 
 **Anomaly-first.** "Sara hasn't arrived at school by 08:30" — not "Sara entered
