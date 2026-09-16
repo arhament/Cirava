@@ -15,7 +15,9 @@ import com.cirava.app.core.navigation.CiravaDestinations
 import com.cirava.app.core.navigation.CiravaNavHost
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.AuthAttemptState
+import androidx.test.platform.app.InstrumentationRegistry
 import com.cirava.app.testing.TestCircles
+import com.cirava.app.testing.TestLocation
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.ui.theme.CiravaTheme
 import org.junit.Before
@@ -42,7 +44,9 @@ class CircleFlowTest {
     @Before
     fun launchSignedIn() {
         val identity = TestIdentity.authenticated(me, now)
-        val circles = TestCircles.viewModel(identity, clock)
+        val stack = TestCircles.stack(identity, clock)
+        val circles = stack.viewModel
+        val location = TestLocation.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, stack.repository, stack.grants).viewModel
         val sessionState = identity.sessionState.value
         composeTestRule.setContent {
             CiravaTheme {
@@ -51,6 +55,7 @@ class CircleFlowTest {
                     sessionState = sessionState,
                     attemptState = AuthAttemptState.Idle,
                     circles = circles,
+                    location = location,
                     onOnboardingFinished = {},
                     onSignIn = {},
                     onSignOut = {}
@@ -133,8 +138,7 @@ class CircleFlowTest {
         createCircle("Family")
         composeTestRule.onNodeWithText("What is shared").assertIsDisplayed()
         composeTestRule.onNodeWithText(
-            "Nothing yet. Location sharing arrives in a later phase, and when it does, each person " +
-                "will choose what they share here — being in a circle never shares anything by itself."
+            "No location is being shared. You're the only person here — and being in a circle never shares anything by itself."
         ).assertIsDisplayed()
     }
 }

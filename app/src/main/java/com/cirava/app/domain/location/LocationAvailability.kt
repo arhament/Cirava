@@ -16,13 +16,13 @@ package com.cirava.app.domain.location
 sealed interface LocationAvailability {
 
     /** A fix is available. Its age is classified separately via [LocationFreshness]. */
-    data class Available(val fix: LocationFix) : LocationAvailability
+    data class Available(val sample: LocationSample) : LocationAvailability
 
     /**
      * The device is unreachable. [lastKnown] may still exist, in which case the UI shows
      * it explicitly as a last-known position with its own age — never as current.
      */
-    data class Offline(val lastKnown: LocationFix?) : LocationAvailability
+    data class Offline(val lastKnown: LocationSample?) : LocationAvailability
 
     /** The person has deliberately stopped sharing. A choice, not a failure. */
     data object NotShared : LocationAvailability

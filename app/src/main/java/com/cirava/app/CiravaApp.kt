@@ -8,6 +8,7 @@ import com.cirava.app.core.navigation.CiravaNavHost
 import com.cirava.app.features.auth.GateState
 import com.cirava.app.features.auth.SessionGateViewModel
 import com.cirava.app.features.circles.CirclesViewModel
+import com.cirava.app.features.location.LocationViewModel
 
 /**
  * Root of the composable tree. Waits for the launch gate to resolve, then hands the
@@ -18,7 +19,8 @@ import com.cirava.app.features.circles.CirclesViewModel
 @Composable
 fun CiravaApp(
     gate: SessionGateViewModel = viewModel(),
-    circles: CirclesViewModel = viewModel()
+    circles: CirclesViewModel = viewModel(),
+    location: LocationViewModel = viewModel()
 ) {
     val gateState by gate.gateState.collectAsStateWithLifecycle()
     val sessionState by gate.sessionState.collectAsStateWithLifecycle()
@@ -31,6 +33,7 @@ fun CiravaApp(
             sessionState = sessionState,
             attemptState = attemptState,
             circles = circles,
+            location = location,
             onOnboardingFinished = gate::completeOnboarding,
             onSignIn = gate::signIn,
             onSignOut = gate::signOut

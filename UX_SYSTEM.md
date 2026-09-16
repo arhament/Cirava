@@ -62,7 +62,7 @@ process death · configuration change · light and dark · reduced motion · scr
 Two orthogonal axes, in `domain/location/`:
 
 **`LocationAvailability`** — *can* we see it, and on what terms:
-`Available(fix)` · `Offline(lastKnown?)` · `NotShared` · `PermissionRestricted(reason)` ·
+`Available(sample)` · `Offline(lastKnown?)` · `NotShared` · `PermissionRestricted(reason)` ·
 `NeverAvailable`
 
 **`LocationFreshness`** — how old what we have is:
@@ -83,15 +83,17 @@ They are separate so combinations stay representable:
 `LocationStateCombinationTest` pins this: if the axes were ever merged, those cases stop
 compiling.
 
-`LocationPrecision.Approximate` is orthogonal again — zone-level sharing is a *choice*
-and can be perfectly fresh. It must never render as a degradation.
+`LocationAccuracyMode.Approximate` (what the OS granted) and `LocationPrecision.Approximate`
+(what a person chooses to share) are orthogonal again — both are choices and can be
+perfectly fresh. Neither must ever render as a degradation.
 
 ### Freshness thresholds are provisional
 
 `FreshnessPolicy.InitialDefaults` (30s / 5m / 30m) are **initial policy defaults, not
-product constants.** They are defensible starting points, not measurements, because no
-location engine or telemetry exists yet. Phase 4 must re-derive them from the real
-distribution of update intervals per device state. Thresholds are a constructor
+product constants.** They are defensible starting points, not measurements. The Phase 5
+engine now records inter-update intervals and capture-to-receive latency
+(`LocationTelemetry`, in-memory, identifier-free); once that has been read across real
+conditions the thresholds are re-derived from it — not before. Thresholds are a constructor
 parameter precisely so that re-deriving them is configuration, not refactoring. Do not
 encode these numbers into user-facing copy or marketing as guarantees.
 
@@ -128,7 +130,9 @@ map would be less honest than showing it with the caveat attached.
   leaking its decorative glyph.
 - **Reduced motion** honoured via `rememberReducedMotionEnabled()`.
 - Map surfaces need a defined TalkBack traversal order and a non-map equivalent —
-  specified before the map is built (Phase 5).
+  specified before the map is built. The Phase 5 location screen *is* the non-map
+  equivalent: `FreshnessBadge`, `AccuracyIndicator` and the coordinate line each expose
+  one merged description ("Precise, within ~20 m").
 
 ## Motion
 
@@ -182,6 +186,46 @@ permanent one would be a permanent one in disguise.
 
 Creation forks on one question — *ongoing, or for an occasion?* — before anything
 else is asked.
+
+## Location UX (Truth-in-Location)
+
+The "Your location" screen is the engine's own surface and the template every later
+location surface follows. It is deliberately **not a map**: the position is shown as
+numbers with its accuracy and age beside it, because a dot on a map claims a certainty
+Phase 5 cannot yet verify. Nothing on it is decorative and no state is invented.
+
+**Every position is shown with four facts, or not at all:**
+
+| Fact | Component | Encoding |
+|---|---|---|
+| How old | `FreshnessBadge` | shape + label + real age ("18 min ago", never "just now") |
+| How precise it may be, and how accurate this one is | `AccuracyIndicator` | "Approximate · within ~2000 m" — two facts, two words; radius omitted when the platform gave none |
+| Where it came from | `LocationCopy.source` | "Source not reported" when the provider is fused — honesty over guessing |
+| Whether it is current | headline | "Last known position" is a different headline from "Precise location" |
+
+**Every reason a position is missing is a different screen state**, each with the one
+remediation that can actually work: no permission → *Allow location access*;
+permanently denied → *Open app settings* (never another dialog); phone location off →
+*Open location settings*; idle → *Start*; acquiring → *Stop*. These map one-to-one onto
+`LocationTruth` (ADR 0009), and `LocationCopyTest` pins that a stale reading never
+reads as live and that no text ever contains the coordinate.
+
+**Caveats qualify, never replace.** Battery saver, background restriction, a mocked
+provider and a clock disagreement appear as `DegradedBanner`s above the state, in the
+same words the engine would use to explain a missing update.
+
+**Consent is on the same screen.** "Who may see this" is answered from real grants:
+with one local account it honestly reads "No one", and the footer says nothing leaves
+the phone. `SharingIndicator` reflects grants, not membership. There are no share/stop
+controls yet — a control whose full lifecycle (reciprocity, audit) does not exist would
+be a promise the app cannot keep (ADR 0012).
+
+**The permission dialog is launched only from a tap**, both permissions together so
+Android 12+ can offer approximate-only, and never during onboarding or sign-in.
+
+Circle detail's "What is shared" now reads the same grants in both directions per
+member ("they can't see your location · you can't see theirs") and says plainly that
+choosing to share arrives with the Cirava service.
 
 ## Notification philosophy
 

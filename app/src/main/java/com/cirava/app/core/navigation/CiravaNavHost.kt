@@ -30,6 +30,8 @@ import com.cirava.app.features.circles.CirclesMessage
 import com.cirava.app.features.circles.CirclesOverviewScreen
 import com.cirava.app.features.circles.CreateCircleScreen
 import com.cirava.app.features.circles.InviteMemberScreen
+import com.cirava.app.features.location.LocationHost
+import com.cirava.app.features.location.LocationScreen
 import com.cirava.app.features.onboarding.OnboardingScreen
 
 /**
@@ -38,7 +40,7 @@ import com.cirava.app.features.onboarding.OnboardingScreen
  * changes underneath them (sign-out, expiry) the graph follows, with the back stack
  * cleared so nothing from the previous standing is reachable by pressing back.
  *
- * Takes state, callbacks and a [CirclesHost] rather than ViewModels so it can be
+ * Takes state, callbacks and hosts ([CirclesHost], [LocationHost]) rather than ViewModels so it can be
  * composed in a test with no DI at all.
  */
 @Composable
@@ -47,6 +49,7 @@ fun CiravaNavHost(
     sessionState: SessionState,
     attemptState: AuthAttemptState,
     circles: CirclesHost,
+    location: LocationHost,
     onOnboardingFinished: () -> Unit,
     onSignIn: (AuthenticationMethod) -> Unit,
     onSignOut: () -> Unit,
@@ -126,7 +129,8 @@ fun CiravaNavHost(
                         now = circles.now(),
                         onCreate = { navController.navigate(CiravaDestinations.Main.CREATE_CIRCLE) },
                         onOpen = { id -> navController.navigate(CiravaDestinations.Main.circleDetail(id.value)) },
-                        onOpenAccount = { navController.navigate(CiravaDestinations.Main.SESSION) }
+                        onOpenAccount = { navController.navigate(CiravaDestinations.Main.SESSION) },
+                        onOpenLocation = { navController.navigate(CiravaDestinations.Main.LOCATION) }
                     )
                 }
 
@@ -181,6 +185,10 @@ fun CiravaNavHost(
                         onCreateLink = { circles.createInvitationLink(id) },
                         onRevoke = circles::revokeInvitation
                     )
+                }
+
+                composable(CiravaDestinations.Main.LOCATION) {
+                    LocationScreen(host = location, onBack = { navController.popBackStack() })
                 }
 
                 composable(CiravaDestinations.Main.SESSION) {

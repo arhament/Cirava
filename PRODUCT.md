@@ -31,7 +31,11 @@ We do not copy competitor UI, wording, branding or implementations.
 
 1. **Truth-in-location** — never present a position as more certain or more current than
    it is. Availability and freshness are modelled as separate facts
-   (`domain/location/`), so "available but stale" is representable and visible.
+   (`domain/location/`), so "available but stale" is representable and visible. Since
+   Phase 5 every sample carries capture time *and* receipt time, the accuracy mode the
+   OS actually granted, the platform's own accuracy radius or none, its source or
+   `Unknown`, and the mock flag — and the screen says "Last known position, 18 min ago"
+   rather than drawing a dot (ADR 0009).
 2. **Consent-symmetric privacy** — being located is as visible as locating. Mutual
    visibility by default and an undisableable view audit log (ADR 0003).
 3. **Graduated autonomy** — permissions trend toward more freedom over time. "Parent"
@@ -104,7 +108,7 @@ dependency is unresolved.
 | 1 | Product/UX foundation — principles, state model, primitives, docs | ✅ This milestone |
 | 2 | Identity — onboarding, accounts, authentication, sessions, recovery | 3a ✅ client infrastructure, onboarding, session gate, secure store, sign-out. 3b (functional sign-in) requires a backend — see `SECURITY.md` |
 | 3 | Circles — creation, invitations, roles, permissions, membership | ✅ Domain, state machines, permission boundary, invitations, local repository, overview/create/detail/invite UI. Delivery and multi-account collaboration require a backend — `SECURITY.md` |
-| 4 | Location — permission flows, foreground/background, freshness, battery | Not started |
+| 4 | Location — permission flows, foreground/background, freshness, battery | ✅ Foreground engine, Truth-in-Location model and screen, permission flow, sampling policy, location-sharing grant boundary (`ViewLocation`), telemetry. Background collection, sharing controls, and any second person seeing a position REQUIRE BACKEND — `SECURITY.md`, ADRs 0009–0012 |
 | 5 | Map + Places — live map, member states, saved places, geofences | Not started |
 | 6 | Safety — SOS, check-ins, trip monitoring, safety rules | Not started |
 | 7 | Notifications — priorities, grouping, digests, budgets | Not started |

@@ -52,6 +52,70 @@ detail as owner with the evaluator's reasons rendered, temporary circle ending, 
 honest invitation screen (create link, cancel, no token shown), disabled create until
 the name is valid, dissolve, and the honest "what is shared" area.
 
+## Location tests
+
+JVM (`domain/location`, `domain/location/share`, `data/location`, `features/location`):
+`Coordinate` rejects NaN/∞/out-of-range without clamping and never prints itself;
+`LocationSample` rejects capture-after-receipt, non-positive accuracy, negative speed
+and bearings outside [0, 360); `TimestampPolicy` derives capture from the monotonic
+delta, rejects future fixes and flags wall-clock skew; `SamplingPolicy` — Idle plans
+nothing, approximate never asks for more than precise, power saver only stretches;
+`LocationTelemetry` holds no coordinate; `LocationTruth` precedence (no permission >
+services off > phase), last-known handling, freshness ageing with the clock and the
+guarantee that a stale reading is never Live; `LocationCopy` — ages never round to
+"just now", no text ever contains the coordinate; `DeviceLocationRepository` over a fake
+source — exactly one registration while allowed, none without permission or services,
+release on stop, `PermissionLost` drops the mode, provider events change the phase;
+`ViewLocationEvaluationTest` — every one of the nine conditions removed in turn;
+`LocationShareGrantTest` and `LocationSharingServiceTest` — expiry at the boundary,
+revocation only by the granter, removal/leaving/dissolution ending visibility without
+touching the grant, and the two live answers as exact mirrors.
+
+Note for `runTest`: a coroutine scope handed to production code must run on the test
+scheduler as *foreground* work (`CoroutineScope(StandardTestDispatcher(testScheduler))`).
+`backgroundScope` tasks are not run by `advanceUntilIdle` once the foreground is idle,
+which looked like "the engine never registered" until it was understood.
+
+Instrumented (`AndroidLocationDataSourceTest`, `LocationScreenStateTest`): these tests
+**grant themselves nothing**. They read the device's real permission and location
+switch, assert the data source and the screen report exactly that, and then exercise
+whichever branch the configuration allows — so the same classes are run four times,
+with the configuration set from `adb` between runs:
+
+```
+# 1. precise (full suite)
+adb shell pm grant com.cirava.app android.permission.ACCESS_FINE_LOCATION
+adb shell pm grant com.cirava.app android.permission.ACCESS_COARSE_LOCATION
+# 2. approximate only
+adb shell pm revoke com.cirava.app android.permission.ACCESS_FINE_LOCATION
+# 3. denied (revoking kills the app process; that is expected)
+adb shell pm revoke com.cirava.app android.permission.ACCESS_COARSE_LOCATION
+# 4. location services off (restore with true afterwards)
+adb shell cmd location set-location-enabled false
+```
+
+Each test prints a `CIRAVA-LOCATION …` line to logcat naming the branch it ran, so a
+run's log shows which configuration was actually exercised. The screen test also
+writes a screenshot of the state it reached to the app's private `files/shots/`
+(pull with `adb exec-out run-as com.cirava.app cat files/shots/<name>.png`, then delete —
+they contain the device's real position).
+
+Two facts observed on the Xiaomi that shape these tests:
+
+- **An instrumentation process with no visible activity is a background app.** The data
+  source test received no fix in 90 s while the screen test, with a foreground
+  activity, received one within seconds of the same run. Android's background location
+  limits apply, so the data-source test asserts release and sample honesty but does not
+  require delivery; delivery is proven by the screen test.
+- **Approximate-only apps receive coarsened, throttled fixes.** One run delivered a
+  2000 m-accuracy sample whose `capturedAt` was 4 min 17 s before `receivedAt` — exactly
+  the case `capturedAt`/`receivedAt` exist for. Tests under approximate do not wait for a
+  fix.
+
+Listener hygiene is checked outside the tests too: `adb shell dumpsys location` lists
+every `+registration`/`-registration` for `com.cirava.app`; the counts must match after
+a run.
+
 ## Instrumented identity tests
 
 `KeystoreCredentialStoreTest` runs against the real Android Keystore and only means

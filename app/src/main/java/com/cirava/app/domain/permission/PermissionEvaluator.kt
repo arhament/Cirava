@@ -4,6 +4,8 @@ import com.cirava.app.domain.circle.CircleLifecyclePolicy
 import com.cirava.app.domain.circle.MembershipState
 import com.cirava.app.domain.circle.Role
 import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.location.share.GrantPolicy
+import com.cirava.app.domain.location.share.GrantState
 
 /**
  * The single place that answers: *may this subject perform this action on this
@@ -21,6 +23,10 @@ import com.cirava.app.domain.identity.AccountId
  * Gate rules run before any action rule: a circle that is not active, or a subject
  * who is not an active member, is denied everything — a removed member does not get
  * to *view* the circle they were removed from.
+ *
+ * [Action.ViewLocation] is consent-gated: after the gate, the *only* thing consulted
+ * is a grant from the target to the subject. The subject's role is never read on that
+ * path, so an owner without a grant is denied exactly like a member without one.
  */
 object PermissionEvaluator {
 
@@ -73,6 +79,24 @@ object PermissionEvaluator {
                     target.state != MembershipState.Active ->
                         Decision.Denied(DenialReason.TargetNotActiveMember)
                     else -> Decision.Allowed(Basis.OwnerRole)
+                }
+            }
+
+            Action.ViewLocation -> onMember(subject, resource, context) { target ->
+                val grant = context.locationGrant
+                when {
+                    target.state != MembershipState.Active ->
+                        Decision.Denied(DenialReason.TargetNotActiveMember)
+                    // A grant for a different pair or circle is no grant at all.
+                    grant == null ||
+                        grant.granter != target.accountId ||
+                        grant.recipient != subject ||
+                        grant.circleId != context.circle.id -> Decision.Denied(DenialReason.NoLocationGrant)
+                    else -> when (GrantPolicy.evaluate(grant, context.now)) {
+                        GrantState.Revoked -> Decision.Denied(DenialReason.LocationGrantRevoked)
+                        GrantState.Expired -> Decision.Denied(DenialReason.LocationGrantExpired)
+                        GrantState.Granted -> Decision.Allowed(Basis.LocationGrant)
+                    }
                 }
             }
         }

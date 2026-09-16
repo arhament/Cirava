@@ -139,7 +139,7 @@ deterministic and returns its reason with every decision.
 | Membership state machine (7 states, tested table) | IMPLEMENTED | Terminal states have no exits; a removed member is denied everything, including viewing |
 | Roles: Owner / Admin / Member, one owner | IMPLEMENTED | Role is an input, never a bypass; no `allowEverything` branch exists |
 | Permission evaluator, 11 actions, explainable decisions | IMPLEMENTED | Portable rule table; the server must enforce the same policy independently |
-| Consent-gated actions (location, history, safety data) | PLANNED | Require an explicit grant from the resource owner in the context; no role substitutes. Deliberately absent until the grant model exists |
+| Consent-gated actions | `ViewLocation` IMPLEMENTED; history and safety data PLANNED | `ViewLocation` is allowed only by a `LocationShareGrant` from the target to the subject (ADR 0012); no role substitutes. History and safety data will follow the same pattern |
 | Invitations: unguessable token, expiry, single use, recipient binding, revocation, self-accept refused | IMPLEMENTED | Token is a `Secret`; acceptance grants exactly `Member` |
 | Invitation delivery, caps, rate limits, recipient blocking | REQUIRES BACKEND | The invite screen says delivery is unavailable and never shows the token |
 | Audit events for every sensitive change | IMPLEMENTED (local) | `CircleEvent` names actor, target, time; identifiers only. Durable log REQUIRES BACKEND |
@@ -150,10 +150,38 @@ Abuse considerations addressed structurally: **leaving is every member's right**
 active member can see every membership; **temporary cannot become permanent**; **a
 role change or removal takes effect on the very next evaluation**.
 
+## Location and the consent boundary
+
+Full reasoning in `docs/adr/0009` – `0012`. Location is the most sensitive data Cirava
+will ever hold, and Phase 5 establishes how it is collected, described and authorised
+before a single sample leaves the device — which none does yet.
+
+| Aspect | Status | Notes |
+|---|---|---|
+| Foreground collection from the platform `LocationManager` | IMPLEMENTED | `AndroidLocationDataSource` is the only caller of `android.location`; permission is read on every resume and every registration; `SecurityException` fails closed as `PermissionLost` |
+| Manifest permissions | IMPLEMENTED | `ACCESS_COARSE_LOCATION` + `ACCESS_FINE_LOCATION` only. **No `ACCESS_BACKGROUND_LOCATION`, no foreground service, no `FOREGROUND_SERVICE_LOCATION`** — adding any requires revising ADR 0010 |
+| Permission request at the feature boundary, from a tap | IMPLEMENTED | Never during onboarding or sign-in; never repeated automatically; permanent denial routes to App Settings instead of a dialog Android will not show |
+| Approximate vs precise | IMPLEMENTED | Derived from the actual grant, never inferred from an accuracy number; every sample carries its `accuracyMode` |
+| Truthful timestamps | IMPLEMENTED | `capturedAt` from the monotonic clock, `receivedAt` from the injected `Clock`; future fixes rejected; wall-clock disagreement flagged as a caveat |
+| Mock-location flag | IMPLEMENTED | `Location.isMock` is carried and shown as a caveat; a test provider never reads as a real fix |
+| No coordinates in logs | IMPLEMENTED, tested | `Coordinate.toString()` is redacted; presentation text is asserted coordinate-free; logcat is checked on every device run |
+| Consent: `LocationShareGrant`, `Action.ViewLocation` | IMPLEMENTED (local) | Allowed only when both people are active members of an active circle **and** an effective grant runs from target to subject. No role path exists. Removal, leaving, expiry, revocation and dissolution deny on the next evaluation |
+| Revocation belongs to the granter | IMPLEMENTED | Recipient, admin and owner get `NotTheGranter` |
+| "Who may see me" / "who may I see" | IMPLEMENTED (local) | Live answers from grants + memberships; shown on the location screen and in circle detail. No UI creates a grant yet — deliberately (ADR 0012) |
+| A second person actually seeing a position | REQUIRES BACKEND | No sample is transmitted, stored, or shared. The client evaluator is a UX/security *view*; the server will be the authority and will record every view (ADR 0003) |
+| Background collection, trips, safety, emergency modes | PLANNED (ADR 0010) | Each must arrive with its consumer, its disclosure, and its own verified phase |
+| Location history persistence | NOT IMPLEMENTED | The engine holds the latest sample only; nothing survives process death |
+| Telemetry | IMPLEMENTED (in-memory, identifier-free) | Intervals and capture-to-receive latency only; never coordinates; never leaves the device; not shown to users |
+
+Abuse considerations addressed structurally: **membership is not consent**; **an owner
+cannot see a member who has not chosen to share**; **a grant cannot be revoked on
+someone's behalf**; **nothing runs when the screen is not visible**.
+
 ## Privacy constraints
 
 - Never logged: tokens, codes, precise location, profile data. `Secret` enforces the
-  first; the others are rules for later phases.
+  first two; `Coordinate`'s redacted `toString` and the coordinate-free presentation
+  test enforce the third (Phase 5); profile data remains a rule for later phases.
 - No analytics around authentication events. If diagnostics are ever added, they carry
   no identifiers.
 - No advertising identifiers anywhere in identity.

@@ -14,6 +14,7 @@ import com.cirava.app.domain.circle.Invitation
 import com.cirava.app.domain.circle.InvitationId
 import com.cirava.app.domain.circle.InvitationState
 import com.cirava.app.domain.circle.Membership
+import com.cirava.app.domain.circle.MembershipState
 import com.cirava.app.domain.circle.Role
 import com.cirava.app.domain.circle.service.CircleService
 import com.cirava.app.domain.circle.service.InvitationService
@@ -21,6 +22,9 @@ import com.cirava.app.domain.circle.service.MembershipService
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.IdentityRepository
 import com.cirava.app.domain.identity.SessionState
+import com.cirava.app.domain.location.share.GrantPolicy
+import com.cirava.app.domain.location.share.LocationShareGrant
+import com.cirava.app.domain.location.share.LocationShareRepository
 import com.cirava.app.domain.permission.Action
 import com.cirava.app.domain.permission.AuthorizationContext
 import com.cirava.app.domain.permission.Decision
@@ -64,6 +68,16 @@ data class MemberRow(
     val canTransferOwnership: Decision
 )
 
+/**
+ * The real sharing relationship between me and one other active member, in both
+ * directions. Read from grants, never from roles: an owner with no grant sees nothing.
+ */
+data class SharingRow(
+    val member: AccountId,
+    val iShareWithThem: LocationShareGrant?,
+    val theyShareWithMe: LocationShareGrant?
+)
+
 /** An action on the circle itself, with the evaluator's own answer and reason. */
 data class PermissionRow(val action: Action, val decision: Decision)
 
@@ -77,6 +91,7 @@ sealed interface CircleDetailState {
         val members: List<MemberRow>,
         val permissions: List<PermissionRow>,
         val pendingInvitations: List<Invitation>,
+        val sharing: List<SharingRow>,
         val canInvite: Decision,
         val canRevokeInvitation: (Invitation) -> Decision
     ) : CircleDetailState
@@ -95,6 +110,7 @@ class CirclesViewModel @Inject constructor(
     private val circles: CircleService,
     private val memberships: MembershipService,
     private val invitations: InvitationService,
+    private val grants: LocationShareRepository,
     private val clock: Clock
 ) : ViewModel(), CirclesHost {
 
@@ -119,10 +135,12 @@ class CirclesViewModel @Inject constructor(
             else combine(
                 repository.observeCircle(id),
                 repository.observeMemberships(id),
-                repository.observeInvitations(id)
-            ) { circle, members, invites ->
+                repository.observeInvitations(id),
+                grants.observeGrantsBy(account),
+                grants.observeGrantsTo(account)
+            ) { circle, members, invites, given, received ->
                 if (circle == null) CircleDetailState.NotFound
-                else detail(account, circle, members, invites)
+                else detail(account, circle, members, invites, given, received)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CircleDetailState.Loading)
@@ -186,7 +204,9 @@ class CirclesViewModel @Inject constructor(
         account: AccountId,
         circle: Circle,
         members: List<Membership>,
-        invites: List<Invitation>
+        invites: List<Invitation>,
+        given: List<LocationShareGrant>,
+        received: List<LocationShareGrant>
     ): CircleDetailState.Content {
         val now = clock.instant()
         val me = members.firstOrNull { it.accountId == account }
@@ -210,6 +230,21 @@ class CirclesViewModel @Inject constructor(
             .map { PermissionRow(it, decide(it, circleRes)) }
         val pending = invites.filter { it.state == InvitationState.Pending && !it.isExpiredAt(now) }
 
+        // Sharing is only meaningful between two active members of an active circle;
+        // a grant to someone who has since been removed is shown as no sharing at all.
+        val circleActive = CircleLifecyclePolicy.isActive(circle, now)
+        fun effective(list: List<LocationShareGrant>, other: AccountId, pick: (LocationShareGrant) -> AccountId) =
+            list.firstOrNull { it.circleId == circle.id && pick(it) == other && GrantPolicy.isEffective(it, now) }
+        val sharing = if (!circleActive || me?.state != MembershipState.Active) emptyList() else members
+            .filter { it.accountId != account && it.state == MembershipState.Active }
+            .map { m ->
+                SharingRow(
+                    member = m.accountId,
+                    iShareWithThem = effective(given, m.accountId) { it.recipient },
+                    theyShareWithMe = effective(received, m.accountId) { it.granter }
+                )
+            }
+
         return CircleDetailState.Content(
             circle = circle,
             lifecycle = CircleLifecyclePolicy.evaluate(circle, now),
@@ -217,6 +252,7 @@ class CirclesViewModel @Inject constructor(
             members = rows,
             permissions = permissions,
             pendingInvitations = pending,
+            sharing = sharing,
             canInvite = decide(Action.InviteMember, circleRes),
             canRevokeInvitation = { inv ->
                 decide(Action.RevokeInvitation, Resource.InvitationResource(circle.id, inv.id, inv.inviter))

@@ -6,6 +6,7 @@ import com.cirava.app.domain.permission.DenialReason
 sealed interface CircleError {
     data object CircleNotFound : CircleError
     data object MembershipNotFound : CircleError
+    data object GrantNotFound : CircleError
     data class Denied(val reason: DenialReason) : CircleError
     data class InvalidMembershipTransition(val from: MembershipState, val to: MembershipState) : CircleError
     data class InvalidInvitationTransition(val from: InvitationState, val to: InvitationState) : CircleError

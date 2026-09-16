@@ -138,12 +138,26 @@ private fun Content(
 
         HorizontalDivider()
 
-        // What is shared — honest reserved area
+        // What is shared — read from real grants, in both directions, never from roles.
         Section("What is shared")
+        if (state.sharing.isEmpty()) {
+            Text(
+                "No location is being shared." +
+                    if (state.members.count { !it.isMe } == 0) " You're the only person here — and being in a circle never shares anything by itself."
+                    else " Being in a circle never shares anything by itself; each person chooses, per person.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            state.sharing.forEach { row ->
+                val line = "${row.member.value}: ${CircleCopy.sharing(row)}"
+                Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { contentDescription = line })
+            }
+        }
         Text(
-            "Nothing yet. Location sharing arrives in a later phase, and when it does, each person " +
-                "will choose what they share here — being in a circle never shares anything by itself.",
-            style = MaterialTheme.typography.bodyMedium,
+            "Choosing to share, and seeing who looked, arrive with the Cirava service — not yet.",
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
@@ -243,6 +257,7 @@ private fun DetailPreview() {
                     PermissionRow(Action.DissolveCircle, Decision.Allowed(Basis.OwnerRole))
                 ),
                 pendingInvitations = emptyList(),
+                sharing = listOf(SharingRow(other, iShareWithThem = null, theyShareWithMe = null)),
                 canInvite = Decision.Allowed(Basis.OwnerRole),
                 canRevokeInvitation = { Decision.Allowed(Basis.OwnerRole) }
             ),

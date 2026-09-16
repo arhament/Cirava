@@ -117,4 +117,20 @@ sealed interface CircleEvent {
     ) : CircleEvent {
         override val actor: AccountId? get() = null
     }
+
+    /** [actor] is the granter. Consent is the granter's act and is recorded as such. */
+    data class LocationShareGranted(
+        override val circleId: CircleId,
+        override val actor: AccountId,
+        override val at: Instant,
+        val recipient: AccountId,
+        val expiresAt: Instant?
+    ) : CircleEvent
+
+    data class LocationShareRevoked(
+        override val circleId: CircleId,
+        override val actor: AccountId,
+        override val at: Instant,
+        val recipient: AccountId
+    ) : CircleEvent
 }

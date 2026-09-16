@@ -10,7 +10,6 @@ import com.cirava.app.domain.circle.MembershipState
 import com.cirava.app.domain.circle.Role
 import com.cirava.app.domain.identity.AccountId
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -279,10 +278,18 @@ class PermissionEvaluatorTest {
     // ---- structural guarantees -------------------------------------------------------
 
     @Test
-    fun `there is no location action in this phase`() {
-        // The grant model that must govern location does not exist yet (ADR 0007). Adding
-        // a location action here without it would be exactly the role-as-bypass mistake.
-        assertFalse(Action.entries.any { it.name.contains("Location", ignoreCase = true) })
+    fun `the only location action is consent-gated, never role-gated`() {
+        // ViewLocation exists only because the grant model now does (ADR 0012). With no grant
+        // in the context, every role — including owner — is denied. The full rule table lives
+        // in ViewLocationEvaluationTest; this pins the structural guarantee.
+        val res = Resource.MemberResource(circleId, member)
+        listOf(owner to Role.Owner, admin to Role.Admin).forEach { (who, role) ->
+            assertEquals(
+                Decision.Denied(DenialReason.NoLocationGrant),
+                decide(who, Action.ViewLocation, res, membership(who, role), membership(member, Role.Member))
+            )
+        }
+        assertEquals(listOf(Action.ViewLocation), Action.entries.filter { it.name.contains("Location") })
     }
 
     @Test
@@ -293,7 +300,7 @@ class PermissionEvaluatorTest {
     }
 
     private fun resourceFor(action: Action, target: AccountId): Resource = when (action) {
-        Action.RemoveMember, Action.ChangeMemberRole, Action.TransferOwnership -> Resource.MemberResource(circleId, target)
+        Action.RemoveMember, Action.ChangeMemberRole, Action.TransferOwnership, Action.ViewLocation -> Resource.MemberResource(circleId, target)
         Action.RevokeInvitation -> Resource.InvitationResource(circleId, InvitationId("inv"), inviter = target)
         else -> circleRes
     }

@@ -18,7 +18,7 @@ import com.cirava.app.ui.theme.CiravaTheme
  * answer, so [onDismiss] always exists and the surrounding screen must remain usable.
  *
  * This component only presents the rationale. The platform request itself belongs to
- * the feature that needs it (Phase 3 onward), so permission flows stay owned by the
+ * the feature that needs it (LocationScreen is the first), so permission flows stay owned by the
  * domain that can actually explain the consequences of denial.
  */
 @Composable

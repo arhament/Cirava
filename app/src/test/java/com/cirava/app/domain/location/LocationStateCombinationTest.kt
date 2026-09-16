@@ -25,15 +25,19 @@ class LocationStateCombinationTest {
 
     private fun fix(
         age: Duration,
-        precision: LocationPrecision = LocationPrecision.Precise,
-        source: LocationSource = LocationSource.Fused
-    ) = LocationFix(
-        latitude = 24.8607,
-        longitude = 67.0011,
+        accuracyMode: LocationAccuracyMode = LocationAccuracyMode.Precise,
+        source: LocationSource = LocationSource.Unknown
+    ) = LocationSample(
+        coordinate = Coordinate(24.8607, 67.0011),
         accuracyMeters = 12f,
-        recordedAt = Instant.EPOCH.plusSeconds(age.inWholeSeconds),
+        altitudeMeters = null,
+        speedMps = null,
+        bearingDegrees = null,
+        // Captured `age` before the fixed "now" (EPOCH), so sample.age(EPOCH) == age.
+        capturedAt = Instant.EPOCH.minusSeconds(age.inWholeSeconds),
+        receivedAt = Instant.EPOCH,
         source = source,
-        precision = precision
+        accuracyMode = accuracyMode
     )
 
     @Test
@@ -42,8 +46,8 @@ class LocationStateCombinationTest {
             LocationAvailability.Available(fix(age = 2.minutes))
         val freshness = policy.classify(2.minutes)
 
-        val fix = (availability as LocationAvailability.Available).fix
-        assertEquals(LocationPrecision.Precise, fix.precision)
+        val fix = (availability as LocationAvailability.Available).sample
+        assertEquals(LocationAccuracyMode.Precise, fix.accuracyMode)
         assertEquals(LocationFreshness.Recent, freshness)
     }
 
@@ -55,7 +59,7 @@ class LocationStateCombinationTest {
 
         // A position we hold, that we must not present as current. The whole reason the
         // axes are separate: the fix is genuinely available *and* genuinely stale.
-        assertNotNull((availability as LocationAvailability.Available).fix)
+        assertNotNull((availability as LocationAvailability.Available).sample)
         assertEquals(LocationFreshness.Stale, freshness)
     }
 
@@ -93,16 +97,16 @@ class LocationStateCombinationTest {
     }
 
     @Test
-    fun `Approximate precision is independent of freshness`() {
-        // Zone-level sharing is a user choice, so it can be perfectly fresh.
+    fun `Approximate accuracy mode is independent of freshness`() {
+        // Approximate permission is the person's choice, so it can be perfectly fresh.
         val availability = LocationAvailability.Available(
-            fix(age = 5.seconds, precision = LocationPrecision.Approximate)
+            fix(age = 5.seconds, accuracyMode = LocationAccuracyMode.Approximate)
         )
         val freshness = policy.classify(5.seconds)
 
         assertEquals(
-            LocationPrecision.Approximate,
-            (availability as LocationAvailability.Available).fix.precision
+            LocationAccuracyMode.Approximate,
+            (availability as LocationAvailability.Available).sample.accuracyMode
         )
         assertEquals(LocationFreshness.Live, freshness)
     }

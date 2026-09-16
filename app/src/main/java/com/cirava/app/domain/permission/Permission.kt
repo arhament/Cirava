@@ -5,12 +5,17 @@ import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.circle.InvitationId
 import com.cirava.app.domain.circle.Membership
 import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.location.share.LocationShareGrant
 import java.time.Instant
 
 /**
- * Everything a subject can be asked to do in Phase 4. Only actions with a real
- * consumer exist here; a `ViewLocation`-style action is deliberately absent until the
- * grant model that must govern it exists (docs/adr/0007).
+ * Everything a subject can be asked to do. Only actions with a real consumer exist
+ * here.
+ *
+ * [ViewLocation] is the one consent-gated action: it is allowed by a
+ * [LocationShareGrant] from the target and by nothing else (docs/adr/0012). No role
+ * reaches it. It arrived only once the grant model existed, which is why Phase 4
+ * deliberately left it out.
  */
 enum class Action {
     ViewCircle,
@@ -23,7 +28,8 @@ enum class Action {
     ConfirmMember,
     RemoveMember,
     ChangeMemberRole,
-    TransferOwnership
+    TransferOwnership,
+    ViewLocation
 }
 
 sealed interface Resource {
@@ -46,12 +52,17 @@ sealed interface Resource {
 /**
  * The facts a decision is made from. Assembled by a service from the repository and
  * the clock; the evaluator itself reads nothing else, which is what keeps it pure.
+ *
+ * [locationGrant] is the grant from the target to the subject, if the service found
+ * one. It is consulted only by [Action.ViewLocation]; supplying it never widens any
+ * other decision.
  */
 data class AuthorizationContext(
     val circle: Circle,
     val subjectMembership: Membership?,
     val targetMembership: Membership? = null,
-    val now: Instant
+    val now: Instant,
+    val locationGrant: LocationShareGrant? = null
 )
 
 /** On what grounds an action was allowed. Shown to users; "why can I do this?" */
@@ -59,7 +70,10 @@ enum class Basis {
     ActiveMembership,
     OwnerRole,
     AdminRole,
-    Inviter
+    Inviter,
+
+    /** The target explicitly granted this. The only basis on which location is ever visible. */
+    LocationGrant
 }
 
 /** Why an action was refused. Shown to users; "why can't I do this?" */
@@ -73,7 +87,13 @@ enum class DenialReason {
     OwnerMustTransferFirst,
     TargetNotFound,
     TargetNotActiveMember,
-    ResourceMismatch
+    ResourceMismatch,
+    NoLocationGrant,
+    LocationGrantExpired,
+    LocationGrantRevoked,
+
+    /** Only the person who gave consent may withdraw it. */
+    NotTheGranter
 }
 
 sealed interface Decision {

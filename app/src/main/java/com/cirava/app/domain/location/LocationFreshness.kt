@@ -24,12 +24,14 @@ sealed interface LocationFreshness {
  *
  * ## These are INITIAL POLICY DEFAULTS, not product constants.
  *
- * Nothing here has been validated against real-world behaviour yet, because no location
- * engine and no telemetry exist. They are starting points chosen to be defensible, not
- * measurements. Real update cadence depends on the adaptive sampling strategy, OEM
- * background restrictions, doze, and connectivity — all unknown until Phase 3.
+ * Nothing here has been validated against real-world behaviour yet. They are starting
+ * points chosen to be defensible, not measurements. Real update cadence depends on the
+ * sampling policy, OEM background restrictions, doze, and connectivity. The Phase 5
+ * engine records the evidence needed ([LocationTelemetry]: inter-update intervals and
+ * capture-to-receive latency, never coordinates); these numbers change only once that
+ * evidence has been read across real conditions.
  *
- * TODO(phase-3): validate empirically once the location engine and telemetry exist.
+ * TODO(telemetry): re-derive once LocationTelemetry has been read on real devices.
  * Specifically measure the real distribution of inter-update intervals per device state
  * (moving/stationary, charging/battery, foreground/background) and re-derive these
  * boundaries from it. Until then, treat any user-visible wording tied to these numbers

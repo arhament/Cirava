@@ -24,6 +24,7 @@ object CiravaDestinations {
         const val CIRCLES = "main/circles"
         const val CREATE_CIRCLE = "main/circles/new"
         const val SESSION = "main/session"
+        const val LOCATION = "main/location"
 
         const val CIRCLE_ID_ARG = "circleId"
         const val CIRCLE_DETAIL = "main/circles/{$CIRCLE_ID_ARG}"

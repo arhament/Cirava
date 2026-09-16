@@ -49,6 +49,9 @@ com.cirava.app
 │   ├── identity/       ← created — SecureCredentialStore, KeystoreCredentialStore,
 │   │                     LocalIdentityRepository, StoredSessionCodec
 │   ├── circle/         ← created — LocalCircleRepository (in-memory, process-lifetime)
+│   ├── location/       ← created — AndroidLocationDataSource (the only android.location
+│   │                     caller), DeviceLocationRepository (the engine),
+│   │                     LocalLocationShareRepository (in-memory grants)
 │   ├── onboarding/     ← created — OnboardingStateStore (non-sensitive flag)
 │   ├── local/          ← not yet created — Room, if/when a feature needs it
 │   └── remote/         ← not yet created — API clients, when a backend exists
@@ -61,17 +64,23 @@ com.cirava.app
 │   │                     MembershipService, InvitationService (ADR 0006, 0008)
 │   ├── permission/     ← created — Action, Resource, AuthorizationContext, Decision,
 │   │                     PermissionEvaluator (ADR 0007)
-│   └── location/       ← created — LocationFix, LocationAvailability, LocationFreshness
-├── di/                 ← created — Hilt modules (IdentityModule, CircleModule)
+│   └── location/       ← created — Coordinate, LocationSample, TimestampPolicy,
+│       │                 LocationAvailability, LocationFreshness/FreshnessPolicy,
+│       │                 CollectionMode, SamplingPolicy, LocationSystemStatus,
+│       │                 LocationDataSource, LocationRepository, LocationTruth,
+│       │                 LocationPresentationModel, LocationTelemetry (ADR 0009–0011)
+│       └── share/      ← created — LocationShareGrant, GrantPolicy,
+│                         LocationShareRepository, LocationSharingService (ADR 0012)
+├── di/                 ← created — Hilt modules (IdentityModule, CircleModule, LocationModule)
 └── features/
     ├── onboarding/     ← created — OnboardingScreen
     ├── auth/           ← created — SessionGateViewModel, AuthEntryScreen, SessionScreen
     ├── circles/        ← created — CirclesViewModel (implements CirclesHost), overview,
     │                     create, detail, invite screens, CircleCopy
+    ├── location/       ← created — LocationViewModel (implements LocationHost),
+    │                     LocationScreen, LocationCopy
     ├── home/           ← not yet created
-    ├── circles/        ← not yet created
-    ├── location/       ← not yet created
-    ├── places/         ← not yet created
+    ├── map/, places/   ← not yet created — will consume LocationPresentationModel only
     ├── safety/         ← not yet created
     ├── driving/        ← not yet created
     ├── messaging/      ← not yet created
@@ -81,6 +90,40 @@ com.cirava.app
 Each `features/<name>` package, when created, holds its own `ui/` (screens + ViewModel)
 and stays free of other features' types. Cross-feature navigation happens through routes
 registered in `core/navigation`, not direct imports between feature packages.
+
+## The location engine (Phase 5)
+
+```
+LocationScreen ──▶ LocationViewModel (LocationHost)
+                       │ setMode(Idle | ForegroundUse), refreshSystemStatus()
+                       ▼
+               LocationRepository ◀── DeviceLocationRepository (one per process)
+                       │ updates(SamplingPlan): Flow<LocationEvent>
+                       ▼
+               LocationDataSource ◀── AndroidLocationDataSource ── android.location
+```
+
+- **Mode is intent; the listener is reality.** `DeviceLocationRepository.reconcile` is the
+  only place the two meet: a listener exists exactly when the mode is `ForegroundUse`
+  *and* the system grants permission *and* location services are on. Every mode change
+  and every status refresh re-runs it, so a permission granted mid-screen starts
+  collection without the screen knowing how.
+- **Collection follows the screen.** `LocationViewModel` keeps "the person tapped Start"
+  apart from "the screen is visible" and requests `ForegroundUse` only when both hold.
+  Neither survives process death. There is no background mode, no foreground service,
+  no WorkManager, no alarm (ADR 0010).
+- **The platform stays behind one class.** `AndroidLocationDataSource` is the only file
+  that imports `android.location`. It uses the platform fused provider and
+  `LocationRequest` on API 31+ and GPS/NETWORK on 28–30; the API 28–30 path is compiled
+  and unit-tested, not hardware-verified. Play Services location is deliberately not a
+  dependency (ADR 0009). Swapping providers means replacing this class.
+- **Truth is derived, never stored.** `LocationTruth.derive(state, now, policy, need)` is
+  a pure function the ViewModel re-runs every second from the injected `Clock`, so a
+  position that stops updating visibly ages. `LocationCopy.present` turns it into a
+  vendor-neutral `LocationPresentationModel`; a future map consumes only that.
+- **Consent is a separate object.** `LocationShareGrant` lives in `domain/location/share`
+  and is consulted by `PermissionEvaluator` for `Action.ViewLocation` and by nothing
+  else. No role reaches it (ADR 0012).
 
 ## State management
 
@@ -95,10 +138,10 @@ registered in `core/navigation`, not direct imports between feature packages.
 ## Dependency injection
 
 Hilt is wired at the application root (`CiravaApplication`, `@HiltAndroidApp`) and on
-`MainActivity` (`@AndroidEntryPoint`). No modules exist yet because there is nothing to
-bind — the first repository interface/implementation pair is what introduces the first
-`@Module`/`@Binds`. `androidx.hilt:hilt-navigation-compose` is added when the first
-`@HiltViewModel` needs scoping to a navigation destination.
+`MainActivity` (`@AndroidEntryPoint`). Modules bind one implementation per domain
+interface (`IdentityModule`, `CircleModule`, `LocationModule`) and provide the injected
+`Clock`, application scope and the policy defaults. ViewModels are `@HiltViewModel` and
+obtained with `viewModel()`; `hilt-navigation-compose` has not been needed.
 
 ## Navigation philosophy
 
@@ -157,6 +200,6 @@ Supporting principles:
 - **No logging of raw personal data.** Location coordinates, phone numbers, and precise
   timestamps of a person's movement are never written to logs or crash reports in
   plaintext.
-- **`core/security`** (not yet created) becomes the home for the auth/session boundary
+- **`core/security`** (created) is the home for the auth/session boundary
   and shared encrypted-storage helpers once the first feature needs them — centralizing
   security-sensitive code instead of scattering it per-feature.

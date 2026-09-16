@@ -60,6 +60,17 @@ internal object CircleCopy {
         }
     }
 
+    /** Both directions, spelled out. Symmetry is shown, never assumed. */
+    fun sharing(row: SharingRow): String {
+        val mine = row.iShareWithThem
+        val theirs = row.theyShareWithMe
+        val toThem = if (mine == null) "they can't see your location" else "you're sharing your location with them" + until(mine.expiresAt)
+        val toMe = if (theirs == null) "you can't see theirs" else "they're sharing theirs with you" + until(theirs.expiresAt)
+        return "$toThem · $toMe"
+    }
+
+    private fun until(expiresAt: Instant?): String = if (expiresAt == null) "" else " until $expiresAt"
+
     fun action(action: Action): String = when (action) {
         Action.ViewCircle -> "See this circle"
         Action.ViewMembers -> "See who's in it"
@@ -72,6 +83,7 @@ internal object CircleCopy {
         Action.RemoveMember -> "Remove a member"
         Action.ChangeMemberRole -> "Change a member's role"
         Action.TransferOwnership -> "Hand over ownership"
+        Action.ViewLocation -> "See someone's location"
     }
 
     fun decision(decision: Decision): String = when (decision) {
@@ -80,6 +92,7 @@ internal object CircleCopy {
             Basis.OwnerRole -> "Yes — you're the owner"
             Basis.AdminRole -> "Yes — you're an admin"
             Basis.Inviter -> "Yes — you sent it"
+            Basis.LocationGrant -> "Yes — they chose to share it with you"
         }
         is Decision.Denied -> "No — ${denial(decision.reason)}"
     }
@@ -95,11 +108,16 @@ internal object CircleCopy {
         DenialReason.TargetNotFound -> "that person isn't in this circle"
         DenialReason.TargetNotActiveMember -> "that person isn't an active member yet"
         DenialReason.ResourceMismatch -> "this belongs to a different circle"
+        DenialReason.NoLocationGrant -> "they haven't chosen to share their location with you"
+        DenialReason.LocationGrantExpired -> "their sharing with you has ended"
+        DenialReason.LocationGrantRevoked -> "they stopped sharing with you"
+        DenialReason.NotTheGranter -> "only the person sharing can stop it"
     }
 
     fun error(error: CircleError): String = when (error) {
         CircleError.CircleNotFound -> "That circle no longer exists."
         CircleError.MembershipNotFound -> "That person isn't in this circle."
+        CircleError.GrantNotFound -> "That sharing no longer exists."
         is CircleError.Denied -> "You can't do that: ${denial(error.reason)}."
         is CircleError.InvalidMembershipTransition ->
             "That change isn't possible from ${membershipState(error.from).lowercase()}."

@@ -2,6 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Foreground location only. Both are declared so Android 12+ can offer the
+         person the approximate-only choice; the app reads which one it actually got
+         on every resume. ACCESS_BACKGROUND_LOCATION is deliberately absent: there is
+         no background collection in this phase and nothing that would consume it
+         (docs/adr/0010). It must not be added without that ADR being revised. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
     <!-- allowBackup is false by design. Cirava persists location history, circle
          membership and session material; Android auto-backup would replicate that to
          the user's cloud account outside our control and outside our retention rules.
