@@ -11,6 +11,8 @@ import com.cirava.app.domain.event.EventPriority
 import com.cirava.app.domain.event.SessionEndReason
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.driving.DrivingSessionId
+import com.cirava.app.domain.messaging.ConversationId
+import com.cirava.app.domain.messaging.MessageId
 import com.cirava.app.domain.safety.SafetyAlertId
 import com.cirava.app.domain.safety.SafetySessionId
 import org.junit.Assert.assertEquals
@@ -40,7 +42,8 @@ class NotificationContractsTest {
         val targets = listOf(
             NotificationTarget.OpenCircle(CircleId("abc")), NotificationTarget.OpenLocationSharing,
             NotificationTarget.OpenSession, NotificationTarget.OpenNotificationSettings,
-            NotificationTarget.OpenSafety, NotificationTarget.OpenSafetyAlert(SafetyAlertId("alert-1")), NotificationTarget.OpenDriving
+            NotificationTarget.OpenSafety, NotificationTarget.OpenSafetyAlert(SafetyAlertId("alert-1")), NotificationTarget.OpenDriving,
+            NotificationTarget.OpenConversation(ConversationId("conv-1"))
         )
         targets.forEach { t ->
             val (type, id) = NotificationTargetCodec.encode(t)
@@ -51,6 +54,9 @@ class NotificationContractsTest {
         assertNull(NotificationTargetCodec.decode("circle", " "))
         assertNull(NotificationTargetCodec.decode("safety-alert", null))
         assertNull(NotificationTargetCodec.decode("safety-alert", ""))
+        assertNull(NotificationTargetCodec.decode("conversation", null))
+        assertNull(NotificationTargetCodec.decode("conversation", ""))
+        assertEquals("conversation", NotificationTargetCodec.encode(NotificationTarget.OpenConversation(ConversationId("x"))).first)
         assertNull(NotificationTargetCodec.decode(null, null))
     }
 
@@ -69,6 +75,12 @@ class NotificationContractsTest {
         assertEquals(NotificationTarget.OpenDriving, NotificationTemplates.targetFor(event(EventKind.DrivingStarted(DrivingSessionId("d1")), EventCategory.Driving, EventPriority.Normal)))
         assertEquals(NotificationChannelKind.General, NotificationTemplates.channelFor(event(EventKind.DrivingStarted(DrivingSessionId("d1")), EventCategory.Driving, EventPriority.Normal)))
         assertEquals("Driving activity in one of your circles", NotificationTemplates.publicText(EventCategory.Driving))
+        // A message leads to its conversation (re-authorized on tap), on the general channel, and the lock screen says only that a message came.
+        val message = event(EventKind.MessageReceived(ConversationId("conv-1"), MessageId("m-1")), EventCategory.Messaging, EventPriority.Normal)
+        assertEquals(NotificationTarget.OpenConversation(ConversationId("conv-1")), NotificationTemplates.targetFor(message))
+        assertEquals(NotificationChannelKind.General, NotificationTemplates.channelFor(message))
+        assertEquals("New Cirava message", NotificationTemplates.publicText(EventCategory.Messaging))
+        assertEquals(NotificationTarget.OpenConversation(ConversationId("conv-1")), NotificationTemplates.targetFor(event(EventKind.ConversationStarted(ConversationId("conv-1")), EventCategory.Messaging, EventPriority.Informational)))
     }
 
     // ---- channels ------------------------------------------------------------------
@@ -107,9 +119,13 @@ class NotificationContractsTest {
             event(EventKind.SafetyAlertAcknowledged(SafetyAlertId("a-1")), EventCategory.Safety, EventPriority.Important),
             event(EventKind.SafetyAlertResolved(SafetyAlertId("a-1")), EventCategory.Safety, EventPriority.Normal),
             event(EventKind.DrivingStarted(DrivingSessionId("d-1")), EventCategory.Driving, EventPriority.Normal),
-            event(EventKind.DrivingEnded(DrivingSessionId("d-1")), EventCategory.Driving, EventPriority.Informational)
+            event(EventKind.DrivingEnded(DrivingSessionId("d-1")), EventCategory.Driving, EventPriority.Informational),
+            event(EventKind.MessageReceived(ConversationId("conv-1"), MessageId("m-1")), EventCategory.Messaging, EventPriority.Normal),
+            event(EventKind.ConversationStarted(ConversationId("conv-1")), EventCategory.Messaging, EventPriority.Informational),
+            // A private conversation names no circle at all.
+            CiravaEvent(EventId("e"), now, EventCategory.Messaging, EventPriority.Normal, me, sara, null, EventKind.MessageReceived(ConversationId("conv-1"), MessageId("m-1")))
         )
-        val forbidden = listOf("acct_", "secret", "c1-", "tok_", "http", "°", "latitude", "s-1", "a-1", "d-1", "km", "m/s", " min")
+        val forbidden = listOf("acct_", "secret", "c1-", "tok_", "http", "°", "latitude", "s-1", "a-1", "d-1", "conv-", "m-1", "km", "m/s", " min")
         kinds.forEach { e ->
             val n = NotificationTemplates.render(e, "Family", "circle:c1")
             val texts = listOf(n.title, n.text, n.publicText)
@@ -125,6 +141,9 @@ class NotificationContractsTest {
         val n = NotificationTemplates.render(event(EventKind.MemberJoined), null, null)
         assertEquals("Someone joined a circle", n.title)
         assertEquals("3 updates in a circle", NotificationTemplates.groupSummary(3, null))
+        val direct = CiravaEvent(EventId("e"), now, EventCategory.Messaging, EventPriority.Normal, me, sara, null, EventKind.MessageReceived(ConversationId("conv-1"), MessageId("m-1")))
+        assertEquals("In a private conversation.", NotificationTemplates.render(direct, null, null).text)
+        assertEquals("In a circle.", NotificationTemplates.render(event(EventKind.MessageReceived(ConversationId("conv-1"), MessageId("m-1")), EventCategory.Messaging), null, null).text)
     }
 
     // ---- preferences codec ---------------------------------------------------------
@@ -132,11 +151,11 @@ class NotificationContractsTest {
     @Test
     fun `preferences round-trip and anything malformed falls back to the defaults`() {
         val p = NotificationPreferences(
-            circleEnabled = false, locationEnabled = true, safetyEnabled = false, drivingEnabled = false,
+            circleEnabled = false, locationEnabled = true, safetyEnabled = false, drivingEnabled = false, messagingEnabled = false,
             quiet = QuietPeriod(enabled = true, days = setOf(DayOfWeek.MONDAY, DayOfWeek.SUNDAY), start = LocalTime.of(21, 30), end = LocalTime.of(6, 45))
         )
         assertEquals(p, NotificationPreferencesCodec.decode(NotificationPreferencesCodec.encode(p)))
-        assertTrue(NotificationPreferencesCodec.encode(p).startsWith("v3|"))
+        assertTrue(NotificationPreferencesCodec.encode(p).startsWith("v4|"))
         // Older records still decode, with the switches they lack at their defaults.
         val quietMonday = QuietPeriod(true, setOf(DayOfWeek.MONDAY), LocalTime.of(22, 0), LocalTime.of(7, 0))
         assertEquals(
@@ -147,12 +166,21 @@ class NotificationContractsTest {
             NotificationPreferences(circleEnabled = false, locationEnabled = true, safetyEnabled = false, drivingEnabled = true, quiet = quietMonday),
             NotificationPreferencesCodec.decode("v2|false|true|false|true|1|22:00|07:00")
         )
+        // A v3 record (no messaging switch) keeps every switch it had; messaging defaults on.
+        assertEquals(
+            NotificationPreferences(circleEnabled = false, locationEnabled = true, safetyEnabled = false, drivingEnabled = false, messagingEnabled = true, quiet = quietMonday),
+            NotificationPreferencesCodec.decode("v3|false|true|false|false|true|1|22:00|07:00")
+        )
+        // A v3 record with a v4 field count, or a v4 record with a v3 field count, is malformed: defaults, never a shifted read.
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v3|false|true|true|1|22:00|07:00"))
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v4|false|true|false|false|true|1|22:00|07:00"))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode(null))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v0|true|true|false|1|22:00|07:00"))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v1|maybe|true|false|1|22:00|07:00"))
-        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v3|true|true|true|true|true|9|22:00|07:00"))
-        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v3|true|true|true|true|true|1|22:00|22:00"))
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v4|true|true|true|true|true|true|9|22:00|07:00"))
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v4|true|true|true|true|true|true|1|22:00|22:00"))
+        // A future version this build does not know decodes to the defaults rather than a guess.
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v5|true|true|true|true|true|true|true|1|22:00|07:00"))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("garbage"))
     }
 }

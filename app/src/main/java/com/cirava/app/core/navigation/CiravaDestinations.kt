@@ -43,6 +43,18 @@ object CiravaDestinations {
         const val DRIVING = "main/driving"
         const val DRIVING_SETTINGS = "main/driving/settings"
 
+        const val CONVERSATIONS = "main/conversations"
+        const val CONVERSATION_NEW = "main/conversations/new"
+        const val MESSAGING_SETTINGS = "main/conversations/settings"
+        const val CONVERSATION_ID_ARG = "conversationId"
+        const val CONVERSATION_DETAIL = "main/conversations/{$CONVERSATION_ID_ARG}"
+        const val CONVERSATION_SETTINGS = "main/conversations/{$CONVERSATION_ID_ARG}/settings"
+        fun conversation(conversationId: String): String = "main/conversations/${encode(conversationId)}"
+        fun conversationSettings(conversationId: String): String = "main/conversations/${encode(conversationId)}/settings"
+
+        /** Identifiers are opaque; whatever a backend issues must survive a route. */
+        private fun encode(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
+
         const val PLACE_ID_ARG = "placeId"
         const val LAT_ARG = "lat"
         const val LNG_ARG = "lng"

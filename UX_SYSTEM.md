@@ -375,6 +375,50 @@ records can't be read" with one action; a read-out with no fix says what it is w
 for; the safety check-in, if one runs, is shown read-only with a link — driving never
 touches it.
 
+## Messaging UX
+
+**Reached from Circles, never a hub.** "Messages" sits in the Circles header, with one
+quiet line ("Messages: 2 unread") when there is something unread and nothing otherwise.
+The list is conversations by latest activity, pinned first, archived under a fold;
+each row is the title (circle name, or the person's local label, or their identifier),
+one preview line, the time, an unread count. While no remote is connected the list
+carries one sentence: "Messages stay on this device until messaging sync is available."
+
+**A message says what this phone knows.** Under every message of mine: the time, then
+"Waiting to send" — and only after a real acknowledgement "Sent" or "Delivered"; a
+failure says why ("Couldn't send · messaging couldn't be reached") with "Retry sending"
+in the message's actions. "Edited" and "Message removed" are states, not tricks.
+
+**The unread line stays where reading started.** "New messages" marks the first
+unread message when the conversation is opened and stays for the visit; reading is
+recorded as the person scrolls, and the line is not pulled out from under them.
+
+**Long-press, not chrome.** A message's actions live behind a long press: six reactions,
+edit (own), retry (failed), delete for me, delete for everyone (own) — the last with the
+honest note "Removed here now. Other phones will be told when messaging sync is
+available."
+
+**New conversation is two short lists.** The circles the person is an active member of
+("Message Family") and the people they share one with — with a local "Name" for each,
+"Only you see this name. It stays on this phone and is never shared." Nobody outside a
+shared circle appears; there is no search field.
+
+**Details are three switches and the people.** Pinned, Muted ("Security and safety
+alerts are never muted."), Archived ("Nothing is deleted and nobody is told."); the
+participants; "Leave conversation" for a private one (with a confirm that says the
+other person keeps their copy) and "To leave this conversation, leave the circle." for a
+circle one. Every conversation ends with "Only the people in this conversation can see
+it. Phone-use, location, safety and driving state never appear here."
+
+**Unavailable is a state, not an error.** A conversation whose relationship ended says
+"This conversation isn't available to you any more" and why; a store that fails
+integrity says "Messages can't be read" with one action, "Clear conversations"; a
+signed-out phone shows "Sign in to see your messages" and holds nothing.
+
+**Messaging settings is one switch**: "Share read receipts", off by default, with
+"Off, nobody is told." — and a link to notification settings, where "Messages" is its
+own switch.
+
 ## Notification philosophy
 
 **Anomaly-first.** "Sara hasn't arrived at school by 08:30" — not "Sara entered

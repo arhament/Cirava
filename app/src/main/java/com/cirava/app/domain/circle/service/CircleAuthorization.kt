@@ -28,7 +28,8 @@ class CircleAuthorization @Inject constructor(
         action: Action,
         resource: Resource
     ): CircleOutcome<AuthorizationContext> {
-        val circle = repository.getCircle(resource.circleId)
+        val circleId = resource.circleId ?: return CircleOutcome.Err(CircleError.CircleNotFound)
+        val circle = repository.getCircle(circleId)
             ?: return CircleOutcome.Err(CircleError.CircleNotFound)
         val subjectMembership = repository.getMembership(circle.id, subject)
         val targetMembership = (resource as? Resource.MemberResource)

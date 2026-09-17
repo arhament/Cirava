@@ -1,6 +1,7 @@
 package com.cirava.app.domain.notification
 
 import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.messaging.ConversationId
 import com.cirava.app.domain.safety.SafetyAlertId
 
 /**
@@ -18,6 +19,9 @@ sealed interface NotificationTarget {
 
     /** Re-authorized as `ViewSafety` on the alert's audience and subject at tap time (docs/adr/0018, 0019). */
     data class OpenSafetyAlert(val alertId: SafetyAlertId) : NotificationTarget
+
+    /** Re-authorized as `ViewConversation` on the current membership at tap time (docs/adr/0028). */
+    data class OpenConversation(val conversationId: ConversationId) : NotificationTarget
 }
 
 /**
@@ -36,6 +40,7 @@ object NotificationTargetCodec {
         NotificationTarget.OpenSafety -> "safety" to null
         NotificationTarget.OpenDriving -> "driving" to null
         is NotificationTarget.OpenSafetyAlert -> "safety-alert" to target.alertId.value
+        is NotificationTarget.OpenConversation -> "conversation" to target.conversationId.value
     }
 
     fun decode(type: String?, id: String?): NotificationTarget? = when (type) {
@@ -46,6 +51,7 @@ object NotificationTargetCodec {
         "safety" -> NotificationTarget.OpenSafety
         "driving" -> NotificationTarget.OpenDriving
         "safety-alert" -> id?.takeIf { it.isNotBlank() }?.let { NotificationTarget.OpenSafetyAlert(SafetyAlertId(it)) }
+        "conversation" -> id?.takeIf { it.isNotBlank() }?.let { NotificationTarget.OpenConversation(ConversationId(it)) }
         else -> null
     }
 }

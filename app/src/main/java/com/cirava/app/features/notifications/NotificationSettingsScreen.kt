@@ -75,6 +75,7 @@ fun NotificationSettingsScreen(
         onLocation = host::setLocationEnabled,
         onSafety = host::setSafetyEnabled,
         onDriving = host::setDrivingEnabled,
+        onMessaging = host::setMessagingEnabled,
         onQuietEnabled = host::setQuietEnabled,
         onQuietWindow = host::setQuietWindow,
         onRequestPermission = {
@@ -104,6 +105,7 @@ fun NotificationSettingsContent(
     onLocation: (Boolean) -> Unit,
     onSafety: (Boolean) -> Unit,
     onDriving: (Boolean) -> Unit,
+    onMessaging: (Boolean) -> Unit,
     onQuietEnabled: (Boolean) -> Unit,
     onQuietWindow: (LocalTime, LocalTime) -> Unit,
     onRequestPermission: () -> Unit,
@@ -147,6 +149,7 @@ fun NotificationSettingsContent(
             SwitchRow("Location sharing", "Someone starting or stopping sharing with you.", p.locationEnabled, onLocation)
             SwitchRow("Safety activity", "Someone in your circles starting or finishing a check-in.", p.safetyEnabled, onSafety)
             SwitchRow("Driving activity", "Someone who chose to share it with you starting or ending driving mode.", p.drivingEnabled, onDriving)
+            SwitchRow("Messages", "New messages in your conversations. A muted conversation stays quiet either way.", p.messagingEnabled, onMessaging)
             Text(
                 "Safety alerts — someone asking for help or not confirming they're okay — and security notices can't be switched off here. Android's own channel settings still apply.",
                 style = MaterialTheme.typography.bodySmall,
@@ -198,7 +201,7 @@ private fun SettingsPreview() {
     CiravaTheme {
         NotificationSettingsContent(
             state = NotificationSettingsState(NotificationPreferences.Default, NotificationPermissionStatus.Denied, false),
-            onBack = {}, onCircle = {}, onLocation = {}, onSafety = {}, onDriving = {}, onQuietEnabled = {}, onQuietWindow = { _, _ -> },
+            onBack = {}, onCircle = {}, onLocation = {}, onSafety = {}, onDriving = {}, onMessaging = {}, onQuietEnabled = {}, onQuietWindow = { _, _ -> },
             onRequestPermission = {}, onOpenSettings = {}
         )
     }

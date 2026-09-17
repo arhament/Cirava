@@ -135,7 +135,7 @@ class SafetyService @Inject constructor(
             audience = audience,
             cause = SafetyAlertCause.HelpRequested,
             createdAt = now,
-            deliveries = audienceDeliveries(context.circle.id, actor)
+            deliveries = audienceDeliveries(context.circle!!.id, actor)
         )
         storage { repository.saveAlert(alert) }.let { if (it is SafetyOutcome.Err) return it }
         repository.appendEvent(SafetyEvent.HelpRequested(actor, audience, now, alert.id))

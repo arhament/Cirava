@@ -74,6 +74,9 @@ object NotificationTemplates {
             // Driving: the fact and the circle, never a duration, a speed or a place (docs/adr/0025).
             is EventKind.DrivingStarted -> "Someone started driving mode" to "In $circle. They chose to let this circle know."
             is EventKind.DrivingEnded -> "Someone ended driving mode" to "In $circle."
+            // Messaging (docs/adr/0030): the fact and the place, never the body, never the sender.
+            is EventKind.MessageReceived -> "New message" to (if (event.circleId != null) "In $circle." else "In a private conversation.")
+            is EventKind.ConversationStarted -> "Someone started a conversation with you" to (if (event.circleId != null) "In $circle." else "A private conversation.")
         }
         return Notification(
             event = event,
@@ -99,6 +102,11 @@ object NotificationTemplates {
         EventCategory.Location -> NotificationTarget.OpenLocationSharing
         EventCategory.Security -> NotificationTarget.OpenSession
         EventCategory.Driving -> NotificationTarget.OpenDriving
+        EventCategory.Messaging -> when (val kind = event.kind) {
+            is EventKind.MessageReceived -> NotificationTarget.OpenConversation(kind.conversationId)
+            is EventKind.ConversationStarted -> NotificationTarget.OpenConversation(kind.conversationId)
+            else -> NotificationTarget.OpenNotificationSettings
+        }
         EventCategory.Safety -> when (val kind = event.kind) {
             is EventKind.CheckInMissed -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             is EventKind.HelpRequested -> NotificationTarget.OpenSafetyAlert(kind.alertId)
@@ -115,10 +123,15 @@ object NotificationTemplates {
         EventCategory.Safety ->
             if (priority >= EventPriority.Important) "A safety alert needs your attention" else "Safety activity in one of your circles"
         EventCategory.Driving -> "Driving activity in one of your circles"
+        EventCategory.Messaging -> "New Cirava message"
     }
 
     fun groupSummary(count: Int, circleName: String?): String =
         "$count updates in ${circleName ?: "a circle"}"
+
+    /** A conversation's summary never counts messages by content, only by number. */
+    fun conversationSummary(count: Int, circleName: String?): String =
+        "$count new messages in ${circleName ?: "a conversation"}"
 
     private fun role(name: String): String = when (name) {
         "Owner" -> "the owner"

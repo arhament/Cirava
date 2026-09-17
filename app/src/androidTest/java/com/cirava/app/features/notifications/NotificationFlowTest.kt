@@ -32,6 +32,7 @@ import com.cirava.app.domain.identity.AuthAttemptState
 import com.cirava.app.domain.notification.NotificationTarget
 import com.cirava.app.domain.notification.NotificationTargetCodec
 import com.cirava.app.testing.TestDriving
+import com.cirava.app.testing.TestMessaging
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.testing.TestLocation
@@ -86,7 +87,8 @@ class NotificationFlowTest {
         val location = TestLocation.stack(context, identity, clock, circles.repository, circles.grants)
         val map = TestMap.stack(context, identity, clock, location)
         val safetyRepo = TestSafety.MemoryRepository()
-        notifications = TestNotifications.stack(context, identity, clock, circles, safety = safetyRepo)
+        val messaging = TestMessaging.stack(identity, clock, circles)
+        notifications = TestNotifications.stack(context, identity, clock, circles, safety = safetyRepo, messaging = messaging)
         notifications.foreground.set(foreground)
         val safety = TestSafety.stack(identity, clock, circles, notifications.foreground, safetyRepo)
         val driving = TestDriving.stack(context, identity, clock, circles, TestDriving.FakeLocation(), safety.service, notifications.foreground)
@@ -105,6 +107,7 @@ class NotificationFlowTest {
                     notifications = notifications.viewModel,
                     safety = safety.viewModel,
                     driving = driving.viewModel,
+                    messaging = messaging.viewModel,
                     onOnboardingFinished = {},
                     onSignIn = {},
                     onSignOut = {},

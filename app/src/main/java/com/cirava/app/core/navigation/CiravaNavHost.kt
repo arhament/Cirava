@@ -52,6 +52,15 @@ import com.cirava.app.features.location.LocationScreen
 import com.cirava.app.features.map.MapEvent
 import com.cirava.app.features.map.MapHost
 import com.cirava.app.features.map.MapScreen
+import com.cirava.app.features.messaging.ConversationDetailScreen
+import com.cirava.app.features.messaging.ConversationSettingsScreen
+import com.cirava.app.features.messaging.ConversationsScreen
+import com.cirava.app.features.messaging.ConversationsState
+import com.cirava.app.features.messaging.MessagingHost
+import com.cirava.app.features.messaging.MessagingMessage
+import com.cirava.app.features.messaging.MessagingSettingsScreen
+import com.cirava.app.features.messaging.NewConversationScreen
+import com.cirava.app.domain.messaging.ConversationId
 import com.cirava.app.features.notifications.InAppNotificationBanners
 import com.cirava.app.features.notifications.NotificationSettingsScreen
 import com.cirava.app.features.notifications.NotificationsHost
@@ -93,6 +102,7 @@ fun CiravaNavHost(
     notifications: NotificationsHost,
     safety: SafetyHost,
     driving: DrivingHost,
+    messaging: MessagingHost,
     onOnboardingFinished: () -> Unit,
     onSignIn: (AuthenticationMethod) -> Unit,
     onSignOut: () -> Unit,
@@ -146,6 +156,12 @@ fun CiravaNavHost(
         snackbar.showSnackbar(when (m) { is DrivingMessage.Success -> m.text; is DrivingMessage.Failure -> m.text })
         driving.clearMessage()
     }
+    val messagingMessage by messaging.message.collectAsStateWithLifecycle()
+    LaunchedEffect(messagingMessage) {
+        val m = messagingMessage ?: return@LaunchedEffect
+        snackbar.showSnackbar(when (m) { is MessagingMessage.Success -> m.text; is MessagingMessage.Failure -> m.text })
+        messaging.clearMessage()
+    }
 
     // A tapped notification or in-app banner: re-authorize *now*, then route or say why not
     // (docs/adr/0018). Signed out drops the target: the auth graph is the only honest place.
@@ -164,6 +180,7 @@ fun CiravaNavHost(
     val inApp by notifications.inApp.collectAsStateWithLifecycle()
     val safetyOverview by safety.overview.collectAsStateWithLifecycle()
     val drivingOverview by driving.overview.collectAsStateWithLifecycle()
+    val conversationsOverview by messaging.conversations.collectAsStateWithLifecycle()
 
     Box(modifier = modifier) {
         NavHost(
@@ -216,7 +233,9 @@ fun CiravaNavHost(
                         onOpenSafety = { navController.navigate(CiravaDestinations.Main.SAFETY) },
                         safetyStatus = safetyStatusLine(safetyOverview, circles.now()),
                         onOpenDriving = { navController.navigate(CiravaDestinations.Main.DRIVING) },
-                        drivingStatus = drivingStatusLine(drivingOverview)
+                        drivingStatus = drivingStatusLine(drivingOverview),
+                        onOpenMessages = { navController.navigate(CiravaDestinations.Main.CONVERSATIONS) },
+                        messagesStatus = messagesStatusLine(conversationsOverview)
                     )
                 }
 
@@ -415,6 +434,58 @@ fun CiravaNavHost(
                     DrivingSettingsScreen(host = driving, onBack = { navController.popBackStack() })
                 }
 
+                composable(CiravaDestinations.Main.CONVERSATIONS) {
+                    ConversationsScreen(
+                        host = messaging,
+                        onBack = { navController.popBackStack(CiravaDestinations.Main.CIRCLES, inclusive = false) },
+                        onOpen = { id -> navController.navigate(CiravaDestinations.Main.conversation(id.value)) },
+                        onNew = { navController.navigate(CiravaDestinations.Main.CONVERSATION_NEW) },
+                        onOpenSettings = { navController.navigate(CiravaDestinations.Main.MESSAGING_SETTINGS) }
+                    )
+                }
+
+                composable(CiravaDestinations.Main.CONVERSATION_NEW) {
+                    NewConversationScreen(
+                        host = messaging,
+                        onBack = { navController.popBackStack() },
+                        onOpened = { id ->
+                            navController.navigate(CiravaDestinations.Main.conversation(id.value)) {
+                                popUpTo(CiravaDestinations.Main.CONVERSATION_NEW) { inclusive = true }
+                            }
+                        }
+                    )
+                }
+
+                composable(CiravaDestinations.Main.MESSAGING_SETTINGS) {
+                    MessagingSettingsScreen(host = messaging, onBack = { navController.popBackStack() }, onOpenNotifications = { navController.navigate(CiravaDestinations.Main.NOTIFICATIONS) })
+                }
+
+                composable(
+                    route = CiravaDestinations.Main.CONVERSATION_DETAIL,
+                    arguments = listOf(navArgument(CiravaDestinations.Main.CONVERSATION_ID_ARG) { type = NavType.StringType })
+                ) { entry ->
+                    val id = ConversationId(entry.arguments!!.getString(CiravaDestinations.Main.CONVERSATION_ID_ARG)!!)
+                    ConversationDetailScreen(
+                        host = messaging,
+                        conversationId = id,
+                        onBack = { navController.popBackStack(CiravaDestinations.Main.CONVERSATIONS, inclusive = false).also { popped -> if (!popped) navController.navigate(CiravaDestinations.Main.CONVERSATIONS) } },
+                        onOpenSettings = { navController.navigate(CiravaDestinations.Main.conversationSettings(id.value)) }
+                    )
+                }
+
+                composable(
+                    route = CiravaDestinations.Main.CONVERSATION_SETTINGS,
+                    arguments = listOf(navArgument(CiravaDestinations.Main.CONVERSATION_ID_ARG) { type = NavType.StringType })
+                ) { entry ->
+                    val id = ConversationId(entry.arguments!!.getString(CiravaDestinations.Main.CONVERSATION_ID_ARG)!!)
+                    ConversationSettingsScreen(
+                        host = messaging,
+                        conversationId = id,
+                        onBack = { navController.popBackStack() },
+                        onLeft = { navController.popBackStack(CiravaDestinations.Main.CONVERSATIONS, inclusive = false) }
+                    )
+                }
+
                 composable(CiravaDestinations.Main.SAFETY_SETTINGS) {
                     SafetySettingsScreen(host = safety, onBack = { navController.popBackStack() })
                 }
@@ -456,6 +527,14 @@ private fun routeFor(target: NotificationTarget): String = when (target) {
     NotificationTarget.OpenSafety -> CiravaDestinations.Main.SAFETY
     is NotificationTarget.OpenSafetyAlert -> CiravaDestinations.Main.safetyAlert(target.alertId.value)
     NotificationTarget.OpenDriving -> CiravaDestinations.Main.DRIVING
+    is NotificationTarget.OpenConversation -> CiravaDestinations.Main.conversation(target.conversationId.value)
+}
+
+/** One calm line about unread messages; none when there are none. */
+private fun messagesStatusLine(state: ConversationsState): String? {
+    val unread = (state as? ConversationsState.Content)?.view?.unreadTotal ?: return null
+    if (unread == 0) return null
+    return if (unread == 1) "Messages: 1 unread" else "Messages: $unread unread"
 }
 
 /** One calm line while driving mode is on; otherwise none. */

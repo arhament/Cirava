@@ -62,6 +62,8 @@ com.cirava.app
 │   │                     StoredSafetyCodec, SharedPreferencesSafetyPreferencesStore + codec
 │   ├── driving/        ← created — KeystoreDrivingRepository (encrypted summary record, retention),
 │   │                     StoredDrivingCodec, AndroidDeviceInteractionSource (the only screen receiver)
+│   ├── messaging/      ← created — KeystoreMessagingRepository (index + one encrypted record per
+│   │                     conversation, deterministic recovery, retention, owner isolation), StoredMessagingCodec
 │   ├── onboarding/     ← created — OnboardingStateStore (non-sensitive flag)
 │   ├── local/          ← not yet created — Room, if/when a feature needs it
 │   └── remote/         ← not yet created — API clients, when a backend exists
@@ -97,6 +99,10 @@ com.cirava.app
 │   │   │                 DrivingPreferences, DrivingRetentionPolicy, DrivingRepository, DeviceInteractionSource,
 │   │   │                 DrivingSyncGateway (interface only)
 │   │   └── service/    ← created — DrivingService (ADR 0023–0026)
+│   ├── messaging/      ← created — Conversation(+Kind, Lifecycle, Membership, DirectPairKey), Message(+DeliveryState,
+│   │   │                 Reaction, MessagePolicy), MessagingIndex/ConversationRecord/PendingOperation, retention,
+│   │   │                 MessagingRepository, MessagingSyncGateway + RemoteMessagingDelivery (interfaces only)
+│   │   └── service/    ← created — MessagingService, MessagingViews (ADR 0027–0030)
 │   └── place/          ← created — Place, PlaceScope, PlaceSource, PlaceVisibility,
 │       │                 PlaceRepository, PlaceService, PlaceOutcome (ADR 0015)
 │       └── search/     ← created — provider-neutral search contract, error model,
@@ -117,7 +123,8 @@ com.cirava.app
     ├── home/           ← not yet created
     ├── safety/         ← created — SafetyViewModel (SafetyHost), home / start check-in / alert / settings screens, SafetyCopy
     ├── driving/        ← created — DrivingViewModel (DrivingHost), home / settings screens, DrivingCopy
-    ├── messaging/      ← not yet created
+    ├── messaging/      ← created — MessagingViewModel (MessagingHost), conversations / detail / new /
+    │                     conversation settings / messaging settings screens, MessagingCopy
     └── profile/        ← not yet created
 ```
 
@@ -278,6 +285,43 @@ DrivingSyncGateway ── interface only, no binding: nobody else's phone is tol
   `OpenDriving` target, addressed only to the grant's audience.
 - **Safety stays authoritative.** The driving screen shows the active check-in
   read-only and links to Safety; nothing in driving mutates safety state.
+
+## Messaging (Phase 10)
+
+```
+Circles (CircleRepository) ──reconcile on every read, write and circle event──▶ ConversationMembership intervals (join-forward)
+"Send" ─▶ MessagingService.send: MessagePolicy.validate ─▶ PermissionEvaluator SendMessage ─▶ MessagingRepository
+              (conversation record first, then index; LocalPending) ─▶ Optional<MessagingSyncGateway>  ← EMPTY on this build
+                                                                          └─ absent → AwaitingRemote ("Waiting to send"); never Sent
+RemoteBatch ─▶ MessagingService.ingest: sequence order · re-authorize · dedup by id · interval · settle own sends ─▶ .events
+                                                                                                            └─ MessageReceived ─▶ NotificationService
+                                                                                                                 └─ MessagingEventAdapter → CiravaEvent(Messaging) to members who can open it now
+Direct conversation: StartDirectConversation on a MemberResource (shared active circle) · one per DirectPairKey · no search
+Sign-out / revocation ─▶ repository.wipe() (files + key); Expired ─▶ unbind; a different owner ─▶ fresh store
+```
+
+- **Conversations rest on circles** (ADR 0027): one per circle, reconciled from circle
+  membership with no second join; one per pair for direct conversations, only between
+  active co-members of an active circle. Membership is an interval; history is
+  join-forward and never backdated; a terminal membership purges the cache at once.
+- **Authorization is the one evaluator** (ADR 0028): a conversation rule before the
+  circle gate, `Resource.circleId` nullable only for `ConversationResource`, roles
+  never read, every read re-authorized at read time (screens, adapter, resolver).
+- **Persistence is the Phase 5–9 pattern, many records** (ADR 0029): index + per-
+  conversation files under one alias with distinct associated data; the index is the
+  authority; one recovery rule per fault; strict codec; retention on load and write;
+  owner-bound; sign-out wipes files and key.
+- **The sync boundary is real and empty** (ADR 0030): `MessagingSyncGateway` and
+  `RemoteMessagingDelivery` through `@BindsOptionalOf`; stable operation ids; bounded
+  manual retries; ingestion the only producer of `MessageReceived`; delivery states are
+  acknowledgements, not hopes.
+- **Notifications ride the Phase 7 pipeline**: `EventCategory.Messaging`, prefs codec
+  v4 (`messagingEnabled`), General channel, "New message · In Family." / "New Cirava
+  message", muted-conversation and open-conversation suppression, `OpenConversation`
+  target re-authorized on tap.
+- **The ViewModel reads through the service** on every store revision, session change,
+  selection and a one-minute ticker while a messaging screen is visible; the detail
+  screen reports the open conversation so a message for it is never also a banner.
 
 ## State management
 

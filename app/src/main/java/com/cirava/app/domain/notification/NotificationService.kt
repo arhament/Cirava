@@ -9,6 +9,10 @@ import com.cirava.app.domain.event.EventId
 import com.cirava.app.domain.event.EventKind
 import com.cirava.app.domain.event.EventPriority
 import com.cirava.app.domain.event.DrivingEventAdapter
+import com.cirava.app.domain.event.MessagingEventAdapter
+import com.cirava.app.domain.messaging.MessagingEvent
+import com.cirava.app.domain.messaging.MessagingRepository
+import com.cirava.app.domain.messaging.service.MessagingService
 import com.cirava.app.domain.event.SafetyEventAdapter
 import com.cirava.app.domain.event.SessionEndReason
 import com.cirava.app.domain.identity.AccountId
@@ -64,6 +68,9 @@ class NotificationService @Inject constructor(
     private val safetyAdapter: SafetyEventAdapter,
     private val driving: DrivingRepository,
     private val drivingAdapter: DrivingEventAdapter,
+    private val messaging: MessagingRepository,
+    private val messagingAdapter: MessagingEventAdapter,
+    private val messagingService: MessagingService,
     private val preferences: NotificationPreferencesStore,
     private val delivery: NotificationDelivery,
     private val foreground: AppForegroundState,
@@ -93,6 +100,7 @@ class NotificationService @Inject constructor(
         scope.launch { circles.events.collect { event -> onCircleEvent(event) } }
         scope.launch { safety.events.collect { event -> onSafetyEvent(event) } }
         scope.launch { driving.events.collect { event -> onDrivingEvent(event) } }
+        scope.launch { messaging.events.collect { event -> onMessagingEvent(event) } }
         scope.launch { identity.sessionState.collect { state -> onSessionState(state) } }
         // Coming back to the app re-evaluates what quiet hours held: it is shown in-app then.
         scope.launch { foreground.isForeground.collect { if (it) flushDeferred() } }
@@ -113,6 +121,12 @@ class NotificationService @Inject constructor(
     private suspend fun onDrivingEvent(event: DrivingEvent) {
         val me = subject() ?: return
         val cirava = drivingAdapter.forRecipient(event, me) ?: return
+        evaluate(cirava)
+    }
+
+    private suspend fun onMessagingEvent(event: MessagingEvent) {
+        val me = subject() ?: return
+        val cirava = messagingAdapter.forRecipient(event, me) ?: return
         evaluate(cirava)
     }
 
@@ -166,7 +180,9 @@ class NotificationService @Inject constructor(
             zone = zone.current(),
             appInForeground = foreground.isForeground.value,
             ledger = ledger,
-            budget = budget
+            budget = budget,
+            mutedConversations = if (event.category == EventCategory.Messaging) messagingService.mutedConversations(event.recipient) else emptySet(),
+            openConversation = messagingService.openConversation.value
         )
         val decision = NotificationPolicy.decide(event, context)
         when (decision) {
@@ -186,16 +202,20 @@ class NotificationService @Inject constructor(
         val notification = NotificationTemplates.render(event, circleName(event), groupKey)
         val count = groupKey?.let { groupCount(it, now) } ?: 0
         delivery.ensureChannels()
-        delivery.show(notification, count, groupKey?.let { NotificationTemplates.groupSummary(count, circleName(event)) })
+        delivery.show(notification, count, groupKey?.let { summaryText(event, count) })
         ledger.record(event, groupKey, now)
     }
 
     private suspend fun fold(event: CiravaEvent, groupKey: String, now: Instant) {
         val count = groupCount(groupKey, now)
         val notification = NotificationTemplates.render(event, circleName(event), groupKey)
-        delivery.showGroupSummaryOnly(groupKey, notification.channel, count, NotificationTemplates.groupSummary(count, circleName(event)), notification.target)
+        delivery.showGroupSummaryOnly(groupKey, notification.channel, count, summaryText(event, count), notification.target)
         ledger.record(event, groupKey, now)
     }
+
+    private suspend fun summaryText(event: CiravaEvent, count: Int): String =
+        if (event.category == EventCategory.Messaging) NotificationTemplates.conversationSummary(count, circleName(event))
+        else NotificationTemplates.groupSummary(count, circleName(event))
 
     /**
      * What the group summary counts: this delivery plus the ones the ledger holds for

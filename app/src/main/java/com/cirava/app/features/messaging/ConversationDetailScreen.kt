@@ -1,0 +1,371 @@
+package com.cirava.app.features.messaging
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cirava.app.core.design.CiravaSpacing
+import com.cirava.app.core.design.component.CiravaStateContainer
+import com.cirava.app.core.design.component.EmptyState
+import com.cirava.app.core.design.component.ErrorState
+import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.messaging.ConversationId
+import com.cirava.app.domain.messaging.ConversationKind
+import com.cirava.app.domain.messaging.DeliveryState
+import com.cirava.app.domain.messaging.Message
+import com.cirava.app.domain.messaging.MessageId
+import com.cirava.app.domain.messaging.MessagePolicy
+import com.cirava.app.domain.messaging.PersonLabel
+import com.cirava.app.domain.messaging.ReactionPolicy
+import com.cirava.app.domain.messaging.service.ConversationView
+import kotlinx.coroutines.delay
+import java.time.Instant
+
+/**
+ * One conversation: grouped by day, the sender named where it matters, an honest state
+ * under every message of mine, an unread line, and a composer that never claims more
+ * than this phone knows (docs/adr/0030).
+ */
+@Composable
+fun ConversationDetailScreen(
+    host: MessagingHost,
+    conversationId: ConversationId,
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val state by host.detail.collectAsStateWithLifecycle()
+    LifecycleStartEffect(host, conversationId) {
+        host.screenStarted()
+        host.select(conversationId)
+        onStopOrDispose {
+            host.screenStopped()
+            host.select(null)
+        }
+    }
+    ConversationDetailContent(
+        state = state,
+        conversationId = conversationId,
+        onBack = onBack,
+        onOpenSettings = onOpenSettings,
+        onSend = { host.send(conversationId, it) },
+        onDraft = { host.saveDraft(conversationId, it) },
+        onRead = { host.markRead(conversationId, it) },
+        onRetry = { host.retry(conversationId, it) },
+        onEdit = { id, text -> host.edit(conversationId, id, text) },
+        onDeleteForMe = { host.deleteForMe(conversationId, it) },
+        onDeleteForEveryone = { host.deleteForEveryone(conversationId, it) },
+        onReact = { id, emoji -> host.react(conversationId, id, emoji) },
+        modifier = modifier
+    )
+}
+
+@Composable
+fun ConversationDetailContent(
+    state: ConversationDetailState,
+    conversationId: ConversationId,
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onSend: (String) -> Unit,
+    onDraft: (String) -> Unit,
+    onRead: (Long) -> Unit,
+    onRetry: (MessageId) -> Unit,
+    onEdit: (MessageId, String) -> Unit,
+    onDeleteForMe: (MessageId) -> Unit,
+    onDeleteForEveryone: (MessageId) -> Unit,
+    onReact: (MessageId, String?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding).imePadding()) {
+            when (state) {
+                ConversationDetailState.Loading -> Header("Conversation", onBack, null)
+                ConversationDetailState.Unavailable -> {
+                    Header("Conversation", onBack, null)
+                    ErrorState(title = MessagingCopy.UNAVAILABLE_TITLE, description = MessagingCopy.UNAVAILABLE_BODY)
+                }
+                is ConversationDetailState.Content -> {
+                    val view = state.view
+                    Header(MessagingCopy.title(view.summary, state.me, view.labels), onBack, onOpenSettings)
+                    MessageList(state.me, view, onRead, onRetry, onEdit, onDeleteForMe, onDeleteForEveryone, onReact, Modifier.weight(1f))
+                    Composer(conversationId, view, onSend, onDraft)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(title: String, onBack: () -> Unit, onOpenSettings: (() -> Unit)?) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(onClick = onBack) { Text("Messages") }
+        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, modifier = Modifier.weight(1f, fill = false).padding(horizontal = CiravaSpacing.sm))
+        if (onOpenSettings != null) TextButton(onClick = onOpenSettings) { Text("Details") } else Spacer(Modifier.width(72.dp))
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MessageList(
+    me: AccountId,
+    view: ConversationView,
+    onRead: (Long) -> Unit,
+    onRetry: (MessageId) -> Unit,
+    onEdit: (MessageId, String) -> Unit,
+    onDeleteForMe: (MessageId) -> Unit,
+    onDeleteForEveryone: (MessageId) -> Unit,
+    onReact: (MessageId, String?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val messages = view.messages
+    val listState = rememberLazyListState()
+    // The unread line marks where reading started this visit; marking read must not pull it out from under the reader.
+    val unreadAnchor = remember(view.summary.id) { view.firstUnreadSequence }
+    // What is on screen is read: the cursor follows the newest visible message, never a hidden one.
+    val totalItems = messages.size + messages.map { MessagingCopy.dayOf(it.createdAt) }.distinct().size +
+        (if (unreadAnchor != null) 1 else 0) + (if (view.summary.conversation.isActive) 0 else 1)
+    LaunchedEffect(messages.lastOrNull()?.localSequence) {
+        messages.lastOrNull()?.let { onRead(it.localSequence) }
+        if (totalItems > 0) listState.scrollToItem(totalItems - 1)
+    }
+    var actions by remember { mutableStateOf<Message?>(null) }
+    if (messages.isEmpty()) {
+        Box(modifier = modifier.fillMaxWidth()) {
+            EmptyState(title = MessagingCopy.EMPTY_DETAIL, description = MessagingCopy.PRIVATE_LIMITATION)
+        }
+        return
+    }
+    val direct = view.summary.conversation.kind == ConversationKind.Direct
+    LazyColumn(state = listState, modifier = modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = CiravaSpacing.sm)) {
+        var previous: Message? = null
+        messages.forEach { message ->
+            val newDay = previous == null || MessagingCopy.dayOf(previous!!.createdAt) != MessagingCopy.dayOf(message.createdAt)
+            if (newDay) {
+                item(key = "day-${message.localSequence}") { DayLabel(MessagingCopy.day(message.createdAt, view.now)) }
+            }
+            if (unreadAnchor != null && message.localSequence == unreadAnchor) {
+                item(key = "unread") { UnreadLine() }
+            }
+            val showSender = !direct && message.senderId != me && (previous == null || previous!!.senderId != message.senderId || newDay)
+            item(key = message.id.value) {
+                MessageRow(message, me, view.labels, showSender, view.receipts.any { it.accountId != me && it.upToSequence >= message.localSequence && message.senderId == me }) { actions = message }
+            }
+            previous = message
+        }
+        if (!view.summary.conversation.isActive) {
+            item(key = "closed") {
+                Text(MessagingCopy.CLOSED, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(CiravaSpacing.lg))
+            }
+        }
+    }
+    actions?.let { message ->
+        MessageActionsDialog(
+            message = message, me = me, canSend = view.canSend,
+            onDismiss = { actions = null },
+            onRetry = { onRetry(message.id); actions = null },
+            onEdit = { text -> onEdit(message.id, text); actions = null },
+            onDeleteForMe = { onDeleteForMe(message.id); actions = null },
+            onDeleteForEveryone = { onDeleteForEveryone(message.id); actions = null },
+            onReact = { emoji -> onReact(message.id, emoji); actions = null }
+        )
+    }
+}
+
+@Composable
+private fun DayLabel(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(vertical = CiravaSpacing.sm), textAlign = androidx.compose.ui.text.style.TextAlign.Center
+    )
+}
+
+@Composable
+private fun UnreadLine() {
+    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+        Text(MessagingCopy.NEW_MESSAGES, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = CiravaSpacing.sm))
+        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MessageRow(message: Message, me: AccountId, labels: Map<AccountId, PersonLabel>, showSender: Boolean, readByOther: Boolean, onLongPress: () -> Unit) {
+    val mine = message.senderId == me
+    val stateLine = buildList {
+        add(MessagingCopy.time(message.createdAt))
+        if (message.editedAt != null && !message.isDeleted) add(MessagingCopy.EDITED)
+        if (mine && !message.isDeleted) MessagingCopy.delivery(message)?.let { add(it) }
+        if (mine && readByOther) add("Read")
+    }.joinToString(" · ")
+    val body = if (message.isDeleted) MessagingCopy.DELETED else message.body
+    val description = buildString {
+        append(if (mine) "You" else MessagingCopy.person(message.senderId, me, labels)); append(": "); append(body); append(". "); append(stateLine)
+        if (message.reactions.isNotEmpty()) { append(". Reactions: "); append(message.reactions.joinToString(" ") { it.emoji }) }
+    }
+    val failed = message.delivery is DeliveryState.Failed
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = 3.dp),
+        horizontalAlignment = if (mine) Alignment.End else Alignment.Start
+    ) {
+        if (showSender) {
+            Text(MessagingCopy.person(message.senderId, me, labels), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 2.dp))
+        }
+        Surface(
+            color = when {
+                failed -> MaterialTheme.colorScheme.errorContainer
+                mine -> MaterialTheme.colorScheme.primaryContainer
+                else -> MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier
+                .widthIn(max = 320.dp)
+                .combinedClickable(onClick = {}, onLongClick = onLongPress)
+                .semantics { contentDescription = description }
+        ) {
+            Column(modifier = Modifier.padding(horizontal = CiravaSpacing.md, vertical = CiravaSpacing.sm)) {
+                Text(
+                    body,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (message.isDeleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (message.isDeleted) FontWeight.Light else FontWeight.Normal
+                )
+                Text(stateLine, style = MaterialTheme.typography.labelSmall, color = if (failed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+        if (message.reactions.isNotEmpty()) {
+            Text(
+                message.reactions.groupBy { it.emoji }.entries.joinToString("  ") { (emoji, who) -> if (who.size > 1) "$emoji ${who.size}" else emoji },
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MessageActionsDialog(
+    message: Message, me: AccountId, canSend: Boolean,
+    onDismiss: () -> Unit, onRetry: () -> Unit, onEdit: (String) -> Unit,
+    onDeleteForMe: () -> Unit, onDeleteForEveryone: () -> Unit, onReact: (String?) -> Unit
+) {
+    val mine = message.senderId == me
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var editText by rememberSaveable { mutableStateOf(message.body) }
+    val myReaction = message.reactions.firstOrNull { it.accountId == me }?.emoji
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (editing) "Edit message" else "Message") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
+                if (editing) {
+                    OutlinedTextField(value = editText, onValueChange = { editText = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6, label = { Text("Message") })
+                } else {
+                    if (!message.isDeleted && canSend) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
+                            ReactionPolicy.ALLOWED.forEach { emoji ->
+                                TextButton(onClick = { onReact(if (myReaction == emoji) null else emoji) }, modifier = Modifier.semantics { contentDescription = if (myReaction == emoji) "Remove reaction $emoji" else "React $emoji" }) {
+                                    Text(emoji, style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+                        }
+                    }
+                    if (mine && message.delivery is DeliveryState.Failed) TextButton(onClick = onRetry) { Text("Retry sending") }
+                    if (mine && !message.isDeleted && canSend) TextButton(onClick = { editing = true }) { Text("Edit") }
+                    TextButton(onClick = onDeleteForMe) { Text("Delete for me") }
+                    if (mine && !message.isDeleted) TextButton(onClick = onDeleteForEveryone) { Text("Delete for everyone") }
+                }
+            }
+        },
+        confirmButton = {
+            if (editing) TextButton(onClick = { onEdit(editText) }, enabled = editText.isNotBlank()) { Text("Save") }
+            else TextButton(onClick = onDismiss) { Text("Close") }
+        },
+        dismissButton = { if (editing) TextButton(onClick = { editing = false }) { Text("Cancel") } }
+    )
+}
+
+/**
+ * Text only. The draft is kept locally while typing (debounced) and cleared by a send;
+ * the send control is disabled when there is nothing to send or nowhere to send it.
+ */
+@Composable
+private fun Composer(conversationId: ConversationId, view: ConversationView, onSend: (String) -> Unit, onDraft: (String) -> Unit) {
+    var text by rememberSaveable(conversationId.value) { mutableStateOf(view.summary.draft?.text ?: "") }
+    var lastSaved by remember { mutableStateOf(view.summary.draft?.text ?: "") }
+    LaunchedEffect(text) {
+        if (text == lastSaved) return@LaunchedEffect
+        delay(DRAFT_DEBOUNCE_MILLIS)
+        lastSaved = text
+        onDraft(text)
+    }
+    val length = text.codePointCount(0, text.length)
+    val max = MessagePolicy.DEFAULT_MAX_LENGTH
+    val canSend = view.canSend && text.isNotBlank() && length <= max
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)) {
+        if (!view.canSend) {
+            Text(
+                if (!view.summary.conversation.isActive) MessagingCopy.CLOSED else "You can't send here any more.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = CiravaSpacing.xs)
+            )
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Message" },
+                placeholder = { Text("Message") },
+                enabled = view.canSend,
+                maxLines = 5,
+                supportingText = if (length > max - 200) { { Text("$length / $max") } } else null
+            )
+            Spacer(Modifier.width(CiravaSpacing.sm))
+            Button(
+                onClick = { val out = text; text = ""; lastSaved = ""; onSend(out) },
+                enabled = canSend,
+                modifier = Modifier.height(56.dp).semantics { contentDescription = "Send message" }
+            ) { Text("Send") }
+        }
+    }
+}
+
+private const val DRAFT_DEBOUNCE_MILLIS = 400L

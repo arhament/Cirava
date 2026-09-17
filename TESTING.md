@@ -296,6 +296,77 @@ focus — the flow tests wait for `activity.hasWindowFocus()` after the first no
 sleep; and a `MutableStateFlow` counter bumped with `+= 1` from two collectors on the
 default dispatcher loses updates — use `update {}`.
 
+## Messaging tests
+
+JVM: `MessagingModelTest` — conversation invariants, the pair key (order-blind, self
+refused, malformed stored keys refused), membership intervals (`covers` at both
+edges, rejoin as a new interval), message invariants, `MessagePolicy` normalization
+(CRLF, controls, bidi overrides and isolates dropped; ZWJ, variation selectors, skin
+tones and every script kept; code-point counting; blank/too long), delivery and
+retention rules, the record's sequence counter. `MessagingAuthorizationTest` — the
+evaluator's conversation rule: direct and circle matrices, terminal memberships, closed
+conversations (leave allowed, nothing else), owner/admin without bypass, resource ↔
+context mismatches, starting a direct conversation through the ordinary gate, and that
+a context without a circle denies every circle-gated action as a mismatch.
+`MessagingServiceTest` — one `Phone` per account (own store, own service, the same
+circle repository; cross-phone messages only through `ingest`): circle conversation
+creation and uniqueness; join-forward on both phones; a circle change reconciling at
+once without a read; removal purging the cache and a rejoin as a new interval;
+dissolution; direct conversations (shared circle, one per pair in either direction,
+candidates, closing when the relationship ends, leaving); sending without a gateway
+(AwaitingRemote, draft cleared, nothing to retry) and with the fake gateway (acks,
+retries with the same operation id, bounded attempts, reject, unauthorized,
+duplicate); storage failure; edit, delete for everyone, delete for me across reload,
+reactions; read state, receipts only when opted in, muted total; drafts; pin/archive
+ordering; labels; ingestion (dedup, interval, cursor, settling own sends, remote edit/
+delete/react/read/delivered); session transitions (expired unbinds, another owner
+resets, sign-out and revocation wipe); stale ids; a corrupt store; retention.
+`StoredMessagingCodecTest` — exact round trips of both records, the index never
+carrying a body, truncation / trailing bytes / version / bad ordinal / flipped bytes /
+implausible counts / oversized body / blank id / malformed pair key all `Corrupt`,
+model invariants surfacing as `Corrupt`. `NotificationServiceTest` — a message reaching
+me once with a conversation target and no body or sender, my own messages silent, a
+conversation I cannot open addressing nobody, muted / switch / open-on-screen / quiet
+hours, folding into a counting summary, a private conversation started with me as a
+quiet line, target re-authorization; an expired session storing and announcing
+nothing. `NotificationContractsTest` — target codec `"conversation"`, templates
+leak-free for messaging, prefs codec v4 upgrading v1–v3 in place.
+
+Instrumented: `KeystoreMessagingRepositoryTest` — real Keystore: both records survive
+a new instance and nothing in `files/messaging` is readable; the empty and unbound
+store; conversation-then-index writes; a tampered conversation file dropped and
+counted while the index keeps the conversation; a tampered index Corrupt, writes
+refused, files kept, reset recovering; a conversation file standing in for the index or
+for another conversation refused; orphans removed and missing files empty; a different
+owner finding a fresh store; wipe removing files and key; retention per conversation,
+across the store, drafts, and the purge of an ended membership. `MessagingFlowTest`
+through the real screens with an in-memory store: the empty list and the first circle
+conversation created once; a send waiting honestly with the draft cleared and the list
+preview; a draft surviving the screen; unread on Circles, in the list and as the "New
+messages" line until opened; a private conversation offered only for co-members, one
+per pair, named locally, and left; pin/mute/archive shaping the list and a muted
+conversation's message suppressed; read receipts off until chosen; edit / react /
+delete for everyone / delete for me; removal from the circle closing the open
+conversation and purging its cache; a notification target opening the conversation
+and sign-out wiping everything; the corrupt store cleared. Messages from other people
+arrive only through `ingest`, as the backend would hand them over. Screens are
+captured in dark and light runs.
+
+The screen-on cycle in `AndroidDeviceInteractionSourceTest` is **assumption-skipped on a
+phone with a secure lock** (`KeyguardManager.isDeviceSecure`): `input keyevent
+KEYCODE_SLEEP` locks such a phone and `wm dismiss-keyguard` cannot clear a secure
+keyguard, so every later activity test would be refused (`KeyguardLocked`) until a
+person unlocked it — earlier green runs had silently depended on the owner's face being
+in front of the phone. The registration test still runs everywhere; the cycle runs on a
+phone without a lock or an emulator. On the Xiaomi the full suite therefore reports
+`OK (N tests)` with N − 1 `STATUS_CODE: 0` and one `STATUS_CODE: -4` (assumption failed).
+
+Two things learned on the Xiaomi: in-app lines stack over the Circles header, so a
+flow test that taps the header dismisses them first through the service (as a person
+would), never by sleeping; and `uiAutomation.executeShellCommand` returns before the
+command runs, so two commands issued back to back (sleep, wake) can land in either
+order — read the stream to completion and wait for the state you asked for.
+
 ## Compose rule and the "No compose hierarchies" failure
 
 `CiravaNavHostTest` and `CircleFlowTest` now use `createAndroidComposeRule<ComponentActivity>()`

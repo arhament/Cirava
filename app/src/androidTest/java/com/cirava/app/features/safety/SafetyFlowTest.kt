@@ -37,6 +37,7 @@ import com.cirava.app.domain.safety.errorOrNull
 import com.cirava.app.domain.safety.getOrNull
 import com.cirava.app.testing.MutableClock
 import com.cirava.app.testing.TestDriving
+import com.cirava.app.testing.TestMessaging
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.testing.TestLocation
@@ -91,7 +92,8 @@ class SafetyFlowTest {
         val location = TestLocation.stack(context, identity, clock, circles.repository, circles.grants)
         val map = TestMap.stack(context, identity, clock, location)
         val safetyRepo = TestSafety.MemoryRepository()
-        notifications = TestNotifications.stack(context, identity, clock, circles, safety = safetyRepo)
+        val messaging = TestMessaging.stack(identity, clock, circles)
+        notifications = TestNotifications.stack(context, identity, clock, circles, safety = safetyRepo, messaging = messaging)
         notifications.foreground.set(foreground)
         safety = TestSafety.stack(identity, clock, circles, notifications.foreground, safetyRepo)
         val driving = TestDriving.stack(context, identity, clock, circles, TestDriving.FakeLocation(), safety.service, notifications.foreground)
@@ -110,6 +112,7 @@ class SafetyFlowTest {
                     notifications = notifications.viewModel,
                     safety = safety.viewModel,
                     driving = driving.viewModel,
+                    messaging = messaging.viewModel,
                     onOnboardingFinished = {},
                     onSignIn = {},
                     onSignOut = {},

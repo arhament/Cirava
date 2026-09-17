@@ -5,6 +5,7 @@ import com.cirava.app.data.notification.AndroidNotificationDelivery
 import com.cirava.app.domain.circle.service.CircleAuthorization
 import com.cirava.app.domain.event.CircleEventAdapter
 import com.cirava.app.domain.event.DrivingEventAdapter
+import com.cirava.app.domain.event.MessagingEventAdapter
 import com.cirava.app.domain.event.SafetyEventAdapter
 import com.cirava.app.data.driving.AndroidDeviceInteractionSource
 import com.cirava.app.domain.driving.DrivingAbandonPolicy
@@ -61,8 +62,10 @@ object TestNotifications {
         preferences: MemoryPreferences = MemoryPreferences(),
         delivery: NotificationDelivery = AndroidNotificationDelivery(context.applicationContext),
         safety: SafetyRepository = TestSafety.MemoryRepository(),
-        driving: TestDriving.Stack? = null
+        driving: TestDriving.Stack? = null,
+        messaging: TestMessaging.Stack? = null
     ): Stack {
+        val messagingStack = messaging ?: TestMessaging.stack(identity, clock, circles)
         val drivingRepository = driving?.repository ?: TestDriving.MemoryRepository()
         val drivingService = driving?.service ?: DrivingService(
             drivingRepository, circles.repository, TestDriving.FakeLocation(), AndroidDeviceInteractionSource(context.applicationContext), foreground,
@@ -77,6 +80,9 @@ object TestNotifications {
             safetyAdapter = SafetyEventAdapter(circles.repository),
             driving = drivingRepository,
             drivingAdapter = DrivingEventAdapter(drivingService),
+            messaging = messagingStack.repository,
+            messagingAdapter = MessagingEventAdapter(messagingStack.service),
+            messagingService = messagingStack.service,
             preferences = preferences,
             delivery = delivery,
             foreground = foreground,
@@ -85,7 +91,7 @@ object TestNotifications {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         )
         service.start()
-        val resolver = NotificationTargetResolver(identity, CircleAuthorization(circles.repository, clock), safety)
+        val resolver = NotificationTargetResolver(identity, CircleAuthorization(circles.repository, clock), safety, messagingStack.service)
         return Stack(delivery, preferences, foreground, service, NotificationsViewModel(preferences, delivery, service, resolver))
     }
 }

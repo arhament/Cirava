@@ -91,6 +91,13 @@ internal object CircleCopy {
         Action.AcknowledgeSafetyAlert -> "Acknowledge someone's alert"
         Action.ResolveSafetyAlert -> "Resolve your own alert"
         Action.ViewDriving -> "See whether someone is driving"
+        Action.ViewConversation -> "See this conversation"
+        Action.SendMessage -> "Send a message here"
+        Action.LeaveConversation -> "Leave this conversation"
+        Action.EditOwnMessage -> "Edit your own message"
+        Action.DeleteOwnMessage -> "Delete your own message"
+        Action.ReactToMessage -> "React to a message"
+        Action.StartDirectConversation -> "Message someone directly"
     }
 
     fun decision(decision: Decision): String = when (decision) {
@@ -103,6 +110,7 @@ internal object CircleCopy {
             Basis.SafetySubject -> "Yes — it's about you"
             Basis.SafetyAudience -> "Yes — they chose this circle"
             Basis.DrivingGrant -> "Yes — they chose to let this circle see it"
+            Basis.ConversationMember -> "Yes — you're in this conversation"
         }
         is Decision.Denied -> "No — ${denial(decision.reason)}"
     }
@@ -126,6 +134,10 @@ internal object CircleCopy {
         DenialReason.NoDrivingGrant -> "they haven't chosen to share their driving state with this circle"
         DenialReason.DrivingGrantExpired -> "their driving sharing with this circle has ended"
         DenialReason.DrivingGrantRevoked -> "they stopped sharing their driving state"
+        DenialReason.NotAConversationMember -> "you're not in this conversation"
+        DenialReason.ConversationMembershipEnded -> "you're no longer in this conversation"
+        DenialReason.ConversationClosed -> "this conversation has ended"
+        DenialReason.NotTheSender -> "only the person who sent it can do this"
     }
 
     fun error(error: CircleError): String = when (error) {

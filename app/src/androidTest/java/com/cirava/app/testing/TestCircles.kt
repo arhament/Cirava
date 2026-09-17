@@ -20,6 +20,7 @@ object TestCircles {
         val grants: LocalLocationShareRepository,
         val circles: CircleService,
         val invitations: InvitationService,
+        val members: MembershipService,
         val sharing: LocationSharingService,
         val viewModel: CirclesViewModel
     )
@@ -29,16 +30,17 @@ object TestCircles {
         val authorization = CircleAuthorization(repository, clock)
         val circles = CircleService(repository, authorization, clock)
         val invitations = InvitationService(repository, authorization, clock)
+        val members = MembershipService(repository, authorization, clock)
         val viewModel = CirclesViewModel(
             identity = identity,
             repository = repository,
             circles = circles,
-            memberships = MembershipService(repository, authorization, clock),
+            memberships = members,
             invitations = invitations,
             grants = grants,
             clock = clock
         )
-        return Stack(repository, grants, circles, invitations, LocationSharingService(repository, grants, clock), viewModel)
+        return Stack(repository, grants, circles, invitations, members, LocationSharingService(repository, grants, clock), viewModel)
     }
 
     fun viewModel(identity: IdentityRepository, clock: Clock): CirclesViewModel = stack(identity, clock).viewModel

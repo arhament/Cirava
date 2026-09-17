@@ -49,8 +49,14 @@ object PermissionEvaluator {
         // trap them in it (ADR 0019 amendment). Nobody else gets anything here.
         ownSafetyRecord(subject, action, resource)?.let { return it }
 
+        // Conversation actions are decided on the conversation's own membership, before the circle
+        // gate: a direct conversation has no circle to gate on, and a circle conversation is
+        // additionally held to its circle and the circle membership (ADR 0028).
+        conversationRule(subject, action, resource, context)?.let { return it }
+
         gate(subject, resource, context)?.let { return it }
 
+        // Past the gate the circle and the membership are the ones the gate checked.
         val membership = context.subjectMembership!!
         return when (action) {
             Action.ViewCircle,
@@ -119,7 +125,7 @@ object PermissionEvaluator {
                 val grant = context.drivingGrant
                 when {
                     target.state != MembershipState.Active -> Decision.Denied(DenialReason.TargetNotActiveMember)
-                    grant == null || grant.granter != target.accountId || grant.circleId != context.circle.id ->
+                    grant == null || grant.granter != target.accountId || grant.circleId != context.circle!!.id ->
                         Decision.Denied(DenialReason.NoDrivingGrant)
                     else -> when (DrivingGrantPolicy.evaluate(grant, context.now)) {
                         DrivingGrantState.Revoked -> Decision.Denied(DenialReason.DrivingGrantRevoked)
@@ -127,6 +133,17 @@ object PermissionEvaluator {
                         DrivingGrantState.Granted -> Decision.Allowed(Basis.DrivingGrant)
                     }
                 }
+            }
+
+            // Reaching here with a conversation action means the resource was not a conversation.
+            Action.ViewConversation, Action.SendMessage, Action.LeaveConversation,
+            Action.EditOwnMessage, Action.DeleteOwnMessage, Action.ReactToMessage -> Decision.Denied(DenialReason.ResourceMismatch)
+
+            // The one relationship that opens a direct conversation: two active members of one active circle.
+            // The gate held the subject to that; the target is held to it here. Role is never read.
+            Action.StartDirectConversation -> onMember(subject, resource, context) { target ->
+                if (target.state != MembershipState.Active) Decision.Denied(DenialReason.TargetNotActiveMember)
+                else Decision.Allowed(Basis.ActiveMembership)
             }
 
             Action.ViewLocation -> onMember(subject, resource, context) { target ->
@@ -138,7 +155,7 @@ object PermissionEvaluator {
                     grant == null ||
                         grant.granter != target.accountId ||
                         grant.recipient != subject ||
-                        grant.circleId != context.circle.id -> Decision.Denied(DenialReason.NoLocationGrant)
+                        grant.circleId != context.circle!!.id -> Decision.Denied(DenialReason.NoLocationGrant)
                     else -> when (GrantPolicy.evaluate(grant, context.now)) {
                         GrantState.Revoked -> Decision.Denied(DenialReason.LocationGrantRevoked)
                         GrantState.Expired -> Decision.Denied(DenialReason.LocationGrantExpired)
@@ -149,14 +166,47 @@ object PermissionEvaluator {
         }
     }
 
+    /**
+     * Conversation actions (ADR 0028). Facts read, in order: the resource is the conversation
+     * the context describes; the subject's own conversation membership exists and is active;
+     * the conversation is open; for a circle conversation, the circle is the conversation's,
+     * alive, and the subject is an active member of it. Nothing about role, ever. Whether a
+     * particular message is the subject's own, or inside their interval, is the service's
+     * own-record check on top of this.
+     */
+    private fun conversationRule(subject: AccountId, action: Action, resource: Resource, context: AuthorizationContext): Decision? {
+        val conversationAction = action == Action.ViewConversation || action == Action.SendMessage || action == Action.LeaveConversation ||
+            action == Action.EditOwnMessage || action == Action.DeleteOwnMessage || action == Action.ReactToMessage
+        // A circle action on a conversation resource, or a conversation action elsewhere, is a mismatch, never a circle answer.
+        if (resource is Resource.ConversationResource && !conversationAction) return Decision.Denied(DenialReason.ResourceMismatch)
+        if (!conversationAction || resource !is Resource.ConversationResource) return null
+        val conversation = context.conversation ?: return Decision.Denied(DenialReason.ResourceMismatch)
+        if (conversation.id != resource.conversationId || conversation.circleId != resource.circleId) return Decision.Denied(DenialReason.ResourceMismatch)
+        val membership = context.conversationMembership ?: return Decision.Denied(DenialReason.NotAConversationMember)
+        if (membership.conversationId != conversation.id || membership.accountId != subject) return Decision.Denied(DenialReason.ResourceMismatch)
+        if (membership.state.isTerminal) return Decision.Denied(DenialReason.ConversationMembershipEnded)
+        // Leaving a closed conversation is still the person's right; everything else needs it open.
+        if (!conversation.isActive && action != Action.LeaveConversation) return Decision.Denied(DenialReason.ConversationClosed)
+        if (conversation.circleId != null) {
+            val circle = context.circle ?: return Decision.Denied(DenialReason.ResourceMismatch)
+            if (circle.id != conversation.circleId) return Decision.Denied(DenialReason.ResourceMismatch)
+            if (!CircleLifecyclePolicy.isActive(circle, context.now)) return Decision.Denied(DenialReason.CircleNotActive)
+            val circleMembership = context.subjectMembership ?: return Decision.Denied(DenialReason.NotAMember)
+            if (circleMembership.accountId != subject || circleMembership.circleId != conversation.circleId) return Decision.Denied(DenialReason.ResourceMismatch)
+            if (circleMembership.state != MembershipState.Active) return Decision.Denied(DenialReason.MembershipNotActive)
+        }
+        return Decision.Allowed(Basis.ConversationMember)
+    }
+
     private fun gate(subject: AccountId, resource: Resource, context: AuthorizationContext): Decision? {
-        if (resource.circleId != context.circle.id) return Decision.Denied(DenialReason.ResourceMismatch)
-        if (!CircleLifecyclePolicy.isActive(context.circle, context.now)) {
+        val circle = context.circle ?: return Decision.Denied(DenialReason.ResourceMismatch)
+        if (resource.circleId != circle.id) return Decision.Denied(DenialReason.ResourceMismatch)
+        if (!CircleLifecyclePolicy.isActive(circle, context.now)) {
             return Decision.Denied(DenialReason.CircleNotActive)
         }
         val membership = context.subjectMembership
             ?: return Decision.Denied(DenialReason.NotAMember)
-        if (membership.accountId != subject || membership.circleId != context.circle.id) {
+        if (membership.accountId != subject || membership.circleId != circle.id) {
             return Decision.Denied(DenialReason.ResourceMismatch)
         }
         if (membership.state != MembershipState.Active) {

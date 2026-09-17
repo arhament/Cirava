@@ -6,6 +6,9 @@ import com.cirava.app.domain.circle.InvitationId
 import com.cirava.app.domain.circle.Membership
 import com.cirava.app.domain.driving.DrivingShareGrant
 import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.messaging.Conversation
+import com.cirava.app.domain.messaging.ConversationId
+import com.cirava.app.domain.messaging.ConversationMembership
 import com.cirava.app.domain.location.share.LocationShareGrant
 import java.time.Instant
 
@@ -42,11 +45,28 @@ enum class Action {
     ResolveSafetyAlert,
 
     /** Consent-gated like [ViewLocation]: allowed by a `DrivingShareGrant` from the target to the circle, and by nothing else (docs/adr/0025). */
-    ViewDriving
+    ViewDriving,
+
+    // Messaging (docs/adr/0028). Decided on the subject's *conversation* membership before the circle
+    // gate; a circle conversation additionally needs the circle and the circle membership alive. No role is read.
+    ViewConversation,
+    SendMessage,
+    LeaveConversation,
+    EditOwnMessage,
+    DeleteOwnMessage,
+    ReactToMessage,
+
+    /** On a `MemberResource`: both people active members of the active circle — the only relationship that opens a direct conversation. */
+    StartDirectConversation
 }
 
 sealed interface Resource {
-    val circleId: CircleId
+    /**
+     * The circle a resource belongs to. Null only for a direct conversation, which has
+     * none (docs/adr/0028); every other resource names its circle, and the circle gate
+     * denies a null as a mismatch, so no existing rule is widened by this.
+     */
+    val circleId: CircleId?
 
     data class CircleResource(override val circleId: CircleId) : Resource
 
@@ -66,6 +86,12 @@ sealed interface Resource {
         override val circleId: CircleId,
         val subject: AccountId
     ) : Resource
+
+    /** A conversation; [circleId] is set exactly for a circle conversation. */
+    data class ConversationResource(
+        val conversationId: ConversationId,
+        override val circleId: CircleId?
+    ) : Resource
 }
 
 /**
@@ -77,13 +103,17 @@ sealed interface Resource {
  * other decision.
  */
 data class AuthorizationContext(
-    val circle: Circle,
+    /** Null only for a direct conversation, which has no circle; the circle gate denies every circle action on a null. */
+    val circle: Circle?,
     val subjectMembership: Membership?,
     val targetMembership: Membership? = null,
     val now: Instant,
     val locationGrant: LocationShareGrant? = null,
     /** The target's driving grant for this circle, if the service found one. Consulted only by [Action.ViewDriving]. */
-    val drivingGrant: DrivingShareGrant? = null
+    val drivingGrant: DrivingShareGrant? = null,
+    /** The conversation and the subject's membership of it, if the service found them. Consulted only by conversation actions. */
+    val conversation: Conversation? = null,
+    val conversationMembership: ConversationMembership? = null
 )
 
 /** On what grounds an action was allowed. Shown to users; "why can I do this?" */
@@ -103,7 +133,10 @@ enum class Basis {
     SafetyAudience,
 
     /** The target chose to let this circle see that they are driving. */
-    DrivingGrant
+    DrivingGrant,
+
+    /** An active member of the conversation itself (and, for a circle conversation, of its living circle). */
+    ConversationMember
 }
 
 /** Why an action was refused. Shown to users; "why can't I do this?" */
@@ -130,7 +163,15 @@ enum class DenialReason {
 
     NoDrivingGrant,
     DrivingGrantExpired,
-    DrivingGrantRevoked
+    DrivingGrantRevoked,
+
+    // Messaging (docs/adr/0028)
+    NotAConversationMember,
+    ConversationMembershipEnded,
+    ConversationClosed,
+
+    /** Only the person who sent a message edits, deletes or withdraws it. */
+    NotTheSender
 }
 
 sealed interface Decision {

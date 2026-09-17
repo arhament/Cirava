@@ -57,6 +57,7 @@ data class NotificationPreferences(
     val locationEnabled: Boolean = true,
     val safetyEnabled: Boolean = true,
     val drivingEnabled: Boolean = true,
+    val messagingEnabled: Boolean = true,
     val quiet: QuietPeriod = QuietPeriod.Default
 ) {
     fun isEnabled(category: EventCategory, priority: EventPriority): Boolean = when (category) {
@@ -65,6 +66,7 @@ data class NotificationPreferences(
         EventCategory.Security -> true
         EventCategory.Safety -> safetyEnabled || priority == EventPriority.Urgent
         EventCategory.Driving -> drivingEnabled
+        EventCategory.Messaging -> messagingEnabled
     }
 
     companion object {

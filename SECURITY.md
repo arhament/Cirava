@@ -272,6 +272,33 @@ driver by a moving phone** (driving mode is the person's act; movement only qual
 the read-out); **nobody sees a driving state without the driver's circle-scoped
 consent**; **the record cannot become a route**.
 
+## Messaging
+
+Full reasoning in `docs/adr/0027` – `0030`.
+
+| Aspect | Status | Notes |
+|---|---|---|
+| Who is in a circle conversation | IMPLEMENTED, tested | Reconciled from circle membership on every read, write and circle event: active members from the moment this phone first sees them, terminal at once when their circle membership ends; the circle owner/admin get nothing more than a member |
+| Who may start a direct conversation | IMPLEMENTED, tested | `StartDirectConversation` through the ordinary circle gate plus an active target: both active members of the same active circle. One conversation per pair (`DirectPairKey`), no search, no directory, nobody outside a shared circle addressable. Closes when the pair no longer share an active circle |
+| Who may read / send / edit / delete / react | IMPLEMENTED, tested | `ViewConversation`, `SendMessage`, `EditOwnMessage`, `DeleteOwnMessage`, `ReactToMessage`, `LeaveConversation` on the one evaluator: an active conversation membership of the subject's own, an open conversation, and for a circle conversation an active circle membership of an active circle. Sender-only actions held to the sender. Every read re-authorized at read time, including notification taps |
+| What a late joiner sees | IMPLEMENTED, tested | Join-forward: only messages inside their membership interval; older remote messages refused at the ingestion boundary; `joinedAt` never backdated; a rejoin is a new interval |
+| What a removed member keeps | IMPLEMENTED, tested | Nothing: the cache, outbox and draft are deleted on the reconciliation that sees the removal (also triggered by the circle event), the screen shows "isn't available to you any more", later remote messages are refused |
+| Message bodies at rest | IMPLEMENTED, tested on hardware | Encrypted per conversation under the messaging alias with per-file associated data; never in the index, never in a log, never in a notification; a conversation file cannot be swapped for the index or another conversation; nothing in `files/messaging` is readable |
+| Validation | IMPLEMENTED, tested | ≤ 2 000 code points, control characters and bidi overrides/isolates dropped, blank refused; the codec refuses any stored body over 10 000 |
+| Retention | IMPLEMENTED, tested | 200 per conversation, 2 000 across the store, 50 drafts, 500 labels; zero for a conversation whose membership ended; applied on load and every write |
+| Owner isolation and sign-out | IMPLEMENTED, tested | Store bound to one account; a different owner wipes before use; sign-out, revocation, recovery-required and locked **wipe every messaging file and drop the key** — stricter than the Place/Safety/Driving records, which survive sign-out for the same owner; Expired only unbinds |
+| Sending to anyone | BACKEND REQUIRED | `MessagingSyncGateway` unbound; every send rests at "Waiting to send"; "Sent"/"Delivered" only after a real acknowledgement; bounded manual retries with stable operation ids; no fake delivery anywhere |
+| Receiving | BACKEND REQUIRED | `ingest(RemoteBatch)` exists and is tested with a deterministic fake in JVM tests only; re-authorized, deduplicated, held to the interval |
+| Notifications | IMPLEMENTED, tested | "New message · In Family." / "In a private conversation.", lock screen "New Cirava message", summaries count only; never a body, sender or id; muted conversation and open-on-screen suppression; `messagingEnabled` switch (prefs v4); target re-authorized on tap |
+| End-to-end encryption, media, presence, typing, display names, search | NONE, by design | E2EE needs a server for key distribution and would otherwise be invented crypto; the rest are backend or later platform decisions. Labels for people are local to the phone and never leave it |
+| Logging | IMPLEMENTED | Identifiers and decision reasons only; no body, draft, label or notification text in any log (asserted over streamed logcat across three full device runs) |
+
+Abuse considerations addressed structurally: **nobody can be messaged without an
+existing circle relationship**; **nobody sees a conversation their relationship does
+not cover, and nobody keeps one after it ends**; **no message can be claimed sent when
+it was not**; **a hostile or corrupt store cannot make the phone allocate an unbounded
+record or show another person's words**.
+
 ## Privacy constraints
 
 - Never logged: tokens, codes, precise location, profile data. `Secret` enforces the

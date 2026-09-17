@@ -39,6 +39,7 @@ import com.cirava.app.domain.permission.Basis
 import com.cirava.app.domain.permission.Decision
 import com.cirava.app.domain.permission.DenialReason
 import com.cirava.app.testing.TestDriving
+import com.cirava.app.testing.TestMessaging
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.testing.TestLocation
@@ -116,6 +117,7 @@ class MapScreenStateTest {
                     notifications = TestNotifications.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, circles).viewModel,
                     safety = TestSafety.stack(identity, clock, circles, AppForegroundState()).viewModel,
                     driving = TestDriving.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, circles, TestDriving.FakeLocation(), TestSafety.stack(identity, clock, circles, AppForegroundState()).service, AppForegroundState()).viewModel,
+                    messaging = TestMessaging.stack(identity, clock, circles).viewModel,
                     onOnboardingFinished = {},
                     onSignIn = {},
                     onSignOut = {}

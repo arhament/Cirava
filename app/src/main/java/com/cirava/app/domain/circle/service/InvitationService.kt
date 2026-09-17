@@ -60,7 +60,7 @@ class InvitationService @Inject constructor(
         val now = clock.instant()
         val invitation = Invitation(
             id = InvitationId(UUID.randomUUID().toString()),
-            circleId = context.circle.id,
+            circleId = context.circle!!.id,
             inviter = actor,
             recipient = recipient,
             token = InvitationToken.generate(),

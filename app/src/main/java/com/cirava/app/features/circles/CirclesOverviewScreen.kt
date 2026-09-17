@@ -57,7 +57,10 @@ fun CirclesOverviewScreen(
     safetyStatus: String? = null,
     onOpenDriving: (() -> Unit)? = null,
     /** One line while driving mode is on; null otherwise. */
-    drivingStatus: String? = null
+    drivingStatus: String? = null,
+    onOpenMessages: (() -> Unit)? = null,
+    /** One line while there are unread messages; null otherwise. */
+    messagesStatus: String? = null
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
@@ -73,6 +76,7 @@ fun CirclesOverviewScreen(
                 FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
                     if (onOpenSafety != null) TextButton(onClick = onOpenSafety) { Text("Safety") }
                     if (onOpenDriving != null) TextButton(onClick = onOpenDriving) { Text("Driving") }
+                    if (onOpenMessages != null) TextButton(onClick = onOpenMessages) { Text("Messages") }
                     TextButton(onClick = onOpenMap) { Text("Map") }
                     TextButton(onClick = onOpenLocation) { Text("Your location") }
                     TextButton(onClick = onOpenAccount) { Text("You") }
@@ -97,6 +101,17 @@ fun CirclesOverviewScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(onClick = onOpenDriving)
+                        .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)
+                )
+            }
+            if (messagesStatus != null && onOpenMessages != null) {
+                Text(
+                    messagesStatus,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenMessages)
                         .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)
                 )
             }

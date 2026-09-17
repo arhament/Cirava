@@ -2,6 +2,7 @@ package com.cirava.app.domain.notification
 
 import com.cirava.app.domain.circle.service.CircleAuthorization
 import com.cirava.app.domain.identity.IdentityRepository
+import com.cirava.app.domain.messaging.service.MessagingService
 import com.cirava.app.domain.identity.SessionState
 import com.cirava.app.domain.permission.Action
 import com.cirava.app.domain.permission.Resource
@@ -18,7 +19,8 @@ import javax.inject.Inject
 class NotificationTargetResolver @Inject constructor(
     private val identity: IdentityRepository,
     private val authorization: CircleAuthorization,
-    private val safety: SafetyRepository
+    private val safety: SafetyRepository,
+    private val messaging: MessagingService
 ) {
     suspend fun resolve(target: NotificationTarget): TargetResolution {
         val session = (identity.awaitSessionState() as? SessionState.Authenticated)?.session
@@ -32,6 +34,10 @@ class NotificationTargetResolver @Inject constructor(
                 val alert = safety.getAlert(target.alertId) ?: return TargetResolution.Unavailable
                 val decision = authorization.authorize(session.accountId, Action.ViewSafety, Resource.SafetyResource(alert.audience, alert.subject))
                 if (decision.isOk) TargetResolution.Navigate(target) else TargetResolution.Unavailable
+            }
+            is NotificationTarget.OpenConversation -> {
+                // Session, ownership, membership, circle liveness and the interval: the service's one decision.
+                if (messaging.authorizeView(session.accountId, target.conversationId).isAllowed) TargetResolution.Navigate(target) else TargetResolution.Unavailable
             }
             NotificationTarget.OpenLocationSharing,
             NotificationTarget.OpenSession,

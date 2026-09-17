@@ -15,6 +15,18 @@ import com.cirava.app.domain.circle.service.InvitationService
 import com.cirava.app.domain.circle.service.MembershipService
 import com.cirava.app.domain.event.CircleEventAdapter
 import com.cirava.app.domain.event.DrivingEventAdapter
+import com.cirava.app.domain.event.MessagingEventAdapter
+import com.cirava.app.domain.messaging.ConversationId
+import com.cirava.app.domain.messaging.MessageId
+import com.cirava.app.domain.messaging.MessagePolicy
+import com.cirava.app.domain.messaging.MessagingEvent
+import com.cirava.app.domain.messaging.getOrNull
+import com.cirava.app.domain.messaging.OperationId
+import com.cirava.app.domain.messaging.RemoteBatch
+import com.cirava.app.domain.messaging.RemoteChange
+import com.cirava.app.domain.messaging.RetryPolicy
+import com.cirava.app.domain.messaging.service.MessagingService
+import com.cirava.app.testing.MemoryMessagingRepository
 import com.cirava.app.domain.event.SafetyEventAdapter
 import com.cirava.app.domain.driving.DrivingAbandonPolicy
 import com.cirava.app.domain.driving.DrivingEvidencePolicy
@@ -139,8 +151,25 @@ class NotificationServiceTest {
             driving, repo, FakeLocation(), FakeInteractionSource(), foreground,
             FreshnessPolicy.InitialDefaults, MovementPolicy.InitialDefaults, DrivingEvidencePolicy.InitialDefaults, DrivingAbandonPolicy.InitialDefaults, clock, scope
         ).also { it.start() }
-        val service = NotificationService(identity, repo, CircleEventAdapter(repo), safety, SafetyEventAdapter(repo), driving, DrivingEventAdapter(drivingService), prefs, delivery, foreground, clock, ZoneSource { zone }, scope).also { it.start() }
-        val resolver = NotificationTargetResolver(identity, authz, safety)
+        val messaging = MemoryMessagingRepository()
+        val messagingService = MessagingService(
+            messaging, repo, identity, java.util.Optional.empty(), java.util.Optional.empty(),
+            MessagePolicy.InitialDefaults, RetryPolicy.InitialDefaults, clock, scope
+        ).also { it.start() }
+        val service = NotificationService(
+            identity, repo, CircleEventAdapter(repo), safety, SafetyEventAdapter(repo), driving, DrivingEventAdapter(drivingService),
+            messaging, MessagingEventAdapter(messagingService), messagingService, prefs, delivery, foreground, clock, ZoneSource { zone }, scope
+        ).also { it.start() }
+        val resolver = NotificationTargetResolver(identity, authz, safety, messagingService)
+
+        private var remoteSeq = 100L
+
+        /** A message from someone else's phone, as the backend would hand it to mine. */
+        suspend fun receive(conversation: ConversationId, sender: AccountId, body: String): MessageId {
+            val id = MessageId("rm${remoteSeq}")
+            messagingService.ingest(RemoteBatch(listOf(RemoteChange.NewMessage(conversation, remoteSeq++, now, id, OperationId("op-${id.value}"), sender, body)), null))
+            return id
+        }
 
         suspend fun familyOwnedBy(owner: AccountId, others: List<AccountId> = emptyList()): Circle {
             val c = circles.create(owner, "Family", CircleKind.Permanent).getOrNull()!!
@@ -546,5 +575,178 @@ class NotificationServiceTest {
         assertEquals(TargetResolution.Navigate(NotificationTarget.OpenDriving), w.resolver.resolve(NotificationTarget.OpenDriving))
         w.identity.state.value = SessionState.Unauthenticated
         assertEquals(TargetResolution.RequiresSignIn, w.resolver.resolve(NotificationTarget.OpenDriving))
+    }
+
+    // ---- messaging (docs/adr/0030) ---------------------------------------------------------
+
+    @Test
+    fun `a message from someone else reaches me once on the general channel with a conversation target, and never its body or sender`() = world { w ->
+        val family = w.familyOwnedBy(sara, listOf(me))
+        val c = w.messagingService.openCircleConversation(me, family.id).getOrNull()!!
+        settle(w)
+        val id = w.receive(c.id, sara, "Where are you? Pick me up at 5")
+        advanceUntilIdle()
+        val n = w.delivery.shown.single()
+        assertEquals(EventKind.MessageReceived(c.id, id), n.event.kind)
+        assertEquals(EventPriority.Normal, n.event.priority)
+        assertEquals(EventCategory.Messaging, n.event.category)
+        assertEquals(NotificationChannelKind.General, n.channel)
+        assertEquals(NotificationTarget.OpenConversation(c.id), n.target)
+        assertEquals("New message", n.title)
+        assertEquals("In Family.", n.text)
+        assertEquals("New Cirava message", n.publicText)
+        assertEquals("conversation:${c.id.value}", n.groupKey)
+        listOf(n.title, n.text, n.publicText).forEach { line ->
+            assertTrue(line, !line.contains("acct_") && !line.contains("Pick me up") && !line.contains(id.value))
+        }
+        // Evaluating the same fact again inside the window is a duplicate, not a second buzz.
+        w.service.evaluate(n.event)
+        assertEquals(NotificationDecision.Suppress(DecisionReason.Duplicate), w.service.recentDecisions.value.first().decision)
+        assertEquals(1, w.delivery.shown.size)
+    }
+
+    @Test
+    fun `my own messages tell me nothing, and a message I cannot open addresses nobody`() = world { w ->
+        val family = w.familyOwnedBy(sara, listOf(me))
+        val c = w.messagingService.openCircleConversation(me, family.id).getOrNull()!!
+        settle(w)
+        assertTrue(w.messagingService.send(me, c.id, "on my way").isOk)
+        w.receive(c.id, me, "on my way")
+        advanceUntilIdle()
+        assertTrue(w.delivery.shown.isEmpty())
+        assertTrue(w.service.recentDecisions.value.none { it.event.category == EventCategory.Messaging })
+
+        // Removed from the circle: the backend's next message is refused at the store and the adapter addresses nobody.
+        w.members.remove(sara, family.id, me)
+        assertEquals(0, w.messagingService.ingest(RemoteBatch(listOf(RemoteChange.NewMessage(c.id, 900, now, MessageId("late"), OperationId("op-late"), sara, "still there?")), null)))
+        advanceUntilIdle()
+        // The removal itself reached me (important); no message did.
+        assertEquals(listOf(EventKind.RemovedFromCircle), w.delivery.shown.map { it.event.kind })
+        assertEquals(null, MessagingEventAdapter(w.messagingService).forRecipient(MessagingEvent.MessageReceived(c.id, MessageId("late"), sara, now), me))
+        assertEquals(null, MessagingEventAdapter(w.messagingService).forRecipient(MessagingEvent.MessageReceived(c.id, MessageId("late"), sara, now), sara))
+    }
+
+    @Test
+    fun `a muted conversation, the messages switch, the open screen and quiet hours each hold a message in their own way`() = world { w ->
+        val family = w.familyOwnedBy(sara, listOf(me))
+        val c = w.messagingService.openCircleConversation(me, family.id).getOrNull()!!
+        settle(w)
+
+        // Muted on this phone: suppressed, other categories untouched.
+        w.messagingService.setOrganization(me, c.id) { it.copy(muted = true) }
+        w.receive(c.id, sara, "one")
+        advanceUntilIdle()
+        assertEquals(NotificationDecision.Suppress(DecisionReason.ConversationMuted), w.service.recentDecisions.value.first().decision)
+        assertTrue(w.delivery.shown.isEmpty())
+        w.messagingService.setOrganization(me, c.id) { it.copy(muted = false) }
+
+        // The messages switch off: the category is muted before anything else is asked.
+        w.prefs.state.value = NotificationPreferences(messagingEnabled = false)
+        w.receive(c.id, sara, "two")
+        advanceUntilIdle()
+        assertEquals(NotificationDecision.Suppress(DecisionReason.CategoryMuted), w.service.recentDecisions.value.first().decision)
+        w.prefs.state.value = NotificationPreferences()
+
+        // Looking at the conversation in the foreground: the screen shows the message itself.
+        w.foreground.set(true)
+        w.messagingService.setOpenConversation(c.id)
+        w.receive(c.id, sara, "three")
+        advanceUntilIdle()
+        assertEquals(NotificationDecision.Suppress(DecisionReason.ConversationOpen), w.service.recentDecisions.value.first().decision)
+        assertTrue(w.service.inApp.value.isEmpty())
+        // Another conversation on screen: this one becomes an in-app line like any routine event in the foreground.
+        w.messagingService.setOpenConversation(ConversationId("elsewhere"))
+        w.receive(c.id, sara, "four")
+        advanceUntilIdle()
+        assertEquals(NotificationDecision.InAppOnly(DecisionReason.AppInForeground), w.service.recentDecisions.value.first().decision)
+        assertEquals(NotificationTarget.OpenConversation(c.id), w.service.inApp.value.single().target)
+        // The screen still "open" but the app in the background: the person is not looking; it is delivered.
+        w.foreground.set(false)
+        w.messagingService.setOpenConversation(c.id)
+        w.receive(c.id, sara, "five")
+        advanceUntilIdle()
+        assertEquals(1, w.delivery.shown.size)
+        w.messagingService.setOpenConversation(null)
+
+        // Quiet hours: held, and released when they end.
+        settle(w)
+        w.prefs.state.value = NotificationPreferences(quiet = QuietPeriod(enabled = true, days = java.time.DayOfWeek.entries.toSet(), start = java.time.LocalTime.of(0, 0), end = java.time.LocalTime.of(23, 59)))
+        w.receive(c.id, sara, "six")
+        advanceUntilIdle()
+        assertEquals(NotificationDecision.Defer(DecisionReason.QuietPeriod), w.service.recentDecisions.value.first().decision)
+        assertTrue(w.delivery.shown.isEmpty())
+        w.prefs.state.value = NotificationPreferences()
+        w.service.flushDeferred()
+        assertEquals(listOf(NotificationTarget.OpenConversation(c.id)), w.delivery.shown.map { it.target })
+    }
+
+    @Test
+    fun `a busy conversation folds into one summary that counts messages, never quotes them`() = world { w ->
+        val family = w.familyOwnedBy(sara, listOf(me))
+        val c = w.messagingService.openCircleConversation(me, family.id).getOrNull()!!
+        settle(w)
+        val perWindow = NotificationBudgetPolicy.InitialDefaults.perGroupPerWindow
+        repeat(perWindow) { i ->
+            now = now.plusSeconds(1)
+            w.receive(c.id, sara, "line $i")
+        }
+        advanceUntilIdle()
+        assertEquals(perWindow, w.delivery.shown.size)
+        now = now.plusSeconds(1)
+        w.receive(c.id, sara, "one too many")
+        advanceUntilIdle()
+        assertEquals(NotificationDecision.Group("conversation:${c.id.value}", DecisionReason.OverBudget), w.service.recentDecisions.value.first().decision)
+        assertEquals(listOf("conversation:${c.id.value}" to perWindow + 1), w.delivery.summaries)
+        // The summary line the platform gets: a number and a place.
+        assertEquals("6 new messages in Family", NotificationTemplates.conversationSummary(6, "Family"))
+        assertEquals("2 new messages in a conversation", NotificationTemplates.conversationSummary(2, null))
+    }
+
+    @Test
+    fun `a private conversation started with me is a quiet line, its messages name no circle, and the tapped target is re-authorized now`() = world { w ->
+        val family = w.familyOwnedBy(sara, listOf(me))
+        settle(w)
+        val started = w.messagingService.startDirect(me, sara).getOrNull()!!
+        advanceUntilIdle()
+        assertTrue("my own start tells me nothing", w.delivery.shown.isEmpty() && w.service.inApp.value.isEmpty())
+        // The same fact from Sara's side, as her phone's backend event would reach mine: a quiet line.
+        val bySara = MessagingEventAdapter(w.messagingService).forRecipient(MessagingEvent.ConversationCreated(started, sara, now), me)!!
+        assertEquals(EventKind.ConversationStarted(started.id), bySara.kind)
+        assertEquals(EventPriority.Informational, bySara.priority)
+        assertEquals(null, bySara.circleId)
+        w.service.evaluate(bySara)
+        assertEquals(NotificationDecision.InAppOnly(DecisionReason.Informational), w.service.recentDecisions.value.first().decision)
+        assertEquals("Someone started a conversation with you", w.service.inApp.value.single().title)
+        assertEquals("A private conversation.", w.service.inApp.value.single().text)
+
+        settle(w)
+        w.receive(started.id, sara, "hey")
+        advanceUntilIdle()
+        val n = w.delivery.shown.single()
+        assertEquals("In a private conversation.", n.text)
+        assertEquals(null, n.event.circleId)
+
+        // Tapping: allowed now; not after the relationship ends; sign-in first when signed out.
+        val target = NotificationTarget.OpenConversation(started.id)
+        assertEquals(TargetResolution.Navigate(target), w.resolver.resolve(target))
+        assertEquals(TargetResolution.Unavailable, w.resolver.resolve(NotificationTarget.OpenConversation(ConversationId("nope"))))
+        w.members.remove(sara, family.id, me)
+        assertEquals(TargetResolution.Unavailable, w.resolver.resolve(target))
+        w.identity.state.value = SessionState.Unauthenticated
+        assertEquals(TargetResolution.RequiresSignIn, w.resolver.resolve(target))
+    }
+
+    @Test
+    fun `an expired session unbinds the store - nothing the backend sends is stored or announced`() = world { w ->
+        val family = w.familyOwnedBy(sara, listOf(me))
+        val c = w.messagingService.openCircleConversation(me, family.id).getOrNull()!!
+        settle(w)
+        w.identity.state.value = SessionState.Expired(w.session)
+        advanceUntilIdle()
+        w.delivery.shown.clear()
+        assertEquals(0, w.messagingService.ingest(RemoteBatch(listOf(RemoteChange.NewMessage(c.id, 901, now, MessageId("x"), OperationId("op-x"), sara, "hello?")), null)))
+        advanceUntilIdle()
+        assertTrue(w.delivery.shown.none { it.event.category == EventCategory.Messaging })
+        assertTrue(w.messaging.appended.none { it is MessagingEvent.MessageReceived })
     }
 }

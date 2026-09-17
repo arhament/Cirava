@@ -12,6 +12,7 @@ import com.cirava.app.features.circles.CirclesViewModel
 import com.cirava.app.features.driving.DrivingViewModel
 import com.cirava.app.features.location.LocationViewModel
 import com.cirava.app.features.map.MapViewModel
+import com.cirava.app.features.messaging.MessagingViewModel
 import com.cirava.app.features.notifications.NotificationsViewModel
 import com.cirava.app.features.notifications.PendingTargetStore
 import com.cirava.app.features.place.PlacesViewModel
@@ -33,6 +34,7 @@ fun CiravaApp(
     notifications: NotificationsViewModel = viewModel(),
     safety: SafetyViewModel = viewModel(),
     driving: DrivingViewModel = viewModel(),
+    messaging: MessagingViewModel = viewModel(),
     pendingTargets: PendingTargetStore? = null
 ) {
     val gateState by gate.gateState.collectAsStateWithLifecycle()
@@ -53,6 +55,7 @@ fun CiravaApp(
             notifications = notifications,
             safety = safety,
             driving = driving,
+            messaging = messaging,
             pendingTarget = pendingTarget,
             onTargetConsumed = { pendingTargets?.consume() },
             onOnboardingFinished = gate::completeOnboarding,

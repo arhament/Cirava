@@ -40,7 +40,7 @@ class MembershipService @Inject constructor(
             is CircleOutcome.Ok -> auth.value
             is CircleOutcome.Err -> return auth
         }
-        val membership = repository.getMembership(context.circle.id, target)
+        val membership = repository.getMembership(context.circle!!.id, target)
             ?: return CircleOutcome.Err(CircleError.MembershipNotFound)
         if (membership.state != MembershipState.Pending) {
             return CircleOutcome.Err(CircleError.InvalidMembershipTransition(membership.state, MembershipState.Active))

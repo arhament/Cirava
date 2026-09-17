@@ -74,7 +74,7 @@ class CircleService @Inject constructor(
             is CircleOutcome.Ok -> auth.value
             is CircleOutcome.Err -> return auth
         }
-        val updated = context.circle.copy(displayName = name)
+        val updated = context.circle!!.copy(displayName = name)
         repository.saveCircle(updated)
         repository.appendEvent(CircleEvent.CircleUpdated(circleId, actor, clock.instant()))
         return CircleOutcome.Ok(updated)
@@ -86,7 +86,7 @@ class CircleService @Inject constructor(
             is CircleOutcome.Err -> return auth
         }
         val now = clock.instant()
-        repository.saveCircle(context.circle.copy(lifecycle = CircleLifecycle.Dissolved))
+        repository.saveCircle(context.circle!!.copy(lifecycle = CircleLifecycle.Dissolved))
         expireMemberships(circleId, now)
         repository.appendEvent(CircleEvent.CircleDissolved(circleId, actor, now))
         return CircleOutcome.Ok(Unit)

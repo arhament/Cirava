@@ -35,6 +35,7 @@ import com.cirava.app.domain.notification.NotificationTarget
 import com.cirava.app.testing.MutableClock
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestDriving
+import com.cirava.app.testing.TestMessaging
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.testing.TestLocation
 import com.cirava.app.testing.TestMap
@@ -92,7 +93,8 @@ class DrivingFlowTest {
         val foreground = com.cirava.app.domain.notification.AppForegroundState().also { it.set(foreground) }
         val safety = TestSafety.stack(identity, clock, circles, foreground, safetyRepo)
         driving = TestDriving.stack(context, identity, clock, circles, fakeLocation, safety.service, foreground)
-        notifications = TestNotifications.stack(context, identity, clock, circles, foreground = foreground, safety = safetyRepo, driving = driving)
+        val messaging = TestMessaging.stack(identity, clock, circles)
+        notifications = TestNotifications.stack(context, identity, clock, circles, foreground = foreground, safety = safetyRepo, driving = driving, messaging = messaging)
         val sessionState = identity.sessionState.value
         composeTestRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         composeTestRule.setContent {
@@ -108,6 +110,7 @@ class DrivingFlowTest {
                     notifications = notifications.viewModel,
                     safety = safety.viewModel,
                     driving = driving.viewModel,
+                    messaging = messaging.viewModel,
                     onOnboardingFinished = {},
                     onSignIn = {},
                     onSignOut = {},

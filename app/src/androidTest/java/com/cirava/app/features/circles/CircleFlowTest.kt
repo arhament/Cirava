@@ -19,6 +19,7 @@ import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.AuthAttemptState
 import androidx.test.platform.app.InstrumentationRegistry
 import com.cirava.app.testing.TestDriving
+import com.cirava.app.testing.TestMessaging
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestLocation
 import com.cirava.app.testing.TestMap
@@ -73,6 +74,7 @@ class CircleFlowTest {
                     notifications = TestNotifications.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, stack).viewModel,
                     safety = TestSafety.stack(identity, clock, stack, AppForegroundState()).viewModel,
                     driving = TestDriving.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, stack, TestDriving.FakeLocation(), TestSafety.stack(identity, clock, stack, AppForegroundState()).service, AppForegroundState()).viewModel,
+                    messaging = TestMessaging.stack(identity, clock, stack).viewModel,
                     onOnboardingFinished = {},
                     onSignIn = {},
                     onSignOut = {}

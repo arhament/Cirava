@@ -4,6 +4,8 @@ import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.circle.Role
 import com.cirava.app.domain.driving.DrivingSessionId
 import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.messaging.ConversationId
+import com.cirava.app.domain.messaging.MessageId
 import com.cirava.app.domain.safety.SafetyAlertId
 import com.cirava.app.domain.safety.SafetySessionId
 import java.time.Instant
@@ -17,7 +19,10 @@ enum class EventCategory {
     Location,
     Security,
     Safety,
-    Driving
+    Driving,
+
+    /** A conversation (docs/adr/0030). Names its circle only when the conversation has one. */
+    Messaging
 }
 
 /**
@@ -72,8 +77,15 @@ sealed interface EventKind {
         get() = this is SafetySessionStarted || this is SafetySessionCompleted || this is SafetySessionCancelled ||
             this is CheckInMissed || this is HelpRequested || this is SafetyAlertAcknowledged || this is SafetyAlertResolved
 
+    // Messaging (docs/adr/0030): identifiers only — never a body, never a name.
+    data class MessageReceived(val conversationId: ConversationId, val messageId: MessageId) : EventKind
+    data class ConversationStarted(val conversationId: ConversationId) : EventKind
+
     val isDriving: Boolean
         get() = this is DrivingStarted || this is DrivingEnded
+
+    val isMessaging: Boolean
+        get() = this is MessageReceived || this is ConversationStarted
 }
 
 enum class SessionEndReason {
@@ -103,10 +115,12 @@ data class CiravaEvent(
         }
         require((category == EventCategory.Safety) == kind.isSafety) { "Safety events are safety kinds and vice versa" }
         require((category == EventCategory.Driving) == kind.isDriving) { "Driving events are driving kinds and vice versa" }
+        require((category == EventCategory.Messaging) == kind.isMessaging) { "Messaging events are messaging kinds and vice versa" }
         require(priority != EventPriority.Urgent || (category == EventCategory.Safety && (kind is EventKind.CheckInMissed || kind is EventKind.HelpRequested))) {
             "Urgent is reserved for a missed check-in or a request for help"
         }
-        require(category == EventCategory.Security || circleId != null) { "circle, location and safety events name their circle" }
+        // A direct conversation has no circle; every other non-security event names its circle.
+        require(category == EventCategory.Security || category == EventCategory.Messaging || circleId != null) { "circle, location, safety and driving events name their circle" }
     }
 
     /**

@@ -2,7 +2,9 @@ package com.cirava.app.domain.notification
 
 import com.cirava.app.domain.event.CiravaEvent
 import com.cirava.app.domain.event.EventCategory
+import com.cirava.app.domain.event.EventKind
 import com.cirava.app.domain.event.EventPriority
+import com.cirava.app.domain.messaging.ConversationId
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.time.Duration
@@ -21,7 +23,13 @@ enum class DecisionReason {
     Deliver,
 
     /** Delivered past quiet hours and the budget because it is a safety alert (docs/adr/0022). */
-    Urgent
+    Urgent,
+
+    /** The person muted this conversation on this phone (docs/adr/0030). */
+    ConversationMuted,
+
+    /** The person is looking at this conversation right now; the screen shows the message itself. */
+    ConversationOpen
 }
 
 /**
@@ -99,7 +107,11 @@ data class PolicyContext(
     val appInForeground: Boolean,
     val ledger: DeliveryLedger,
     val budget: NotificationBudgetPolicy = NotificationBudgetPolicy.InitialDefaults,
-    val dedupWindow: Duration = DEDUP_WINDOW
+    val dedupWindow: Duration = DEDUP_WINDOW,
+    /** Conversations the person muted on this phone. Read only for Messaging events. */
+    val mutedConversations: Set<ConversationId> = emptySet(),
+    /** The conversation on screen right now, if any. Read only for Messaging events. */
+    val openConversation: ConversationId? = null
 ) {
     companion object {
         /** INITIAL POLICY DEFAULT — SUBJECT TO TELEMETRY / UX VALIDATION. */
@@ -120,13 +132,31 @@ object NotificationPolicy {
         // Safety stands apart from circle chatter, per circle, so a folded "3 updates" never hides an alert.
         EventCategory.Safety -> "safety:${event.circleId!!.value}"
         EventCategory.Security -> null
+        EventCategory.Messaging -> conversationOf(event)?.let { "conversation:${it.value}" }
+    }
+
+    fun conversationOf(event: CiravaEvent): ConversationId? = when (val kind = event.kind) {
+        is EventKind.MessageReceived -> kind.conversationId
+        is EventKind.ConversationStarted -> kind.conversationId
+        else -> null
     }
 
     fun decide(event: CiravaEvent, context: PolicyContext): NotificationDecision {
         if (!context.preferences.isEnabled(event.category, event.priority)) return NotificationDecision.Suppress(DecisionReason.CategoryMuted)
 
+        // A muted conversation is the person's own choice for routine messages; nothing else is touched (docs/adr/0030).
+        val conversation = conversationOf(event)
+        if (event.category == EventCategory.Messaging && conversation != null && conversation in context.mutedConversations) {
+            return NotificationDecision.Suppress(DecisionReason.ConversationMuted)
+        }
+
         val dedupSince = context.now.minus(context.dedupWindow.toJavaDuration())
         if (context.ledger.deliveredSince(event.dedupKey, dedupSince)) return NotificationDecision.Suppress(DecisionReason.Duplicate)
+
+        // The conversation on screen shows the message itself; a notification or a banner would only repeat it.
+        if (event.category == EventCategory.Messaging && conversation != null && conversation == context.openConversation && context.appInForeground) {
+            return NotificationDecision.Suppress(DecisionReason.ConversationOpen)
+        }
 
         if (event.priority == EventPriority.Informational) return NotificationDecision.InAppOnly(DecisionReason.Informational)
         if (context.appInForeground) {
