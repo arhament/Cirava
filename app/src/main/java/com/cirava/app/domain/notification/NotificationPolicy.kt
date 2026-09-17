@@ -116,7 +116,7 @@ data class PolicyContext(
 object NotificationPolicy {
 
     fun groupKey(event: CiravaEvent): String? = when (event.category) {
-        EventCategory.Circle, EventCategory.Location -> "circle:${event.circleId!!.value}"
+        EventCategory.Circle, EventCategory.Location, EventCategory.Driving -> "circle:${event.circleId!!.value}"
         // Safety stands apart from circle chatter, per circle, so a folded "3 updates" never hides an alert.
         EventCategory.Safety -> "safety:${event.circleId!!.value}"
         EventCategory.Security -> null

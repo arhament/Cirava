@@ -43,19 +43,20 @@ class SharedPreferencesNotificationPreferencesStore @Inject constructor(
 }
 
 /**
- * `v2|circle|location|safety|quietEnabled|days|start|end` — versioned, human-readable,
- * strictly parsed. A `v1` record (no safety switch) still decodes, with the switch at
- * its default; any other deviation decodes to the defaults.
+ * `v3|circle|location|safety|driving|quietEnabled|days|start|end` — versioned,
+ * human-readable, strictly parsed. Older records (`v1` without the safety switch, `v2`
+ * without the driving switch) still decode with the missing switches at their defaults;
+ * any other deviation decodes to the defaults.
  */
 object NotificationPreferencesCodec {
-    private const val VERSION = "v2"
-    private const val LEGACY_VERSION = "v1"
+    private const val VERSION = "v3"
 
     fun encode(p: NotificationPreferences): String = listOf(
         VERSION,
         p.circleEnabled.toString(),
         p.locationEnabled.toString(),
         p.safetyEnabled.toString(),
+        p.drivingEnabled.toString(),
         p.quiet.enabled.toString(),
         p.quiet.days.sortedBy { it.value }.joinToString(",") { it.value.toString() },
         p.quiet.start.toString(),
@@ -65,23 +66,25 @@ object NotificationPreferencesCodec {
     fun decode(raw: String?): NotificationPreferences {
         if (raw == null) return NotificationPreferences.Default
         val split = raw.split("|")
-        // Upgrade a v1 record in place: insert the safety switch at its default.
+        // Upgrade older records in place: insert the missing switches at their defaults.
         val parts = when {
-            split.size == 7 && split[0] == LEGACY_VERSION -> listOf(VERSION, split[1], split[2], "true") + split.drop(3)
-            split.size == 8 && split[0] == VERSION -> split
+            split.size == 7 && split[0] == "v1" -> listOf(VERSION, split[1], split[2], "true", "true") + split.drop(3)
+            split.size == 8 && split[0] == "v2" -> listOf(VERSION, split[1], split[2], split[3], "true") + split.drop(4)
+            split.size == 9 && split[0] == VERSION -> split
             else -> return NotificationPreferences.Default
         }
         return runCatching {
-            val days = parts[5].split(",").filter { it.isNotBlank() }.map { DayOfWeek.of(it.toInt()) }.toSet()
+            val days = parts[6].split(",").filter { it.isNotBlank() }.map { DayOfWeek.of(it.toInt()) }.toSet()
             NotificationPreferences(
                 circleEnabled = parts[1].toBooleanStrict(),
                 locationEnabled = parts[2].toBooleanStrict(),
                 safetyEnabled = parts[3].toBooleanStrict(),
+                drivingEnabled = parts[4].toBooleanStrict(),
                 quiet = QuietPeriod(
-                    enabled = parts[4].toBooleanStrict(),
+                    enabled = parts[5].toBooleanStrict(),
                     days = days,
-                    start = LocalTime.parse(parts[6]),
-                    end = LocalTime.parse(parts[7])
+                    start = LocalTime.parse(parts[7]),
+                    end = LocalTime.parse(parts[8])
                 )
             )
         }.getOrDefault(NotificationPreferences.Default)

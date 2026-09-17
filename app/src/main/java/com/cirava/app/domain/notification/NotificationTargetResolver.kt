@@ -36,7 +36,8 @@ class NotificationTargetResolver @Inject constructor(
             NotificationTarget.OpenLocationSharing,
             NotificationTarget.OpenSession,
             NotificationTarget.OpenNotificationSettings,
-            NotificationTarget.OpenSafety -> TargetResolution.Navigate(target)
+            NotificationTarget.OpenSafety,
+            NotificationTarget.OpenDriving -> TargetResolution.Navigate(target)
         }
     }
 }

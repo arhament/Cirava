@@ -60,6 +60,8 @@ com.cirava.app
 │   │                     SharedPreferencesNotificationPreferencesStore + codec
 │   ├── safety/         ← created — KeystoreSafetyRepository (encrypted sessions+alerts, retention),
 │   │                     StoredSafetyCodec, SharedPreferencesSafetyPreferencesStore + codec
+│   ├── driving/        ← created — KeystoreDrivingRepository (encrypted summary record, retention),
+│   │                     StoredDrivingCodec, AndroidDeviceInteractionSource (the only screen receiver)
 │   ├── onboarding/     ← created — OnboardingStateStore (non-sensitive flag)
 │   ├── local/          ← not yet created — Room, if/when a feature needs it
 │   └── remote/         ← not yet created — API clients, when a backend exists
@@ -82,7 +84,7 @@ com.cirava.app
 │   ├── map/            ← created — MapMarker, MapViewport, MemberLocation(+Source),
 │   │                     MapAvailability/MapConfiguration, MapPresenter (ADR 0013)
 │   ├── event/          ← created — CiravaEvent, EventKind/Category/Priority (incl. Safety, Urgent),
-│   │                     CircleEventAdapter, SafetyEventAdapter
+│   │                     CircleEventAdapter, SafetyEventAdapter, DrivingEventAdapter
 │   ├── notification/   ← created — NotificationPolicy, DeliveryLedger, BudgetPolicy, Preferences,
 │   │                     QuietPeriod, Notification + Templates, Target + Codec + Resolver,
 │   │                     NotificationDelivery (+ RemotePushDelivery interface), NotificationService (ADR 0016–0018)
@@ -90,11 +92,16 @@ com.cirava.app
 │   │   │                 State, Transitions, DeliveryStatus), SafetyEvent, SafetyPreferences,
 │   │   │                 SafetyRetentionPolicy, SafetyRepository, SafetySyncGateway (interface only)
 │   │   └── service/    ← created — SafetyService (ADR 0019–0021)
+│   ├── driving/        ← created — DrivingSession(+State, Transitions, AbandonPolicy), DrivingEvidence,
+│   │   │                 MovementPolicy, DrivingEvidencePolicy, DrivingConfidence, DrivingShareGrant(+Policy),
+│   │   │                 DrivingPreferences, DrivingRetentionPolicy, DrivingRepository, DeviceInteractionSource,
+│   │   │                 DrivingSyncGateway (interface only)
+│   │   └── service/    ← created — DrivingService (ADR 0023–0026)
 │   └── place/          ← created — Place, PlaceScope, PlaceSource, PlaceVisibility,
 │       │                 PlaceRepository, PlaceService, PlaceOutcome (ADR 0015)
 │       └── search/     ← created — provider-neutral search contract, error model,
 │                         PlaceSearchCoordinator (cost policy); no provider yet (ADR 0014)
-├── di/                 ← created — Hilt modules (IdentityModule, CircleModule, LocationModule, MapModule, NotificationModule, SafetyModule)
+├── di/                 ← created — Hilt modules (IdentityModule, CircleModule, LocationModule, MapModule, NotificationModule, SafetyModule, DrivingModule)
 └── features/
     ├── onboarding/     ← created — OnboardingScreen
     ├── auth/           ← created — SessionGateViewModel, AuthEntryScreen, SessionScreen
@@ -109,7 +116,7 @@ com.cirava.app
     │                     settings screen, in-app banners
     ├── home/           ← not yet created
     ├── safety/         ← created — SafetyViewModel (SafetyHost), home / start check-in / alert / settings screens, SafetyCopy
-    ├── driving/        ← not yet created
+    ├── driving/        ← created — DrivingViewModel (DrivingHost), home / settings screens, DrivingCopy
     ├── messaging/      ← not yet created
     └── profile/        ← not yet created
 ```
@@ -236,6 +243,41 @@ tap ─▶ NotificationTarget.OpenSafetyAlert(id) ─▶ NotificationTargetResol
   `DeliveryStatus.AwaitingRemoteCapability`; `SafetyCopy.REMOTE_LIMITATION` and
   `EMERGENCY_LINE` appear on every surface that implies reaching someone. Nothing calls
   emergency services; nothing claims delivery.
+
+## Driving (Phase 9)
+
+```
+"Start driving" ─▶ DrivingService.startSession ─▶ DrivingRepository (Keystore record, retention) ─▶ .events ─┐
+      │                    ├─ attaches, only while Active:                                                       ├─▶ NotificationService
+      │                    │    LocationRepository.state.latest ─▶ DrivingEvidence (window, in memory) ─▶ EvidenceSummary   │     └─ DrivingEventAdapter → CiravaEvent(Driving) to grant holders
+      │                    │    DeviceInteractionSource (screen receiver) + AppForegroundState ─▶ InteractionSummary
+      │                    └─ evaluate(): Abandoned after 2 h unobserved — on reads, foreground, screen ticker
+      └─ the driving screen is a location-visible screen: LocationHost.screenStarted/startCollecting, as the map
+DrivingEvidencePolicy.assess(session, window, now) ─▶ DrivingAssessment(confidence, reasons)  ← "What Cirava can see right now"
+DrivingShareGrant (subject → circle) ─▶ PermissionEvaluator ViewDriving (consent-gated, role-blind)
+DrivingSyncGateway ── interface only, no binding: nobody else's phone is told (BACKEND REQUIRED)
+```
+
+- **Two aggregates, both summaries.** `DrivingSession` (`Active → Completed | Abandoned`)
+  holds counts and a peak movement bucket, never a sample; `DrivingShareGrant` is
+  consent for one circle. No position exists anywhere in the driving domain (ADR 0025).
+- **Evidence is the Phase 5 truth, re-read.** `DrivingEvidence` keeps a sample's
+  capture time, accuracy mode, mocked flag, source and platform speed; freshness is
+  computed at assessment time. Stale, mocked, approximate or speedless samples can only
+  lower a claim (ADR 0023).
+- **The policy is pure and explains itself.** `MovementPolicy` buckets; `DrivingEvidencePolicy`
+  answers `Unknown · NotDriving · PossibleDriving · LikelyDriving · UserStarted` with
+  `EvidenceReason` codes. No sensors, no model, no cloud.
+- **No background.** Observation only while the driving screen is open; abandonment
+  instead of background ending; no new permission, service or alarm (ADR 0024).
+- **Interactions are counts** from two permission-free facts, observed while a session
+  is active and the preference allows; the receiver's registration is symmetric with
+  the session (ADR 0026).
+- **Notifications ride the Phase 7 pipeline**: `EventCategory.Driving`, two kinds,
+  routine priorities on the General channel, `drivingEnabled` switch (prefs codec v3),
+  `OpenDriving` target, addressed only to the grant's audience.
+- **Safety stays authoritative.** The driving screen shows the active check-in
+  read-only and links to Safety; nothing in driving mutates safety state.
 
 ## State management
 

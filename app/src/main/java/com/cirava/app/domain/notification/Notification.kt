@@ -71,6 +71,9 @@ object NotificationTemplates {
             is EventKind.HelpRequested -> "Someone asked for help" to "In $circle. Open Cirava to see it and let them know you've seen it."
             is EventKind.SafetyAlertAcknowledged -> "Someone has seen your alert" to "A member of $circle acknowledged it."
             is EventKind.SafetyAlertResolved -> "Someone is okay" to "In $circle. They resolved their alert."
+            // Driving: the fact and the circle, never a duration, a speed or a place (docs/adr/0025).
+            is EventKind.DrivingStarted -> "Someone started driving mode" to "In $circle. They chose to let this circle know."
+            is EventKind.DrivingEnded -> "Someone ended driving mode" to "In $circle."
         }
         return Notification(
             event = event,
@@ -95,6 +98,7 @@ object NotificationTemplates {
         EventCategory.Circle -> NotificationTarget.OpenCircle(event.circleId!!)
         EventCategory.Location -> NotificationTarget.OpenLocationSharing
         EventCategory.Security -> NotificationTarget.OpenSession
+        EventCategory.Driving -> NotificationTarget.OpenDriving
         EventCategory.Safety -> when (val kind = event.kind) {
             is EventKind.CheckInMissed -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             is EventKind.HelpRequested -> NotificationTarget.OpenSafetyAlert(kind.alertId)
@@ -110,6 +114,7 @@ object NotificationTemplates {
         EventCategory.Security -> "A Cirava security notice"
         EventCategory.Safety ->
             if (priority >= EventPriority.Important) "A safety alert needs your attention" else "Safety activity in one of your circles"
+        EventCategory.Driving -> "Driving activity in one of your circles"
     }
 
     fun groupSummary(count: Int, circleName: String?): String =

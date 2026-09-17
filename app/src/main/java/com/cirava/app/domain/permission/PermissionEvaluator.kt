@@ -3,6 +3,8 @@ package com.cirava.app.domain.permission
 import com.cirava.app.domain.circle.CircleLifecyclePolicy
 import com.cirava.app.domain.circle.MembershipState
 import com.cirava.app.domain.circle.Role
+import com.cirava.app.domain.driving.DrivingGrantPolicy
+import com.cirava.app.domain.driving.DrivingGrantState
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.share.GrantPolicy
 import com.cirava.app.domain.location.share.GrantState
@@ -109,6 +111,22 @@ object PermissionEvaluator {
             Action.AcknowledgeSafetyAlert -> onSafety(resource) { safety ->
                 if (safety.subject == subject) Decision.Denied(DenialReason.CannotActOnSelf)
                 else Decision.Allowed(Basis.SafetyAudience)
+            }
+
+            // Consent-gated exactly like ViewLocation: the target's grant for this circle, effective now,
+            // or nothing. The subject's role is never read; an owner without a grant is a member without one.
+            Action.ViewDriving -> onMember(subject, resource, context) { target ->
+                val grant = context.drivingGrant
+                when {
+                    target.state != MembershipState.Active -> Decision.Denied(DenialReason.TargetNotActiveMember)
+                    grant == null || grant.granter != target.accountId || grant.circleId != context.circle.id ->
+                        Decision.Denied(DenialReason.NoDrivingGrant)
+                    else -> when (DrivingGrantPolicy.evaluate(grant, context.now)) {
+                        DrivingGrantState.Revoked -> Decision.Denied(DenialReason.DrivingGrantRevoked)
+                        DrivingGrantState.Expired -> Decision.Denied(DenialReason.DrivingGrantExpired)
+                        DrivingGrantState.Granted -> Decision.Allowed(Basis.DrivingGrant)
+                    }
+                }
             }
 
             Action.ViewLocation -> onMember(subject, resource, context) { target ->

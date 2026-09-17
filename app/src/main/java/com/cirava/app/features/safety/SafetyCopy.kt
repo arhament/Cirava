@@ -34,6 +34,9 @@ object SafetyCopy {
     const val NO_AUDIENCE_FOR_HELP =
         "You're no longer in a circle that could be asked. Nothing was recorded. If you need someone now, contact them directly."
 
+    /** The help dialog when the circle the person chose has gone while it was open. */
+    const val CHOSEN_CIRCLE_GONE = "The circle you chose is no longer available. Pick another, or close this."
+
     private val timeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     fun time(instant: Instant, zone: ZoneId = ZoneId.systemDefault()): String = timeFormat.format(instant.atZone(zone))

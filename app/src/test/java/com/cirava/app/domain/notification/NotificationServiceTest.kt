@@ -7,12 +7,29 @@ import com.cirava.app.domain.circle.CircleKind
 import com.cirava.app.domain.circle.Role
 import com.cirava.app.domain.circle.getOrNull
 import com.cirava.app.domain.safety.getOrNull
+import com.cirava.app.domain.driving.getOrNull
+import com.cirava.app.domain.event.EventCategory
 import com.cirava.app.domain.circle.service.CircleAuthorization
 import com.cirava.app.domain.circle.service.CircleService
 import com.cirava.app.domain.circle.service.InvitationService
 import com.cirava.app.domain.circle.service.MembershipService
 import com.cirava.app.domain.event.CircleEventAdapter
+import com.cirava.app.domain.event.DrivingEventAdapter
 import com.cirava.app.domain.event.SafetyEventAdapter
+import com.cirava.app.domain.driving.DrivingAbandonPolicy
+import com.cirava.app.domain.driving.DrivingEvidencePolicy
+import com.cirava.app.domain.driving.MovementPolicy
+import com.cirava.app.domain.driving.service.DrivingService
+import com.cirava.app.domain.location.CollectionMode
+import com.cirava.app.domain.location.EnginePhase
+import com.cirava.app.domain.location.FreshnessPolicy
+import com.cirava.app.domain.location.LocationPermissionStatus
+import com.cirava.app.domain.location.LocationRepository
+import com.cirava.app.domain.location.LocationSystemStatus
+import com.cirava.app.domain.location.LocationTelemetry
+import com.cirava.app.domain.location.OwnLocationState
+import com.cirava.app.testing.FakeInteractionSource
+import com.cirava.app.testing.MemoryDrivingRepository
 import com.cirava.app.domain.safety.service.SafetyService
 import com.cirava.app.testing.MemorySafetyRepository
 import com.cirava.app.domain.event.EventKind
@@ -85,6 +102,15 @@ class NotificationServiceTest {
         }
     }
 
+    private class FakeLocation : LocationRepository {
+        private val flow = MutableStateFlow(
+            OwnLocationState(CollectionMode.Idle, LocationSystemStatus(LocationPermissionStatus.Precise, true, false, false), EnginePhase.Idle, null, false, LocationTelemetry.Snapshot.Empty)
+        )
+        override val state: StateFlow<OwnLocationState> = flow
+        override fun setMode(mode: CollectionMode) {}
+        override fun refreshSystemStatus() {}
+    }
+
     private class Prefs(initial: NotificationPreferences = NotificationPreferences.Default) : NotificationPreferencesStore {
         val state = MutableStateFlow(initial)
         override val preferences: StateFlow<NotificationPreferences> = state.asStateFlow()
@@ -106,7 +132,12 @@ class NotificationServiceTest {
         val foreground = AppForegroundState()
         val safety = MemorySafetyRepository()
         val safetyService = SafetyService(safety, repo, authz, foreground, clock, scope)
-        val service = NotificationService(identity, repo, CircleEventAdapter(repo), safety, SafetyEventAdapter(repo), prefs, delivery, foreground, clock, ZoneOffset.UTC, scope).also { it.start() }
+        val driving = MemoryDrivingRepository()
+        val drivingService = DrivingService(
+            driving, repo, FakeLocation(), FakeInteractionSource(), foreground,
+            FreshnessPolicy.InitialDefaults, MovementPolicy.InitialDefaults, DrivingEvidencePolicy.InitialDefaults, DrivingAbandonPolicy.InitialDefaults, clock, scope
+        ).also { it.start() }
+        val service = NotificationService(identity, repo, CircleEventAdapter(repo), safety, SafetyEventAdapter(repo), driving, DrivingEventAdapter(drivingService), prefs, delivery, foreground, clock, ZoneOffset.UTC, scope).also { it.start() }
         val resolver = NotificationTargetResolver(identity, authz, safety)
 
         suspend fun familyOwnedBy(owner: AccountId, others: List<AccountId> = emptyList()): Circle {
@@ -425,5 +456,58 @@ class NotificationServiceTest {
 
         w.identity.state.value = SessionState.Unauthenticated
         assertEquals(TargetResolution.RequiresSignIn, w.resolver.resolve(target))
+    }
+
+    // ---- driving (docs/adr/0025) ----------------------------------------------------------
+
+    @Test
+    fun `driving mode reaches only the circle the person chose to share with - not other circles, not the person, not after revocation`() = world { w ->
+        val family = w.familyOwnedBy(sara, listOf(me))
+        settle(w)
+        // Sara drives without sharing: nothing reaches me.
+        val s1 = w.drivingService.startSession(sara).getOrNull()!!
+        advanceUntilIdle()
+        assertTrue(w.delivery.shown.isEmpty())
+        assertTrue(w.service.recentDecisions.value.none { it.event.category == EventCategory.Driving })
+        w.drivingService.endSession(sara, s1.id)
+        advanceUntilIdle()
+
+        // Sara shares with Family: a start is a routine line, an end is informational.
+        assertTrue(w.drivingService.share(sara, family.id).isOk)
+        settle(w)
+        val s2 = w.drivingService.startSession(sara).getOrNull()!!
+        advanceUntilIdle()
+        val n = w.delivery.shown.single()
+        assertEquals(EventKind.DrivingStarted(s2.id), n.event.kind)
+        assertEquals(EventPriority.Normal, n.event.priority)
+        assertEquals(NotificationChannelKind.General, n.channel)
+        assertEquals(NotificationTarget.OpenDriving, n.target)
+        assertEquals("Someone started driving mode", n.title)
+        assertEquals("Driving activity in one of your circles", n.publicText)
+        assertTrue(!n.text.contains("acct_") && !n.text.contains(s2.id.value) && !n.text.contains("min"))
+        settle(w)
+        w.drivingService.endSession(sara, s2.id)
+        advanceUntilIdle()
+        assertTrue(w.delivery.shown.isEmpty())
+        assertEquals(NotificationDecision.InAppOnly(DecisionReason.Informational), w.service.recentDecisions.value.first().decision)
+
+        // Revoked: silence again. Muted switch: silence too.
+        w.drivingService.stopSharing(sara)
+        settle(w)
+        val s3 = w.drivingService.startSession(sara).getOrNull()!!
+        advanceUntilIdle()
+        assertTrue(w.delivery.shown.isEmpty())
+        w.drivingService.endSession(sara, s3.id)
+        w.drivingService.share(sara, family.id)
+        w.prefs.state.value = NotificationPreferences(drivingEnabled = false)
+        settle(w)
+        w.drivingService.startSession(sara)
+        advanceUntilIdle()
+        assertEquals(NotificationDecision.Suppress(DecisionReason.CategoryMuted), w.service.recentDecisions.value.first().decision)
+
+        // The tapped target opens driving whenever signed in, and nothing else.
+        assertEquals(TargetResolution.Navigate(NotificationTarget.OpenDriving), w.resolver.resolve(NotificationTarget.OpenDriving))
+        w.identity.state.value = SessionState.Unauthenticated
+        assertEquals(TargetResolution.RequiresSignIn, w.resolver.resolve(NotificationTarget.OpenDriving))
     }
 }

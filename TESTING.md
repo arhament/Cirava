@@ -251,6 +251,51 @@ unavailable after removal; the two-step help dialog; the corrupt-store state and
 settings persisting. Run `SafetyFlowTest` under both permission states, as the
 notification classes are.
 
+## Driving tests
+
+JVM: `DrivingEvidencePolicyTest` — the movement buckets at their exact edges; what a
+sample can support (live/precise/unmocked/with speed; the same sample going stale as
+the clock moves); every policy case: no signals, high speed + stale, mocked, no speed,
+approximate (Possible at most, Unknown when still), stationary/walking, sustained,
+elevated under and exactly at 60 s, a gap or a non-elevated sample breaking the run,
+conflicting signals (the latest decides), user-started never upgraded by evidence,
+determinism, parameters. `DrivingStateMachineTest` — the exhaustive transition table,
+invariants, elapsed time, abandonment exactly at `idleAfter` past start / evidence /
+interaction, grants by the clock, retention. `DrivingAuthorizationTest` — the
+`ViewDriving` matrix: owner/admin/member with and without a grant, expired/revoked
+reasons, another circle's or person's grant, self, stranger, removed/expired viewer,
+target who left, dissolved and expired circles, and that neither grant unlocks the
+other. `DrivingServiceTest` — start/end/repeat end/nobody else; abandonment once with
+its end at the deadline; fixes read as evidence only while active, summarised, window
+cleared at the end; stale/mocked/approximate counted but never usable; interactions
+counted only during a session, only with the preference on, the collector existing
+exactly then (start twice never attaches twice; abandonment detaches); sharing as a
+grant the evaluator checks, one circle at a time, revoked on switch, audience empty
+once the subject is no longer an active member; an untrusted store. `NotificationServiceTest`
+— driving reaches only the shared circle, not other circles, not the subject, not after
+revocation, muted by the switch; `NotificationContractsTest` — templates leak-free,
+target, channel, public text, prefs codec v3 with v1/v2 compatibility.
+`StoredDrivingCodecTest` — round trips, no position/speed in the layout, corruption.
+
+Instrumented: `KeystoreDrivingRepositoryTest` — real Keystore: survives a new
+instance, nothing readable on disk, empty store, tamper → Corrupt → writes refused →
+reset, retention. `AndroidDeviceInteractionSourceTest` — two collectors register two
+receivers and cancelling leaves none; `input keyevent KEYCODE_SLEEP / KEYCODE_WAKEUP`
+from the test yields exactly one `ScreenOn` (no human touches the phone).
+`DrivingFlowTest` through the real screens with a hand-driven evidence engine and a
+`MutableClock`: the idle read-out; start → on → a minute at vehicle speed →
+"stayed high for over a minute" → stale → "too old to say anything about now" → the
+Circles line → end → Recent, with no notification to me and an empty window; mocked
+and approximate fixes never a claim; sharing making someone else's session a line for
+me and private silencing it; settings persisting and explaining; the corrupt store.
+Run `DrivingFlowTest` under both notification permission states.
+
+Two things learned on the Xiaomi: a tap injected right after a fresh test activity,
+when one test follows another, is occasionally dropped before the window has input
+focus — the flow tests wait for `activity.hasWindowFocus()` after the first node, never
+sleep; and a `MutableStateFlow` counter bumped with `+= 1` from two collectors on the
+default dispatcher loses updates — use `update {}`.
+
 ## Compose rule and the "No compose hierarchies" failure
 
 `CiravaNavHostTest` and `CircleFlowTest` now use `createAndroidComposeRule<ComponentActivity>()`
@@ -293,6 +338,16 @@ adb shell appops set com.cirava.app 10021 allow
 adb shell appops set com.cirava.app.test 10021 allow
 adb shell am instrument -w -r com.cirava.app.test/androidx.test.runner.AndroidJUnitRunner
 ```
+
+**Reproducible device prerequisites, every time, in this order** (Phase 9 hardening):
+`installDebug` **resets MIUI appop 10021** for `com.cirava.app` — re-run the two `appops set`
+lines after *every* install of the main APK, or the test activity is refused
+("MIUILOG- Permission Denied Activity") and the first test hangs on its lifecycle sync.
+Then `pm grant` the permissions the run needs (`POST_NOTIFICATIONS`, `ACCESS_FINE/COARSE_LOCATION`),
+`settings put global stay_on_while_plugged_in 7`, wake and dismiss the keyguard, set
+`cmd uimode night yes|no`, and leave the phone untouched: any app taking the foreground
+backgrounds the test activity. Verify the installed APK md5 matches the build output before
+calling a run "on the exact tree".
 
 The runner's `-r` output is the authoritative result on this path: each test reports
 `INSTRUMENTATION_STATUS_CODE: 0` on pass, and the run ends with `OK (N tests)` or

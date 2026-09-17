@@ -41,6 +41,12 @@ import com.cirava.app.features.circles.CirclesMessage
 import com.cirava.app.features.circles.CirclesOverviewScreen
 import com.cirava.app.features.circles.CreateCircleScreen
 import com.cirava.app.features.circles.InviteMemberScreen
+import com.cirava.app.features.driving.DrivingCopy
+import com.cirava.app.features.driving.DrivingHomeScreen
+import com.cirava.app.features.driving.DrivingHost
+import com.cirava.app.features.driving.DrivingMessage
+import com.cirava.app.features.driving.DrivingOverviewState
+import com.cirava.app.features.driving.DrivingSettingsScreen
 import com.cirava.app.features.location.LocationHost
 import com.cirava.app.features.location.LocationScreen
 import com.cirava.app.features.map.MapEvent
@@ -72,7 +78,7 @@ import java.time.Instant
  * cleared so nothing from the previous standing is reachable by pressing back.
  *
  * Takes state, callbacks and hosts ([CirclesHost], [LocationHost], [MapHost], [PlacesHost],
- * [NotificationsHost], [SafetyHost]) rather than ViewModels so it can be
+ * [NotificationsHost], [SafetyHost], [DrivingHost]) rather than ViewModels so it can be
  * composed in a test with no DI at all.
  */
 @Composable
@@ -86,6 +92,7 @@ fun CiravaNavHost(
     places: PlacesHost,
     notifications: NotificationsHost,
     safety: SafetyHost,
+    driving: DrivingHost,
     onOnboardingFinished: () -> Unit,
     onSignIn: (AuthenticationMethod) -> Unit,
     onSignOut: () -> Unit,
@@ -133,6 +140,12 @@ fun CiravaNavHost(
         snackbar.showSnackbar(when (m) { is SafetyMessage.Success -> m.text; is SafetyMessage.Failure -> m.text })
         safety.clearMessage()
     }
+    val drivingMessage by driving.message.collectAsStateWithLifecycle()
+    LaunchedEffect(drivingMessage) {
+        val m = drivingMessage ?: return@LaunchedEffect
+        snackbar.showSnackbar(when (m) { is DrivingMessage.Success -> m.text; is DrivingMessage.Failure -> m.text })
+        driving.clearMessage()
+    }
 
     // A tapped notification or in-app banner: re-authorize *now*, then route or say why not
     // (docs/adr/0018). Signed out drops the target: the auth graph is the only honest place.
@@ -150,6 +163,7 @@ fun CiravaNavHost(
     }
     val inApp by notifications.inApp.collectAsStateWithLifecycle()
     val safetyOverview by safety.overview.collectAsStateWithLifecycle()
+    val drivingOverview by driving.overview.collectAsStateWithLifecycle()
 
     Box(modifier = modifier) {
         NavHost(
@@ -200,7 +214,9 @@ fun CiravaNavHost(
                         onOpenLocation = { navController.navigate(CiravaDestinations.Main.LOCATION) },
                         onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) },
                         onOpenSafety = { navController.navigate(CiravaDestinations.Main.SAFETY) },
-                        safetyStatus = safetyStatusLine(safetyOverview, circles.now())
+                        safetyStatus = safetyStatusLine(safetyOverview, circles.now()),
+                        onOpenDriving = { navController.navigate(CiravaDestinations.Main.DRIVING) },
+                        drivingStatus = drivingStatusLine(drivingOverview)
                     )
                 }
 
@@ -385,6 +401,20 @@ fun CiravaNavHost(
                     )
                 }
 
+                composable(CiravaDestinations.Main.DRIVING) {
+                    DrivingHomeScreen(
+                        host = driving,
+                        location = location,
+                        onBack = { navController.popBackStack(CiravaDestinations.Main.CIRCLES, inclusive = false) },
+                        onOpenSettings = { navController.navigate(CiravaDestinations.Main.DRIVING_SETTINGS) },
+                        onOpenSafety = { navController.navigate(CiravaDestinations.Main.SAFETY) }
+                    )
+                }
+
+                composable(CiravaDestinations.Main.DRIVING_SETTINGS) {
+                    DrivingSettingsScreen(host = driving, onBack = { navController.popBackStack() })
+                }
+
                 composable(CiravaDestinations.Main.SAFETY_SETTINGS) {
                     SafetySettingsScreen(host = safety, onBack = { navController.popBackStack() })
                 }
@@ -425,6 +455,13 @@ private fun routeFor(target: NotificationTarget): String = when (target) {
     NotificationTarget.OpenNotificationSettings -> CiravaDestinations.Main.NOTIFICATIONS
     NotificationTarget.OpenSafety -> CiravaDestinations.Main.SAFETY
     is NotificationTarget.OpenSafetyAlert -> CiravaDestinations.Main.safetyAlert(target.alertId.value)
+    NotificationTarget.OpenDriving -> CiravaDestinations.Main.DRIVING
+}
+
+/** One calm line while driving mode is on; otherwise none. */
+private fun drivingStatusLine(state: DrivingOverviewState): String? {
+    val active = (state as? DrivingOverviewState.Content)?.active ?: return null
+    return "Driving mode on since ${DrivingCopy.time(active.startedAt)}"
 }
 
 /** One calm line for the circles screen, or none: the home experience stays a list of circles. */

@@ -10,6 +10,7 @@ import com.cirava.app.domain.event.EventKind
 import com.cirava.app.domain.event.EventPriority
 import com.cirava.app.domain.event.SessionEndReason
 import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.driving.DrivingSessionId
 import com.cirava.app.domain.safety.SafetyAlertId
 import com.cirava.app.domain.safety.SafetySessionId
 import org.junit.Assert.assertEquals
@@ -39,7 +40,7 @@ class NotificationContractsTest {
         val targets = listOf(
             NotificationTarget.OpenCircle(CircleId("abc")), NotificationTarget.OpenLocationSharing,
             NotificationTarget.OpenSession, NotificationTarget.OpenNotificationSettings,
-            NotificationTarget.OpenSafety, NotificationTarget.OpenSafetyAlert(SafetyAlertId("alert-1"))
+            NotificationTarget.OpenSafety, NotificationTarget.OpenSafetyAlert(SafetyAlertId("alert-1")), NotificationTarget.OpenDriving
         )
         targets.forEach { t ->
             val (type, id) = NotificationTargetCodec.encode(t)
@@ -65,6 +66,9 @@ class NotificationContractsTest {
         // The lock screen distinguishes an alert from routine safety activity, and names nothing either way.
         assertEquals("A safety alert needs your attention", NotificationTemplates.publicText(EventCategory.Safety, EventPriority.Urgent))
         assertEquals("Safety activity in one of your circles", NotificationTemplates.publicText(EventCategory.Safety, EventPriority.Normal))
+        assertEquals(NotificationTarget.OpenDriving, NotificationTemplates.targetFor(event(EventKind.DrivingStarted(DrivingSessionId("d1")), EventCategory.Driving, EventPriority.Normal)))
+        assertEquals(NotificationChannelKind.General, NotificationTemplates.channelFor(event(EventKind.DrivingStarted(DrivingSessionId("d1")), EventCategory.Driving, EventPriority.Normal)))
+        assertEquals("Driving activity in one of your circles", NotificationTemplates.publicText(EventCategory.Driving))
     }
 
     // ---- channels ------------------------------------------------------------------
@@ -101,9 +105,11 @@ class NotificationContractsTest {
             event(EventKind.CheckInMissed(SafetyAlertId("a-1")), EventCategory.Safety, EventPriority.Important, actor = null),
             event(EventKind.HelpRequested(SafetyAlertId("a-1")), EventCategory.Safety, EventPriority.Urgent),
             event(EventKind.SafetyAlertAcknowledged(SafetyAlertId("a-1")), EventCategory.Safety, EventPriority.Important),
-            event(EventKind.SafetyAlertResolved(SafetyAlertId("a-1")), EventCategory.Safety, EventPriority.Normal)
+            event(EventKind.SafetyAlertResolved(SafetyAlertId("a-1")), EventCategory.Safety, EventPriority.Normal),
+            event(EventKind.DrivingStarted(DrivingSessionId("d-1")), EventCategory.Driving, EventPriority.Normal),
+            event(EventKind.DrivingEnded(DrivingSessionId("d-1")), EventCategory.Driving, EventPriority.Informational)
         )
-        val forbidden = listOf("acct_", "secret", "c1-", "tok_", "http", "°", "latitude", "s-1", "a-1")
+        val forbidden = listOf("acct_", "secret", "c1-", "tok_", "http", "°", "latitude", "s-1", "a-1", "d-1", "km", "m/s", " min")
         kinds.forEach { e ->
             val n = NotificationTemplates.render(e, "Family", "circle:c1")
             val texts = listOf(n.title, n.text, n.publicText)
@@ -126,22 +132,27 @@ class NotificationContractsTest {
     @Test
     fun `preferences round-trip and anything malformed falls back to the defaults`() {
         val p = NotificationPreferences(
-            circleEnabled = false, locationEnabled = true, safetyEnabled = false,
+            circleEnabled = false, locationEnabled = true, safetyEnabled = false, drivingEnabled = false,
             quiet = QuietPeriod(enabled = true, days = setOf(DayOfWeek.MONDAY, DayOfWeek.SUNDAY), start = LocalTime.of(21, 30), end = LocalTime.of(6, 45))
         )
         assertEquals(p, NotificationPreferencesCodec.decode(NotificationPreferencesCodec.encode(p)))
-        assertTrue(NotificationPreferencesCodec.encode(p).startsWith("v2|"))
-        // A Phase 7 record (no safety switch) still decodes, with the switch at its default.
+        assertTrue(NotificationPreferencesCodec.encode(p).startsWith("v3|"))
+        // Older records still decode, with the switches they lack at their defaults.
+        val quietMonday = QuietPeriod(true, setOf(DayOfWeek.MONDAY), LocalTime.of(22, 0), LocalTime.of(7, 0))
         assertEquals(
-            NotificationPreferences(circleEnabled = false, locationEnabled = true, safetyEnabled = true, quiet = QuietPeriod(true, setOf(DayOfWeek.MONDAY), LocalTime.of(22, 0), LocalTime.of(7, 0))),
+            NotificationPreferences(circleEnabled = false, locationEnabled = true, safetyEnabled = true, drivingEnabled = true, quiet = quietMonday),
             NotificationPreferencesCodec.decode("v1|false|true|true|1|22:00|07:00")
         )
-        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v2|false|true|true|1|22:00|07:00"))
+        assertEquals(
+            NotificationPreferences(circleEnabled = false, locationEnabled = true, safetyEnabled = false, drivingEnabled = true, quiet = quietMonday),
+            NotificationPreferencesCodec.decode("v2|false|true|false|true|1|22:00|07:00")
+        )
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v3|false|true|true|1|22:00|07:00"))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode(null))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v0|true|true|false|1|22:00|07:00"))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v1|maybe|true|false|1|22:00|07:00"))
-        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v2|true|true|true|true|9|22:00|07:00"))
-        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v2|true|true|true|true|1|22:00|22:00"))
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v3|true|true|true|true|true|9|22:00|07:00"))
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v3|true|true|true|true|true|1|22:00|22:00"))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("garbage"))
     }
 }

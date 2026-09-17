@@ -243,6 +243,29 @@ someone who has not joined a circle with the subject**; **an alert cannot reveal
 position the location grant would not**; **no role can start, end or silence someone
 else's check-in**; **the app never says anyone was told**.
 
+## Driving
+
+Full reasoning in `docs/adr/0023` – `0026`.
+
+| Aspect | Status | Notes |
+|---|---|---|
+| Who starts / ends / sees their own session | IMPLEMENTED, tested | The subject only, by identity; a session has no circle, so no role can touch it |
+| Who may see that someone is driving | IMPLEMENTED, tested | `ViewDriving`, consent-gated on a circle-scoped `DrivingShareGrant` from the target, effective now, both active members of an active circle. Role never read; owner/admin have no bypass; a driving grant never unlocks location and vice versa |
+| What "driving" means | IMPLEMENTED, tested | Started by the person only. Evidence read from the existing location engine while the driving screen is open; the pure policy says `Unknown · NotDriving · PossibleDriving · LikelyDriving · UserStarted` with reason codes; stale, mocked, approximate or speedless samples only lower a claim; freshness is computed at read time |
+| Data kept | IMPLEMENTED, tested | Per session: counts, moving seconds, a peak movement bucket, a few instants, interaction counts. **No coordinate, speed value, bearing, route or sample list** — the model has no field for them and the codec cannot carry one |
+| Retention | IMPLEMENTED, tested | Active + 7 days of ended sessions, ≤20, on load and write; encrypted under its own Keystore alias, fail-closed, resettable |
+| Phone-use awareness | IMPLEMENTED, tested on hardware | Two permission-free facts (Cirava opened; screen turned on), counted only during a session and only when the person allows; the receiver exists exactly while a session is observed; never content, never a legal conclusion; always qualified "observed while Cirava was running" |
+| Background / passive detection | NONE, by design | No `ACCESS_BACKGROUND_LOCATION`, no foreground service, no activity recognition, no motion sensors, no alarm; a session unobserved for 2 h is *Abandoned* on the next evaluation (ADR 0024) |
+| Reaching other people | BACKEND REQUIRED | `DrivingSyncGateway` interface, no binding; every driving surface says no other phone is told |
+| Notifications | IMPLEMENTED, tested | Only to the grant's audience: "Someone started/ended driving mode · In Family"; no duration, speed or place; routine priority, General channel, `drivingEnabled` switch; the subject never hears about their own session |
+| Navigation, speed limits, scores, crash detection, emergency calls | NONE, by design | Stated on the screen: "Driving mode is not navigation, not a speed limit, and not a score" |
+| Logging | IMPLEMENTED | Identifiers and reason codes only; no sample, speed, position or notification text in any log |
+
+Abuse considerations addressed structurally: **nobody can be made to look like a
+driver by a moving phone** (driving mode is the person's act; movement only qualifies
+the read-out); **nobody sees a driving state without the driver's circle-scoped
+consent**; **the record cannot become a route**.
+
 ## Privacy constraints
 
 - Never logged: tokens, codes, precise location, profile data. `Secret` enforces the
@@ -272,4 +295,6 @@ codes; maintain the session/device list with revocation; enforce every authoriza
 decision; write the view audit log; enforce the abuse controls above; never accept a
 client's claim about who it is. For safety: carry alerts to the audience's phones and
 their acknowledgements back (`SafetySyncGateway`), notice a deadline when every phone
-is off, and be the only source of Sent / Delivered / Failed.
+is off, and be the only source of Sent / Delivered / Failed. For driving: carry "X is
+driving" to the phones a grant allows (`DrivingSyncGateway`); any background or passive
+detection is a later, separately justified platform decision.

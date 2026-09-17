@@ -177,6 +177,20 @@ class SafetyStateMachineTest {
     }
 
     @Test
+    fun `a missed session goes with its alert - by age or by the cap - so nothing can be re-raised`() {
+        val policy = SafetyRetentionPolicy(keepEndedFor = Duration.ofDays(7), maxRecords = 2)
+        val missed = SafetySession(SafetySessionId("m"), me, circle, SafetySessionKind.CheckIn, null, now.minusSeconds(7200), now.minusSeconds(3600), SafetySessionState.Missed, now.minusSeconds(3600), now.minusSeconds(3500))
+        val itsAlert = SafetyAlert(SafetyAlertId("m-alert"), me, circle, SafetyAlertCause.MissedCheckIn(missed.id), now.minusSeconds(3500))
+        val newer = (1..2).map { i -> SafetyAlert(SafetyAlertId("h$i"), me, circle, SafetyAlertCause.HelpRequested, now.minusSeconds(100L * i)) }
+        val (sessions, alerts) = policy.apply(listOf(missed), listOf(itsAlert) + newer, now)
+        assertEquals(listOf("h1", "h2"), alerts.map { it.id.value })
+        assertTrue(sessions.isEmpty())
+        // And a Missed session with no alert at all is not kept either.
+        val (orphanKept, _) = policy.apply(listOf(missed), emptyList(), now)
+        assertTrue(orphanKept.isEmpty())
+    }
+
+    @Test
     fun `retention caps the record count, newest first`() {
         val policy = SafetyRetentionPolicy(keepEndedFor = Duration.ofDays(365), maxRecords = 3)
         val sessions = (1..5).map { i ->

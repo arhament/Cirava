@@ -25,6 +25,7 @@ import com.cirava.app.domain.circle.getOrNull
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.AuthAttemptState
 import com.cirava.app.domain.location.LocationPermissionStatus
+import com.cirava.app.testing.TestDriving
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.testing.TestLocation
@@ -88,6 +89,7 @@ class LocationScreenStateTest {
                     places = mapStack.placesViewModel,
                     notifications = TestNotifications.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, circles).viewModel,
                     safety = TestSafety.stack(identity, clock, circles, AppForegroundState()).viewModel,
+                    driving = TestDriving.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, circles, TestDriving.FakeLocation(), TestSafety.stack(identity, clock, circles, AppForegroundState()).service, AppForegroundState()).viewModel,
                     onOnboardingFinished = {},
                     onSignIn = {},
                     onSignOut = {}

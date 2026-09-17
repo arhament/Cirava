@@ -40,6 +40,9 @@ object CiravaDestinations {
 
         fun safetyAlert(alertId: String): String = "main/safety/alerts/$alertId"
 
+        const val DRIVING = "main/driving"
+        const val DRIVING_SETTINGS = "main/driving/settings"
+
         const val PLACE_ID_ARG = "placeId"
         const val LAT_ARG = "lat"
         const val LNG_ARG = "lng"

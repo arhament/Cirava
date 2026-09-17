@@ -25,8 +25,16 @@ data class SafetyRetentionPolicy(
             .sortedByDescending { it.createdAt }
             .take(maxRecords)
         val referenced = keptAlerts.mapNotNull { (it.cause as? SafetyAlertCause.MissedCheckIn)?.sessionId }.toSet()
+        // A Missed session lives exactly as long as its alert: when the alert goes (age or cap),
+        // the session goes with it, so nothing can ever look like a miss that was never raised.
         val keptSessions = sessions
-            .filter { it.state == SafetySessionState.Active || it.id in referenced || !it.endedAt!!.isBefore(cutoff) }
+            .filter {
+                when (it.state) {
+                    SafetySessionState.Active -> true
+                    SafetySessionState.Missed -> it.id in referenced
+                    else -> !it.endedAt!!.isBefore(cutoff)
+                }
+            }
             .sortedByDescending { it.createdAt }
             .take(maxRecords)
         return keptSessions to keptAlerts

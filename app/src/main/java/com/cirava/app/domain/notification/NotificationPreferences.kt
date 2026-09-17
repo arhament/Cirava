@@ -56,6 +56,7 @@ data class NotificationPreferences(
     val circleEnabled: Boolean = true,
     val locationEnabled: Boolean = true,
     val safetyEnabled: Boolean = true,
+    val drivingEnabled: Boolean = true,
     val quiet: QuietPeriod = QuietPeriod.Default
 ) {
     fun isEnabled(category: EventCategory, priority: EventPriority): Boolean = when (category) {
@@ -63,6 +64,7 @@ data class NotificationPreferences(
         EventCategory.Location -> locationEnabled
         EventCategory.Security -> true
         EventCategory.Safety -> safetyEnabled || priority == EventPriority.Urgent
+        EventCategory.Driving -> drivingEnabled
     }
 
     companion object {

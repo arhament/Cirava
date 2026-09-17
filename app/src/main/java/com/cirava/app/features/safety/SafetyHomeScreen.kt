@@ -269,15 +269,33 @@ private fun AlertCard(row: AlertRow, onOpen: (SafetyAlertId) -> Unit, actionLabe
  */
 @Composable
 internal fun AskForHelpDialog(audiences: List<AudienceOption>, onConfirm: (CircleId) -> Unit, onDismiss: () -> Unit) {
+    // The person's choice outlives the list: until they choose, the first circle is offered; once
+    // they have, a vanished choice is cleared and said, never swapped for another circle.
     var chosen by remember { mutableStateOf<CircleId?>(null) }
-    val selected = audiences.firstOrNull { it.circle.id == chosen } ?: audiences.firstOrNull()
+    val chosenGone = chosen != null && audiences.none { it.circle.id == chosen }
+    val selected = if (chosenGone) null else audiences.firstOrNull { it.circle.id == chosen } ?: audiences.firstOrNull()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Ask for help?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 if (selected == null) {
-                    Text(SafetyCopy.NO_AUDIENCE_FOR_HELP, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        if (chosenGone && audiences.isNotEmpty()) SafetyCopy.CHOSEN_CIRCLE_GONE else SafetyCopy.NO_AUDIENCE_FOR_HELP,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (chosenGone && audiences.isNotEmpty()) {
+                        audiences.forEach { option ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().clickable { chosen = option.circle.id }
+                            ) {
+                                RadioButton(selected = false, onClick = { chosen = option.circle.id })
+                                Text(option.circle.displayName, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
                 } else {
                     Text("This records a request for help for the circle you choose. It is not an emergency call.")
                     if (audiences.size > 1) {

@@ -54,7 +54,10 @@ fun CirclesOverviewScreen(
     modifier: Modifier = Modifier,
     onOpenSafety: (() -> Unit)? = null,
     /** One line about a running check-in or an open alert; null keeps the screen a plain list. */
-    safetyStatus: String? = null
+    safetyStatus: String? = null,
+    onOpenDriving: (() -> Unit)? = null,
+    /** One line while driving mode is on; null otherwise. */
+    drivingStatus: String? = null
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
@@ -69,6 +72,7 @@ fun CirclesOverviewScreen(
                 // Wraps onto a second line on narrow phones rather than clipping the last entry.
                 FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
                     if (onOpenSafety != null) TextButton(onClick = onOpenSafety) { Text("Safety") }
+                    if (onOpenDriving != null) TextButton(onClick = onOpenDriving) { Text("Driving") }
                     TextButton(onClick = onOpenMap) { Text("Map") }
                     TextButton(onClick = onOpenLocation) { Text("Your location") }
                     TextButton(onClick = onOpenAccount) { Text("You") }
@@ -82,6 +86,17 @@ fun CirclesOverviewScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(onClick = onOpenSafety)
+                        .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)
+                )
+            }
+            if (drivingStatus != null && onOpenDriving != null) {
+                Text(
+                    drivingStatus,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenDriving)
                         .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)
                 )
             }

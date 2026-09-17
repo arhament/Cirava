@@ -4,7 +4,14 @@ import android.content.Context
 import com.cirava.app.data.notification.AndroidNotificationDelivery
 import com.cirava.app.domain.circle.service.CircleAuthorization
 import com.cirava.app.domain.event.CircleEventAdapter
+import com.cirava.app.domain.event.DrivingEventAdapter
 import com.cirava.app.domain.event.SafetyEventAdapter
+import com.cirava.app.data.driving.AndroidDeviceInteractionSource
+import com.cirava.app.domain.driving.DrivingAbandonPolicy
+import com.cirava.app.domain.driving.DrivingEvidencePolicy
+import com.cirava.app.domain.driving.MovementPolicy
+import com.cirava.app.domain.driving.service.DrivingService
+import com.cirava.app.domain.location.FreshnessPolicy
 import com.cirava.app.domain.identity.IdentityRepository
 import com.cirava.app.domain.notification.AppForegroundState
 import com.cirava.app.domain.notification.NotificationDelivery
@@ -52,14 +59,23 @@ object TestNotifications {
         foreground: AppForegroundState = AppForegroundState(),
         preferences: MemoryPreferences = MemoryPreferences(),
         delivery: NotificationDelivery = AndroidNotificationDelivery(context.applicationContext),
-        safety: SafetyRepository = TestSafety.MemoryRepository()
+        safety: SafetyRepository = TestSafety.MemoryRepository(),
+        driving: TestDriving.Stack? = null
     ): Stack {
+        val drivingRepository = driving?.repository ?: TestDriving.MemoryRepository()
+        val drivingService = driving?.service ?: DrivingService(
+            drivingRepository, circles.repository, TestDriving.FakeLocation(), AndroidDeviceInteractionSource(context.applicationContext), foreground,
+            FreshnessPolicy.InitialDefaults, MovementPolicy.InitialDefaults, DrivingEvidencePolicy.InitialDefaults, DrivingAbandonPolicy.InitialDefaults,
+            clock, CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        )
         val service = NotificationService(
             identity = identity,
             circles = circles.repository,
             adapter = CircleEventAdapter(circles.repository),
             safety = safety,
             safetyAdapter = SafetyEventAdapter(circles.repository),
+            driving = drivingRepository,
+            drivingAdapter = DrivingEventAdapter(drivingService),
             preferences = preferences,
             delivery = delivery,
             foreground = foreground,

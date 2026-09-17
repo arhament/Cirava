@@ -2,6 +2,7 @@ package com.cirava.app.domain.event
 
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.circle.Role
+import com.cirava.app.domain.driving.DrivingSessionId
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.safety.SafetyAlertId
 import com.cirava.app.domain.safety.SafetySessionId
@@ -15,7 +16,8 @@ enum class EventCategory {
     Circle,
     Location,
     Security,
-    Safety
+    Safety,
+    Driving
 }
 
 /**
@@ -62,9 +64,16 @@ sealed interface EventKind {
     data class SafetyAlertAcknowledged(val alertId: SafetyAlertId) : EventKind
     data class SafetyAlertResolved(val alertId: SafetyAlertId) : EventKind
 
+    // Driving (docs/adr/0023): to the people a driving grant allows. Identifiers only; never a duration, speed or place.
+    data class DrivingStarted(val sessionId: DrivingSessionId) : EventKind
+    data class DrivingEnded(val sessionId: DrivingSessionId) : EventKind
+
     val isSafety: Boolean
         get() = this is SafetySessionStarted || this is SafetySessionCompleted || this is SafetySessionCancelled ||
             this is CheckInMissed || this is HelpRequested || this is SafetyAlertAcknowledged || this is SafetyAlertResolved
+
+    val isDriving: Boolean
+        get() = this is DrivingStarted || this is DrivingEnded
 }
 
 enum class SessionEndReason {
@@ -93,6 +102,7 @@ data class CiravaEvent(
             "Security events are session events and vice versa"
         }
         require((category == EventCategory.Safety) == kind.isSafety) { "Safety events are safety kinds and vice versa" }
+        require((category == EventCategory.Driving) == kind.isDriving) { "Driving events are driving kinds and vice versa" }
         require(priority != EventPriority.Urgent || (category == EventCategory.Safety && (kind is EventKind.CheckInMissed || kind is EventKind.HelpRequested))) {
             "Urgent is reserved for a missed check-in or a request for help"
         }

@@ -4,6 +4,7 @@ import com.cirava.app.domain.circle.Circle
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.circle.InvitationId
 import com.cirava.app.domain.circle.Membership
+import com.cirava.app.domain.driving.DrivingShareGrant
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.share.LocationShareGrant
 import java.time.Instant
@@ -38,7 +39,10 @@ enum class Action {
     CancelSafetySession,
     ViewSafety,
     AcknowledgeSafetyAlert,
-    ResolveSafetyAlert
+    ResolveSafetyAlert,
+
+    /** Consent-gated like [ViewLocation]: allowed by a `DrivingShareGrant` from the target to the circle, and by nothing else (docs/adr/0025). */
+    ViewDriving
 }
 
 sealed interface Resource {
@@ -77,7 +81,9 @@ data class AuthorizationContext(
     val subjectMembership: Membership?,
     val targetMembership: Membership? = null,
     val now: Instant,
-    val locationGrant: LocationShareGrant? = null
+    val locationGrant: LocationShareGrant? = null,
+    /** The target's driving grant for this circle, if the service found one. Consulted only by [Action.ViewDriving]. */
+    val drivingGrant: DrivingShareGrant? = null
 )
 
 /** On what grounds an action was allowed. Shown to users; "why can I do this?" */
@@ -94,7 +100,10 @@ enum class Basis {
     SafetySubject,
 
     /** An active member of the circle the subject chose as audience. */
-    SafetyAudience
+    SafetyAudience,
+
+    /** The target chose to let this circle see that they are driving. */
+    DrivingGrant
 }
 
 /** Why an action was refused. Shown to users; "why can't I do this?" */
@@ -117,7 +126,11 @@ enum class DenialReason {
     NotTheGranter,
 
     /** Only the person a safety workflow is about may start, end or resolve it. */
-    NotTheSubject
+    NotTheSubject,
+
+    NoDrivingGrant,
+    DrivingGrantExpired,
+    DrivingGrantRevoked
 }
 
 sealed interface Decision {

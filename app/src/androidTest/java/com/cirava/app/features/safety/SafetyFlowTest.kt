@@ -36,6 +36,7 @@ import com.cirava.app.domain.safety.SafetyStoreStatus
 import com.cirava.app.domain.safety.errorOrNull
 import com.cirava.app.domain.safety.getOrNull
 import com.cirava.app.testing.MutableClock
+import com.cirava.app.testing.TestDriving
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.testing.TestLocation
@@ -93,6 +94,7 @@ class SafetyFlowTest {
         notifications = TestNotifications.stack(context, identity, clock, circles, safety = safetyRepo)
         notifications.foreground.set(foreground)
         safety = TestSafety.stack(identity, clock, circles, notifications.foreground, safetyRepo)
+        val driving = TestDriving.stack(context, identity, clock, circles, TestDriving.FakeLocation(), safety.service, notifications.foreground)
         val sessionState = identity.sessionState.value
         composeTestRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         composeTestRule.setContent {
@@ -107,6 +109,7 @@ class SafetyFlowTest {
                     places = map.placesViewModel,
                     notifications = notifications.viewModel,
                     safety = safety.viewModel,
+                    driving = driving.viewModel,
                     onOnboardingFinished = {},
                     onSignIn = {},
                     onSignOut = {},
@@ -116,6 +119,9 @@ class SafetyFlowTest {
             }
         }
         composeTestRule.waitUntil(5_000) { composeTestRule.onAllNodes(hasText("No circles yet")).fetchSemanticsNodes().isNotEmpty() }
+        // A tap injected before the new window has input focus is dropped by the system (seen when one test
+        // follows another); synchronise on the focus, never on a sleep.
+        composeTestRule.waitUntil(5_000) { composeTestRule.activity.hasWindowFocus() }
     }
 
     private fun familyWith(owner: AccountId, member: AccountId): Circle = runBlocking {

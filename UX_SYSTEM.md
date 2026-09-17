@@ -280,8 +280,9 @@ activity in one of your circles."
 if the answer changed, the person sees "This isn't available to you any more", not the
 circle. Signed out, they see sign-in.
 
-**Settings are four real things**: circle activity, location sharing, safety activity
-(check-ins starting and ending), quiet hours — and the honest permission state with the
+**Settings are five real things**: circle activity, location sharing, safety activity
+(check-ins starting and ending), driving activity (someone who shares it starting or
+ending driving mode), quiet hours — and the honest permission state with the
 one action that can change it. Safety alerts and security notices say plainly that
 they cannot be switched off here.
 
@@ -333,6 +334,46 @@ phone, that alerts carry no location, retention, and what cannot be muted.
 **Accessibility:** every card carries a merged content description ("Check-in, Family
 is waiting, ends in 42 min"); audience rows are radio-role selectable; no state is
 conveyed by colour alone; targets are Material buttons.
+
+## Driving UX
+
+**One large control, and nothing that invites interaction.** Driving mode is
+reached from Circles ("Driving" in the header). Not driving: a single tall "Start
+driving" button and the read-out. Driving: "Driving mode on · since 08:26 · 42 min",
+who can see it, and a single tall "End driving" button — no confirmation dialog,
+because a session can simply be started again; no animation, no popups, no small
+controls. Circles carries one quiet line ("Driving mode on since 08:26") while a session
+runs, and nothing otherwise.
+
+**"What Cirava can see right now"** is the product principle as a panel: the
+confidence in words ("The phone looks like it's in a moving vehicle" / "Cirava can't
+tell whether the phone is moving"), each reason as a sentence ("The last location is too
+old to say anything about now."; "The speed has stayed high for over a minute."), the
+Phase 5 location line with its age and caveats, and one fixed sentence: Cirava only
+sees anything while it is open on this screen, doesn't run in the background, and
+doesn't use motion sensors.
+
+**Words that judge nothing.** "Vehicle-like speed", "walking pace", "faster than
+walking" — never "speeding", never a limit, never a score. "Driving mode is not
+navigation, not a speed limit, and not a score" sits under the start button.
+
+**Phone use is a count with a caveat.** "2 interactions observed: Cirava opened 1×,
+screen turned on 1×." followed always by "Observed while Cirava was running. Cirava
+can't see everything the phone is used for." The switch that turns counting off says
+"Counts only — never what was on the screen."
+
+**Sharing is a radio list**: Private / each circle you are in — "whether you're in
+driving mode, never where you are" — and the settings say plainly that no other phone
+can be told yet.
+
+**Recent is a summary line per session**: "08:26 · 42 min · up to vehicle-like speed ·
+2 interactions observed · Ended", and "Ended without you (nothing observed for a long
+time)" for an abandoned one; kept 7 days, "no route, no positions".
+
+**Unavailable is a state, not an error**: a store that fails integrity says "Driving
+records can't be read" with one action; a read-out with no fix says what it is waiting
+for; the safety check-in, if one runs, is shown read-only with a link — driving never
+touches it.
 
 ## Notification philosophy
 

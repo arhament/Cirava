@@ -74,6 +74,7 @@ fun NotificationSettingsScreen(
         onCircle = host::setCircleEnabled,
         onLocation = host::setLocationEnabled,
         onSafety = host::setSafetyEnabled,
+        onDriving = host::setDrivingEnabled,
         onQuietEnabled = host::setQuietEnabled,
         onQuietWindow = host::setQuietWindow,
         onRequestPermission = {
@@ -102,6 +103,7 @@ fun NotificationSettingsContent(
     onCircle: (Boolean) -> Unit,
     onLocation: (Boolean) -> Unit,
     onSafety: (Boolean) -> Unit,
+    onDriving: (Boolean) -> Unit,
     onQuietEnabled: (Boolean) -> Unit,
     onQuietWindow: (LocalTime, LocalTime) -> Unit,
     onRequestPermission: () -> Unit,
@@ -144,6 +146,7 @@ fun NotificationSettingsContent(
             SwitchRow("Circle activity", "Who joined, left, or changed role; a circle ending.", p.circleEnabled, onCircle)
             SwitchRow("Location sharing", "Someone starting or stopping sharing with you.", p.locationEnabled, onLocation)
             SwitchRow("Safety activity", "Someone in your circles starting or finishing a check-in.", p.safetyEnabled, onSafety)
+            SwitchRow("Driving activity", "Someone who chose to share it with you starting or ending driving mode.", p.drivingEnabled, onDriving)
             Text(
                 "Safety alerts — someone asking for help or not confirming they're okay — and security notices can't be switched off here. Android's own channel settings still apply.",
                 style = MaterialTheme.typography.bodySmall,
@@ -195,7 +198,7 @@ private fun SettingsPreview() {
     CiravaTheme {
         NotificationSettingsContent(
             state = NotificationSettingsState(NotificationPreferences.Default, NotificationPermissionStatus.Denied, false),
-            onBack = {}, onCircle = {}, onLocation = {}, onSafety = {}, onQuietEnabled = {}, onQuietWindow = { _, _ -> },
+            onBack = {}, onCircle = {}, onLocation = {}, onSafety = {}, onDriving = {}, onQuietEnabled = {}, onQuietWindow = { _, _ -> },
             onRequestPermission = {}, onOpenSettings = {}
         )
     }

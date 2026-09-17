@@ -116,6 +116,36 @@ class SafetyScreenStateTest {
     }
 
     @Test
+    fun helpDialog_whoseChosenCircleDisappears_clearsTheChoice_andNeverSwapsToAnother() {
+        val state = mutableStateOf<SafetyOverviewState>(content(listOf(AudienceOption(family, 2), AudienceOption(work, 1))))
+        var requested: CircleId? = null
+        composeTestRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        composeTestRule.setContent {
+            val s by state
+            CiravaTheme {
+                SafetyHomeContent(
+                    state = s, onBack = {}, onStartCheckIn = {}, onCompleteSession = {}, onCancelSession = {}, onResolveAlert = {},
+                    onRequestHelp = { requested = it }, onOpenAlert = {}, onOpenSettings = {}, onReset = {}
+                )
+            }
+        }
+        waitForText("Ask for help")
+        composeTestRule.onNodeWithText("Ask for help").performClick()
+        waitForText("Ask for help?")
+        composeTestRule.onNodeWithText("Work").performClick()
+        // Work ends while the dialog is open: the choice is cleared and said; Family is not chosen for them.
+        state.value = content(listOf(AudienceOption(family, 2)))
+        waitForText("The circle you chose is no longer available")
+        assertTrue(composeTestRule.onAllNodes(hasText("Yes, ask for help")).fetchSemanticsNodes().isEmpty())
+        assertNull(requested)
+        // Choosing again, explicitly, works.
+        composeTestRule.onNodeWithText("Family").performClick()
+        waitForText("Circle: Family")
+        composeTestRule.onNodeWithText("Yes, ask for help").performClick()
+        assertEquals(family.id, requested)
+    }
+
+    @Test
     fun startForm_keepsTheChosenCircle_whenTheListReEmits_andClearsItWhenItDisappears() {
         val audiences = mutableStateOf(listOf(AudienceOption(family, 1), AudienceOption(work, 1)))
         var started: Pair<CircleId, SafetySessionKind>? = null
