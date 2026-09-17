@@ -17,13 +17,19 @@ honest ways without an accessibility service (forbidden), usage-stats access
    `InteractionKind.ScreenOn`: the screen turned on (`ACTION_SCREEN_ON`, a system
    broadcast that needs no permission and can only be registered at runtime), observed
    only while the process is alive — best-effort, and said so.
-2. **The receiver lives exactly as long as it is collected.**
+2. **The receiver lives exactly as long as it is collected, and only while allowed.**
    `AndroidDeviceInteractionSource.interactions()` is a `callbackFlow`: register on
    collection, unregister on cancellation. `DrivingService` collects it when a session
    starts (or re-attaches to a session that survived process death when the app comes
    to the foreground) and cancels the collector when the session ends or is abandoned
-   — so registration is symmetric by construction, and a duplicate start never
-   registers twice. A registration counter is exposed for tests only.
+   — so registration is symmetric by construction. The collector is additionally gated
+   on the `distractionAwareness` preference (`flatMapLatest` over the stored record):
+   switching awareness off mid-session unregisters the receiver, switching it on
+   registers it again, so "counted only when the person allows" is also "listened for
+   only when the person allows". Attach and detach run only under the service mutex,
+   including the foreground re-attach, so a re-attach racing a start can never leave a
+   second, orphaned observer holding the receiver. A registration counter is exposed
+   for tests only.
 3. **No motion sensors.** No accelerometer, gyroscope or activity recognition is
    registered in Phase 9: every candidate needed either a new permission, a Play
    Services dependency, or screen-off operation that ADR 0024 rules out — for a

@@ -143,10 +143,13 @@ class AndroidLocationDataSource @Inject constructor(
                 registered = true
             }
         } catch (_: SecurityException) {
+            // A provider registered before the one that threw must not outlive the flow: removeUpdates is a no-op otherwise.
+            runCatching { manager.removeUpdates(listener) }
             trySend(LocationEvent.PermissionLost)
             close()
         } catch (e: IllegalArgumentException) {
             // The provider does not exist on this device. Reported, never guessed around.
+            runCatching { manager.removeUpdates(listener) }
             trySend(LocationEvent.Failure(e.javaClass.simpleName))
             close()
         }

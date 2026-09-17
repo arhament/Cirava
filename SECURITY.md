@@ -68,8 +68,14 @@ physical device. `androidx.security:security-crypto` is deprecated and not used.
 Details: `docs/adr/0005-credential-storage.md`.
 
 Known platform behaviour: some devices invalidate Keystore keys when the lock screen
-is removed. That surfaces as `CredentialStoreException.KeyUnavailable` and results in a
-clean sign-out, which is the correct outcome for a device whose protection changed.
+is removed, and vendor keystores fail in ways the SDK does not name (`IllegalBlockSizeException`
+over an invalid key blob, a bare `ProviderException`, StrongBox generation failing without
+`StrongBoxUnavailableException`). Every one of them surfaces as `KeyUnavailable` from
+`KeystoreRecordFile` and, for the credential store, as a clean sign-out — the correct outcome
+for a device whose protection changed, and never a crash at launch. Local sign-out drops the
+session state before it touches the store, so it succeeds even when the keystore does not.
+Record files are fsynced before their atomic rename (and the directory after), so a power
+loss cannot leave an empty, "corrupt" record behind.
 
 ## Device trust
 
@@ -253,8 +259,8 @@ Full reasoning in `docs/adr/0023` – `0026`.
 | Who may see that someone is driving | IMPLEMENTED, tested | `ViewDriving`, consent-gated on a circle-scoped `DrivingShareGrant` from the target, effective now, both active members of an active circle. Role never read; owner/admin have no bypass; a driving grant never unlocks location and vice versa |
 | What "driving" means | IMPLEMENTED, tested | Started by the person only. Evidence read from the existing location engine while the driving screen is open; the pure policy says `Unknown · NotDriving · PossibleDriving · LikelyDriving · UserStarted` with reason codes; stale, mocked, approximate or speedless samples only lower a claim; freshness is computed at read time |
 | Data kept | IMPLEMENTED, tested | Per session: counts, moving seconds, a peak movement bucket, a few instants, interaction counts. **No coordinate, speed value, bearing, route or sample list** — the model has no field for them and the codec cannot carry one |
-| Retention | IMPLEMENTED, tested | Active + 7 days of ended sessions, ≤20, on load and write; encrypted under its own Keystore alias, fail-closed, resettable |
-| Phone-use awareness | IMPLEMENTED, tested on hardware | Two permission-free facts (Cirava opened; screen turned on), counted only during a session and only when the person allows; the receiver exists exactly while a session is observed; never content, never a legal conclusion; always qualified "observed while Cirava was running" |
+| Retention | IMPLEMENTED, tested | Active + 7 days of ended sessions, ≤20, on load and write; encrypted under its own Keystore alias, fail-closed, resettable. The evidence summary is written at most every 30 s while fixes arrive, on leaving the app, and in the same write as the end or abandonment — never a keystore write per fix |
+| Phone-use awareness | IMPLEMENTED, tested on hardware | Two permission-free facts (Cirava opened; screen turned on), counted only during a session and only when the person allows; the receiver exists exactly while a session is observed **and** awareness is on (switching it off unregisters it mid-session); attach/detach happen only under the service lock, so no duplicate observer can outlive a session; never content, never a legal conclusion; always qualified "observed while Cirava was running" |
 | Background / passive detection | NONE, by design | No `ACCESS_BACKGROUND_LOCATION`, no foreground service, no activity recognition, no motion sensors, no alarm; a session unobserved for 2 h is *Abandoned* on the next evaluation (ADR 0024) |
 | Reaching other people | BACKEND REQUIRED | `DrivingSyncGateway` interface, no binding; every driving surface says no other phone is told |
 | Notifications | IMPLEMENTED, tested | Only to the grant's audience: "Someone started/ended driving mode · In Family"; no duration, speed or place; routine priority, General channel, `drivingEnabled` switch; the subject never hears about their own session |

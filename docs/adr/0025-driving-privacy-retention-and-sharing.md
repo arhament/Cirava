@@ -19,7 +19,11 @@ accumulation. Cirava's driving record must be unable to become that.
    session is observed and is cleared when it ends.
 2. **Minimum retention**: the active session and ended ones for 7 days, at most 20
    (`DrivingRetentionPolicy`, INITIAL DEFAULTS), applied on load and write. No
-   history screen beyond "Recent"; no export.
+   history screen beyond "Recent"; no export. The evidence summary is folded into the
+   session in memory on every fix and **persisted at most every 30 seconds**
+   (`DrivingService.EVIDENCE_FLUSH_INTERVAL`), on leaving the foreground, and in the
+   same write as the end or abandonment; every read overlays the unflushed summary, so
+   the screen is never behind and a keystore write per fix is never made.
 3. **Encrypted like everything sensitive**: `KeystoreDrivingRepository` — own alias
    `cirava.driving.v1`, versioned `StoredDrivingCodec`, atomic writes, fail-closed
    corruption with an explicit UI state and reset (ADR 0015 shape).

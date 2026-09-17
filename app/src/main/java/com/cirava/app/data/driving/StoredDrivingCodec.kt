@@ -21,6 +21,7 @@ import java.io.DataOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.UTFDataFormatException
+import java.time.DateTimeException
 import java.time.Instant
 
 /** Thrown for any byte sequence that is not exactly a valid record. The caller fails closed. */
@@ -132,6 +133,9 @@ internal object StoredDrivingCodec {
     } catch (e: IOException) {
         throw StoredDrivingCorruptException(e)
     } catch (e: IllegalArgumentException) {
+        throw StoredDrivingCorruptException(e)
+    } catch (e: DateTimeException) {
+        // An instant outside the representable range: not a record this codec wrote.
         throw StoredDrivingCorruptException(e)
     }
 

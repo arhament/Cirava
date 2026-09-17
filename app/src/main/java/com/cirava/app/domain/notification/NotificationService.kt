@@ -28,8 +28,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Clock
 import java.time.Instant
-import java.time.ZoneId
 import java.util.UUID
+import kotlin.time.toJavaDuration
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -68,13 +68,13 @@ class NotificationService @Inject constructor(
     private val delivery: NotificationDelivery,
     private val foreground: AppForegroundState,
     private val clock: Clock,
-    private val zone: ZoneId,
+    private val zone: ZoneSource,
     private val scope: CoroutineScope
 ) {
     private val ledger = DeliveryLedger()
+    private val budget = NotificationBudgetPolicy.InitialDefaults
     private val mutex = Mutex()
     private val deferred = ArrayDeque<CiravaEvent>()
-    private val groupCounts = mutableMapOf<String, Int>()
 
     private val inAppMutable = MutableStateFlow<List<InAppMessage>>(emptyList())
     val inApp: StateFlow<List<InAppMessage>> = inAppMutable.asStateFlow()
@@ -152,7 +152,7 @@ class NotificationService @Inject constructor(
     }
 
     private suspend fun drainDeferredIfQuietOver() {
-        if (deferred.isEmpty() || preferences.preferences.value.quiet.isActive(clock.instant(), zone)) return
+        if (deferred.isEmpty() || preferences.preferences.value.quiet.isActive(clock.instant(), zone.current())) return
         val held = deferred.toList()
         deferred.clear()
         held.forEach { evaluateLocked(it) }
@@ -163,9 +163,10 @@ class NotificationService @Inject constructor(
         val context = PolicyContext(
             preferences = preferences.preferences.value,
             now = now,
-            zone = zone,
+            zone = zone.current(),
             appInForeground = foreground.isForeground.value,
-            ledger = ledger
+            ledger = ledger,
+            budget = budget
         )
         val decision = NotificationPolicy.decide(event, context)
         when (decision) {
@@ -183,18 +184,26 @@ class NotificationService @Inject constructor(
 
     private suspend fun deliver(event: CiravaEvent, groupKey: String?, now: Instant) {
         val notification = NotificationTemplates.render(event, circleName(event), groupKey)
-        val count = groupKey?.let { groupCounts.merge(it, 1, Int::plus) } ?: 0
+        val count = groupKey?.let { groupCount(it, now) } ?: 0
         delivery.ensureChannels()
         delivery.show(notification, count, groupKey?.let { NotificationTemplates.groupSummary(count, circleName(event)) })
         ledger.record(event, groupKey, now)
     }
 
     private suspend fun fold(event: CiravaEvent, groupKey: String, now: Instant) {
-        val count = groupCounts.merge(groupKey, 1, Int::plus)!!
+        val count = groupCount(groupKey, now)
         val notification = NotificationTemplates.render(event, circleName(event), groupKey)
         delivery.showGroupSummaryOnly(groupKey, notification.channel, count, NotificationTemplates.groupSummary(count, circleName(event)), notification.target)
         ledger.record(event, groupKey, now)
     }
+
+    /**
+     * What the group summary counts: this delivery plus the ones the ledger holds for
+     * the group inside the budget window — the same window that decided to fold. A
+     * lifetime counter would keep growing long after the tray was cleared.
+     */
+    private fun groupCount(groupKey: String, now: Instant): Int =
+        ledger.countInGroupSince(groupKey, now.minus(budget.window.toJavaDuration())) + 1
 
     private suspend fun showInApp(event: CiravaEvent) {
         val n = NotificationTemplates.render(event, circleName(event), null)

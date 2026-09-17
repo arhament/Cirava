@@ -12,6 +12,7 @@ import java.io.DataOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.UTFDataFormatException
+import java.time.DateTimeException
 import java.time.Instant
 
 /**
@@ -77,6 +78,9 @@ internal object StoredSessionCodec {
         throw CredentialStoreException.Corrupt(e)
     } catch (e: IllegalArgumentException) {
         // Domain invariants (blank ids, expiry before issue) — stored data is not trustworthy.
+        throw CredentialStoreException.Corrupt(e)
+    } catch (e: DateTimeException) {
+        // An instant outside the representable range: not a record this codec wrote.
         throw CredentialStoreException.Corrupt(e)
     }
 }

@@ -72,6 +72,8 @@ class NotificationServiceTest {
 
     private val start = Instant.parse("2026-09-16T12:00:00Z")
     private var now = start
+    /** The phone's zone, read by the service at every decision — a test moves it like a traveller would. */
+    private var zone: ZoneId = ZoneOffset.UTC
     private val clock = object : Clock() {
         override fun instant(): Instant = now
         override fun getZone() = ZoneOffset.UTC
@@ -137,7 +139,7 @@ class NotificationServiceTest {
             driving, repo, FakeLocation(), FakeInteractionSource(), foreground,
             FreshnessPolicy.InitialDefaults, MovementPolicy.InitialDefaults, DrivingEvidencePolicy.InitialDefaults, DrivingAbandonPolicy.InitialDefaults, clock, scope
         ).also { it.start() }
-        val service = NotificationService(identity, repo, CircleEventAdapter(repo), safety, SafetyEventAdapter(repo), driving, DrivingEventAdapter(drivingService), prefs, delivery, foreground, clock, ZoneOffset.UTC, scope).also { it.start() }
+        val service = NotificationService(identity, repo, CircleEventAdapter(repo), safety, SafetyEventAdapter(repo), driving, DrivingEventAdapter(drivingService), prefs, delivery, foreground, clock, ZoneSource { zone }, scope).also { it.start() }
         val resolver = NotificationTargetResolver(identity, authz, safety)
 
         suspend fun familyOwnedBy(owner: AccountId, others: List<AccountId> = emptyList()): Circle {
@@ -304,6 +306,41 @@ class NotificationServiceTest {
         assertEquals(5, w.delivery.shown.size)
         assertEquals(listOf("circle:${c.id.value}"), w.delivery.summaries.map { it.first })
         assertTrue(w.delivery.shown.all { it.event.kind == EventKind.MemberJoined })
+        // The summary counts what the budget window holds — five delivered plus this one — not a lifetime total.
+        assertEquals(6, w.delivery.summaries.single().second)
+
+        // A new window two hours later starts the count again instead of carrying twelve.
+        settle(w)
+        now = now.plus(java.time.Duration.ofHours(2))
+        repeat(6) { i ->
+            val who = AccountId("acct_later_$i")
+            val inv = w.invitations.create(sara, c.id, recipient = who).getOrNull()!!
+            w.invitations.accept(who, inv.token)
+            now = now.plusSeconds(1)
+        }
+        advanceUntilIdle()
+        assertEquals(5, w.delivery.shown.size)
+        assertEquals(6, w.delivery.summaries.single().second)
+    }
+
+    @Test
+    fun `quiet hours follow the phone's zone at the moment of decision, not the zone at start`() = world { w ->
+        // 11:00–13:00 daily; it is 12:00 UTC.
+        w.prefs.update { it.copy(quiet = QuietPeriod(true, java.time.DayOfWeek.entries.toSet(), java.time.LocalTime.of(11, 0), java.time.LocalTime.of(13, 0))) }
+        val c = w.familyOwnedBy(sara)
+        w.invitations.create(sara, c.id, recipient = me)
+        advanceUntilIdle()
+        assertEquals(NotificationDecision.Defer(DecisionReason.QuietPeriod), w.service.recentDecisions.value.first().decision)
+        assertTrue(w.delivery.shown.isEmpty())
+
+        // The person lands five hours east with the process alive: it is 17:00 there, outside quiet hours.
+        zone = ZoneId.of("Asia/Karachi")
+        val c2 = w.familyOwnedBy(ali)
+        w.invitations.create(ali, c2.id, recipient = me)
+        advanceUntilIdle()
+        // Both the held invitation and the new one are delivered as system notifications.
+        assertEquals(2, w.delivery.shown.size)
+        assertTrue(w.service.recentDecisions.value.take(2).all { it.decision is NotificationDecision.DeliverNow })
     }
 
     // ---- security -----------------------------------------------------------------------

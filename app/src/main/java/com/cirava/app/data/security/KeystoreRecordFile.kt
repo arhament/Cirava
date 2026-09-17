@@ -6,10 +6,15 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
 import java.security.UnrecoverableKeyException
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
@@ -17,12 +22,18 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Why a record could not be read. Callers fail closed on either. */
+/** Why a record could not be read or written. Callers fail closed on any of them. */
 sealed class RecordFileException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     /** Bytes fail authentication or are structurally impossible: tampering, corruption, or a format change. */
     class Corrupt(cause: Throwable? = null) : RecordFileException("Stored record failed integrity", cause)
 
-    /** The protecting key no longer exists or was invalidated by the platform. */
+    /**
+     * The protecting key no longer exists, was invalidated by the platform, or the
+     * keystore refused to use it. Vendor keystores fail in more ways than the SDK names
+     * (`KeyStoreException: Invalid key blob` surfacing as an `IllegalBlockSizeException`,
+     * a `ProviderException` from a wedged daemon); every one of them lands here rather
+     * than escaping as an untyped crash.
+     */
     class KeyUnavailable(cause: Throwable? = null) : RecordFileException("Record protection key is unavailable", cause)
 }
 
@@ -36,6 +47,10 @@ sealed class RecordFileException(message: String, cause: Throwable? = null) : Ex
  * Each record kind gets its own key alias and label, so a blob copied from one purpose
  * cannot be presented as another. [clear] removes the file *and the key*, so a recovered
  * file can never be decrypted again.
+ *
+ * Every keystore or cipher failure is reported as a [RecordFileException]; I/O failures
+ * are reported as [IOException]. Nothing else leaves this class, so a caller that
+ * handles those two has handled the platform.
  *
  * Not thread-safe by itself: callers serialise access (a mutex) and choose a dispatcher.
  */
@@ -64,32 +79,64 @@ class KeystoreRecordFile(
         return decrypt(blob)
     }
 
-    /** Encrypts and replaces the file atomically; a crash mid-write leaves the previous record intact. */
+    /**
+     * Encrypts and replaces the file atomically and durably: the temp file is fsynced
+     * before the rename and the directory after it, so a power loss leaves either the
+     * previous record or the new one — never an empty file. A crash mid-write leaves
+     * the previous record intact.
+     */
     fun write(plaintext: ByteArray) {
         val blob = encrypt(plaintext)
         directory.mkdirs()
-        temp.writeBytes(blob)
+        FileOutputStream(temp).use { out ->
+            out.write(blob)
+            out.flush()
+            out.fd.sync()
+        }
         Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        syncDirectory()
     }
 
-    /** Removes the file and its key. */
+    /**
+     * Removes the file, then its key. The file goes first and unconditionally — that is
+     * what makes the record unrecoverable — and a keystore that refuses to delete the
+     * entry does not fail the clear: the next write generates fresh material under the
+     * same alias only if none exists, and a wiped file has nothing left to decrypt.
+     */
     fun clear() {
         file.delete()
         temp.delete()
-        keyStore().deleteEntry(keyAlias)
+        try {
+            keyStore().deleteEntry(keyAlias)
+        } catch (_: GeneralSecurityException) {
+            // Best effort: the record is gone; the key, if it survives, protects nothing.
+        } catch (_: ProviderException) {
+            // Same.
+        } catch (_: IOException) {
+            // Same.
+        }
     }
 
-    private fun encrypt(plaintext: ByteArray): ByteArray {
+    private fun encrypt(plaintext: ByteArray): ByteArray = try {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         cipher.updateAAD(associatedData)
         val iv = cipher.iv
         val ciphertext = cipher.doFinal(plaintext)
-        return ByteArray(1 + iv.size + ciphertext.size).also { out ->
+        ByteArray(1 + iv.size + ciphertext.size).also { out ->
             out[0] = iv.size.toByte()
             iv.copyInto(out, 1)
             ciphertext.copyInto(out, 1 + iv.size)
         }
+    } catch (e: RecordFileException) {
+        throw e
+    } catch (e: GeneralSecurityException) {
+        throw RecordFileException.KeyUnavailable(e)
+    } catch (e: ProviderException) {
+        throw RecordFileException.KeyUnavailable(e)
+    } catch (e: IOException) {
+        // KeyStore.load: the keystore itself could not be opened.
+        throw RecordFileException.KeyUnavailable(e)
     }
 
     private fun decrypt(blob: ByteArray): ByteArray {
@@ -103,11 +150,22 @@ class KeystoreRecordFile(
             cipher.init(Cipher.DECRYPT_MODE, existingKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
             cipher.updateAAD(associatedData)
             cipher.doFinal(ciphertext)
+        } catch (e: RecordFileException) {
+            throw e
         } catch (e: AEADBadTagException) {
             throw RecordFileException.Corrupt(e)
         } catch (e: KeyPermanentlyInvalidatedException) {
             throw RecordFileException.KeyUnavailable(e)
         } catch (e: UnrecoverableKeyException) {
+            throw RecordFileException.KeyUnavailable(e)
+        } catch (e: IllegalArgumentException) {
+            // An IV the cipher rejects is a malformed blob, not a key problem.
+            throw RecordFileException.Corrupt(e)
+        } catch (e: GeneralSecurityException) {
+            throw RecordFileException.KeyUnavailable(e)
+        } catch (e: ProviderException) {
+            throw RecordFileException.KeyUnavailable(e)
+        } catch (e: IOException) {
             throw RecordFileException.KeyUnavailable(e)
         }
     }
@@ -127,6 +185,11 @@ class KeystoreRecordFile(
         } catch (e: StrongBoxUnavailableException) {
             generator.init(keySpec(strongBox = false))
             generator.generateKey()
+        } catch (e: ProviderException) {
+            // Some StrongBox implementations fail generation with a bare ProviderException
+            // rather than the typed exception; fall back to the TEE-backed key once.
+            generator.init(keySpec(strongBox = false))
+            generator.generateKey()
         }
     }
 
@@ -140,6 +203,17 @@ class KeystoreRecordFile(
             .build()
 
     private fun keyStore(): KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+
+    /** Makes the rename durable. Best effort: a filesystem that cannot fsync a directory has already committed it. */
+    private fun syncDirectory() {
+        try {
+            FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
+        } catch (_: IOException) {
+            // Not supported here; the data blocks were synced above, which is the part that matters most.
+        } catch (_: UnsupportedOperationException) {
+            // Same.
+        }
+    }
 
     private companion object {
         const val ANDROID_KEYSTORE = "AndroidKeyStore"

@@ -45,7 +45,10 @@ attention must exist before the safety features that will stress it.
    are kept in memory for diagnostics as codes and identifiers only.
 6. **Preferences are few and real.** One switch per producing category (circle,
    location sharing), quiet hours (days, start, end, evaluated in the phone's zone at
-   decision time), and the platform permission state. Security has no switch.
+   decision time — read through `ZoneSource` on every decision, never captured at
+   process start, so a person who changes zones with the app in memory is judged in
+   the zone they are in), and the platform permission state. Security has no switch.
+   A group summary counts what the budget window holds, not a lifetime total.
 7. **Local delivery only.** `AndroidNotificationDelivery` is the one platform
    implementation. `RemotePushDelivery` is an interface (a flow of remote events into
    the same pipeline) with no implementation, no FCM, no dependency. Nothing polls;

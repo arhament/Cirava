@@ -79,6 +79,18 @@ class StoredSessionCodecTest {
     }
 
     @Test
+    fun `an instant outside the representable range is Corrupt not a DateTimeException`() {
+        val bytes = StoredSessionCodec.encode(stored)
+        val methodIndex = 1 + (2 + "acct_42".length) + (2 + "dev_7".length)
+        // The expiresAt long follows the method byte and the issuedAt long: write Long.MAX_VALUE seconds.
+        val expiresIndex = methodIndex + 1 + 8
+        for (i in 0 until 8) bytes[expiresIndex + i] = if (i == 0) 0x7F else 0xFF.toByte()
+        assertThrows(CredentialStoreException.Corrupt::class.java) {
+            StoredSessionCodec.decode(bytes)
+        }
+    }
+
+    @Test
     fun `record that violates a domain invariant is Corrupt not a crash`() {
         val invalid = StoredSessionCodec.encode(stored)
         // Swap issuedAt and expiresAt by rewriting the two longs after the method byte.

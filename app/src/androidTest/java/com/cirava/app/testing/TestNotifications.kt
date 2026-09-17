@@ -19,6 +19,7 @@ import com.cirava.app.domain.notification.NotificationPreferences
 import com.cirava.app.domain.notification.NotificationPreferencesStore
 import com.cirava.app.domain.notification.NotificationService
 import com.cirava.app.domain.notification.NotificationTargetResolver
+import com.cirava.app.domain.notification.ZoneSource
 import com.cirava.app.domain.safety.SafetyRepository
 import com.cirava.app.features.notifications.NotificationsViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -80,7 +81,7 @@ object TestNotifications {
             delivery = delivery,
             foreground = foreground,
             clock = clock,
-            zone = ZoneId.systemDefault(),
+            zone = ZoneSource { ZoneId.systemDefault() },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         )
         service.start()

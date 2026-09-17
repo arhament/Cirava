@@ -1,5 +1,7 @@
 package com.cirava.app.core.security
 
+import java.security.MessageDigest
+
 /**
  * A value that must never be printed.
  *
@@ -11,6 +13,11 @@ package com.cirava.app.core.security
  * JVM strings cannot be zeroed after use, so this does not attempt to; it prevents
  * disclosure through the channels that actually leak in practice — logs and crash
  * reports.
+ *
+ * Equality is constant-time in the value ([MessageDigest.isEqual]): a bearer secret
+ * compared byte-by-byte would let timing say how long a matching prefix is. It does
+ * not matter on this device today; it is the primitive a backend copying this model
+ * must have, so it is the one written here.
  */
 class Secret(private val value: String) {
 
@@ -22,7 +29,7 @@ class Secret(private val value: String) {
     override fun toString(): String = "Secret(***)"
 
     override fun equals(other: Any?): Boolean =
-        other is Secret && other.value == value
+        other is Secret && MessageDigest.isEqual(value.toByteArray(Charsets.UTF_8), other.value.toByteArray(Charsets.UTF_8))
 
     override fun hashCode(): Int = value.hashCode()
 }

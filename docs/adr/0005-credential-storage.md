@@ -32,15 +32,23 @@ choice for new code. Alternatives considered:
   presented as a session.
 - Record layout is a hand-rolled, versioned binary codec applied before encryption.
   Every decode failure maps to `CredentialStoreException.Corrupt`.
-- File written to `filesDir/identity/session.bin` via temp file + atomic rename.
-- `clear()` deletes the file **and the key**, so a recovered copy of an old file cannot
-  be decrypted after sign-out.
+- File written to `filesDir/identity/session.bin` via temp file + atomic rename, with
+  the temp file fsynced before the rename and the directory after it, so a power loss
+  leaves the previous record or the new one — never an empty file.
+- `clear()` deletes the file first and unconditionally, then the key (best effort), so
+  a recovered copy of an old file cannot be decrypted after sign-out and a keystore
+  that refuses to delete an entry can never keep someone signed in.
 - `allowBackup=false` and deny-all extraction rules (Phase 1-R) keep the file out of
   cloud backup and device transfer.
 
 Failure policy: the repository treats any `CredentialStoreException` as "sign the user
 out" — wipe and report `Unauthenticated`. A session that cannot be verified is not a
-session.
+session. The same holds for *any* other exception the platform produces while reading
+(vendor keystores throw `IllegalBlockSizeException` over an invalid key blob, or a bare
+`ProviderException`): `KeystoreRecordFile` maps every `GeneralSecurityException`,
+`ProviderException` and keystore `IOException` to `KeyUnavailable`, and the repository
+fails closed on anything that still escapes. Launch never crashes on the keystore; local
+sign-out always succeeds, because the state is dropped before the store is touched.
 
 ## Consequences
 

@@ -13,6 +13,7 @@ import java.io.DataOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.UTFDataFormatException
+import java.time.DateTimeException
 import java.time.Instant
 
 /** Thrown for any byte sequence that is not exactly a valid record. The caller fails closed. */
@@ -85,6 +86,9 @@ internal object StoredPlacesCodec {
     } catch (e: IOException) {
         throw StoredPlacesCorruptException(e)
     } catch (e: IllegalArgumentException) {
+        throw StoredPlacesCorruptException(e)
+    } catch (e: DateTimeException) {
+        // An instant outside the representable range: not a record this codec wrote.
         throw StoredPlacesCorruptException(e)
     }
 

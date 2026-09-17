@@ -14,6 +14,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 /**
  * Every sentence the safety screens say. Calm, specific, and never more certain than
@@ -37,9 +39,9 @@ object SafetyCopy {
     /** The help dialog when the circle the person chose has gone while it was open. */
     const val CHOSEN_CIRCLE_GONE = "The circle you chose is no longer available. Pick another, or close this."
 
-    private val timeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-
-    fun time(instant: Instant, zone: ZoneId = ZoneId.systemDefault()): String = timeFormat.format(instant.atZone(zone))
+    /** The person's own short time (7:05 PM or 19:05), in their locale and zone at the moment of rendering. */
+    fun time(instant: Instant, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
+        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(instant.atZone(zone))
 
     fun duration(d: Duration): String {
         val minutes = d.toMinutes()

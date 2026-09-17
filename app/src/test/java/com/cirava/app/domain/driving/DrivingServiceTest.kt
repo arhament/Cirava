@@ -199,11 +199,12 @@ class DrivingServiceTest {
 
     @Test
     fun `stale, mocked and approximate fixes are counted but never become usable evidence or a stronger claim`() = world { w ->
-        w.service.startSession(me)
+        val s = w.service.startSession(me).getOrNull()!!
         w.service.recordSample(sample(ageSeconds = 120, speed = 30f))
         w.service.recordSample(sample(speed = 30f, mocked = true))
         w.service.recordSample(sample(speed = 30f, mode = LocationAccuracyMode.Approximate))
-        val summary = w.driving.get().sessions.single().evidence
+        // The live read carries every sample; the store is written on the flush cadence and at the end.
+        val summary = w.service.visibleTo(me).active!!.evidence
         assertEquals(3, summary.sampleCount)
         assertEquals(0, summary.usableSampleCount)
         assertNull(summary.peakMovement)
@@ -211,6 +212,59 @@ class DrivingServiceTest {
         val a = w.service.visibleTo(me).assessment
         assertEquals(DrivingConfidence.UserStarted, a.confidence)
         assertTrue(a.reasons.contains(EvidenceReason.ApproximateLocation))
+        w.service.endSession(me, s.id)
+        assertEquals(summary, w.driving.get().sessions.single().evidence)
+    }
+
+    @Test
+    fun `the evidence summary is written at most every thirty seconds, on leaving the app, and in the same write as the end`() = world { w ->
+        val s = w.service.startSession(me).getOrNull()!!
+        advanceUntilIdle()
+        val afterStart = w.driving.writes
+        // First fix: written at once (nothing was flushed yet). The next five, inside thirty seconds, are held.
+        w.service.recordSample(sample(speed = 12f))
+        assertEquals(afterStart + 1, w.driving.writes)
+        (1..5).forEach { i -> now = start.plusSeconds(i * 5L); w.service.recordSample(sample(speed = 12f)) }
+        assertEquals(afterStart + 1, w.driving.writes)
+        assertEquals(1, w.driving.get().sessions.single().evidence.sampleCount)
+        assertEquals(6, w.service.visibleTo(me).active!!.evidence.sampleCount)
+        // Thirty seconds after the last write, the next fix flushes.
+        now = start.plusSeconds(30); w.service.recordSample(sample(speed = 12f))
+        assertEquals(afterStart + 2, w.driving.writes)
+        assertEquals(7, w.driving.get().sessions.single().evidence.sampleCount)
+        // Leaving the app writes what is pending immediately.
+        now = start.plusSeconds(35); w.service.recordSample(sample(speed = 12f))
+        assertEquals(afterStart + 2, w.driving.writes)
+        w.foreground.set(true); advanceUntilIdle() // coming to the front is an interaction write of its own
+        val beforeLeaving = w.driving.writes
+        w.foreground.set(false); advanceUntilIdle()
+        assertEquals(beforeLeaving + 1, w.driving.writes)
+        assertEquals(8, w.driving.get().sessions.single().evidence.sampleCount)
+        // A write that fails keeps the summary pending; nothing is lost.
+        now = start.plusSeconds(70); w.driving.failNextWrites = 1; w.service.recordSample(sample(speed = 12f))
+        assertEquals(8, w.driving.get().sessions.single().evidence.sampleCount)
+        assertEquals(9, w.service.visibleTo(me).active!!.evidence.sampleCount)
+        // The end carries the pending summary in its own write.
+        now = start.plusSeconds(75)
+        val beforeEnd = w.driving.writes
+        val ended = w.service.endSession(me, s.id).getOrNull()!!
+        assertEquals(9, ended.evidence.sampleCount)
+        assertEquals(9, w.driving.get().sessions.single().evidence.sampleCount)
+        assertEquals(beforeEnd + 1, w.driving.writes)
+    }
+
+    @Test
+    fun `an abandoned session keeps the evidence that was pending when it was found`() = world { w ->
+        w.service.startSession(me)
+        w.service.recordSample(sample(speed = 12f))
+        now = start.plusSeconds(5); w.service.recordSample(sample(speed = 12f))
+        assertEquals(1, w.driving.get().sessions.single().evidence.sampleCount)
+        now = start.plus(Duration.ofHours(3))
+        w.service.evaluate()
+        val abandoned = w.driving.get().sessions.single()
+        assertEquals(DrivingSessionState.Abandoned, abandoned.state)
+        assertEquals(2, abandoned.evidence.sampleCount)
+        assertEquals(start.plusSeconds(5).plus(Duration.ofHours(2)), abandoned.endedAt)
     }
 
     // ---- interactions --------------------------------------------------------------------------
@@ -235,18 +289,27 @@ class DrivingServiceTest {
         assertEquals(1, counted.appOpened)
         assertEquals(3, counted.total)
 
-        // Awareness off: nothing more is counted.
+        // Awareness off: the source is not even collected — the screen receiver is gone — and nothing more is counted.
         w.service.setPreferences(me) { it.copy(distractionAwareness = false) }
+        advanceUntilIdle()
+        assertEquals(0, w.interactions.collectors)
         w.interactions.emit(InteractionKind.ScreenOn)
         advanceUntilIdle()
         assertEquals(2, w.driving.get().sessions.single().interactions.screenOn)
+        // Back on: collected again, counted again.
+        w.service.setPreferences(me) { it.copy(distractionAwareness = true) }
+        advanceUntilIdle()
+        assertEquals(1, w.interactions.collectors)
+        w.interactions.emit(InteractionKind.ScreenOn)
+        advanceUntilIdle()
+        assertEquals(3, w.driving.get().sessions.single().interactions.screenOn)
 
         w.service.endSession(me, s.id)
         advanceUntilIdle()
         assertEquals(0, w.interactions.collectors)
         w.interactions.emit(InteractionKind.ScreenOn)
         advanceUntilIdle()
-        assertEquals(2, w.driving.get().sessions.single().interactions.screenOn)
+        assertEquals(3, w.driving.get().sessions.single().interactions.screenOn)
     }
 
     @Test

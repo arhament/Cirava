@@ -93,6 +93,25 @@ class LocalIdentityRepositoryTest {
     }
 
     @Test
+    fun `an untyped platform failure while reading fails closed - Unauthenticated, wiped, never a crash`() = runTest {
+        // Vendor keystores throw more than the SDK names (IllegalBlockSizeException over a bad key blob, ProviderException).
+        val store = FakeSecureCredentialStore(session(expiresAt = now.plusSeconds(3600)), failWith = IllegalStateException("Invalid key blob"))
+        val repo = repository(store, this)
+        assertEquals(SessionState.Unauthenticated, repo.awaitSessionState())
+        assertTrue(store.cleared)
+    }
+
+    @Test
+    fun `signOut succeeds even when the store cannot be cleared`() = runTest {
+        val store = FakeSecureCredentialStore(session(expiresAt = now.plusSeconds(3600)), clearFailsWith = IllegalStateException("keystore wedged"))
+        val repo = repository(store, this)
+        assertTrue(repo.awaitSessionState() is SessionState.Authenticated)
+        repo.signOut()
+        assertEquals(SessionState.Unauthenticated, repo.sessionState.value)
+        assertEquals(SessionState.Unauthenticated, repo.awaitSessionState())
+    }
+
+    @Test
     fun `signOut works even when nothing was loaded yet`() = runTest {
         // Offline sign-out from a cold start must not depend on a successful read.
         val store = FakeSecureCredentialStore(failWith = CredentialStoreException.Corrupt())
@@ -137,7 +156,8 @@ class LocalIdentityRepositoryTest {
 /** In-memory store with switchable failure, so every repository branch is reachable. */
 private class FakeSecureCredentialStore(
     initial: StoredSession? = null,
-    private val failWith: CredentialStoreException? = null
+    private val failWith: Exception? = null,
+    private val clearFailsWith: Exception? = null
 ) : SecureCredentialStore {
     private var value: StoredSession? = initial
     var cleared = false
@@ -156,6 +176,7 @@ private class FakeSecureCredentialStore(
     }
 
     override suspend fun clear() {
+        clearFailsWith?.let { throw it }
         value = null
         cleared = true
     }

@@ -4,6 +4,7 @@ import com.cirava.app.data.notification.AndroidNotificationDelivery
 import com.cirava.app.data.notification.SharedPreferencesNotificationPreferencesStore
 import com.cirava.app.domain.notification.NotificationDelivery
 import com.cirava.app.domain.notification.NotificationPreferencesStore
+import com.cirava.app.domain.notification.ZoneSource
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -25,6 +26,6 @@ abstract class NotificationModule {
     companion object {
         /** Quiet periods are evaluated in the phone's zone at the moment of decision, never a stored one. */
         @Provides
-        fun provideZone(): ZoneId = ZoneId.systemDefault()
+        fun provideZoneSource(): ZoneSource = ZoneSource { ZoneId.systemDefault() }
     }
 }

@@ -43,13 +43,16 @@ import com.cirava.app.domain.permission.DenialReason
 import com.cirava.app.domain.permission.PermissionEvaluator
 import com.cirava.app.domain.permission.Resource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -71,13 +74,21 @@ import javax.inject.Singleton
  *   location engine is collecting (the driving screen is visible): each sample is read
  *   as [DrivingEvidence], kept in a short in-memory window for the assessment, and
  *   folded into the session's [EvidenceSummary]. No sample is persisted (docs/adr/0025).
+ *   The summary is persisted at most every [EVIDENCE_FLUSH_INTERVAL], and always when
+ *   the session ends, is abandoned, or the app leaves the foreground — a keystore write
+ *   per fix would be a battery and flash cost for a count nobody reads that often. Every
+ *   read overlays the unflushed summary, so the screen is never behind.
  * - **Interactions** are counted from [DeviceInteractionSource] only while a session
- *   is active and the preference allows; the source is collected then and cancelled
- *   at the end — the registration is symmetric by construction (docs/adr/0026).
+ *   is active and the preference allows; the source is collected exactly then (the
+ *   screen receiver does not exist while awareness is off) and cancelled at the end —
+ *   the registration is symmetric by construction (docs/adr/0026).
  * - **Abandonment** is evaluated on reads and the foreground, never scheduled.
+ * - Observation is attached and detached only under the service mutex, so a foreground
+ *   re-attach and a start can never race into two observers.
  * - **Sharing** is a circle-scoped grant checked by the same evaluator as location
  *   (`ViewDriving`), role-blind.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class DrivingService @Inject constructor(
     private val repository: DrivingRepository,
@@ -94,7 +105,13 @@ class DrivingService @Inject constructor(
 ) {
     private val mutex = Mutex()
     private var started = false
+
+    /** Guarded by [mutex]. */
     private var observing: Job? = null
+
+    /** The active session's evidence summary not yet written to the store, with its id. Guarded by [mutex]. */
+    private var pendingEvidence: Pair<DrivingSessionId, EvidenceSummary>? = null
+    private var lastEvidenceFlushAt: Instant? = null
 
     private val windowMutable = MutableStateFlow<List<DrivingEvidence>>(emptyList())
     /** The recent evidence the assessment reads. In memory only; cleared when a session ends. */
@@ -106,10 +123,16 @@ class DrivingService @Inject constructor(
         started = true
         scope.launch {
             foreground.isForeground.collect { fg ->
-                if (fg) {
-                    evaluate()
-                    // A session that survived process death has no observers yet.
-                    if (activeSession() != null) attachObservers()
+                mutex.withLock {
+                    val now = clock.instant()
+                    if (fg) {
+                        reconcileLocked(now)
+                        // A session that survived process death has no observers yet.
+                        if (activeSessionLocked() != null) attachObserversLocked()
+                    } else {
+                        // Leaving the app: whatever was observed is written now, not after the flush interval.
+                        flushEvidenceLocked(now)
+                    }
                 }
             }
         }
@@ -123,7 +146,7 @@ class DrivingService @Inject constructor(
         val session = DrivingSession(DrivingSessionId(UUID.randomUUID().toString()), actor, DrivingStartMode.UserStarted, now)
         write { it.copy(sessions = it.sessions + session) }?.let { return it }
         repository.appendEvent(DrivingEvent.SessionStarted(actor, now, session.id))
-        attachObservers()
+        attachObserversLocked()
         DrivingOutcome.Ok(session)
     }
 
@@ -135,10 +158,12 @@ class DrivingService @Inject constructor(
         if (!DrivingSessionTransitions.canTransition(session.state, DrivingSessionState.Completed)) {
             return DrivingOutcome.Err(DrivingError.InvalidTransition(session.state, DrivingSessionState.Completed))
         }
-        val ended = session.copy(state = DrivingSessionState.Completed, endedAt = now)
+        // The unflushed evidence goes into the same write as the end: the record never ends a session short of what was seen.
+        val ended = withLiveEvidence(session).copy(state = DrivingSessionState.Completed, endedAt = now)
         write { r -> r.copy(sessions = r.sessions.map { if (it.id == id) ended else it }) }?.let { return it }
+        clearPendingFor(id)
         repository.appendEvent(DrivingEvent.SessionEnded(actor, now, id, DrivingSessionState.Completed))
-        detachObservers()
+        detachObserversLocked()
         DrivingOutcome.Ok(ended)
     }
 
@@ -146,11 +171,11 @@ class DrivingService @Inject constructor(
     suspend fun evaluate(now: Instant = clock.instant()) = mutex.withLock { reconcileLocked(now) }
 
     /** The person's own sessions (newest first) and the current assessment, after evaluating abandonment. */
-    suspend fun visibleTo(account: AccountId): DrivingView {
+    suspend fun visibleTo(account: AccountId): DrivingView = mutex.withLock {
         val now = clock.instant()
-        mutex.withLock { reconcileLocked(now) }
+        reconcileLocked(now)
         val record = current() ?: return DrivingView(emptyList(), null, evidencePolicy.assess(null, emptyList(), now), null, DrivingPreferences.Default, now)
-        val mine = record.sessions.filter { it.subject == account }.sortedByDescending { it.startedAt }
+        val mine = record.sessions.filter { it.subject == account }.sortedByDescending { it.startedAt }.map(::withLiveEvidence)
         val active = mine.firstOrNull { it.state == DrivingSessionState.Active }
         val assessment = evidencePolicy.assess(active, windowMutable.value, now)
         val grant = record.grants.firstOrNull { it.granter == account && DrivingGrantPolicy.isEffective(it, now) }
@@ -240,7 +265,7 @@ class DrivingService @Inject constructor(
         val previousMoving = previous != null && previous.usableAsHistory && (previous.level == MovementLevel.Sustained || previous.level == MovementLevel.Elevated)
         val gap = previous?.let { Duration.between(it.capturedAt, evidence.capturedAt) } ?: Duration.ZERO
         val movingSeconds = if (moving && previousMoving && gap <= evidencePolicy.maxGap) gap.seconds else 0L
-        val summary = active.evidence.let { s ->
+        val summary = withLiveEvidence(active).evidence.let { s ->
             s.copy(
                 sampleCount = s.sampleCount + 1,
                 usableSampleCount = s.usableSampleCount + if (usable) 1 else 0,
@@ -249,7 +274,31 @@ class DrivingService @Inject constructor(
                 lastEvidenceAt = evidence.capturedAt
             )
         }
-        runCatching { repository.update { r -> r.copy(sessions = r.sessions.map { if (it.id == active.id) it.copy(evidence = summary) else it }) } }
+        pendingEvidence = active.id to summary
+        val last = lastEvidenceFlushAt
+        if (last == null || Duration.between(last, now) >= EVIDENCE_FLUSH_INTERVAL) flushEvidenceLocked(now)
+    }
+
+    /** Writes the unflushed evidence summary, if any. Must hold [mutex]. A failed write keeps it pending for the next attempt. */
+    private suspend fun flushEvidenceLocked(now: Instant) {
+        val (id, summary) = pendingEvidence ?: return
+        val written = runCatching {
+            repository.update { r -> r.copy(sessions = r.sessions.map { if (it.id == id) it.copy(evidence = summary) else it }) }
+        }.isSuccess
+        if (written) {
+            pendingEvidence = null
+            lastEvidenceFlushAt = now
+        }
+    }
+
+    /** The session as observed, including evidence not yet written. Must hold [mutex]. */
+    private fun withLiveEvidence(session: DrivingSession): DrivingSession {
+        val (id, summary) = pendingEvidence ?: return session
+        return if (session.id == id && session.state == DrivingSessionState.Active) session.copy(evidence = summary) else session
+    }
+
+    private fun clearPendingFor(id: DrivingSessionId) {
+        if (pendingEvidence?.first == id) pendingEvidence = null
     }
 
     /** Counts one interaction fact against the active session, when the person allows it. Public for tests. */
@@ -267,20 +316,28 @@ class DrivingService @Inject constructor(
         runCatching { repository.update { r -> r.copy(sessions = r.sessions.map { if (it.id == active.id) it.copy(interactions = summary) else it }) } }
     }
 
-    private fun attachObservers() {
+    /** Must hold [mutex]. */
+    private fun attachObserversLocked() {
         if (observing != null) return
         observing = scope.launch {
             launch {
                 location.state.map { it.latest }.distinctUntilChanged().filter { it != null }.collect { recordSample(it!!) }
             }
-            launch { interactions.interactions().collect { recordInteraction(it) } }
+            // The screen receiver exists only while the person allows phone-use awareness: switching it
+            // off mid-session unregisters it; switching it back on registers it again (docs/adr/0026).
+            launch {
+                repository.record.map { it.preferences.distractionAwareness }.distinctUntilChanged()
+                    .flatMapLatest { allowed -> if (allowed) interactions.interactions() else emptyFlow() }
+                    .collect { recordInteraction(it) }
+            }
             // The app coming to the front during a session is itself an interaction; the first
             // emission is the current state, not an event.
             launch { foreground.isForeground.drop(1).filter { it }.collect { recordInteraction(InteractionKind.AppOpened) } }
         }
     }
 
-    private fun detachObservers() {
+    /** Must hold [mutex]. */
+    private fun detachObserversLocked() {
         observing?.cancel()
         observing = null
         windowMutable.value = emptyList()
@@ -288,21 +345,23 @@ class DrivingService @Inject constructor(
 
     private suspend fun reconcileLocked(now: Instant) {
         val record = current() ?: return
-        val abandoned = record.sessions.filter { abandonPolicy.isAbandoned(it, now) }
+        val abandoned = record.sessions.map(::withLiveEvidence).filter { abandonPolicy.isAbandoned(it, now) }
         if (abandoned.isEmpty()) return
         val ids = abandoned.map { it.id }.toSet()
         val written = runCatching {
             repository.update { r ->
-                r.copy(sessions = r.sessions.map { s -> if (s.id in ids) s.copy(state = DrivingSessionState.Abandoned, endedAt = s.lastObservedAt.plus(abandonPolicy.idleAfter)) else s })
+                r.copy(sessions = r.sessions.map { s ->
+                    if (s.id in ids) withLiveEvidence(s).let { live -> live.copy(state = DrivingSessionState.Abandoned, endedAt = live.lastObservedAt.plus(abandonPolicy.idleAfter)) } else s
+                })
             }
         }.isSuccess
         if (!written) return
+        ids.forEach(::clearPendingFor)
         abandoned.forEach { repository.appendEvent(DrivingEvent.SessionEnded(it.subject, now, it.id, DrivingSessionState.Abandoned)) }
-        detachObservers()
+        detachObserversLocked()
     }
 
-    private suspend fun activeSession(): DrivingSession? = current()?.sessions?.firstOrNull { it.state == DrivingSessionState.Active }
-    private suspend fun activeSessionLocked(): DrivingSession? = activeSession()
+    private suspend fun activeSessionLocked(): DrivingSession? = current()?.sessions?.firstOrNull { it.state == DrivingSessionState.Active }
 
     /** The record, or null when the store cannot be trusted: nothing is read from a corrupt store. */
     private suspend fun current(): DrivingRecord? {
@@ -318,9 +377,12 @@ class DrivingService @Inject constructor(
         DrivingOutcome.Err(DrivingError.StorageUnavailable)
     }
 
-    private companion object {
+    companion object {
         /** How much recent evidence the assessment may look back over. INITIAL DEFAULT. */
-        val WINDOW: Duration = Duration.ofMinutes(5)
+        private val WINDOW: Duration = Duration.ofMinutes(5)
+
+        /** How often the evidence summary is written while fixes arrive. INITIAL DEFAULT. */
+        val EVIDENCE_FLUSH_INTERVAL: Duration = Duration.ofSeconds(30)
     }
 }
 

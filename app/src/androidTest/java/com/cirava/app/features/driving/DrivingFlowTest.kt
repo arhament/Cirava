@@ -188,9 +188,11 @@ class DrivingFlowTest {
         waitForText("The speed has stayed high for over a minute")
         composeTestRule.onNodeWithText("High speed observed for 1 min", substring = true).assertExists()
         screenshot("driving-active")
-        val summary = runBlocking { driving.repository.get().sessions.single().evidence }
+        // The live read holds every fix; the store is written on the flush cadence (at 0, 30 and 60 s here) and at the end.
+        val summary = runBlocking { driving.service.visibleTo(me).active!!.evidence }
         assertEquals(13, summary.sampleCount)
         assertEquals(MovementLevel.Elevated, summary.peakMovement)
+        assertEquals(13, runBlocking { driving.repository.get().sessions.single().evidence.sampleCount })
 
         // Time passes with no new fix: the last one is stale, and the read-out says so instead of claiming speed.
         clock.advance(Duration.ofSeconds(45))
@@ -206,7 +208,9 @@ class DrivingFlowTest {
         waitForNoText("Driving mode on")
         waitForText("Start driving")
         composeTestRule.onNodeWithText("Ended", substring = true).performScrollTo().assertExists()
-        assertEquals(DrivingSessionState.Completed, runBlocking { driving.repository.get().sessions.single().state })
+        val stored = runBlocking { driving.repository.get().sessions.single() }
+        assertEquals(DrivingSessionState.Completed, stored.state)
+        assertEquals(13, stored.evidence.sampleCount)
         // My own session never notified me, and the evidence window is gone with the session.
         assertTrue(notifications.service.recentDecisions.value.none { it.event.category == com.cirava.app.domain.event.EventCategory.Driving })
         assertTrue(driving.service.window.value.isEmpty())
@@ -223,7 +227,7 @@ class DrivingFlowTest {
         clock.advance(Duration.ofSeconds(5))
         fix(speed = 30f, mode = LocationAccuracyMode.Approximate)
         waitForText("Location is approximate, so movement is only a rough read")
-        val summary = runBlocking { driving.repository.get().sessions.single().evidence }
+        val summary = runBlocking { driving.service.visibleTo(me).active!!.evidence }
         assertEquals(2, summary.sampleCount)
         assertEquals(0, summary.usableSampleCount)
     }

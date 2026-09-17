@@ -72,6 +72,15 @@ data class NotificationPreferences(
     }
 }
 
+/**
+ * The zone a quiet period is evaluated in, read at the moment of decision. A zone
+ * captured once at process start is wrong for the person who flew somewhere with the
+ * app in memory; the production source answers `ZoneId.systemDefault()` every time.
+ */
+fun interface ZoneSource {
+    fun current(): ZoneId
+}
+
 /** Preferences are not secrets; whatever backs this may be plain app-private storage. */
 interface NotificationPreferencesStore {
     val preferences: StateFlow<NotificationPreferences>

@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.cirava.app.MainActivity
@@ -104,11 +105,15 @@ class AndroidNotificationDelivery @Inject constructor(
         val (type, id) = NotificationTargetCodec.encode(target)
         val intent = Intent(context, MainActivity::class.java).apply {
             action = ACTION_OPEN_TARGET
+            // The target is also the intent's data. PendingIntent identity ignores extras and
+            // compares data, so two targets are never merged into one PendingIntent even when
+            // their request codes collide — the extras are what the activity reads; the URI
+            // only makes the intent distinct and carries nothing the extras do not.
+            data = Uri.Builder().scheme(TARGET_SCHEME).authority(TARGET_AUTHORITY).appendPath(type).apply { id?.let(::appendPath) }.build()
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             putExtra(NotificationTargetCodec.KEY_TYPE, type)
             id?.let { putExtra(NotificationTargetCodec.KEY_ID, it) }
         }
-        // A distinct request code per target so intents with different extras are not merged.
         return PendingIntent.getActivity(context, (type + (id ?: "")).hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
@@ -124,5 +129,7 @@ class AndroidNotificationDelivery @Inject constructor(
 
     companion object {
         const val ACTION_OPEN_TARGET = "com.cirava.app.OPEN_TARGET"
+        private const val TARGET_SCHEME = "cirava"
+        private const val TARGET_AUTHORITY = "target"
     }
 }

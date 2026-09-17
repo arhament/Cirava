@@ -21,7 +21,11 @@ signed out.
 2. **No trampolines.** The content intent opens `MainActivity` directly with an
    immutable `PendingIntent`; the activity is `singleTop` and receives the target in
    `onNewIntent`, hands it to `PendingTargetStore`, and strips the extras so a rotation
-   cannot replay it.
+   cannot replay it. The intent also carries the target as its *data* URI
+   (`cirava://target/<type>/<id>`): `PendingIntent` identity ignores extras and compares
+   data, so two targets are never merged into one `PendingIntent` even when their
+   request codes collide — a tap always opens the notification's own target. The URI
+   carries nothing the extras do not.
 3. **Re-authorized on tap, every time.** `NotificationTargetResolver` asks the identity
    repository for the session *now* and, for a circle, runs the same
    `PermissionEvaluator` (`ViewCircle`) every screen uses. Outcomes: `Navigate`,
