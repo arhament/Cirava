@@ -33,6 +33,13 @@ class MemorySafetyRepository : SafetyRepository {
 
     fun setStatus(status: SafetyStoreStatus) { mutableStatus.value = status }
 
+    /** Failure injection: the next N writes throw [SafetyStorageException] *before* changing anything. */
+    var failNextWrites: Int = 0
+    private fun writeGate() {
+        if (mutableStatus.value != SafetyStoreStatus.Ready) throw SafetyStorageException()
+        if (failNextWrites > 0) { failNextWrites -= 1; throw SafetyStorageException() }
+    }
+
     override fun observeSessions(): Flow<List<SafetySession>> = sessions.map { it }
     override fun observeAlerts(): Flow<List<SafetyAlert>> = alerts.map { it }
 
@@ -42,12 +49,18 @@ class MemorySafetyRepository : SafetyRepository {
     override suspend fun getAlerts(): List<SafetyAlert> = alerts.value
 
     override suspend fun saveSession(session: SafetySession) {
-        if (mutableStatus.value != SafetyStoreStatus.Ready) throw SafetyStorageException()
+        writeGate()
         sessions.value = sessions.value.filterNot { it.id == session.id } + session
     }
 
     override suspend fun saveAlert(alert: SafetyAlert) {
-        if (mutableStatus.value != SafetyStoreStatus.Ready) throw SafetyStorageException()
+        writeGate()
+        alerts.value = alerts.value.filterNot { it.id == alert.id } + alert
+    }
+
+    override suspend fun saveSessionAndAlert(session: SafetySession, alert: SafetyAlert) {
+        writeGate()
+        sessions.value = sessions.value.filterNot { it.id == session.id } + session
         alerts.value = alerts.value.filterNot { it.id == alert.id } + alert
     }
 

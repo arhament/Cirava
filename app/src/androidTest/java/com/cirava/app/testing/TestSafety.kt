@@ -72,6 +72,11 @@ object TestSafety {
             if (mutableStatus.value != SafetyStoreStatus.Ready) throw SafetyStorageException()
             alerts.value = alerts.value.filterNot { it.id == alert.id } + alert
         }
+        override suspend fun saveSessionAndAlert(session: SafetySession, alert: SafetyAlert) {
+            if (mutableStatus.value != SafetyStoreStatus.Ready) throw SafetyStorageException()
+            sessions.value = sessions.value.filterNot { it.id == session.id } + session
+            alerts.value = alerts.value.filterNot { it.id == alert.id } + alert
+        }
         override suspend fun appendEvent(event: SafetyEvent) { eventFlow.emit(event) }
         override suspend fun reset() {
             sessions.value = emptyList()

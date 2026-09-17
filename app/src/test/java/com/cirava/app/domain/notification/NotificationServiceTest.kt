@@ -378,8 +378,7 @@ class NotificationServiceTest {
         // Back as me: confirming resolves the alert and tells the audience, not me.
         w.identity.state.value = SessionState.Authenticated(w.session)
         settle(w)
-        val result = w.safetyService.confirmOkay(me).getOrNull()!!
-        assertTrue(result is com.cirava.app.domain.safety.service.OkayResult.AlertResolved)
+        assertTrue(w.safetyService.resolve(me, alert.id, com.cirava.app.domain.safety.SafetyAlertResolution.ConfirmedOkay).isOk)
         advanceUntilIdle()
         assertTrue(w.delivery.shown.isEmpty())
         assertEquals(com.cirava.app.domain.safety.SafetySessionState.Missed, w.safety.getSession(s.id)!!.state)

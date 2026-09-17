@@ -118,6 +118,26 @@ class KeystoreSafetyRepositoryTest {
     }
 
     @Test
+    fun aSessionAndItsAlert_landInOneWrite_orNotAtAll(): Unit = runBlocking {
+        val r = repo()
+        val missed = session("s1").copy(state = SafetySessionState.Missed, endedAt = now.plusSeconds(3600), missedObservedAt = now.plusSeconds(3700))
+        val alert = SafetyAlert(SafetyAlertId("a1"), me, circle, SafetyAlertCause.MissedCheckIn(missed.id), now.plusSeconds(3700), deliveries = mapOf(sara to DeliveryStatus.AwaitingRemoteCapability))
+        r.saveSessionAndAlert(missed, alert)
+        val reread = repo()
+        assertEquals(SafetySessionState.Missed, reread.getSession(missed.id)!!.state)
+        assertEquals(listOf("a1"), reread.getAlerts().map { it.id.value })
+
+        // Tampered: the pair is refused together, and the file is left as evidence.
+        val bytes = file.readBytes()
+        bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 0x01).toByte()
+        file.writeBytes(bytes)
+        val corrupt = repo()
+        assertThrows(SafetyStorageException::class.java) { runBlocking { corrupt.saveSessionAndAlert(session("s2"), alert.copy(id = SafetyAlertId("a2"))) } }
+        assertTrue(corrupt.getSessions().isEmpty() && corrupt.getAlerts().isEmpty())
+        assertTrue(file.readBytes().contentEquals(bytes))
+    }
+
+    @Test
     fun retention_isAppliedOnWriteAndOnLoad(): Unit = runBlocking {
         val short = SafetyRetentionPolicy(keepEndedFor = Duration.ofDays(1), maxRecords = 50)
         val r = repo(short)

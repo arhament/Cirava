@@ -20,7 +20,6 @@ import com.cirava.app.domain.safety.SafetySessionId
 import com.cirava.app.domain.safety.SafetySessionKind
 import com.cirava.app.domain.safety.SafetySessionState
 import com.cirava.app.domain.safety.SafetyStoreStatus
-import com.cirava.app.domain.safety.service.OkayResult
 import com.cirava.app.domain.safety.service.SafetyService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -161,14 +160,7 @@ class SafetyViewModel @Inject constructor(
         service.start(it, audience, kind, note, duration).report { "Check-in started. Confirm you're okay before it ends." }
     }
 
-    override fun confirmOkay() = act {
-        service.confirmOkay(it).report { result ->
-            when (result) {
-                is OkayResult.SessionCompleted -> "Thanks — your check-in is complete."
-                is OkayResult.AlertResolved -> "Thanks — your alert is resolved."
-            }
-        }
-    }
+    override fun completeSession(id: SafetySessionId) = act { service.complete(it, id).report { "Thanks — your check-in is complete." } }
 
     override fun cancelSession(id: SafetySessionId) = act { service.cancel(it, id).report { "Check-in cancelled." } }
 
@@ -181,7 +173,12 @@ class SafetyViewModel @Inject constructor(
     override fun acknowledge(id: SafetyAlertId) = act { service.acknowledge(it, id).report { "Acknowledged. They'll see that you have." } }
 
     override fun resolve(id: SafetyAlertId, resolution: SafetyAlertResolution) = act {
-        service.resolve(it, id, resolution).report { "Alert resolved." }
+        service.resolve(it, id, resolution).report {
+            when (resolution) {
+                SafetyAlertResolution.ConfirmedOkay -> "Thanks — your alert is resolved."
+                SafetyAlertResolution.Withdrawn -> "Alert withdrawn."
+            }
+        }
     }
 
     override fun setDefaultAudience(id: CircleId?) = preferences.update { it.copy(defaultAudience = id) }

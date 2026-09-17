@@ -18,6 +18,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,8 +68,19 @@ fun StartCheckInContent(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val defaultAudience = audiences.firstOrNull { it.circle.id == preferences.defaultAudience } ?: audiences.firstOrNull()
-    var audience by remember(audiences) { mutableStateOf(defaultAudience?.circle?.id) }
+    // The person's choice outlives the list it was made from. Until they choose, the default
+    // follows the list; once they have, it changes only if their circle disappears — then it
+    // is cleared and said so, never silently swapped for another circle.
+    var audience by remember { mutableStateOf<CircleId?>(null) }
+    var chosenByPerson by remember { mutableStateOf(false) }
+    LaunchedEffect(audiences, preferences.defaultAudience) {
+        val stillListed = audience != null && audiences.any { it.circle.id == audience }
+        when {
+            chosenByPerson && !stillListed -> audience = null
+            !chosenByPerson -> audience = (audiences.firstOrNull { it.circle.id == preferences.defaultAudience } ?: audiences.firstOrNull())?.circle?.id
+        }
+    }
+    val choiceGone = chosenByPerson && audience == null
     var duration by remember { mutableStateOf(preferences.defaultDuration) }
     var journey by remember { mutableStateOf(false) }
     var label by remember { mutableStateOf("") }
@@ -96,12 +108,19 @@ fun StartCheckInContent(
             )
 
             Text("Who should be waiting", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            if (choiceGone) {
+                Text(
+                    "The circle you chose is no longer available. Pick another, or go back.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
             audiences.forEach { option ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .selectable(selected = audience == option.circle.id, role = Role.RadioButton, onClick = { audience = option.circle.id })
+                        .selectable(selected = audience == option.circle.id, role = Role.RadioButton, onClick = { audience = option.circle.id; chosenByPerson = true })
                         .semantics { contentDescription = "${option.circle.displayName}, ${option.otherMembers} other ${if (option.otherMembers == 1) "member" else "members"}" }
                 ) {
                     RadioButton(selected = audience == option.circle.id, onClick = null)

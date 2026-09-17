@@ -69,14 +69,31 @@ class SafetyAuthorizationTest {
         assertEquals(Decision.Denied(DenialReason.CannotActOnSelf), decide(subject, Action.AcknowledgeSafetyAlert, membership(subject, Role.Owner)))
     }
 
+    private val ownRecord = listOf(Action.CompleteSafetySession, Action.CancelSafetySession, Action.ResolveSafetyAlert, Action.ViewSafety)
+
     @Test
-    fun `a removed, expired, suspended, invited or pending member sees and does nothing - even the subject`() {
+    fun `a removed, expired, suspended, invited, pending or departed member sees and does nothing as audience`() {
         listOf(MembershipState.Removed, MembershipState.Expired, MembershipState.Suspended, MembershipState.Invited, MembershipState.Pending, MembershipState.Left).forEach { state ->
             allSafety.forEach { action ->
                 assertEquals("$state $action", Decision.Denied(DenialReason.MembershipNotActive), decide(member, action, membership(member, Role.Admin, state)))
-                assertEquals("subject $state $action", Decision.Denied(DenialReason.MembershipNotActive), decide(subject, action, membership(subject, Role.Member, state)))
             }
         }
+    }
+
+    @Test
+    fun `the subject keeps their own record whatever became of their membership - and nothing else`() {
+        // Own-record actions are decided on one fact: the actor is the subject (ADR 0019 amendment).
+        listOf(MembershipState.Removed, MembershipState.Expired, MembershipState.Suspended, MembershipState.Left).forEach { state ->
+            ownRecord.forEach { action ->
+                assertEquals("subject $state $action", Decision.Allowed(Basis.SafetySubject), decide(subject, action, membership(subject, Role.Member, state)))
+            }
+            // ...but cannot start a new one or ask for help without a live audience, and never acknowledges their own.
+            assertEquals("$state start", Decision.Denied(DenialReason.MembershipNotActive), decide(subject, Action.StartSafetySession, membership(subject, Role.Member, state)))
+            assertEquals("$state ack", Decision.Denied(DenialReason.MembershipNotActive), decide(subject, Action.AcknowledgeSafetyAlert, membership(subject, Role.Member, state)))
+        }
+        // No membership record at all (the circle forgot them entirely) changes nothing about ownership.
+        ownRecord.forEach { action -> assertEquals("$action", Decision.Allowed(Basis.SafetySubject), decide(subject, action, null)) }
+        assertEquals(Decision.Denied(DenialReason.NotAMember), decide(subject, Action.StartSafetySession, null))
     }
 
     @Test
@@ -87,12 +104,17 @@ class SafetyAuthorizationTest {
     }
 
     @Test
-    fun `an ended circle denies everything, including the subject confirming`() {
+    fun `an ended circle denies the audience everything and the subject everything but closing their own record`() {
         val expired = circle.copy(kind = CircleKind.Temporary(now.minusSeconds(1)))
         val dissolved = circle.copy(lifecycle = CircleLifecycle.Dissolved)
-        allSafety.forEach { action ->
-            assertEquals("$action", Decision.Denied(DenialReason.CircleNotActive), decide(subject, action, membership(subject, Role.Member), expired))
-            assertEquals("$action", Decision.Denied(DenialReason.CircleNotActive), decide(owner, action, membership(owner, Role.Owner), dissolved))
+        listOf(expired, dissolved).forEach { ended ->
+            allSafety.forEach { action ->
+                assertEquals("$action", Decision.Denied(DenialReason.CircleNotActive), decide(owner, action, membership(owner, Role.Owner), ended))
+            }
+            ownRecord.forEach { action ->
+                assertEquals("subject $action", Decision.Allowed(Basis.SafetySubject), decide(subject, action, membership(subject, Role.Member), ended))
+            }
+            assertEquals(Decision.Denied(DenialReason.CircleNotActive), decide(subject, Action.StartSafetySession, membership(subject, Role.Member), ended))
         }
     }
 
@@ -100,8 +122,14 @@ class SafetyAuthorizationTest {
     fun `a safety resource from another circle, or a non-safety resource, is rejected before any rule`() {
         val other = Resource.SafetyResource(CircleId("c-other"), subject)
         allSafety.forEach { action ->
-            assertEquals("$action", Decision.Denied(DenialReason.ResourceMismatch), decide(subject, action, membership(subject, Role.Member), res = other))
             assertEquals("$action", Decision.Denied(DenialReason.ResourceMismatch), decide(subject, action, membership(subject, Role.Member), res = Resource.CircleResource(circleId)))
+        }
+        // A different circle only matters where the circle is consulted: starting, and anything by the audience.
+        listOf(Action.StartSafetySession, Action.AcknowledgeSafetyAlert).forEach { action ->
+            assertEquals("$action", Decision.Denied(DenialReason.ResourceMismatch), decide(subject, action, membership(subject, Role.Member), res = other))
+        }
+        allSafety.forEach { action ->
+            assertEquals("$action", Decision.Denied(DenialReason.ResourceMismatch), decide(member, action, membership(member, Role.Member), res = other))
         }
     }
 

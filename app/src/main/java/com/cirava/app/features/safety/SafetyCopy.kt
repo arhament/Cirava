@@ -30,6 +30,10 @@ object SafetyCopy {
     const val EMERGENCY_LINE =
         "If you're in immediate danger, call your local emergency number. Cirava does not contact emergency services."
 
+    /** The help dialog when the last circle that could be asked has gone while it was open. */
+    const val NO_AUDIENCE_FOR_HELP =
+        "You're no longer in a circle that could be asked. Nothing was recorded. If you need someone now, contact them directly."
+
     private val timeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     fun time(instant: Instant, zone: ZoneId = ZoneId.systemDefault()): String = timeFormat.format(instant.atZone(zone))

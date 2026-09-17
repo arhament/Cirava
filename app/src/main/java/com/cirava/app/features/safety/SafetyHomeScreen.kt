@@ -42,6 +42,7 @@ import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.circle.CircleKind
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.safety.SafetyAlertId
+import com.cirava.app.domain.safety.SafetyAlertResolution
 import com.cirava.app.domain.safety.SafetySession
 import com.cirava.app.domain.safety.SafetySessionId
 import com.cirava.app.domain.safety.SafetySessionKind
@@ -72,8 +73,9 @@ fun SafetyHomeScreen(
         state = state,
         onBack = onBack,
         onStartCheckIn = onStartCheckIn,
-        onConfirmOkay = host::confirmOkay,
+        onCompleteSession = host::completeSession,
         onCancelSession = host::cancelSession,
+        onResolveAlert = { id -> host.resolve(id, SafetyAlertResolution.ConfirmedOkay) },
         onRequestHelp = host::requestHelp,
         onOpenAlert = onOpenAlert,
         onOpenSettings = onOpenSettings,
@@ -87,8 +89,9 @@ fun SafetyHomeContent(
     state: SafetyOverviewState,
     onBack: () -> Unit,
     onStartCheckIn: () -> Unit,
-    onConfirmOkay: () -> Unit,
+    onCompleteSession: (SafetySessionId) -> Unit,
     onCancelSession: (SafetySessionId) -> Unit,
+    onResolveAlert: (SafetyAlertId) -> Unit,
     onRequestHelp: (CircleId) -> Unit,
     onOpenAlert: (SafetyAlertId) -> Unit,
     onOpenSettings: () -> Unit,
@@ -121,7 +124,7 @@ fun SafetyHomeContent(
                     retryLabel = "Clear safety records",
                     onRetry = onReset
                 )
-                is SafetyOverviewState.Content -> OverviewContent(state, onStartCheckIn, onConfirmOkay, onCancelSession, onRequestHelp, onOpenAlert)
+                is SafetyOverviewState.Content -> OverviewContent(state, onStartCheckIn, onCompleteSession, onCancelSession, onResolveAlert, onRequestHelp, onOpenAlert)
             }
         }
     }
@@ -131,8 +134,9 @@ fun SafetyHomeContent(
 private fun OverviewContent(
     state: SafetyOverviewState.Content,
     onStartCheckIn: () -> Unit,
-    onConfirmOkay: () -> Unit,
+    onCompleteSession: (SafetySessionId) -> Unit,
     onCancelSession: (SafetySessionId) -> Unit,
+    onResolveAlert: (SafetyAlertId) -> Unit,
     onRequestHelp: (CircleId) -> Unit,
     onOpenAlert: (SafetyAlertId) -> Unit
 ) {
@@ -149,10 +153,11 @@ private fun OverviewContent(
         DegradedBanner(message = "Alerts stay on this phone for now", detail = SafetyCopy.REMOTE_LIMITATION)
 
         state.activeSession?.let { session ->
-            ActiveSessionCard(session, state.activeCircleName, state.now, onConfirmOkay, onCancelSession)
+            ActiveSessionCard(session, state.activeCircleName, state.now, onCompleteSession, onCancelSession)
         }
 
-        state.myOpenAlerts.forEach { row -> AlertCard(row, onOpenAlert, actionLabel = "I'm okay", onAction = onConfirmOkay) }
+        // Each card acts on its own alert, by id: never "whatever is open".
+        state.myOpenAlerts.forEach { row -> AlertCard(row, onOpenAlert, actionLabel = "I'm okay", onAction = { onResolveAlert(row.alert.id) }) }
         state.audienceOpenAlerts.forEach { row -> AlertCard(row, onOpenAlert, actionLabel = null, onAction = null) }
 
         if (state.activeSession == null) {
@@ -203,7 +208,7 @@ private fun ActiveSessionCard(
     session: SafetySession,
     circleName: String?,
     now: Instant,
-    onConfirmOkay: () -> Unit,
+    onComplete: (SafetySessionId) -> Unit,
     onCancel: (SafetySessionId) -> Unit
 ) {
     val remaining = SafetyCopy.remaining(session, now)
@@ -223,7 +228,7 @@ private fun ActiveSessionCard(
             Text(remaining, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             session.note?.let { Text("Note: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                Button(onClick = onConfirmOkay) { Text("I'm okay") }
+                Button(onClick = { onComplete(session.id) }) { Text("I'm okay") }
                 TextButton(onClick = { onCancel(session.id) }) { Text("Cancel check-in") }
             }
         }
@@ -254,34 +259,48 @@ private fun AlertCard(row: AlertRow, onOpen: (SafetyAlertId) -> Unit, actionLabe
     }
 }
 
-/** Two deliberate steps: choose who, then confirm. Nothing happens on the first tap. */
+/**
+ * Two deliberate steps: choose who, then confirm. Nothing happens on the first tap.
+ *
+ * The audience list is live — a circle can end, or a membership, while this is open —
+ * so it is never indexed blindly: the chosen circle is re-validated against the current
+ * list on every composition, and an emptied list becomes an explicit "nobody to ask"
+ * state with the confirm action gone, never a crash.
+ */
 @Composable
-private fun AskForHelpDialog(audiences: List<AudienceOption>, onConfirm: (CircleId) -> Unit, onDismiss: () -> Unit) {
-    var chosen by remember { mutableStateOf(audiences.first().circle.id) }
+internal fun AskForHelpDialog(audiences: List<AudienceOption>, onConfirm: (CircleId) -> Unit, onDismiss: () -> Unit) {
+    var chosen by remember { mutableStateOf<CircleId?>(null) }
+    val selected = audiences.firstOrNull { it.circle.id == chosen } ?: audiences.firstOrNull()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Ask for help?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                Text("This records a request for help for the circle you choose. It is not an emergency call.")
-                if (audiences.size > 1) {
-                    audiences.forEach { option ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable { chosen = option.circle.id }
-                        ) {
-                            RadioButton(selected = chosen == option.circle.id, onClick = { chosen = option.circle.id })
-                            Text(option.circle.displayName, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
+                if (selected == null) {
+                    Text(SafetyCopy.NO_AUDIENCE_FOR_HELP, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 } else {
-                    Text("Circle: ${audiences.first().circle.displayName}", style = MaterialTheme.typography.bodyMedium)
+                    Text("This records a request for help for the circle you choose. It is not an emergency call.")
+                    if (audiences.size > 1) {
+                        audiences.forEach { option ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().clickable { chosen = option.circle.id }
+                            ) {
+                                RadioButton(selected = selected.circle.id == option.circle.id, onClick = { chosen = option.circle.id })
+                                Text(option.circle.displayName, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    } else {
+                        Text("Circle: ${selected.circle.displayName}", style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
                 Text(SafetyCopy.REMOTE_LIMITATION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { Button(onClick = { onConfirm(chosen) }) { Text("Yes, ask for help") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } }
+        confirmButton = {
+            if (selected != null) Button(onClick = { onConfirm(selected.circle.id) }) { Text("Yes, ask for help") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (selected == null) "Close" else "Not now") } }
     )
 }
 
@@ -303,7 +322,7 @@ private fun ActivePreview() {
                 audiences = listOf(AudienceOption(circle, 2)),
                 now = now
             ),
-            onBack = {}, onStartCheckIn = {}, onConfirmOkay = {}, onCancelSession = {}, onRequestHelp = {}, onOpenAlert = {}, onOpenSettings = {}, onReset = {}
+            onBack = {}, onStartCheckIn = {}, onCompleteSession = {}, onCancelSession = {}, onResolveAlert = {}, onRequestHelp = {}, onOpenAlert = {}, onOpenSettings = {}, onReset = {}
         )
     }
 }

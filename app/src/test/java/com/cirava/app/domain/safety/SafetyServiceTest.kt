@@ -11,7 +11,6 @@ import com.cirava.app.domain.circle.service.MembershipService
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.notification.AppForegroundState
 import com.cirava.app.domain.permission.DenialReason
-import com.cirava.app.domain.safety.service.OkayResult
 import com.cirava.app.domain.safety.service.SafetyService
 import com.cirava.app.testing.MemorySafetyRepository
 import kotlinx.coroutines.CoroutineScope
@@ -134,15 +133,14 @@ class SafetyServiceTest {
         val s = w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour).getOrNull()!!
         now = start.plusSeconds(600)
         assertEquals(SafetyError.Denied(DenialReason.NotTheSubject), w.service.complete(sara, s.id).errorOrNull())
-        val result = w.service.confirmOkay(me).getOrNull()!!
-        val done = (result as OkayResult.SessionCompleted).session
+        val done = w.service.complete(me, s.id).getOrNull()!!
         assertEquals(SafetySessionState.Completed, done.state)
         assertEquals(now, done.endedAt)
         assertEquals(SafetyError.InvalidSessionTransition(SafetySessionState.Completed, SafetySessionState.Completed), w.service.complete(me, s.id).errorOrNull())
         assertEquals(SafetyError.InvalidSessionTransition(SafetySessionState.Completed, SafetySessionState.Cancelled), w.service.cancel(me, s.id).errorOrNull())
         assertEquals(listOf(SafetyEvent.SessionStarted(me, c.id, start, s.id), SafetyEvent.SessionCompleted(me, c.id, now, s.id)), w.events)
         assertNull(w.service.visibleTo(me).activeSession)
-        assertEquals(SafetyError.SessionNotFound, w.service.confirmOkay(me).errorOrNull())
+        assertEquals(SafetyError.SessionNotFound, w.service.complete(me, SafetySessionId("gone")).errorOrNull())
     }
 
     @Test
@@ -197,7 +195,7 @@ class SafetyServiceTest {
 
         val s2 = run {
             now = now.plusSeconds(10)
-            w.service.confirmOkay(me) // resolves the first alert
+            w.service.resolve(me, w.safetyRepo.getAlerts().single().id, SafetyAlertResolution.ConfirmedOkay)
             w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour).getOrNull()!!
         }
         now = now.plus(hour)
@@ -213,8 +211,7 @@ class SafetyServiceTest {
         now = start.plus(hour).plusSeconds(120)
         val alert = w.service.evaluateDeadlines().single()
         assertEquals(SafetyError.InvalidSessionTransition(SafetySessionState.Missed, SafetySessionState.Completed), w.service.complete(me, s.id).errorOrNull())
-        val result = w.service.confirmOkay(me).getOrNull()!!
-        val resolved = (result as OkayResult.AlertResolved).alert
+        val resolved = w.service.resolve(me, alert.id, SafetyAlertResolution.ConfirmedOkay).getOrNull()!!
         assertEquals(SafetyAlertState.Resolved, resolved.state)
         assertEquals(SafetyAlertResolution.ConfirmedOkay, resolved.resolution)
         assertEquals(SafetySessionState.Missed, w.safetyRepo.getSession(s.id)!!.state)
@@ -302,5 +299,150 @@ class SafetyServiceTest {
         assertEquals(SafetyError.StorageUnavailable, w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour).errorOrNull())
         assertEquals(SafetyError.StorageUnavailable, w.service.requestHelp(me, c.id).errorOrNull())
         assertTrue(w.events.isEmpty())
+    }
+
+    // ---- hardening: the subject's own record after membership loss (ADR 0019 amendment) ----
+
+    @Test
+    fun `a subject who leaves the circle can still complete or cancel their own session`() = world { w ->
+        val c = w.familyOwnedBy(sara, listOf(me))
+        val s = w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour).getOrNull()!!
+        assertTrue(w.members.leave(me, c.id).isOk)
+        now = start.plusSeconds(60)
+        val done = w.service.complete(me, s.id).getOrNull()!!
+        assertEquals(SafetySessionState.Completed, done.state)
+        assertEquals(SafetyEvent.SessionCompleted(me, c.id, now, s.id), w.events.last())
+        // Nothing lingers: a new check-in elsewhere is possible at once.
+        val mine = w.circles.create(me, "Friends", CircleKind.Permanent).getOrNull()!!
+        assertTrue(w.service.start(me, mine.id, SafetySessionKind.CheckIn, null, hour).isOk)
+    }
+
+    @Test
+    fun `a removed subject can still cancel, and can still resolve the alert their miss raised`() = world { w ->
+        val c = w.familyOwnedBy(sara, listOf(me, ali))
+        val s = w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour).getOrNull()!!
+        assertTrue(w.members.remove(sara, c.id, me).isOk)
+        now = start.plusSeconds(30)
+        assertEquals(SafetySessionState.Cancelled, w.service.cancel(me, s.id).getOrNull()!!.state)
+
+        // Again, this time missed after removal: the alert exists, the audience keeps it, and only I can close it.
+        val friends = w.circles.create(ali, "Friends", CircleKind.Permanent).getOrNull()!!
+        val inv = w.invitations.create(ali, friends.id, recipient = me).getOrNull()!!
+        w.invitations.accept(me, inv.token)
+        val s2 = w.service.start(me, friends.id, SafetySessionKind.CheckIn, null, hour).getOrNull()!!
+        assertTrue(w.members.leave(me, friends.id).isOk)
+        now = now.plus(hour).plusSeconds(1)
+        val alert = w.service.evaluateDeadlines().single()
+        assertEquals(SafetyAlertCause.MissedCheckIn(s2.id), alert.cause)
+        assertNotNull(w.service.alertVisibleTo(me, alert.id))
+        assertNotNull(w.service.alertVisibleTo(ali, alert.id))
+        assertEquals(SafetyError.Denied(DenialReason.NotTheSubject), w.service.resolve(ali, alert.id, SafetyAlertResolution.ConfirmedOkay).errorOrNull())
+        assertEquals(SafetyAlertState.Resolved, w.service.resolve(me, alert.id, SafetyAlertResolution.ConfirmedOkay).getOrNull()!!.state)
+    }
+
+    @Test
+    fun `after the circle is dissolved or expires, the subject can close their record and the audience sees nothing`() = world { w ->
+        val c = w.familyOwnedBy(sara, listOf(me))
+        val alert = w.service.requestHelp(me, c.id).getOrNull()!!
+        assertTrue(w.circles.dissolve(sara, c.id).isOk)
+        assertNull(w.service.alertVisibleTo(sara, alert.id))
+        assertEquals(SafetyError.Denied(DenialReason.CircleNotActive), w.service.acknowledge(sara, alert.id).errorOrNull())
+        assertNotNull(w.service.alertVisibleTo(me, alert.id))
+        assertEquals(SafetyAlertState.Resolved, w.service.resolve(me, alert.id, SafetyAlertResolution.Withdrawn).getOrNull()!!.state)
+
+        val trip = w.circles.create(me, "Trip", CircleKind.Temporary(start.plusSeconds(3600))).getOrNull()!!
+        val s = w.service.start(me, trip.id, SafetySessionKind.CheckIn, null, Duration.ofMinutes(30)).getOrNull()!!
+        now = start.plusSeconds(3601) // the circle has expired; the deadline too
+        val missed = w.service.evaluateDeadlines().single()
+        assertEquals(SafetyAlertCause.MissedCheckIn(s.id), missed.cause)
+        assertEquals(SafetyAlertState.Resolved, w.service.resolve(me, missed.id, SafetyAlertResolution.ConfirmedOkay).getOrNull()!!.state)
+        // But nothing new can be started against an ended circle.
+        assertEquals(SafetyError.Denied(DenialReason.CircleNotActive), w.service.start(me, trip.id, SafetySessionKind.CheckIn, null, hour).errorOrNull())
+    }
+
+    @Test
+    fun `losing a membership never hands the record to anyone else`() = world { w ->
+        val c = w.familyOwnedBy(sara, listOf(me, ali))
+        val s = w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour).getOrNull()!!
+        assertTrue(w.members.remove(sara, c.id, me).isOk)
+        listOf(sara, ali, AccountId("acct_stranger")).forEach { who ->
+            assertTrue("$who", w.service.complete(who, s.id).errorOrNull() is SafetyError.Denied)
+            assertTrue("$who", w.service.cancel(who, s.id).errorOrNull() is SafetyError.Denied)
+        }
+        assertEquals(SafetySessionState.Active, w.safetyRepo.getSession(s.id)!!.state)
+    }
+
+    // ---- hardening: exact alert targeting -------------------------------------------------------
+
+    @Test
+    fun `resolving targets exactly the alert named, leaves the other open, and repeats are refused without a second event`() = world { w ->
+        val family = w.familyOwnedBy(sara, listOf(me))
+        val work = w.circles.create(ali, "Work", CircleKind.Permanent).getOrNull()!!
+        val inv = w.invitations.create(ali, work.id, recipient = me).getOrNull()!!
+        w.invitations.accept(me, inv.token)
+        val first = w.service.requestHelp(me, family.id).getOrNull()!!
+        now = start.plusSeconds(10)
+        val second = w.service.requestHelp(me, work.id).getOrNull()!!
+        assertEquals(2, w.service.visibleTo(me).openAlerts.size)
+
+        val resolved = w.service.resolve(me, second.id, SafetyAlertResolution.ConfirmedOkay).getOrNull()!!
+        assertEquals(second.id, resolved.id)
+        assertEquals(SafetyAlertState.Open, w.safetyRepo.getAlert(first.id)!!.state)
+        assertEquals(listOf(first.id), w.service.visibleTo(me).openAlerts.map { it.id })
+
+        val eventsBefore = w.events.size
+        assertEquals(SafetyError.InvalidAlertTransition(SafetyAlertState.Resolved, SafetyAlertState.Resolved), w.service.resolve(me, second.id, SafetyAlertResolution.ConfirmedOkay).errorOrNull())
+        assertEquals(eventsBefore, w.events.size)
+        assertEquals(1, w.events.count { it is SafetyEvent.AlertResolved })
+    }
+
+    // ---- hardening: a miss and its alert are one write ----------------------------------------------
+
+    @Test
+    fun `a failed write records neither the miss nor the alert, announces nothing, and the next evaluation succeeds once`() = world { w ->
+        val c = w.familyOwnedBy(sara, listOf(me))
+        val s = w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour).getOrNull()!!
+        now = start.plus(hour)
+        w.safetyRepo.failNextWrites = 1
+        assertTrue(w.service.evaluateDeadlines().isEmpty())
+        assertEquals(SafetySessionState.Active, w.safetyRepo.getSession(s.id)!!.state)
+        assertTrue(w.safetyRepo.getAlerts().isEmpty())
+        assertTrue(w.events.none { it is SafetyEvent.SessionMissed })
+
+        now = start.plus(hour).plusSeconds(120)
+        val alert = w.service.evaluateDeadlines().single()
+        assertEquals(SafetySessionState.Missed, w.safetyRepo.getSession(s.id)!!.state)
+        assertEquals(now, w.safetyRepo.getSession(s.id)!!.missedObservedAt)
+        assertEquals(listOf(alert.id), w.safetyRepo.getAlerts().map { it.id })
+        assertEquals(1, w.events.count { it is SafetyEvent.SessionMissed })
+        assertTrue(w.service.evaluateDeadlines().isEmpty())
+        assertEquals(1, w.events.count { it is SafetyEvent.SessionMissed })
+    }
+
+    @Test
+    fun `a missed session found without its alert is repaired once, with one event, and never twice`() = world { w ->
+        val c = w.familyOwnedBy(sara, listOf(me))
+        // A record an older build could have left behind: Missed, no alert.
+        val orphan = SafetySession(
+            SafetySessionId("orphan"), me, c.id, SafetySessionKind.CheckIn, null,
+            start.minusSeconds(7200), start.minusSeconds(3600), SafetySessionState.Missed, start.minusSeconds(3600), start.minusSeconds(3000)
+        )
+        w.safetyRepo.saveSession(orphan)
+        val alert = w.service.evaluateDeadlines().single()
+        assertEquals(SafetyAlertCause.MissedCheckIn(orphan.id), alert.cause)
+        assertEquals(mapOf(sara to DeliveryStatus.AwaitingRemoteCapability), alert.deliveries)
+        assertEquals(SafetyEvent.SessionMissed(me, c.id, start, orphan.id, alert.id, orphan.expectedUntil), w.events.single())
+        assertTrue(w.service.evaluateDeadlines().isEmpty())
+        assertTrue(w.service.visibleTo(me).alerts.size == 1)
+        assertEquals(1, w.events.size)
+        // The repair itself is atomic in the same sense: a failed write leaves it for next time.
+        val orphan2 = orphan.copy(id = SafetySessionId("orphan2"))
+        w.safetyRepo.saveSession(orphan2)
+        w.safetyRepo.failNextWrites = 1
+        assertTrue(w.service.evaluateDeadlines().isEmpty())
+        assertEquals(1, w.safetyRepo.getAlerts().size)
+        assertEquals(1, w.service.evaluateDeadlines().size)
+        assertEquals(2, w.safetyRepo.getAlerts().size)
+        assertEquals(2, w.events.size)
     }
 }

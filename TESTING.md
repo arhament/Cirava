@@ -219,6 +219,17 @@ and the foreground evaluating deadlines, a late "I'm okay" resolving the alert w
 rewriting the missed session, help idempotence, acknowledgement rules, visibility by
 audience circle only, and an untrusted store refusing to record. `SafetyEventAdapterTest`
 — the addressing table and the model's refusal of any other `Urgent`.
+Hardening (2026-09-16): `SafetyAuthorizationTest` asserts the own-record rule for every
+membership state and ended circle; `SafetyServiceTest` covers a subject who left, was removed,
+or whose circle ended (closing their own record, denied to everyone else), exact alert
+targeting with two open alerts (only the named one resolves; a repeat is refused with no second
+event), a failed miss+alert write recording and announcing nothing until the next evaluation
+succeeds once, and a Missed session without an alert repaired once. `SafetyScreenStateTest`
+(instrumented, state-driven) covers the help dialog whose audience disappears (unavailable
+state, no crash) and the start form keeping the chosen circle across list re-emissions and
+clearing it explicitly when it disappears. `SafetyFlowTest` gains two-alert exact targeting
+and a removed subject closing their alert; `KeystoreSafetyRepositoryTest` the atomic pair write.
+
 `NotificationPolicyTest` and `NotificationServiceTest` gain the Urgent rules and the
 whole pipeline (help request → safety channel → alert target; my own check-in tells me
 nothing; the miss tells me once; acknowledgement reaches the subject; the tapped alert

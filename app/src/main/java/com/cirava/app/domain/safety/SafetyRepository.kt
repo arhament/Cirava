@@ -38,6 +38,13 @@ interface SafetyRepository {
     suspend fun saveSession(session: SafetySession)
     suspend fun saveAlert(alert: SafetyAlert)
 
+    /**
+     * Both or neither: a missed session and the alert it raises are one fact and must land
+     * in one write. Throws [SafetyStorageException] with nothing changed when the store is
+     * unavailable (ADR 0021).
+     */
+    suspend fun saveSessionAndAlert(session: SafetySession, alert: SafetyAlert)
+
     suspend fun appendEvent(event: SafetyEvent)
 
     /** Every event as it is appended, for the notification pipeline. Hot; late subscribers see only what follows. */

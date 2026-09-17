@@ -83,12 +83,16 @@ interface SafetyHost {
     fun screenStopped()
 
     fun start(audience: CircleId, kind: SafetySessionKind, note: String?, duration: Duration)
-    fun confirmOkay()
+
+    /** "I'm okay" on a running check-in: completes exactly that session. */
+    fun completeSession(id: SafetySessionId)
     fun cancelSession(id: SafetySessionId)
     fun requestHelp(audience: CircleId)
 
     fun selectAlert(id: SafetyAlertId)
     fun acknowledge(id: SafetyAlertId)
+
+    /** "I'm okay" / "Withdraw" on an alert: resolves exactly that alert, never "the oldest one". */
     fun resolve(id: SafetyAlertId, resolution: SafetyAlertResolution)
 
     fun setDefaultAudience(id: CircleId?)

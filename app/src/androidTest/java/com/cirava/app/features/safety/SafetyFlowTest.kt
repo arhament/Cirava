@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -32,6 +33,7 @@ import com.cirava.app.domain.notification.NotificationTarget
 import com.cirava.app.domain.safety.SafetyAlertState
 import com.cirava.app.domain.safety.SafetySessionState
 import com.cirava.app.domain.safety.SafetyStoreStatus
+import com.cirava.app.domain.safety.errorOrNull
 import com.cirava.app.domain.safety.getOrNull
 import com.cirava.app.testing.MutableClock
 import com.cirava.app.testing.TestCircles
@@ -312,5 +314,47 @@ class SafetyFlowTest {
         composeTestRule.waitUntil(5_000) { safety.preferences.preferences.value.defaultDuration == Duration.ofHours(2) }
         composeTestRule.onNodeWithText("Cirava does not contact emergency services", substring = true).performScrollTo().assertExists()
         screenshot("safety-settings")
+    }
+
+    // ---- hardening -------------------------------------------------------------------------------
+
+    @Test
+    fun withTwoOpenAlerts_theCardsImOkay_resolvesExactlyThatAlert() {
+        launch(foreground = true)
+        val family = familyWith(sara, me)
+        val work = runBlocking {
+            val c = circles.circles.create(sara, "Work", CircleKind.Permanent).getOrNull()!!
+            val inv = circles.invitations.create(sara, c.id, recipient = me).getOrNull()!!
+            assertTrue(circles.invitations.accept(me, inv.token).isOk)
+            c
+        }
+        val first = runBlocking { safety.service.requestHelp(me, family.id).getOrNull()!! }
+        clock.advance(Duration.ofSeconds(5))
+        val second = runBlocking { safety.service.requestHelp(me, work.id).getOrNull()!! }
+        openSafety()
+        waitForText("You asked Work for help")
+        composeTestRule.onNode(hasText("I'm okay") and hasAnyAncestor(hasContentDescription("You asked Work for help", substring = true))).performClick()
+        waitForText("Resolved — confirmed okay")
+        assertEquals(SafetyAlertState.Resolved, runBlocking { safety.repository.getAlert(second.id)!!.state })
+        assertEquals(SafetyAlertState.Open, runBlocking { safety.repository.getAlert(first.id)!!.state })
+        composeTestRule.onNodeWithText("You asked Family for help", substring = true).assertExists()
+        screenshot("safety-two-alerts")
+    }
+
+    @Test
+    fun aSubjectRemovedFromTheCircle_canStillCloseTheirOwnAlert_whileTheAudienceKeepsIt() {
+        launch(foreground = true)
+        val c = familyWith(sara, me)
+        val alert = runBlocking { safety.service.requestHelp(me, c.id).getOrNull()!! }
+        runBlocking { assertTrue(MembershipService(circles.repository, CircleAuthorization(circles.repository, clock), clock).remove(sara, c.id, me).isOk) }
+        pendingTargetState.value = NotificationTarget.OpenSafetyAlert(alert.id)
+        waitForText("You asked Family for help")
+        composeTestRule.onNodeWithText("Withdraw").performClick()
+        waitForText("Withdrawn at")
+        assertEquals(SafetyAlertState.Resolved, runBlocking { safety.repository.getAlert(alert.id)!!.state })
+        // Sara is still an active member of the audience circle, so she still sees it — as resolved.
+        assertEquals(SafetyAlertState.Resolved, runBlocking { safety.service.alertVisibleTo(sara, alert.id) }!!.state)
+        // And I, removed, can no longer start anything against Family.
+        assertTrue(runBlocking { safety.service.requestHelp(me, c.id) }.errorOrNull() is com.cirava.app.domain.safety.SafetyError.Denied)
     }
 }

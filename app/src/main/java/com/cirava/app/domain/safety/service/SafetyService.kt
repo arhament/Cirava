@@ -41,12 +41,6 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** What "I'm okay" did: finished a running session, or resolved the alert its miss had raised. */
-sealed interface OkayResult {
-    data class SessionCompleted(val session: SafetySession) : OkayResult
-    data class AlertResolved(val alert: SafetyAlert) : OkayResult
-}
-
 /**
  * Every safety mutation, each starting with an authorization decision and ending
  * with an audit event. Deadlines are *evaluated*, never scheduled: [evaluateDeadlines]
@@ -106,20 +100,6 @@ class SafetyService @Inject constructor(
         storage { repository.saveSession(session) }.let { if (it is SafetyOutcome.Err) return it }
         repository.appendEvent(SafetyEvent.SessionStarted(actor, audience, now, session.id))
         SafetyOutcome.Ok(session)
-    }
-
-    /** "I'm okay" — the one action the subject reaches for, whatever state they are in. */
-    suspend fun confirmOkay(actor: AccountId): SafetyOutcome<OkayResult> = mutex.withLock {
-        val now = clock.instant()
-        reconcileLocked(now)
-        val sessions = storage { repository.getSessions() }.let { if (it is SafetyOutcome.Err) return it; it.getOrThrow() }
-        sessions.firstOrNull { it.subject == actor && it.state == SafetySessionState.Active }?.let { active ->
-            return endSessionLocked(actor, active, SafetySessionState.Completed, now).map { OkayResult.SessionCompleted(it) }
-        }
-        val alerts = storage { repository.getAlerts() }.let { if (it is SafetyOutcome.Err) return it; it.getOrThrow() }
-        val open = alerts.filter { it.subject == actor && !it.state.isTerminal }.minByOrNull { it.createdAt }
-            ?: return SafetyOutcome.Err(SafetyError.SessionNotFound)
-        resolveLocked(actor, open, SafetyAlertResolution.ConfirmedOkay, now).map { OkayResult.AlertResolved(it) }
     }
 
     suspend fun complete(actor: AccountId, sessionId: SafetySessionId): SafetyOutcome<SafetySession> = mutex.withLock {
@@ -211,28 +191,41 @@ class SafetyService @Inject constructor(
         return alert.takeIf { authorization.authorize(account, Action.ViewSafety, Resource.SafetyResource(it.audience, it.subject)).isOk }
     }
 
+    /**
+     * Records every passed deadline — the Missed session and its alert in **one write**, so
+     * the store never holds one without the other — and repairs any Missed session that
+     * has no alert (a record written by an older build, or restored from elsewhere) by
+     * raising it now. Idempotent: an alert is looked up before it is created, and a write
+     * that fails leaves the session Active so the next evaluation tries again; nothing is
+     * announced that was not recorded (ADR 0020, 0021).
+     */
     private suspend fun reconcileLocked(now: Instant): List<SafetyAlert> {
-        val due = runCatching { repository.getSessions() }.getOrElse { return emptyList() }
-            .filter { SafetySessionPolicy.isPastDeadline(it, now) }
-        if (due.isEmpty()) return emptyList()
+        val sessions = runCatching { repository.getSessions() }.getOrElse { return emptyList() }
+        val due = sessions.filter { SafetySessionPolicy.isPastDeadline(it, now) }
         val existing = runCatching { repository.getAlerts() }.getOrElse { return emptyList() }
+        fun alertFor(session: SafetySession) = existing.firstOrNull { (it.cause as? SafetyAlertCause.MissedCheckIn)?.sessionId == session.id }
+        val orphaned = sessions.filter { it.state == SafetySessionState.Missed && alertFor(it) == null }
+        if (due.isEmpty() && orphaned.isEmpty()) return emptyList()
+
         val raised = mutableListOf<SafetyAlert>()
         for (session in due) {
             val missed = session.copy(state = SafetySessionState.Missed, endedAt = session.expectedUntil, missedObservedAt = now)
-            val previous = existing.firstOrNull { (it.cause as? SafetyAlertCause.MissedCheckIn)?.sessionId == session.id }
-            val alert = previous ?: SafetyAlert(
-                id = SafetyAlertId(UUID.randomUUID().toString()),
-                subject = session.subject,
-                audience = session.audience,
-                cause = SafetyAlertCause.MissedCheckIn(session.id),
-                createdAt = now,
-                deliveries = audienceDeliveries(session.audience, session.subject)
-            )
+            val previous = alertFor(session)
+            val alert = previous ?: newMissAlert(session, now)
             try {
-                repository.saveSession(missed)
-                if (previous == null) repository.saveAlert(alert)
+                if (previous == null) repository.saveSessionAndAlert(missed, alert) else repository.saveSession(missed)
             } catch (_: SafetyStorageException) {
-                // Nothing recorded, nothing announced: the store's own status says why.
+                // Nothing recorded, nothing announced; the session stays Active and is retried next time.
+                continue
+            }
+            raised += alert
+            repository.appendEvent(SafetyEvent.SessionMissed(session.subject, session.audience, now, session.id, alert.id, session.expectedUntil))
+        }
+        for (session in orphaned) {
+            val alert = newMissAlert(session, now)
+            try {
+                repository.saveAlert(alert)
+            } catch (_: SafetyStorageException) {
                 continue
             }
             raised += alert
@@ -240,6 +233,15 @@ class SafetyService @Inject constructor(
         }
         return raised
     }
+
+    private suspend fun newMissAlert(session: SafetySession, now: Instant) = SafetyAlert(
+        id = SafetyAlertId(UUID.randomUUID().toString()),
+        subject = session.subject,
+        audience = session.audience,
+        cause = SafetyAlertCause.MissedCheckIn(session.id),
+        createdAt = now,
+        deliveries = audienceDeliveries(session.audience, session.subject)
+    )
 
     private suspend fun endSessionLocked(actor: AccountId, session: SafetySession, to: SafetySessionState, now: Instant): SafetyOutcome<SafetySession> {
         val action = if (to == SafetySessionState.Completed) Action.CompleteSafetySession else Action.CancelSafetySession
@@ -290,11 +292,6 @@ class SafetyService @Inject constructor(
     }
 
     private fun <T> SafetyOutcome<T>.getOrThrow(): T = (this as SafetyOutcome.Ok).value
-
-    private inline fun <T, R> SafetyOutcome<T>.map(f: (T) -> R): SafetyOutcome<R> = when (this) {
-        is SafetyOutcome.Ok -> SafetyOutcome.Ok(f(value))
-        is SafetyOutcome.Err -> this
-    }
 }
 
 /** A read of the safety state for one person, at [now]. Ordered newest first. */

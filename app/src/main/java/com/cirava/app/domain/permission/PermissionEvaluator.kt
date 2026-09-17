@@ -28,10 +28,11 @@ import com.cirava.app.domain.location.share.GrantState
  * is a grant from the target to the subject. The subject's role is never read on that
  * path, so an owner without a grant is denied exactly like a member without one.
  *
- * Safety actions are subject-gated: the person a session or alert is about may start,
- * end and resolve it; any other active member of the audience circle may view it and
- * acknowledge an alert. An owner has no more say over someone else's safety workflow
- * than a member.
+ * Safety actions are subject-gated: the person a session or alert is about may start
+ * it (while an active member — a check-in needs an audience) and may complete, cancel,
+ * resolve and view it *whatever happens to that membership afterwards*; any other active
+ * member of the audience circle may view it and acknowledge an alert. An owner has no
+ * more say over someone else's safety workflow than a member.
  */
 object PermissionEvaluator {
 
@@ -41,6 +42,11 @@ object PermissionEvaluator {
         resource: Resource,
         context: AuthorizationContext
     ): Decision {
+        // Own-record safety actions are decided before the gate: the subject of a session or
+        // alert is a fact fixed at creation, and losing the audience circle afterwards must not
+        // trap them in it (ADR 0019 amendment). Nobody else gets anything here.
+        ownSafetyRecord(subject, action, resource)?.let { return it }
+
         gate(subject, resource, context)?.let { return it }
 
         val membership = context.subjectMembership!!
@@ -87,18 +93,18 @@ object PermissionEvaluator {
                 }
             }
 
-            Action.StartSafetySession,
-            Action.CompleteSafetySession,
-            Action.CancelSafetySession,
-            Action.ResolveSafetyAlert -> onSafety(resource) { safety ->
+            // Starting needs a live audience, so it keeps the full gate. The other subject-only
+            // actions were answered in ownSafetyRecord; reaching here means the actor is not the subject.
+            Action.StartSafetySession -> onSafety(resource) { safety ->
                 if (safety.subject == subject) Decision.Allowed(Basis.SafetySubject)
                 else Decision.Denied(DenialReason.NotTheSubject)
             }
 
-            Action.ViewSafety -> onSafety(resource) { safety ->
-                if (safety.subject == subject) Decision.Allowed(Basis.SafetySubject)
-                else Decision.Allowed(Basis.SafetyAudience)
-            }
+            Action.CompleteSafetySession,
+            Action.CancelSafetySession,
+            Action.ResolveSafetyAlert -> onSafety(resource) { Decision.Denied(DenialReason.NotTheSubject) }
+
+            Action.ViewSafety -> onSafety(resource) { Decision.Allowed(Basis.SafetyAudience) }
 
             Action.AcknowledgeSafetyAlert -> onSafety(resource) { safety ->
                 if (safety.subject == subject) Decision.Denied(DenialReason.CannotActOnSelf)
@@ -157,6 +163,19 @@ object PermissionEvaluator {
      * required an active membership of the audience circle, which is what makes the
      * subject an audience member; no role is consulted on any safety path (docs/adr/0019).
      */
+    /**
+     * The subject's own session or alert: complete, cancel, resolve, view. Decided on one
+     * fact — the actor *is* the subject — with no circle, membership or role consulted, so a
+     * person who left or was removed, or whose circle ended, can still close what is theirs.
+     * Any other actor, and any other action, falls through to the gate and the table.
+     */
+    private fun ownSafetyRecord(subject: AccountId, action: Action, resource: Resource): Decision? {
+        val own = action == Action.CompleteSafetySession || action == Action.CancelSafetySession ||
+            action == Action.ResolveSafetyAlert || action == Action.ViewSafety
+        if (!own || resource !is Resource.SafetyResource || resource.subject != subject) return null
+        return Decision.Allowed(Basis.SafetySubject)
+    }
+
     private inline fun onSafety(resource: Resource, rule: (Resource.SafetyResource) -> Decision): Decision {
         if (resource !is Resource.SafetyResource) return Decision.Denied(DenialReason.ResourceMismatch)
         return rule(resource)

@@ -103,6 +103,14 @@ class KeystoreSafetyRepository @Inject constructor(
         s.copy(alerts = s.alerts.filterNot { it.id == alert.id } + alert)
     }
 
+    /** One record, one atomic write: the file holds both or neither. */
+    override suspend fun saveSessionAndAlert(session: SafetySession, alert: SafetyAlert) = mutate { s ->
+        s.copy(
+            sessions = s.sessions.filterNot { it.id == session.id } + session,
+            alerts = s.alerts.filterNot { it.id == alert.id } + alert
+        )
+    }
+
     override suspend fun appendEvent(event: SafetyEvent) {
         eventFlow.emit(event)
     }
