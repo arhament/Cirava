@@ -104,7 +104,11 @@ class KeystoreRecordFile(
      * same alias only if none exists, and a wiped file has nothing left to decrypt.
      */
     fun clear() {
-        file.delete()
+        if (!file.delete() && file.exists()) {
+            // The unlink was refused: leave nothing readable behind. An empty file decodes as
+            // Corrupt, which the next read wipes, so the record can never come back as valid.
+            runCatching { file.writeBytes(ByteArray(0)) }
+        }
         temp.delete()
         try {
             keyStore().deleteEntry(keyAlias)

@@ -145,6 +145,8 @@ class DrivingService @Inject constructor(
         if (record.sessions.any { it.subject == actor && it.state == DrivingSessionState.Active }) return DrivingOutcome.Err(DrivingError.SessionAlreadyActive)
         val session = DrivingSession(DrivingSessionId(UUID.randomUUID().toString()), actor, DrivingStartMode.UserStarted, now)
         write { it.copy(sessions = it.sessions + session) }?.let { return it }
+        // A new session starts its own flush cadence: its first fix is written at once.
+        lastEvidenceFlushAt = null
         repository.appendEvent(DrivingEvent.SessionStarted(actor, now, session.id))
         attachObserversLocked()
         DrivingOutcome.Ok(session)

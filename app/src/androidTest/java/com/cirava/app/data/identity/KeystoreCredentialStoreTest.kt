@@ -113,6 +113,33 @@ class KeystoreCredentialStoreTest {
     }
 
     @Test
+    fun clear_whenTheUnlinkIsRefused_leavesNothingReadable(): Unit = runBlocking {
+        // Unlinking needs write permission on the directory; withdrawing it from our own uid makes
+        // File.delete() return false, which is the branch a wedged filesystem takes on sign-out.
+        store.write(stored)
+        val directory = file.parentFile!!
+        assertTrue(directory.setWritable(false, true))
+        try {
+            store.clear()
+        } finally {
+            directory.setWritable(true, true)
+        }
+        try {
+            // Either the platform still let the unlink through, or the file was emptied: never a readable session.
+            if (file.exists()) {
+                assertEquals(0L, file.length())
+                val thrown = runCatching { store.read() }.exceptionOrNull()
+                assertTrue("expected CredentialStoreException, got $thrown", thrown is CredentialStoreException.Corrupt)
+                println("CIRAVA-KEYSTORE clear-refused branch=emptied")
+            } else {
+                println("CIRAVA-KEYSTORE clear-refused branch=unlinked (directory permission not enforced here)")
+            }
+        } finally {
+            store.clear()
+        }
+    }
+
+    @Test
     fun recordWrittenBeforeClear_isUnreadableAfterClear(): Unit = runBlocking {
         // clear() drops the key. A recovered copy of the old file must not decrypt.
         store.write(stored)

@@ -254,6 +254,21 @@ class DrivingServiceTest {
     }
 
     @Test
+    fun `a session started inside the previous flush interval still writes its first fix at once`() = world { w ->
+        val first = w.service.startSession(me).getOrNull()!!
+        w.service.recordSample(sample(speed = 12f))
+        now = start.plusSeconds(10)
+        w.service.endSession(me, first.id)
+        advanceUntilIdle()
+        now = start.plusSeconds(15)
+        w.service.startSession(me)
+        val before = w.driving.writes
+        w.service.recordSample(sample(speed = 12f))
+        assertEquals(before + 1, w.driving.writes)
+        assertEquals(1, w.driving.get().sessions.first { it.state == DrivingSessionState.Active }.evidence.sampleCount)
+    }
+
+    @Test
     fun `an abandoned session keeps the evidence that was pending when it was found`() = world { w ->
         w.service.startSession(me)
         w.service.recordSample(sample(speed = 12f))
