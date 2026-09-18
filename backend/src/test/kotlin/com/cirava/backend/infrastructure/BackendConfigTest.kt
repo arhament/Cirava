@@ -1,0 +1,93 @@
+package com.cirava.backend.infrastructure
+
+import io.ktor.server.config.MapApplicationConfig
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+
+/** Configuration resolves from file then environment, and a production profile fails closed on any development default. */
+class BackendConfigTest {
+    private val yaml = MapApplicationConfig(
+        "ktor.deployment.port" to "8080",
+        "cirava.database.jdbcUrl" to "jdbc:postgresql://localhost:5432/cirava",
+        "cirava.database.migrationUsername" to "cirava_migrator",
+        "cirava.telemetry.otlpEndpoint" to "http://localhost:4317"
+    )
+    private val productionEnv = mapOf(
+        "CIRAVA_PROFILE" to "production",
+        "CIRAVA_DB_JDBC_URL" to "jdbc:postgresql://db.internal:5432/cirava",
+        "CIRAVA_DB_PASSWORD" to "s3cret-from-the-secret-manager",
+        "CIRAVA_DB_MIGRATION_PASSWORD" to "another-secret",
+        "CIRAVA_REDIS_URI" to "rediss://cache.internal:6379/0",
+        "CIRAVA_HTTP_BEHIND_TLS" to "true",
+        "CIRAVA_DB_MIGRATE_ON_START" to "false"
+    )
+
+    @Test
+    fun `local defaults need no environment`() {
+        val c = BackendConfig.from(yaml, env = emptyMap())
+        assertEquals(BackendConfig.Profile.Local, c.profile)
+        assertEquals(8080, c.http.port)
+        assertFalse(c.http.behindTls)
+        assertEquals("cirava_app", c.database.username)
+        assertEquals("cirava_migrator", c.database.migrationUsername)
+        assertTrue(c.database.migrateOnStart)
+        assertEquals("redis://localhost:6379/0", c.redis.uri)
+        assertTrue(c.telemetry.exportEnabled)
+        assertEquals("http://localhost:4317", c.telemetry.otlpEndpoint)
+        assertTrue(c.outbox.enabled)
+    }
+
+    @Test
+    fun `the environment overrides the file`() {
+        val c = BackendConfig.from(yaml, env = mapOf("PORT" to "9090", "CIRAVA_DB_JDBC_URL" to "jdbc:postgresql://192.0.2.10:5432/cirava", "CIRAVA_PROFILE" to "test"))
+        assertEquals(9090, c.http.port)
+        assertEquals("jdbc:postgresql://192.0.2.10:5432/cirava", c.database.jdbcUrl)
+        assertEquals(BackendConfig.Profile.Test, c.profile)
+        assertFalse(c.telemetry.exportEnabled, "tests never export telemetry unless asked")
+    }
+
+    @Test
+    fun `a complete production environment resolves`() {
+        val c = BackendConfig.from(yaml, env = productionEnv)
+        assertTrue(c.isProduction)
+        assertTrue(c.http.behindTls)
+        assertFalse(c.database.migrateOnStart)
+        assertEquals("s3cret-from-the-secret-manager", c.database.password)
+        assertEquals("another-secret", c.database.migrationPassword)
+    }
+
+    @Test
+    fun `production refuses a missing or development database password`() {
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_DB_PASSWORD") }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv + ("CIRAVA_DB_PASSWORD" to "cirava-local-only")) }
+    }
+
+    @Test
+    fun `production refuses plain HTTP, migrations at start and a localhost database`() {
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv + ("CIRAVA_HTTP_BEHIND_TLS" to "false")) }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv + ("CIRAVA_DB_MIGRATE_ON_START" to "true")) }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_DB_JDBC_URL") }
+        // Staging is held to the same rules.
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv + ("CIRAVA_PROFILE" to "staging") - "CIRAVA_DB_PASSWORD") }
+    }
+
+    @Test
+    fun `malformed values are refused rather than defaulted`() {
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = mapOf("CIRAVA_PROFILE" to "prod-ish")) }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = mapOf("PORT" to "eighty")) }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = mapOf("CIRAVA_OUTBOX_ENABLED" to "yes")) }
+        assertThrows<IllegalArgumentException> { BackendConfig.from(yaml, env = mapOf("CIRAVA_HTTP_MAX_BODY_BYTES" to "1")) }
+    }
+
+    @Test
+    fun `a configuration dump never contains a secret`() {
+        val c = BackendConfig.from(yaml, env = productionEnv)
+        val dump = c.toString()
+        assertFalse(dump.contains("s3cret-from-the-secret-manager"), dump)
+        assertFalse(dump.contains("another-secret"), dump)
+        assertTrue(dump.contains("<redacted>"))
+    }
+}

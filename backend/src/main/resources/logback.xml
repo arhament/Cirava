@@ -1,0 +1,14 @@
+<configuration>
+    <!-- Structured JSON on stdout: one line per event, the request id from MDC, no bodies, no secrets. -->
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+            <includeMdcKeyName>requestId</includeMdcKeyName>
+            <fieldNames><version>[ignore]</version><levelValue>[ignore]</levelValue></fieldNames>
+        </encoder>
+    </appender>
+    <root level="INFO"><appender-ref ref="STDOUT"/></root>
+    <logger name="io.netty" level="WARN"/>
+    <logger name="com.zaxxer.hikari" level="WARN"/>
+    <logger name="io.lettuce" level="WARN"/>
+    <logger name="org.flywaydb" level="INFO"/>
+</configuration>

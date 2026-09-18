@@ -35,6 +35,40 @@ shared sources. Read both suites' XML under `*/build/test-results/`.
 Fast, no device. Domain logic (`domain/`), palette contrast guards, and any ViewModel
 logic live here.
 
+## Backend tests (JVM + Docker)
+
+```
+./gradlew :backend:test
+```
+
+Integration tests, not unit tests: `TestInfra` starts one PostgreSQL 17 + PostGIS 3.5
+container and one Redis 8 container per test JVM (Testcontainers), provisions them with
+the same `infra/local/postgres-init/01-roles.sql` the local stack uses, migrates as
+`cirava_migrator` and connects the pool as `cirava_app` — so every test also exercises
+the least-privilege grants. Docker Desktop must be running; without it the suite fails
+(it never skips). The first run pulls ~240 MB of images; later runs start in seconds.
+
+Suites (49 tests, ADR 0032 §9): `MigrationsTest` (clean/no-op migrate, tampered checksum
+refused, PostGIS geodesic distance, constraints, indexes, role privileges),
+`OutboxTest` (atomicity, ordering, backoff/dead-letter, lease, abandoned-lease
+recovery, 120 events × 4 concurrent dispatchers delivered exactly once),
+`IdempotencyTest` (store state machine, 16 concurrent claims → one owner, HTTP helper
+end to end), `RateLimitTest` (limit, TTL, hashing, dead-Redis fail-closed/open, 429 over
+HTTP, forwarded-address trust), `ApiContractTest` (health, degraded readiness, the
+envelope on every failure status, request ids, headers), `BackendConfigTest` (every
+production refusal, redaction), `TelemetryRedactionTest`, `AuthorizationParityTest`
+(the shared golden table on the backend classpath). Time is a `MutableClock`; there
+are no sleeps. Read `backend/build/test-results/test/*.xml`.
+
+Local end-to-end check (not a test — evidence for the phase report):
+`docker compose -f infra/local/docker-compose.yml up -d`, `./gradlew :backend:installDist`,
+run `com.cirava.backend.ApplicationKt` from `backend/build/install/backend/lib/*`, then
+`/health/ready` → 200 with both components ok, `/v1/meta` → `{"api":"v1",…}`, an
+unknown route → the `NotFound` envelope, and Jaeger (`http://127.0.0.1:16686`,
+`/api/v3/operations?service=cirava-backend`) lists the routes. From the Xiaomi on the
+same Wi-Fi, `adb shell "printf 'GET /v1/meta HTTP/1.0\r\n\r\n' | toybox nc <pc-lan-ip> 8080"`
+appears in the backend's call log — the LAN path the device suites will use from 11c.
+
 Identity coverage (`domain/identity`, `data/identity`, `core/security`,
 `core/navigation`): expiry boundaries against a fixed clock, every session state ×
 onboarding flag through `RouteResolver`, the codec's failure paths (empty, truncated,

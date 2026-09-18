@@ -35,7 +35,7 @@ arbitrary, the ADR explains what was tried and why this won.
   documented here before it physically exists. It is created in the codebase the moment
   the first real class needs it — never as an empty stub "for appearance."
 
-## Modules (Phase 11a)
+## Modules (Phase 11a–11b)
 
 ```
 Cirava/
@@ -48,8 +48,22 @@ Cirava/
 ├── app/       ← the Android application; depends on :shared. Everything with IO or a platform
 │                edge stays here: repositories and gateway interfaces (Flow ports), services,
 │                event adapters, codecs, data/, features/, navigation, UI.
-└── backend/   ← Phase 11b onward: the Ktor modular monolith; depends on :shared, never on :app.
+├── backend/   ← the Ktor modular monolith (ADR 0032); depends on :shared, never on :app.
+│                api/ (v1 routes, error envelope, idempotency, rate limits, body limit)
+│                events/ (transactional outbox + dispatcher, ADR 0035)
+│                persistence/ (PostgreSQL/PostGIS via plain JDBC + Flyway; Redis via Lettuce)
+│                infrastructure/ (fail-closed config, OpenTelemetry with redaction, hashing)
+│                auth/ accounts/ devices/ sessions/ (11c)  circles/ invitations/ authorization/ (11d)
+│                notifications/ (11e). Tests run against real PostGIS + Redis in Testcontainers.
+└── infra/     ← infra/local: docker compose (PostGIS, Redis, Jaeger) + the role init script.
 ```
+
+The backend's request path: CallId (`X-Request-Id`) → CallLogging (path + status,
+MDC request id) → DefaultHeaders → ContentNegotiation (strict JSON) → OpenTelemetry →
+BodyLimit → StatusPages (the one error envelope) → routing (`/health/*`, `/v1/*`), with
+route-scoped rate limits and per-call idempotency where a route asks for them. One
+`Backend` object owns the pool, the Redis client, the telemetry SDK and the clock; the
+production module builds and closes it, tests build the same graph over containers.
 
 The `domain/` packages below are drawn as one tree for readability; the model, policy
 and evaluator files in them now live in `shared/`, the ports and services in `app/`.

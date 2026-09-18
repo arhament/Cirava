@@ -321,6 +321,32 @@ Recorded honestly:
 - Clipboard: an email code pasted from the clipboard is readable by other apps on
   older Android. Prefer autofill from the notification/email client in 3b.
 
+## Backend foundation (Phase 11b, ADR 0032)
+
+| Control | State |
+|---|---|
+| PostgreSQL is the only authority; Redis holds nothing durable | IMPLEMENTED — `Db`/`RedisStore`; Redis runs without persistence locally |
+| Least-privilege database roles | IMPLEMENTED — `cirava_migrator` owns the schema; `cirava_app` (the pool) has DML only: no DDL, no TRUNCATE, read-only migration ledger and `spatial_ref_sys`; proven by tests |
+| Parameterised SQL only | IMPLEMENTED — `Tx.query/queryOne/execute` bind every value; no string-built SQL |
+| Migrations versioned and checksummed | IMPLEMENTED — Flyway, validate on every start, `clean` disabled; a tampered checksum refuses to start (tested) |
+| Secrets never in the repository | IMPLEMENTED — environment only; `application.yaml` holds non-secret defaults; the local-only password is rejected by the production profile; config `toString()` redacts |
+| Production fails closed | IMPLEMENTED — `staging`/`production` refuse the dev password, plain HTTP, migrate-on-start, localhost DB |
+| HTTPS only in production | IMPLEMENTED by policy and HSTS when `behindTls`; cleartext exists only for the local profile (11e terminates TLS at the platform) |
+| No stack traces or internals to clients | IMPLEMENTED — one envelope; details logged with the request id only (tested on 400/404/405/413/415/500) |
+| No account enumeration by error wording | DESIGNED — every code has one message; 11c routes must keep it |
+| Rate limits, fail-closed for writes | IMPLEMENTED — Redis fixed window, hashed subjects, `Unavailable` when Redis is down for fail-closed policies |
+| Client address trust | IMPLEMENTED — socket peer unless behind the platform proxy, then the last `X-Forwarded-For` entry only |
+| Idempotent mutations | IMPLEMENTED — DB-backed keys scoped to the actor; replay / conflict / release semantics tested |
+| Request ids | IMPLEMENTED — validated inbound or minted; echoed; in logs and error bodies |
+| Body size ceiling | IMPLEMENTED — 256 KiB default, refused before reading |
+| Security headers, no framework banner | IMPLEMENTED — nosniff, no-store, no-referrer, `Server: cirava`, HSTS behind TLS |
+| Logs and traces carry no personal data | IMPLEMENTED — call log records method, path, status; traces drop query strings, client addresses/ports, user agents at export (tested); outbox payloads are ids only |
+| Transactional outbox | IMPLEMENTED — ADR 0035; sinks idempotent by event id |
+
+Not yet present, by design: authentication (11c), any personal data at rest (11c),
+and every server-side authorization decision (11d, with the shared evaluator and the
+golden table already asserted on the backend classpath).
+
 ## Backend responsibilities (summary)
 
 Issue and refresh sessions; run the WebAuthn relying party; send and verify email

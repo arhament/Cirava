@@ -1,0 +1,119 @@
+package com.cirava.backend.testing
+
+import com.cirava.backend.Backend
+import com.cirava.backend.events.OutboxSink
+import com.cirava.backend.infrastructure.BackendConfig
+import com.cirava.backend.installBackend
+import com.cirava.backend.persistence.Db
+import com.cirava.backend.persistence.RedisStore
+import io.ktor.server.config.MapApplicationConfig
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import io.opentelemetry.api.OpenTelemetry
+import org.testcontainers.containers.GenericContainer
+import org.testcontainers.containers.PostgreSQLContainer
+import org.testcontainers.utility.DockerImageName
+import org.testcontainers.utility.MountableFile
+import java.nio.file.Files
+import java.nio.file.Paths
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+/**
+ * Real PostgreSQL/PostGIS and Redis for every integration test, started once per test
+ * JVM (docs/adr/0032). Docker is required: a missing daemon fails the suite with a
+ * clear message rather than skipping, because a skipped database test is not evidence.
+ *
+ * The database is provisioned exactly like the local stack: the same init script creates
+ * the least-privileged `cirava_app` role, migrations run as `cirava_migrator`, and the
+ * application pool connects as `cirava_app` — so every test also proves the grants.
+ */
+object TestInfra {
+    const val MIGRATOR = "cirava_migrator"
+    const val APP_ROLE = "cirava_app"
+    private const val LOCAL_ONLY_PASSWORD = "cirava-local-only"
+
+    private val rolesScript = Paths.get("..", "infra", "local", "postgres-init", "01-roles.sql").toAbsolutePath().normalize().also {
+        check(Files.exists(it)) { "roles init script missing: $it" }
+    }
+
+    private val postgres: PostgreSQLContainer<*> by lazy {
+        PostgreSQLContainer(DockerImageName.parse("postgis/postgis:17-3.5").asCompatibleSubstituteFor("postgres"))
+            .withDatabaseName("cirava").withUsername(MIGRATOR).withPassword(LOCAL_ONLY_PASSWORD)
+            .withCopyFileToContainer(MountableFile.forHostPath(rolesScript), "/docker-entrypoint-initdb.d/01-roles.sql")
+            .also { it.start() }
+    }
+    private val redis: GenericContainer<*> by lazy {
+        GenericContainer(DockerImageName.parse("redis:8.4-alpine")).withExposedPorts(6379).also { it.start() }
+    }
+
+    val databaseConfig: BackendConfig.Database by lazy {
+        BackendConfig.Database(
+            jdbcUrl = postgres.jdbcUrl, username = APP_ROLE, password = LOCAL_ONLY_PASSWORD,
+            migrationUsername = MIGRATOR, migrationPassword = LOCAL_ONLY_PASSWORD,
+            migrateOnStart = true, poolSize = 8
+        ).also { Db.migrate(it) }
+    }
+    val redisUri: String by lazy { "redis://${redis.host}:${redis.getMappedPort(6379)}/0" }
+
+    fun config(outboxEnabled: Boolean = false, maxBodyBytes: Long = 256 * 1024, behindTls: Boolean = false) = BackendConfig(
+        profile = BackendConfig.Profile.Test,
+        http = BackendConfig.Http("127.0.0.1", 0, maxBodyBytes, behindTls = behindTls),
+        database = databaseConfig,
+        redis = BackendConfig.Redis(redisUri),
+        telemetry = BackendConfig.Telemetry("cirava-backend-test", null, exportEnabled = false),
+        outbox = BackendConfig.Outbox(outboxEnabled, 10, 100, 3)
+    )
+
+    fun openDb(): Db = Db.open(databaseConfig)
+    fun openRedis(): RedisStore = RedisStore.open(redisUri)
+
+    /** A plain JDBC connection as the migration owner, for tests that must act above the application role. */
+    fun migratorConnection(): java.sql.Connection =
+        java.sql.DriverManager.getConnection(postgres.jdbcUrl, MIGRATOR, LOCAL_ONLY_PASSWORD)
+
+    /**
+     * A Redis store whose server has gone away: a throwaway container that is stopped
+     * once the client has connected. Every command then fails after the client timeout.
+     */
+    fun deadRedis(): RedisStore {
+        val box = GenericContainer(DockerImageName.parse("redis:8.4-alpine")).withExposedPorts(6379).also { it.start() }
+        val store = RedisStore.open("redis://${box.host}:${box.getMappedPort(6379)}/0")
+        box.stop()
+        return store
+    }
+
+    /** A backend graph over the shared containers with a controllable clock. */
+    fun backend(
+        clock: MutableClock = MutableClock(),
+        outboxEnabled: Boolean = false,
+        maxBodyBytes: Long = 256 * 1024,
+        behindTls: Boolean = false,
+        redis: RedisStore = openRedis()
+    ): Backend = Backend(config(outboxEnabled, maxBodyBytes, behindTls), openDb(), redis, OpenTelemetry.noop(), clock)
+
+    /** Ktor's test host with the full plugin and route graph over [backend], plus any test-only [routes]. */
+    fun app(backend: Backend, sink: OutboxSink = OutboxSink { }, routes: Route.() -> Unit = {}, block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
+        environment { config = MapApplicationConfig() }
+        application {
+            installBackend(backend, sink)
+            routing { routes() }
+        }
+        block()
+    }
+
+    /** Empties the mutable tables between tests through the application role (DELETE is granted; TRUNCATE is not). */
+    suspend fun clear(db: Db) { db.transaction { tx -> tx.execute("DELETE FROM outbox_events"); tx.execute("DELETE FROM idempotency_keys") } }
+}
+
+class MutableClock(private var now: Instant = Instant.parse("2026-09-18T12:00:00Z")) : Clock() {
+    fun advance(seconds: Long) { now = now.plusSeconds(seconds) }
+    fun set(instant: Instant) { now = instant }
+    override fun instant(): Instant = now
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+    override fun withZone(zone: ZoneId?): Clock = this
+}

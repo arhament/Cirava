@@ -1,0 +1,31 @@
+# Cirava backend configuration. Every value here is a non-secret default for the local profile;
+# environment variables override each one (see BackendConfig) and are the only source of secrets.
+ktor:
+  deployment:
+    host: 0.0.0.0
+    port: 8080
+  application:
+    modules:
+      - com.cirava.backend.ApplicationKt.module
+cirava:
+  profile: local
+  http:
+    maxBodyBytes: 262144
+    behindTls: false
+  database:
+    jdbcUrl: jdbc:postgresql://localhost:5432/cirava
+    username: cirava_app
+    migrationUsername: cirava_migrator
+    migrateOnStart: true
+    poolSize: 10
+  redis:
+    uri: redis://localhost:6379/0
+  telemetry:
+    serviceName: cirava-backend
+    otlpEndpoint: http://localhost:4317
+    exportEnabled: true
+  outbox:
+    enabled: true
+    batchSize: 50
+    pollIntervalMillis: 1000
+    maxAttempts: 8

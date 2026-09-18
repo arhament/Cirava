@@ -1,0 +1,165 @@
+package com.cirava.backend.events
+
+import com.cirava.backend.persistence.Db
+import com.cirava.backend.persistence.Tx
+import com.cirava.backend.persistence.instant
+import com.cirava.backend.persistence.instantOrNull
+import io.opentelemetry.api.OpenTelemetry
+import io.opentelemetry.api.metrics.LongCounter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.slf4j.LoggerFactory
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+import kotlin.math.min
+import kotlin.math.pow
+
+/**
+ * The transactional outbox (docs/adr/0035): an event about a state change is written
+ * **in the same transaction** as the change, so the two commit or roll back together.
+ * A dispatcher then delivers pending events to a [OutboxSink] with bounded, backed-off
+ * retries and parks what keeps failing as `failed` for a human — nothing is ever lost
+ * silently. Payloads carry identifiers, never bodies, positions or secrets.
+ */
+data class OutboxEvent(
+    val id: UUID,
+    val aggregateType: String,
+    val aggregateId: String,
+    val eventType: String,
+    /** JSON of identifiers only. */
+    val payload: String,
+    val createdAt: Instant,
+    val availableAt: Instant,
+    val attempts: Int,
+    val status: Status,
+    val lastError: String?,
+    val dispatchedAt: Instant?
+) {
+    enum class Status { pending, dispatched, failed }
+}
+
+/** Where a dispatched event goes: push fan-out in 11e, anything durable later. Must be idempotent by [OutboxEvent.id]. */
+fun interface OutboxSink {
+    suspend fun dispatch(event: OutboxEvent)
+}
+
+/** Writes an event on the caller's transaction. */
+class OutboxWriter(private val clock: Clock = Clock.systemUTC()) {
+    fun append(tx: Tx, aggregateType: String, aggregateId: String, eventType: String, payloadJson: String): UUID {
+        require(aggregateType.length in 1..64 && eventType.length in 1..64 && aggregateId.length in 1..128)
+        require(payloadJson.length <= 8_192) { "outbox payloads are identifiers, not documents" }
+        val id = UUID.randomUUID()
+        tx.execute(
+            """INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, created_at, available_at, attempts, status)
+               VALUES (?, ?, ?, ?, ?::jsonb, ?, ?, 0, 'pending')""",
+            id, aggregateType, aggregateId, eventType, payloadJson, clock.instant(), clock.instant()
+        )
+        return id
+    }
+}
+
+/**
+ * Polls for pending events and delivers them. Several instances may run at once: rows
+ * are claimed with `FOR UPDATE SKIP LOCKED` inside a transaction, so no event is
+ * delivered twice by concurrent dispatchers, and a crash mid-delivery leaves the row
+ * pending for the next pass (sinks must therefore be idempotent by event id).
+ */
+class OutboxDispatcher(
+    private val db: Db,
+    private val sink: OutboxSink,
+    private val batchSize: Int,
+    private val maxAttempts: Int,
+    private val clock: Clock = Clock.systemUTC(),
+    telemetry: OpenTelemetry = OpenTelemetry.noop()
+) {
+    private val log = LoggerFactory.getLogger(OutboxDispatcher::class.java)
+    private val meter = telemetry.getMeter("cirava.outbox")
+    private val dispatched: LongCounter = meter.counterBuilder("cirava.outbox.dispatched").build()
+    private val failures: LongCounter = meter.counterBuilder("cirava.outbox.failures").build()
+    private val deadLettered: LongCounter = meter.counterBuilder("cirava.outbox.dead_lettered").build()
+
+    /** One pass. Returns how many events were attempted. */
+    suspend fun dispatchOnce(): Int {
+        val claimed = db.transaction { tx ->
+            tx.query(
+                """SELECT id, aggregate_type, aggregate_id, event_type, payload::text AS payload, created_at, available_at, attempts, status, last_error, dispatched_at
+                   FROM outbox_events
+                   WHERE status = 'pending' AND available_at <= ?
+                   ORDER BY created_at
+                   LIMIT ?
+                   FOR UPDATE SKIP LOCKED""",
+                clock.instant(), batchSize
+            ) { rs -> rs.toEvent() }.also { events ->
+                // Mark the claim inside the same transaction so a concurrent dispatcher does not re-read them
+                // before delivery finishes: attempts counts claims, and available_at moves out a lease.
+                events.forEach { e ->
+                    tx.execute(
+                        "UPDATE outbox_events SET attempts = attempts + 1, available_at = ? WHERE id = ?",
+                        clock.instant().plus(LEASE), e.id
+                    )
+                }
+            }
+        }
+        for (event in claimed) {
+            val attempt = event.attempts + 1
+            try {
+                sink.dispatch(event)
+                db.transaction { tx -> tx.execute("UPDATE outbox_events SET status = 'dispatched', dispatched_at = ?, last_error = NULL WHERE id = ?", clock.instant(), event.id) }
+                dispatched.add(1)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                failures.add(1)
+                val reason = (t::class.simpleName ?: "Error") + (t.message?.let { ": " + it.take(200) } ?: "")
+                if (attempt >= maxAttempts) {
+                    deadLettered.add(1)
+                    log.error("outbox.dead_lettered id={} type={} attempts={} reason={}", event.id, event.eventType, attempt, reason)
+                    db.transaction { tx -> tx.execute("UPDATE outbox_events SET status = 'failed', last_error = ? WHERE id = ?", reason, event.id) }
+                } else {
+                    val backoff = backoff(attempt)
+                    log.warn("outbox.retry id={} type={} attempt={} in={}s reason={}", event.id, event.eventType, attempt, backoff.seconds, reason)
+                    db.transaction { tx -> tx.execute("UPDATE outbox_events SET available_at = ?, last_error = ? WHERE id = ?", clock.instant().plus(backoff), reason, event.id) }
+                }
+            }
+        }
+        return claimed.size
+    }
+
+    /** Runs [dispatchOnce] until the scope is cancelled; an idle pass waits [pollInterval]. */
+    fun start(scope: CoroutineScope, pollInterval: Duration): Job = scope.launch {
+        while (isActive) {
+            val n = try { dispatchOnce() } catch (e: CancellationException) { throw e } catch (t: Throwable) {
+                log.error("outbox.pass_failed reason={}", t.toString()); 0
+            }
+            if (n == 0) delay(pollInterval.toMillis())
+        }
+    }
+
+    companion object {
+        /** How long a claimed row is invisible to other dispatchers while a delivery is in flight. */
+        val LEASE: Duration = Duration.ofSeconds(30)
+
+        /** 2, 4, 8 … seconds, capped at ten minutes. */
+        fun backoff(attempt: Int): Duration = Duration.ofSeconds(min(600.0, 2.0.pow(attempt.coerceIn(1, 20))).toLong())
+
+        fun java.sql.ResultSet.toEvent() = OutboxEvent(
+            id = getObject("id", UUID::class.java),
+            aggregateType = getString("aggregate_type"),
+            aggregateId = getString("aggregate_id"),
+            eventType = getString("event_type"),
+            payload = getString("payload"),
+            createdAt = instant("created_at"),
+            availableAt = instant("available_at"),
+            attempts = getInt("attempts"),
+            status = OutboxEvent.Status.valueOf(getString("status")),
+            lastError = getString("last_error"),
+            dispatchedAt = instantOrNull("dispatched_at")
+        )
+    }
+}
