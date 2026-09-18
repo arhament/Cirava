@@ -114,7 +114,7 @@ class AndroidLocationDataSourceTest {
         if (sample != null) {
             assertEquals(realPermission.accuracyMode, sample.accuracyMode)
             assertFalse(sample.capturedAt.isAfter(sample.receivedAt))
-            assertTrue(sample.accuracyMeters == null || sample.accuracyMeters > 0f)
+            assertTrue(sample.accuracyMeters?.let { it > 0f } ?: true)
             println(
                 "CIRAVA-LOCATION branch=$realPermission sample age=${sample.age(Instant.now())} latency=${sample.transitLatency} " +
                     "accuracy=${sample.accuracyMeters} source=${sample.source} mocked=${sample.mocked} skew=${sample.clockSkewSuspected}"

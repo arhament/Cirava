@@ -20,8 +20,17 @@ Gradle's status directly (`./gradlew ... > log; echo $?`).
 ## Unit tests (JVM)
 
 ```
-./gradlew testDebugUnitTest
+./gradlew :shared:test :app:testDebugUnitTest
 ```
+
+Two JVM suites since Phase 11a. `:shared:test` (221) holds the model, state-machine,
+policy and authorization tests that moved with the code, plus `AuthorizationGoldenTest`:
+the golden table in `shared/src/testFixtures` — every `Action` covered, one case per
+rule — asserted against the evaluator, with a stable fingerprint of all decisions that
+the backend's tests assert too (ADR 0031). `:app:testDebugUnitTest` (235) keeps the
+service, adapter, codec, repository and ViewModel tests. `:shared:check` also runs
+`verifyPortable`, which fails on any platform, DI, transport or database import in the
+shared sources. Read both suites' XML under `*/build/test-results/`.
 
 Fast, no device. Domain logic (`domain/`), palette contrast guards, and any ViewModel
 logic live here.

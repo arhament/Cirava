@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Cirava"
 include(":app")
+include(":shared")

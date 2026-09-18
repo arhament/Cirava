@@ -94,7 +94,7 @@ fun InviteMemberScreen(
                 ) {
                     Column {
                         Text(
-                            if (inv.recipient == null) "Link invitation" else "Invitation for ${inv.recipient.value}",
+                            inv.recipient?.let { "Invitation for ${it.value}" } ?: "Link invitation",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )

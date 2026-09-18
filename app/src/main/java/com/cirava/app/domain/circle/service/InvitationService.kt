@@ -142,7 +142,7 @@ class InvitationService @Inject constructor(
         }
         val now = clock.instant()
         repository.saveInvitation(invitation.copy(state = InvitationState.Declined))
-        if (invitation.recipient != null) removeInvitedRecord(invitation.circleId, invitation.recipient)
+        invitation.recipient?.let { recipient -> removeInvitedRecord(invitation.circleId, recipient) }
         repository.appendEvent(CircleEvent.InvitationDeclined(invitation.circleId, actor, now, invitation.id))
         return CircleOutcome.Ok(Unit)
     }
@@ -160,7 +160,7 @@ class InvitationService @Inject constructor(
         }
         val now = clock.instant()
         repository.saveInvitation(invitation.copy(state = InvitationState.Revoked))
-        if (invitation.recipient != null) removeInvitedRecord(invitation.circleId, invitation.recipient)
+        invitation.recipient?.let { recipient -> removeInvitedRecord(invitation.circleId, recipient) }
         repository.appendEvent(CircleEvent.InvitationRevoked(invitation.circleId, actor, now, invitation.id))
         return CircleOutcome.Ok(Unit)
     }

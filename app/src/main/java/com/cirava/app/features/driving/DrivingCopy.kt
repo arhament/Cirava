@@ -88,8 +88,7 @@ object DrivingCopy {
     fun sessionSummary(s: DrivingSession, now: Instant): String {
         val seen = when {
             s.evidence.usableSampleCount == 0 -> "no usable location"
-            s.evidence.peakMovement == null -> "no movement seen"
-            else -> "up to ${movement(s.evidence.peakMovement)}"
+            else -> s.evidence.peakMovement?.let { "up to ${movement(it)}" } ?: "no movement seen"
         }
         val interactions = if (s.interactions.total == 0) "no interactions observed" else "${s.interactions.total} ${if (s.interactions.total == 1) "interaction" else "interactions"} observed"
         return "${time(s.startedAt)} · ${duration(s.elapsedAt(now))} · $seen · $interactions · ${sessionState(s.state)}"

@@ -35,6 +35,25 @@ arbitrary, the ADR explains what was tried and why this won.
   documented here before it physically exists. It is created in the codebase the moment
   the first real class needs it — never as an empty stub "for appearance."
 
+## Modules (Phase 11a)
+
+```
+Cirava/
+├── shared/    ← the portable core (ADR 0031): ids, value objects, state machines, policies,
+│                domain events, outcomes and the one PermissionEvaluator + AuthorizationContext.
+│                Pure Kotlin/JVM: no android.*, androidx.*, DI, transport, database or coroutines
+│                (`:shared:verifyPortable` fails the build otherwise). Package names are unchanged
+│                (`com.cirava.app.domain.*`), so the app's imports did not move. Test fixtures publish
+│                `AuthorizationGolden`, the authorization contract as data, for the backend's tests.
+├── app/       ← the Android application; depends on :shared. Everything with IO or a platform
+│                edge stays here: repositories and gateway interfaces (Flow ports), services,
+│                event adapters, codecs, data/, features/, navigation, UI.
+└── backend/   ← Phase 11b onward: the Ktor modular monolith; depends on :shared, never on :app.
+```
+
+The `domain/` packages below are drawn as one tree for readability; the model, policy
+and evaluator files in them now live in `shared/`, the ports and services in `app/`.
+
 ## Package layout
 
 ```
@@ -42,7 +61,7 @@ com.cirava.app
 ├── core/
 │   ├── design/        ← created — tokens, state primitives, components
 │   ├── navigation/     ← created — CiravaNavHost (three nested graphs), RouteResolver
-│   ├── security/       ← created — Secret (credential material that cannot be printed)
+│   ├── security/       ← created — Secret (credential material that cannot be printed) [shared/]
 │   ├── common/         ← not yet created — cross-cutting utilities once 2+ features need them
 │   └── model/          ← not yet created — value types shared by 2+ features
 ├── data/

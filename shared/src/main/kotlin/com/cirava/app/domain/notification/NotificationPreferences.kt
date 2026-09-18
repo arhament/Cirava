@@ -2,7 +2,6 @@ package com.cirava.app.domain.notification
 
 import com.cirava.app.domain.event.EventCategory
 import com.cirava.app.domain.event.EventPriority
-import kotlinx.coroutines.flow.StateFlow
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
@@ -81,10 +80,4 @@ data class NotificationPreferences(
  */
 fun interface ZoneSource {
     fun current(): ZoneId
-}
-
-/** Preferences are not secrets; whatever backs this may be plain app-private storage. */
-interface NotificationPreferencesStore {
-    val preferences: StateFlow<NotificationPreferences>
-    fun update(transform: (NotificationPreferences) -> NotificationPreferences)
 }

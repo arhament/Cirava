@@ -1,0 +1,181 @@
+package com.cirava.app.domain.permission
+
+import com.cirava.app.domain.circle.Circle
+import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.circle.CircleKind
+import com.cirava.app.domain.circle.CircleLifecycle
+import com.cirava.app.domain.circle.InvitationId
+import com.cirava.app.domain.circle.Membership
+import com.cirava.app.domain.circle.MembershipState
+import com.cirava.app.domain.circle.Role
+import com.cirava.app.domain.driving.DrivingGrantId
+import com.cirava.app.domain.driving.DrivingGrantState
+import com.cirava.app.domain.driving.DrivingShareGrant
+import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.location.share.GrantId
+import com.cirava.app.domain.location.share.GrantState
+import com.cirava.app.domain.location.share.LocationShareGrant
+import com.cirava.app.domain.location.share.LocationShareScope
+import com.cirava.app.domain.messaging.Conversation
+import com.cirava.app.domain.messaging.ConversationId
+import com.cirava.app.domain.messaging.ConversationKind
+import com.cirava.app.domain.messaging.ConversationLifecycle
+import com.cirava.app.domain.messaging.ConversationMembership
+import com.cirava.app.domain.messaging.ConversationMembershipState
+import java.time.Instant
+
+/**
+ * The authorization contract as data (docs/adr/0031): one table of complete contexts
+ * and the decision each must produce. The shared module runs it against the
+ * evaluator; the backend runs the *same table* against contexts it builds from its
+ * database rows, so the two sides can never drift apart silently. Every case names
+ * the rule it pins; a change to a decision here is a deliberate product change.
+ */
+object AuthorizationGolden {
+
+    data class Case(
+        val name: String,
+        val subject: AccountId,
+        val action: Action,
+        val resource: Resource,
+        val context: AuthorizationContext,
+        val expected: Decision
+    )
+
+    val now: Instant = Instant.parse("2026-09-18T12:00:00Z")
+    val owner = AccountId("acct_owner")
+    val admin = AccountId("acct_admin")
+    val member = AccountId("acct_member")
+    val other = AccountId("acct_other")
+    val stranger = AccountId("acct_stranger")
+    val circleId = CircleId("circle_family")
+    val circle = Circle(circleId, "Family", CircleKind.Permanent, owner, now.minusSeconds(86_400))
+    val dissolved = circle.copy(lifecycle = CircleLifecycle.Dissolved)
+    val expiredTemporary = Circle(CircleId("circle_trip"), "Trip", CircleKind.Temporary(now.minusSeconds(60)), owner, now.minusSeconds(3_600))
+
+    fun membership(account: AccountId, role: Role = Role.Member, state: MembershipState = MembershipState.Active, circle: CircleId = circleId) =
+        Membership(circle, account, role, state, now.minusSeconds(3_600), now.minusSeconds(3_600))
+
+    private val ownerM = membership(owner, Role.Owner)
+    private val adminM = membership(admin, Role.Admin)
+    private val memberM = membership(member)
+    private val otherM = membership(other)
+
+    private fun ctx(
+        subject: Membership?, target: Membership? = null, circle: Circle? = this.circle,
+        locationGrant: LocationShareGrant? = null, drivingGrant: DrivingShareGrant? = null,
+        conversation: Conversation? = null, conversationMembership: ConversationMembership? = null
+    ) = AuthorizationContext(circle, subject, target, now, locationGrant, drivingGrant, conversation, conversationMembership)
+
+    private fun locationGrant(granter: AccountId, recipient: AccountId, state: GrantState = GrantState.Granted, expiresAt: Instant? = null, circle: CircleId = circleId) =
+        LocationShareGrant(GrantId("g_${granter.value}_${recipient.value}"), granter, recipient, circle, LocationShareScope.Continuous, now.minusSeconds(600), expiresAt, state,
+            revokedAt = if (state == GrantState.Revoked) now.minusSeconds(60) else null)
+
+    private fun drivingGrant(granter: AccountId, state: DrivingGrantState = DrivingGrantState.Granted, expiresAt: Instant? = null, circle: CircleId = circleId) =
+        DrivingShareGrant(DrivingGrantId("d_${granter.value}"), granter, circle, now.minusSeconds(600), expiresAt, state, revokedAt = if (state == DrivingGrantState.Revoked) now.minusSeconds(60) else null)
+
+    private val circleRes = Resource.CircleResource(circleId)
+    private fun memberRes(target: AccountId) = Resource.MemberResource(circleId, target)
+    private fun safetyRes(subject: AccountId) = Resource.SafetyResource(circleId, subject)
+    private val invitationRes = Resource.InvitationResource(circleId, InvitationId("inv_1"), admin)
+
+    private val direct = Conversation(ConversationId("conv_direct"), ConversationKind.Direct, null, member, now.minusSeconds(100))
+    private val circleConv = Conversation(ConversationId("conv_circle"), ConversationKind.Circle, circleId, owner, now.minusSeconds(100))
+    private fun convM(c: Conversation, account: AccountId, state: ConversationMembershipState = ConversationMembershipState.Active) =
+        ConversationMembership(c.id, account, state, now.minusSeconds(90), if (state.isTerminal) now.minusSeconds(1) else null)
+
+    private fun allowed(basis: Basis) = Decision.Allowed(basis)
+    private fun denied(reason: DenialReason) = Decision.Denied(reason)
+
+    val cases: List<Case> = listOf(
+        // ---- circle gate --------------------------------------------------------------------------
+        Case("member views circle", member, Action.ViewCircle, circleRes, ctx(memberM), allowed(Basis.ActiveMembership)),
+        Case("member views members", member, Action.ViewMembers, circleRes, ctx(memberM), allowed(Basis.ActiveMembership)),
+        Case("stranger has no membership", stranger, Action.ViewCircle, circleRes, ctx(null), denied(DenialReason.NotAMember)),
+        Case("invited is not yet active", member, Action.ViewCircle, circleRes, ctx(membership(member, state = MembershipState.Invited)), denied(DenialReason.MembershipNotActive)),
+        Case("pending is not yet active", member, Action.ViewCircle, circleRes, ctx(membership(member, state = MembershipState.Pending)), denied(DenialReason.MembershipNotActive)),
+        Case("removed member is out", member, Action.ViewCircle, circleRes, ctx(membership(member, state = MembershipState.Removed)), denied(DenialReason.MembershipNotActive)),
+        Case("left member is out", member, Action.ViewCircle, circleRes, ctx(membership(member, state = MembershipState.Left)), denied(DenialReason.MembershipNotActive)),
+        Case("dissolved circle admits nobody", owner, Action.ViewCircle, circleRes, ctx(ownerM, circle = dissolved), denied(DenialReason.CircleNotActive)),
+        Case("expired temporary circle admits nobody", owner, Action.ViewCircle, Resource.CircleResource(expiredTemporary.id), ctx(membership(owner, Role.Owner, circle = expiredTemporary.id), circle = expiredTemporary), denied(DenialReason.CircleNotActive)),
+        Case("resource circle must match the context circle", member, Action.ViewCircle, Resource.CircleResource(CircleId("circle_other")), ctx(memberM), denied(DenialReason.ResourceMismatch)),
+        Case("membership must be the subject's own", member, Action.ViewCircle, circleRes, ctx(otherM), denied(DenialReason.ResourceMismatch)),
+        Case("no circle in context is a mismatch, never an answer", member, Action.ViewCircle, circleRes, ctx(memberM, circle = null), denied(DenialReason.ResourceMismatch)),
+
+        // ---- roles --------------------------------------------------------------------------------
+        Case("owner updates circle", owner, Action.UpdateCircle, circleRes, ctx(ownerM), allowed(Basis.OwnerRole)),
+        Case("admin updates circle", admin, Action.UpdateCircle, circleRes, ctx(adminM), allowed(Basis.AdminRole)),
+        Case("member cannot update circle", member, Action.UpdateCircle, circleRes, ctx(memberM), denied(DenialReason.InsufficientRole)),
+        Case("only the owner dissolves", admin, Action.DissolveCircle, circleRes, ctx(adminM), denied(DenialReason.InsufficientRole)),
+        Case("owner dissolves", owner, Action.DissolveCircle, circleRes, ctx(ownerM), allowed(Basis.OwnerRole)),
+        Case("member leaves", member, Action.LeaveCircle, circleRes, ctx(memberM), allowed(Basis.ActiveMembership)),
+        Case("owner must transfer before leaving", owner, Action.LeaveCircle, circleRes, ctx(ownerM), denied(DenialReason.OwnerMustTransferFirst)),
+        Case("admin invites", admin, Action.InviteMember, circleRes, ctx(adminM), allowed(Basis.AdminRole)),
+        Case("member cannot invite", member, Action.InviteMember, circleRes, ctx(memberM), denied(DenialReason.InsufficientRole)),
+        Case("inviter revokes own invitation", admin, Action.RevokeInvitation, invitationRes, ctx(adminM), allowed(Basis.Inviter)),
+        Case("owner revokes any invitation", owner, Action.RevokeInvitation, invitationRes, ctx(ownerM), allowed(Basis.OwnerRole)),
+        Case("member cannot revoke an invitation", member, Action.RevokeInvitation, invitationRes, ctx(memberM), denied(DenialReason.InsufficientRole)),
+        Case("admin confirms a pending member", admin, Action.ConfirmMember, memberRes(other), ctx(adminM, membership(other, state = MembershipState.Pending)), allowed(Basis.AdminRole)),
+        Case("admin removes a member", admin, Action.RemoveMember, memberRes(other), ctx(adminM, otherM), allowed(Basis.AdminRole)),
+        Case("admin cannot remove the owner", admin, Action.RemoveMember, memberRes(owner), ctx(adminM, ownerM), denied(DenialReason.CannotActOnOwner)),
+        Case("nobody removes themself", member, Action.RemoveMember, memberRes(member), ctx(memberM, memberM), denied(DenialReason.CannotActOnSelf)),
+        Case("target must exist", admin, Action.RemoveMember, memberRes(stranger), ctx(adminM, null), denied(DenialReason.TargetNotFound)),
+        Case("only the owner changes roles", admin, Action.ChangeMemberRole, memberRes(other), ctx(adminM, otherM), denied(DenialReason.InsufficientRole)),
+        Case("owner changes a role", owner, Action.ChangeMemberRole, memberRes(other), ctx(ownerM, otherM), allowed(Basis.OwnerRole)),
+        Case("owner transfers ownership to an active member", owner, Action.TransferOwnership, memberRes(other), ctx(ownerM, otherM), allowed(Basis.OwnerRole)),
+        Case("ownership cannot go to a pending member", owner, Action.TransferOwnership, memberRes(other), ctx(ownerM, membership(other, state = MembershipState.Pending)), denied(DenialReason.TargetNotActiveMember)),
+        Case("admin cannot transfer ownership", admin, Action.TransferOwnership, memberRes(other), ctx(adminM, otherM), denied(DenialReason.InsufficientRole)),
+
+        // ---- location: consent, never role -------------------------------------------------------
+        Case("recipient with a live grant views location", member, Action.ViewLocation, memberRes(other), ctx(memberM, otherM, locationGrant = locationGrant(other, member)), allowed(Basis.LocationGrant)),
+        Case("owner without a grant cannot view location", owner, Action.ViewLocation, memberRes(other), ctx(ownerM, otherM), denied(DenialReason.NoLocationGrant)),
+        Case("a grant to somebody else does not open location", member, Action.ViewLocation, memberRes(other), ctx(memberM, otherM, locationGrant = locationGrant(other, admin)), denied(DenialReason.NoLocationGrant)),
+        Case("expired location grant", member, Action.ViewLocation, memberRes(other), ctx(memberM, otherM, locationGrant = locationGrant(other, member, expiresAt = now.minusSeconds(1))), denied(DenialReason.LocationGrantExpired)),
+        Case("revoked location grant", member, Action.ViewLocation, memberRes(other), ctx(memberM, otherM, locationGrant = locationGrant(other, member, state = GrantState.Revoked)), denied(DenialReason.LocationGrantRevoked)),
+        Case("a grant from another circle does not carry over", member, Action.ViewLocation, memberRes(other), ctx(memberM, otherM, locationGrant = locationGrant(other, member, circle = CircleId("circle_other"))), denied(DenialReason.NoLocationGrant)),
+        Case("nobody views their own location through a grant", member, Action.ViewLocation, memberRes(member), ctx(memberM, memberM), denied(DenialReason.CannotActOnSelf)),
+
+        // ---- driving: consent, never role --------------------------------------------------------
+        Case("circle member views driving under a grant", member, Action.ViewDriving, memberRes(other), ctx(memberM, otherM, drivingGrant = drivingGrant(other)), allowed(Basis.DrivingGrant)),
+        Case("admin without a driving grant sees nothing", admin, Action.ViewDriving, memberRes(other), ctx(adminM, otherM), denied(DenialReason.NoDrivingGrant)),
+        Case("revoked driving grant", member, Action.ViewDriving, memberRes(other), ctx(memberM, otherM, drivingGrant = drivingGrant(other, state = DrivingGrantState.Revoked)), denied(DenialReason.DrivingGrantRevoked)),
+        Case("a location grant never unlocks driving", member, Action.ViewDriving, memberRes(other), ctx(memberM, otherM, locationGrant = locationGrant(other, member)), denied(DenialReason.NoDrivingGrant)),
+
+        // ---- safety: subject and audience ------------------------------------------------------------
+        Case("subject starts a safety session", member, Action.StartSafetySession, safetyRes(member), ctx(memberM), allowed(Basis.SafetySubject)),
+        Case("nobody starts a session for someone else", admin, Action.StartSafetySession, safetyRes(member), ctx(adminM), denied(DenialReason.NotTheSubject)),
+        Case("subject completes own session even without a circle in context", member, Action.CompleteSafetySession, safetyRes(member), ctx(null, circle = null), allowed(Basis.SafetySubject)),
+        Case("subject cancels own session", member, Action.CancelSafetySession, safetyRes(member), ctx(memberM), allowed(Basis.SafetySubject)),
+        Case("audience cannot cancel someone else's session", other, Action.CancelSafetySession, safetyRes(member), ctx(otherM), denied(DenialReason.NotTheSubject)),
+        Case("audience views safety", other, Action.ViewSafety, safetyRes(member), ctx(otherM), allowed(Basis.SafetyAudience)),
+        Case("audience acknowledges an alert", other, Action.AcknowledgeSafetyAlert, safetyRes(member), ctx(otherM), allowed(Basis.SafetyAudience)),
+        Case("subject resolves own alert", member, Action.ResolveSafetyAlert, safetyRes(member), ctx(memberM), allowed(Basis.SafetySubject)),
+        Case("audience cannot resolve someone else's alert", other, Action.ResolveSafetyAlert, safetyRes(member), ctx(otherM), denied(DenialReason.NotTheSubject)),
+        Case("removed member is no audience", other, Action.ViewSafety, safetyRes(member), ctx(membership(other, state = MembershipState.Removed)), denied(DenialReason.MembershipNotActive)),
+
+        // ---- conversations -------------------------------------------------------------------------------
+        Case("direct participant views", member, Action.ViewConversation, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
+        Case("direct participant sends", member, Action.SendMessage, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
+        Case("direct participant edits (the sender check is the service's own-record rule)", member, Action.EditOwnMessage, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
+        Case("direct participant deletes", member, Action.DeleteOwnMessage, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
+        Case("direct participant reacts", member, Action.ReactToMessage, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
+        Case("reacting in a closed conversation", member, Action.ReactToMessage, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct.copy(lifecycle = ConversationLifecycle.Closed(now)), conversationMembership = convM(direct, member)), denied(DenialReason.ConversationClosed)),
+        Case("circle owner is not in a direct conversation", owner, Action.ViewConversation, Resource.ConversationResource(direct.id, null), ctx(ownerM, conversation = direct, conversationMembership = null), denied(DenialReason.NotAConversationMember)),
+        Case("ended conversation membership", member, Action.ViewConversation, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member, ConversationMembershipState.Removed)), denied(DenialReason.ConversationMembershipEnded)),
+        Case("closed conversation can be left, not read", member, Action.ViewConversation, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct.copy(lifecycle = ConversationLifecycle.Closed(now)), conversationMembership = convM(direct, member)), denied(DenialReason.ConversationClosed)),
+        Case("closed conversation leave", member, Action.LeaveConversation, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct.copy(lifecycle = ConversationLifecycle.Closed(now)), conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
+        Case("circle conversation needs a live circle membership too", member, Action.ViewConversation, Resource.ConversationResource(circleConv.id, circleId), ctx(memberM, conversation = circleConv, conversationMembership = convM(circleConv, member)), allowed(Basis.ConversationMember)),
+        Case("circle conversation after removal from the circle", member, Action.ViewConversation, Resource.ConversationResource(circleConv.id, circleId), ctx(membership(member, state = MembershipState.Removed), conversation = circleConv, conversationMembership = convM(circleConv, member)), denied(DenialReason.MembershipNotActive)),
+        Case("circle conversation of a dissolved circle", member, Action.ViewConversation, Resource.ConversationResource(circleConv.id, circleId), ctx(memberM, circle = dissolved, conversation = circleConv, conversationMembership = convM(circleConv, member)), denied(DenialReason.CircleNotActive)),
+        Case("circle admin has no bypass into a conversation", admin, Action.ViewConversation, Resource.ConversationResource(circleConv.id, circleId), ctx(adminM, conversation = circleConv, conversationMembership = null), denied(DenialReason.NotAConversationMember)),
+        Case("a circle action on a conversation resource is a mismatch", owner, Action.ViewCircle, Resource.ConversationResource(circleConv.id, circleId), ctx(ownerM, conversation = circleConv, conversationMembership = convM(circleConv, owner)), denied(DenialReason.ResourceMismatch)),
+        Case("a conversation action on a circle resource is a mismatch", owner, Action.SendMessage, circleRes, ctx(ownerM), denied(DenialReason.ResourceMismatch)),
+        Case("starting a direct conversation with an active co-member", member, Action.StartDirectConversation, memberRes(other), ctx(memberM, otherM), allowed(Basis.ActiveMembership)),
+        Case("starting a direct conversation with an invited person", member, Action.StartDirectConversation, memberRes(other), ctx(memberM, membership(other, state = MembershipState.Invited)), denied(DenialReason.TargetNotActiveMember)),
+        Case("starting a direct conversation with oneself", member, Action.StartDirectConversation, memberRes(member), ctx(memberM, memberM), denied(DenialReason.CannotActOnSelf))
+    )
+
+    /** A stable, order-preserving fingerprint of every decision; the backend asserts the same string. */
+    fun fingerprint(decide: (Case) -> Decision = { PermissionEvaluator.evaluate(it.subject, it.action, it.resource, it.context) }): String =
+        cases.joinToString("\n") { c -> "${c.name} => ${decide(c)}" }
+}
