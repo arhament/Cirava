@@ -1,0 +1,341 @@
+# Cirava — Master Product & Production Architecture Roadmap
+
+**Status:** ADOPTED 2026-09-18 — decisions D1–D6 taken (§6); Phase 11 in progress
+**Date:** 2026-09-18
+**Supersedes:** the 12-phase list in `PRODUCT.md` (rows 11–13 there are replaced by §5)
+
+---
+
+## 1. Where Cirava actually is
+
+Ten phases, sixteen commits, ~32 500 lines of Kotlin in one Android module. Every
+phase was built to the same standard: pure domain, one permission evaluator, encrypted
+fail-closed local records, honest UI states, three consecutive green device runs. The
+result is a **complete single-phone product foundation with every remote boundary
+drawn and deliberately left empty.**
+
+### 1.1 Inventory — built, on one phone
+
+| Area | What exists | Remote boundary (interface only, unbound) |
+|---|---|---|
+| Identity (Phase 3a) | Session model, Keystore credential store, session gate, onboarding, sign-out; `beginSignIn` answers `NoBackend` | — (`IdentityRepository` needs a backend to do anything) |
+| Circles (Phase 4) | Circles, membership state machine, roles, invitations (unguessable, expiring, revocable tokens), one `PermissionEvaluator` | none yet — `LocalCircleRepository` is in-memory, process-lifetime |
+| Location (Phase 5) | `LocationManager` engine behind `LocationHost`; Truth-in-Location (freshness, accuracy, source, mocked); foreground only; `LocationShareGrant` + `ViewLocation` | **no gateway declared yet** — nothing ever uploads or receives a position |
+| Maps & Places (Phase 6) | maps-compose behind one adapter, truthful own marker, grant-gated member markers (no producer), private encrypted places | tiles need a restricted key; Places SDK deferred |
+| Notifications (Phase 7) | Typed events, pure policy, 4 channels, privacy templates, re-authorized deep links | `RemotePushDelivery` |
+| Safety (Phase 8) | Check-in/journey sessions, missed-check-in and help alerts, safety channel, deadlines evaluated (no alarms) | `SafetySyncGateway` |
+| Driving (Phase 9) | User-started sessions, explainable evidence policy, permission-free interaction counts, circle-scoped share grants, summary-only retention | `DrivingSyncGateway` |
+| Messaging (Phase 10) | Circle + direct conversations on the evaluator, join-forward history, encrypted per-conversation store, offline-first sends that honestly wait, reactions/edit/delete/receipts/drafts/labels | `MessagingSyncGateway`, `RemoteMessagingDelivery` |
+
+Cross-cutting facts that matter for what comes next:
+
+- **The domain is already portable.** `domain/` has 74 files and imports nothing from
+  `android.*` or `androidx.*`. Fifteen files carry `javax.inject` annotations. It can
+  become a shared Kotlin module compiled for the JVM backend with no rewrite.
+- **The manifest asks for three permissions** (fine/coarse location, notifications).
+  No background location, no foreground service, no alarms, no accessibility service.
+  Every later phase that needs more must justify it in an ADR.
+- **Dependencies are minimal**: Compose, Navigation, Hilt, coroutines, maps-compose.
+  No Room, Retrofit, Firebase, Play Services location, WorkManager.
+
+### 1.2 Not built — the honest list
+
+Production backend and accounts; cloud sync of anything; real-time location between
+people; production Maps/Places/Geocoding/Routes; in-app navigation; events and the
+Family Planner (calendar, tasks, shopping, reminders, announcements, schedules);
+remote SOS delivery, trip monitoring, emergency contacts; passive trip detection,
+route/distance, crash workflows; geofences; location history; battery status;
+automation engine; AI assistant; voice/video; data export/deletion/privacy dashboard;
+billing; crash/ANR/performance monitoring; Play Store listing and compliance.
+
+### 1.3 Corrections and nuances to the strategic brief
+
+These change decisions, so they are stated up front.
+
+1. **Navigation SDK.** It bundles its own map view (`com.google.android.libraries.
+   navigation`) and *replaces* the Maps SDK dependency — correct. Two further facts:
+   it is available only under a Google Maps Platform agreement with Navigation SDK
+   access enabled on the project, and it adds tens of megabytes to the APK. The
+   honest Phase 14 decision is therefore three-way: (a) embed Navigation SDK,
+   (b) compute routes/ETA in-app (Routes API) and **hand off** guidance to the Google
+   Maps app with the destination, (c) both, gated by access. (b) is where Cirava can
+   start; it already gives "how far is Dad from dinner".
+2. **Fused Location Provider** needs Google Play services. Xiaomi global ROMs have it;
+   many devices in Cirava's likely markets do, some do not. The current
+   `LocationManager` engine is the fallback, not dead code. The provider must be
+   pluggable and *benchmarked* (battery, freshness, accuracy on the Xiaomi) before it
+   becomes the primary — Phase 12, not now.
+3. **Geofences**: the platform API (Play services) has the 100-per-user limit and
+   latency the brief cites; it also needs `ACCESS_BACKGROUND_LOCATION` to fire when the
+   app is not in the foreground. That single permission is the largest privacy and
+   Play-policy decision left in the product. It is scheduled explicitly (Phase 12/16),
+   never slipped in.
+4. **"Million users" is a design target, not a launch-day load.** Design every service
+   for horizontal scale (stateless API, Postgres with PostGIS, cache, pub/sub fan-out),
+   launch in one region, and prove capacity with load tests before the beta widens.
+5. **The client's evaluator becomes the server's evaluator.** The biggest risk in
+   adding a backend is a *second* authorization model that drifts from the first. The
+   plan below shares the Kotlin domain module between app and server so `PermissionEvaluator`
+   is one function on both sides, with the server's answer final.
+
+---
+
+## 2. Target architecture
+
+```
+                                   CIRAVA PLATFORM
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │  Android app (Compose)            │  Later: iOS / web (same shared domain) │
+  │  features/ → ViewModels → domain/ (shared Kotlin) → data/ (Keystore, sync) │
+  └───────────────┬────────────────────────────────────────────────────────────┘
+                  │ HTTPS (JSON)  +  WebSocket (realtime)  +  FCM (wake)
+  ┌───────────────▼────────────────────────────────────────────────────────────┐
+  │  API gateway: TLS, auth, rate limits, idempotency keys, request ids        │
+  ├────────────────────────────────────────────────────────────────────────────┤
+  │  Account │ Circle │ Location │ Messaging │ Safety │ Driving │ Planner/Events│
+  │  (one Kotlin/Ktor service to start, modular by package; split when needed) │
+  │  shared domain module: PermissionEvaluator, state machines, policies       │
+  ├────────────────────────────────────────────────────────────────────────────┤
+  │  PostgreSQL + PostGIS │ Redis (cache, pub/sub) │ Object storage │ Outbox   │
+  │  FCM │ Email/SMS providers │ Maps Platform (Places, Routes, Geocoding)     │
+  │  Observability: OpenTelemetry traces/metrics/logs, crash + ANR reporting   │
+  └────────────────────────────────────────────────────────────────────────────┘
+```
+
+Principles carried over unchanged: the server is the only authority; every decision
+is re-made server-side with the shared evaluator; the view audit log is written by
+the server and cannot be disabled; no covert mode; no sale of data; every remote
+capability the app cannot verify is shown as "waiting" until acknowledged.
+
+---
+
+## 3. Repository and delivery model
+
+- **Monorepo**: `app/` (Android), `shared/` (pure Kotlin: domain, codecs, policies —
+  extracted from `app/src/main/java/com/cirava/app/domain`), `backend/` (Ktor
+  service, migrations, tests), `infra/` (IaC), `docs/`. One commit history keeps the
+  client and server evaluator in lock-step.
+- **Local stack**: `docker compose` with Postgres/PostGIS + Redis; the backend runs
+  on the dev machine; the Xiaomi reaches it over the LAN for device tests. No cloud
+  needed until Phase 11e.
+- **Gates extended**: JVM tests (app + shared + backend), backend integration tests
+  (Testcontainers), contract tests (the app's gateway clients against the real
+  service), then the existing device gate (three consecutive green full runs) with a
+  local backend bound. Same rules: authoritative test output only, no sleeps, no
+  weakened tests, no secrets in the repo.
+- **What the user must provision** (I cannot create accounts, accept terms or enter
+  billing): Google Cloud project + billing (Maps Platform, FCM), Firebase project (FCM
+  only, unless §6 chooses more), Play Console, an email provider (transactional), an
+  SMS provider if phone OTP is chosen, a cloud account for hosting, a domain.
+- **Free-first operating constraint.** Until the product earns, every environment
+  runs on genuinely free tiers, chosen so that moving to paid capacity is a
+  configuration change, not a rewrite: Docker Desktop (free for personal use) for the
+  local stack; PostgreSQL/PostGIS and Redis in containers locally; for 11e a managed
+  container runtime with an always-free allowance and HTTPS on its default hostname,
+  a free-tier managed Postgres that supports the PostGIS extension, a free-tier hosted
+  Redis, FCM (free), and a transactional email provider's free allowance. The exact
+  services are named in the 11e plan when that sub-phase starts, with each one's
+  free-tier limits and the budget alerts to set. What is *not* free and is deferred:
+  a custom domain (a few dollars a year; the passkey RP ID is chosen so the domain can
+  be added later — see ADR 0033), Google Maps Platform beyond its monthly credit
+  (Phase 13), SMS (Phase 22).
+
+---
+
+## 4. Non-functional standard for every phase from 11 on
+
+| Concern | Requirement |
+|---|---|
+| Reliability | Idempotent writes (operation ids already exist for messaging; extend everywhere), retries with backoff on the client only for retryable failures, outbox pattern for server-side fan-out, graceful degradation to "waiting" states |
+| Security | Server-side authorization on every request via the shared evaluator; short-lived access tokens + rotating refresh tokens bound to a device; device/session list with revocation; audit log; secrets in a manager, never in code; dependency and container scanning |
+| Privacy | Data minimization per ADRs; retention per data class; export and deletion as first-class APIs; consent records; location history strictly opt-in; the undisableable view-audit log |
+| Operations | OpenTelemetry from day one, structured logs without PII, crash/ANR reporting in the app, alerting on error budgets, blue/green or rolling deploys, forward-only migrations with rollback plans, backups with tested restores |
+| Scale | Cursor pagination everywhere, geographic indexes (PostGIS), realtime fan-out through pub/sub, per-account and per-device rate limits, load tests before each beta expansion |
+| Product truth | Every remote state has an honest local representation (waiting / failed / unknown) and copy; nothing is ever shown as delivered, arrived or safe without a server fact |
+
+---
+
+## 5. The roadmap
+
+Phases 1–10 are the completed foundation. Each phase below lists scope, dependencies,
+the decision(s) it must make, and what "done" means. Sub-phases are separate
+milestone commits with the full gate each.
+
+### Phase 11 — Production Backend + Account/Identity Platform (IN PROGRESS)
+
+**Goal:** a real server, real accounts, real sessions, circles and membership living
+on the server, and the app's identity/circle layers bound to it — with the evaluator
+shared.
+
+**Architecture (fixed for the phase):**
+
+```
+app/ (Android)  ──depends on──▶  shared/ (pure Kotlin/JVM: domain, PermissionEvaluator,
+                                  policies, state machines, ids — no android.*, no IO)
+backend/ (Ktor modular monolith) ──depends on──▶ shared/
+  api/ (v1 routes, error envelope, idempotency, rate limits)   auth/ (WebAuthn RP, sessions)
+  accounts/ devices/ sessions/ circles/ invitations/            authorization/ (context from DB → shared evaluator)
+  persistence/ (PostgreSQL + PostGIS, Flyway migrations)        events/ (transactional outbox + dispatcher)
+  notifications/ (FCM sender)                                   infrastructure/ (config, OpenTelemetry, health)
+Redis: rate limits, challenges, cache, transient fan-out only. Postgres is the only authority.
+Contracts: explicit versioned DTOs (`/v1`), never domain objects on the wire.
+Server authority: ids, timestamps (UTC), session validity, membership, invitations, every decision.
+```
+
+The client keeps its local, encrypted, fail-closed stores as caches with explicit
+offline/stale states; nothing local is ever shown as server-confirmed without an
+acknowledgement.
+
+| Sub-phase | Scope | Done when |
+|---|---|---|
+| 11a Shared domain | Extract `domain/` into `shared/` (pure Kotlin JVM module); the app depends on it; no behaviour change | All 453 JVM tests pass from the new module layout; device suite green |
+| 11b Backend skeleton | `backend/` Ktor service, PostgreSQL/PostGIS via Flyway migrations, Redis, OpenTelemetry, health checks, docker compose, request ids, structured logging, rate limiting, idempotency keys | Backend test suite green in CI-style run; `docker compose up` gives a working local stack |
+| 11c Account service | Registration, verification (email and/or phone per §6), **passkeys** (WebAuthn relying party; Credential Manager on Android), optional Google sign-in as an IdP, sessions (access + rotating refresh, device-bound), device list, revocation, sign-out everywhere, recovery, deletion; abuse controls (rate limits, lockout, suspicious-login signals) | Phase 3b "functional sign-in" becomes real; `SECURITY.md` identity rows flip to IMPLEMENTED; app onboarding → sign-in → main graph works on the Xiaomi against the local backend |
+| 11d Circles on the server | Circle/membership/invitation APIs with the shared evaluator; server-issued invitation tokens; the local circle repository becomes a synced cache; multi-account tests (two devices / two test identities) | Two phones share a circle through the server; every Phase 4 test still passes, plus server-side authorization tests |
+| 11e Push + deploy | FCM binding of `RemotePushDelivery` (token registration, server-side send, privacy-safe payloads that only carry an event id — the phone fetches the fact); first deployment (single region, IaC), backups, alerting | An invitation created on one phone rings on the other through FCM; deployed environment passes the same suite |
+
+**Not in 11:** location upload, messaging sync (12/15), Places/Routes (13).
+
+### Phase 12 — Location Cloud + Realtime Circles
+
+Location upload gateway (batched, freshness-tagged, consent-checked server-side),
+realtime member stream (WebSocket + FCM wake), server-written view-audit log,
+temporary sharing, "who can see me" from server truth, member markers on the map.
+**Decisions:** FLP provider behind `LocationProvider` (benchmark first); whether and
+how to request `ACCESS_BACKGROUND_LOCATION` and a `location` foreground service for
+sharing while the app is closed (ADR required; the honest fallback is foreground-only
+sharing with clear copy). Battery status as opt-in coarse data rides on the same
+upload. Location history is *not* here (Phase 21).
+
+### Phase 13 — Maps / Places / Geocoding production
+
+Restricted API keys per platform, Places SDK (autocomplete, details, place ids),
+geocoding/reverse geocoding, saved places synced with circle-scoped visibility,
+Home/School/Work semantics, event places. Server-side proxy for Places where billing
+protection requires it.
+
+### Phase 14 — Navigation + Trips / ETA
+
+Routes API for ETA and route shape; destination model; "X is 12 min away" from
+authorized locations; navigation session state; **decision:** Navigation SDK embed vs
+Google Maps hand-off (§1.3). Trip = origin → destination with ETA, integrates with
+Safety journeys.
+
+### Phase 15 — Events + Family Planner
+
+Event, EventParticipant, EventPlace, Invitation, RSVP, Reminder, ArrivalState,
+EventSeries (recurrence); Planner: calendar, tasks, shopping, reminders, birthdays,
+schedules (user-created first), announcements (distinct from chat). Messaging sync
+lands here too (binding `MessagingSyncGateway`/`RemoteMessagingDelivery`), because
+events and conversations share the fan-out path. Arrival is a *state with confidence*
+(detected → dwell → arrived), never an instant claim.
+
+### Phase 16 — Safety 2.0: SOS, trip monitoring, emergency contacts
+
+Bind `SafetySyncGateway`; remote SOS with continued location updates, delivery and
+acknowledgement, cancellation; trip monitoring with destination/ETA/deviation and
+escalation; emergency-contact model (people who may not be Cirava users: SMS/call
+handoff, never a claim of emergency services); geofence-based arrival for check-ins
+(**decision:** background location for safety, ADR).
+
+### Phase 17 — Driving 2.0
+
+Passive trip detection (foreground service with `location` type, ADR), trip history
+(distance, duration, route with retention controls), evidence-based insights
+("2 potential hard-braking events detected"), crash detection only where the platform
+supports it honestly, post-event workflow into Safety. Bind `DrivingSyncGateway`.
+
+### Phase 18 — Automation / Smart Rules
+
+Trigger → conditions → authorization → action engine, server-evaluated, with a
+permission-aware rule builder; every rule re-authorized at fire time; audit of what
+fired and why.
+
+### Phase 19 — AI Assistant + Intelligence
+
+Intent understanding → permission-aware tool planner → Cirava tools (location, events,
+places, safety, tasks) → authorization → truthful answer. The model never sees data
+the requester could not see; every answer cites freshness; no invented facts.
+Provider choice is a decision for that phase.
+
+### Phase 20 — Voice / Video / Advanced Connection
+
+WebRTC media, signalling over the realtime gateway, call state and push, call
+history, privacy (no recording without consent).
+
+### Phase 21 — Privacy, Data Controls, Compliance
+
+Location history service (opt-in, retention, views, deletion, export), privacy
+dashboard, data export/deletion end-to-end, consent records, privacy policy and
+Play data-safety form, regional considerations (GDPR-style rights), family/children
+policy review.
+
+### Phase 22 — Production Hardening, Scale, Play Store Readiness
+
+Load tests to the target profile, chaos/failure drills, DR restore drill, security
+review and penetration test, accessibility audit, localization pass, store listing,
+staged rollout plan, on-call runbooks.
+
+### Phase 23 — Premium / Monetization
+
+Subscription model that never paywalls basic safety (product principle), Play Billing,
+entitlement service server-side, grace periods, family plans.
+
+---
+
+## 6. Decisions — taken 2026-09-18
+
+Approved: **D1 B, D2 A, D3 A, D4 A, D5 A, D6 A**, plus the shared-module strategy
+recorded in ADR 0031 (Kotlin/JVM now, KMP-ready). The options are kept for the record.
+
+**D1 — Backend stack**
+- (A) Firebase-centric: Auth + Firestore + Cloud Functions + FCM. Fastest start; but
+  the permission model would have to be re-expressed in security rules (a second,
+  weaker evaluator), Firestore fits realtime location poorly at scale, and lock-in is
+  total.
+- (B) **Kotlin + Ktor service, PostgreSQL/PostGIS, Redis, FCM for push only** — the
+  shared domain module gives one evaluator on both sides; PostGIS answers geofence and
+  proximity questions; standard, portable, testable with Testcontainers. *Recommended.*
+- (C) Supabase (Postgres + RLS + Realtime + Edge Functions): Postgres-native and
+  quicker than B, but the evaluator would live in RLS/SQL rather than the shared
+  Kotlin, and realtime fan-out at location volumes needs care.
+
+**D2 — Identity**
+- (A) **Own account service: passkeys as the primary credential (Android Credential
+  Manager ↔ WebAuthn relying party on the server), account bootstrap by verified
+  email (or phone, D3), Google sign-in as an optional IdP; Cirava issues its own
+  sessions and never treats an IdP token as a session.** *Recommended* — matches the
+  Phase 3 model already in the code and keeps the server the authority.
+- (B) Firebase Auth as the identity provider (email link / phone OTP / Google), with
+  Cirava sessions minted server-side after verifying the Firebase token. Faster;
+  passkeys not native; partial lock-in.
+- (C) Auth0 or similar hosted IdP. Fastest to passkeys; recurring cost per MAU.
+
+**D3 — Account bootstrap channel**
+- (A) **Email verification first** (transactional email provider), phone OTP added in
+  Phase 22 when abuse controls and SMS budget exist. *Recommended for the beta.*
+- (B) Phone OTP first (SMS provider, per-message cost, SIM-swap risk, strongest fit
+  for family markets).
+- (C) Both from day one.
+
+**D4 — Hosting**
+- (A) **Google Cloud** (same console as Maps Platform and FCM; Cloud SQL for
+  Postgres, Memorystore, Cloud Run or GKE). *Recommended.*
+- (B) AWS (RDS/ElastiCache/ECS) — equivalent, separate console.
+- (C) A smaller provider (Hetzner/Fly) for the beta, migrate later — cheapest, more
+  migration work.
+
+**D5 — Repository layout**
+- (A) **Monorepo with `shared/` Kotlin domain extracted from the app.** *Recommended.*
+- (B) Separate backend repo, evaluator re-implemented and kept in sync by contract
+  tests — drift risk.
+
+**D6 — Roadmap adoption**
+- (A) **Commit this document and update `PRODUCT.md` rows 11+ to §5** as a docs-only
+  milestone, then start Phase 11a. *Recommended.*
+- (B) Revise the roadmap first.
+
+Deferred decisions, scheduled where they belong: FLP vs LocationManager primary
+(12, after a benchmark); `ACCESS_BACKGROUND_LOCATION` and foreground services (12/16/17,
+each with an ADR); Navigation SDK vs hand-off (14); AI provider (19); subscription
+tiers (23).

@@ -115,10 +115,22 @@ dependency is unresolved.
 | 8 | Gatherings — events, RSVP, navigation handoff, arrival | Not started |
 | 9 | Driving — trip detection, ETA, summaries, coaching | ✅ Foundation (Phase 9): user-started driving mode with a deterministic, explainable evidence policy over the existing location engine (`Unknown · NotDriving · PossibleDriving · LikelyDriving · UserStarted`), neutral movement buckets, phone-use awareness as permission-free counts, circle-scoped driving-share grants consent-gated like location, encrypted summary-only retention (no route), driving events through the Phase 7 pipeline, calm home/settings screens. No background or passive detection, sensors, navigation, crash detection, scoring or remote status — `DrivingSyncGateway` is an interface only; REQUIRE BACKEND / later platform decisions — ADRs 0023–0026 |
 | 10 | Connection — messaging, shared lists, coordination | ✅ Foundation (Phase 10): text messaging on the circle relationship — one conversation per circle reconciled from membership (join-forward history, removed members lose it at once), private conversations only between active co-members (one per pair, no search), authorization on the one evaluator with roles never read, encrypted per-conversation persistence with deterministic recovery and retention, sign-out wiping files and key, offline-first sends that honestly wait, own-message edit, delete for me / for everyone (pending), reactions, local read state and unread counts, read-receipt sharing as an opt-in, drafts, pin/mute/archive, local people labels, messaging events through the Phase 7 pipeline with body-free notifications. `MessagingSyncGateway` / `RemoteMessagingDelivery` are interfaces only — sending to anyone, receiving, push, presence/typing, others' read receipts, display names, media, search and end-to-end encryption REQUIRE BACKEND / later platform decisions; shared lists and coordination are later — ADRs 0027–0030 |
-| 11 | Advanced privacy — view audit UI, temporary sharing, export, deletion | Not started |
-| 12 | Intelligence — assistant, smart rules, summaries, anomaly detection | Not started |
-| 13 | Care — elder/care mode, inactivity, check-in escalation | Not started |
-| 14 | Premium — history depth, analytics, multi-circle, customisation | Not started |
+| 11 | **Production Backend + Account/Identity Platform** — shared Kotlin domain and one `PermissionEvaluator` on both sides; Ktor modular monolith on PostgreSQL/PostGIS + Redis with a transactional outbox; real accounts (verified-email bootstrap, passkeys via Credential Manager ↔ WebAuthn, optional Google IdP), Cirava-issued sessions with rotating device-bound refresh, device management, recovery, deletion, rate limits, audit events; server-authoritative circles/membership/invitations with server `joinedAt`; FCM bound to the existing notification pipeline; first HTTPS deployment. Sub-phases 11a–11e, each a gated commit — `docs/ROADMAP.md` §5, ADRs 0031+ | Not started |
+| 12 | Location Cloud + Realtime Circles — upload gateway, member stream, server-written view audit, temporary sharing, FLP-vs-LocationManager benchmark, background-location decision (ADR) | Not started |
+| 13 | Maps / Places / Geocoding production — restricted keys, Places SDK, geocoding, synced places, Home/School/Work | Not started |
+| 14 | Navigation + Trips / ETA — Routes API, "X is 12 min away", Navigation SDK vs Google Maps hand-off (decision) | Not started |
+| 15 | Events + Family Planner — events, RSVP, reminders, recurrence, calendar, tasks, shopping, announcements, schedules; messaging sync binds here | Not started |
+| 16 | Safety 2.0 — remote SOS, trip monitoring, emergency contacts, geofence arrival (ADR) | Not started |
+| 17 | Driving 2.0 — passive trip detection (foreground service, ADR), trip history, evidence-based insights, crash workflow where honest | Not started |
+| 18 | Automation / Smart Rules — trigger → conditions → authorization → action, server-evaluated | Not started |
+| 19 | AI Assistant + Intelligence — permission-aware tool planner over authorized data only | Not started |
+| 20 | Voice / Video / Advanced Connection — WebRTC, signalling, call state | Not started |
+| 21 | Privacy, Data Controls, Compliance — location history (opt-in), privacy dashboard, export/deletion, consent records, policies, care mode considerations | Not started |
+| 22 | Production Hardening, Scale, Play Store Readiness — load/chaos/DR drills, security review, accessibility, localization, staged rollout | Not started |
+| 23 | Premium / Monetization — subscriptions that never paywall basic safety, Play Billing, server entitlements | Not started |
+
+The full plan — inventory, corrections to the strategic brief, target architecture,
+delivery model, non-functional standard, decisions — is `docs/ROADMAP.md`.
 
 Before each phase, candidate features are scored on user value, safety value, trust
 value, differentiation, technical complexity, privacy risk, battery impact, reliability
