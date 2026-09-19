@@ -1,0 +1,411 @@
+package com.cirava.app.data.identity
+
+import com.cirava.app.core.security.Secret
+import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.identity.AccountOutcome
+import com.cirava.app.domain.identity.AuthAttemptState
+import com.cirava.app.domain.identity.AuthFailure
+import com.cirava.app.domain.identity.AuthenticationMethod
+import com.cirava.app.domain.identity.DeviceId
+import com.cirava.app.domain.identity.PasskeyCeremonyStart
+import com.cirava.app.domain.identity.Session
+import com.cirava.app.domain.identity.SessionState
+import com.cirava.app.domain.identity.UnavailableReason
+import com.cirava.contract.v1.AccountResponse
+import com.cirava.contract.v1.AuditResponse
+import com.cirava.contract.v1.DeleteAccountResponse
+import com.cirava.contract.v1.DeviceDescriptor
+import com.cirava.contract.v1.EmailCodeStartResponse
+import com.cirava.contract.v1.PasskeyAuthenticationOptionsResponse
+import com.cirava.contract.v1.PasskeyRegistrationOptionsResponse
+import com.cirava.contract.v1.PasskeyRegistrationResponse
+import com.cirava.contract.v1.PasskeySummary
+import com.cirava.contract.v1.RefreshResponse
+import com.cirava.contract.v1.RevokeAllResponse
+import com.cirava.contract.v1.SessionGrant
+import com.cirava.contract.v1.SessionSummary
+import com.cirava.contract.v1.SessionsResponse
+import com.cirava.contract.v1.SignInResponse
+import com.cirava.contract.v1.WireErrorCodes
+import com.cirava.contract.v1.WireReasons
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.Optional
+
+/**
+ * The repository's local guarantees (fail closed, sign-out always succeeds) and its
+ * server behaviour over a scripted [IdentityApi]: one refresh at a time, verdicts
+ * applied only when the server gives one, offline never mistaken for signed-out.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class BackendIdentityRepositoryTest {
+
+    private val now = Instant.parse("2026-09-15T12:00:00Z")
+    private val clock = Clock.fixed(now, ZoneOffset.UTC)
+    private val devices = object : DeviceDescriptorProvider {
+        override fun describe(deviceId: String) = DeviceDescriptor(deviceId, "Test phone", "android", "1.0")
+    }
+
+    private fun session(expiresAt: Instant, accessExpiresAt: Instant = now.plusSeconds(600)) = StoredSession(
+        session = Session(AccountId("acct_1"), DeviceId("dev_1"), AuthenticationMethod.Passkey, now.minusSeconds(3600), expiresAt),
+        sessionId = "sess_1",
+        refreshToken = Secret("refresh_1"),
+        accessToken = Secret("access_1"),
+        accessExpiresAt = accessExpiresAt
+    )
+
+    private fun repository(store: FakeSecureCredentialStore, scope: TestScope, api: IdentityApi? = null) =
+        BackendIdentityRepository(store = store, clock = clock, scope = scope, api = Optional.ofNullable(api), devices = devices)
+
+    // ---- local guarantees, unchanged from the pre-backend repository ------------------------------------------------
+
+    @Test
+    fun `empty store yields Unauthenticated`() = runTest {
+        assertEquals(SessionState.Unauthenticated, repository(FakeSecureCredentialStore(), this).awaitSessionState())
+    }
+
+    @Test
+    fun `live stored session yields Authenticated`() = runTest {
+        val stored = session(expiresAt = now.plusSeconds(3600))
+        assertEquals(SessionState.Authenticated(stored.session), repository(FakeSecureCredentialStore(stored), this).awaitSessionState())
+    }
+
+    @Test
+    fun `expired stored session yields Expired and keeps the record`() = runTest {
+        val stored = session(expiresAt = now.minusSeconds(1))
+        val store = FakeSecureCredentialStore(stored)
+        assertEquals(SessionState.Expired(stored.session), repository(store, this).awaitSessionState())
+        assertEquals(stored, store.read())
+    }
+
+    @Test
+    fun `corrupt store fails closed - Unauthenticated and wiped`() = runTest {
+        val store = FakeSecureCredentialStore(failWith = CredentialStoreException.Corrupt())
+        assertEquals(SessionState.Unauthenticated, repository(store, this).awaitSessionState())
+        assertTrue(store.cleared)
+    }
+
+    @Test
+    fun `unavailable key fails closed - Unauthenticated and wiped`() = runTest {
+        val store = FakeSecureCredentialStore(failWith = CredentialStoreException.KeyUnavailable())
+        assertEquals(SessionState.Unauthenticated, repository(store, this).awaitSessionState())
+        assertTrue(store.cleared)
+    }
+
+    @Test
+    fun `an untyped platform failure while reading fails closed`() = runTest {
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600)), failWith = IllegalStateException("Invalid key blob"))
+        assertEquals(SessionState.Unauthenticated, repository(store, this).awaitSessionState())
+        assertTrue(store.cleared)
+    }
+
+    @Test
+    fun `signOut wipes the store and becomes Unauthenticated`() = runTest {
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600)))
+        val repo = repository(store, this)
+        assertTrue(repo.awaitSessionState() is SessionState.Authenticated)
+        repo.signOut()
+        assertEquals(SessionState.Unauthenticated, repo.sessionState.value)
+        assertTrue(store.cleared)
+        assertNull(store.read())
+    }
+
+    @Test
+    fun `signOut succeeds even when the store cannot be cleared`() = runTest {
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600)), clearFailsWith = IllegalStateException("keystore wedged"))
+        val repo = repository(store, this)
+        repo.awaitSessionState()
+        repo.signOut()
+        assertEquals(SessionState.Unauthenticated, repo.sessionState.value)
+    }
+
+    @Test
+    fun `signOut works even when nothing was loaded yet`() = runTest {
+        val repo = repository(FakeSecureCredentialStore(failWith = CredentialStoreException.Corrupt()), this)
+        repo.signOut()
+        assertEquals(SessionState.Unauthenticated, repo.sessionState.value)
+    }
+
+    @Test
+    fun `signOut tells the server first, best effort, then wipes even if the server is gone`() = runTest {
+        val api = FakeIdentityApi()
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600)))
+        val repo = repository(store, this, api)
+        repo.awaitSessionState()
+        api.unreachable = true
+        repo.signOut()
+        assertEquals(listOf("logout:access_1"), api.calls)
+        assertEquals(SessionState.Unauthenticated, repo.sessionState.value)
+        assertTrue(store.cleared)
+    }
+
+    @Test
+    fun `without a backend every sign-in path reports NoBackend rather than pretending`() = runTest {
+        val repo = repository(FakeSecureCredentialStore(), this)
+        assertEquals(AuthAttemptState.Unavailable(UnavailableReason.NoBackend), repo.startEmailSignIn("a@b.co"))
+        assertEquals(AuthAttemptState.Unavailable(UnavailableReason.NoBackend), repo.verifyEmailCode("123456"))
+        assertEquals(PasskeyCeremonyStart.NotStarted(AuthAttemptState.Unavailable(UnavailableReason.NoBackend)), repo.startPasskeySignIn())
+        assertTrue(repo.account() is AccountOutcome.Failed)
+    }
+
+    @Test
+    fun `awaitSessionState evaluates the store exactly once`() = runTest {
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600)))
+        val repo = repository(store, this)
+        repo.awaitSessionState(); repo.awaitSessionState(); repo.sessionState
+        assertEquals(1, store.reads)
+    }
+
+    @Test
+    fun `sessionState accessed cold triggers a background load`() = runTest(StandardTestDispatcher()) {
+        val stored = session(now.plusSeconds(3600))
+        val repo = repository(FakeSecureCredentialStore(stored), this)
+        val flow = repo.sessionState
+        assertEquals(SessionState.Unauthenticated, flow.value)
+        testScheduler.advanceUntilIdle()
+        assertEquals(SessionState.Authenticated(stored.session), flow.value)
+    }
+
+    // ---- email sign-in -------------------------------------------------------------------------------------------
+
+    @Test
+    fun `email sign-in binds one device id from start to verify and installs the grant`() = runTest {
+        val api = FakeIdentityApi()
+        val store = FakeSecureCredentialStore()
+        val repo = repository(store, this, api)
+
+        val awaiting = repo.startEmailSignIn("  Ana@Example.com ")
+        assertEquals(AuthAttemptState.AwaitingCode("Ana@Example.com", now.plusSeconds(600)), awaiting)
+        val started = api.calls.single()
+        assertTrue(started.startsWith("start:Ana@Example.com:"))
+        val deviceId = started.substringAfterLast(':')
+        assertTrue(deviceId.length in 8..64)
+
+        assertEquals(AuthAttemptState.Idle, repo.verifyEmailCode("12 34 56"))
+        assertEquals("verify:chal-1:123456:$deviceId", api.calls.last())
+        val state = repo.sessionState.value as SessionState.Authenticated
+        assertEquals(AccountId("acct_9"), state.session.accountId)
+        assertEquals(DeviceId(deviceId), state.session.deviceId)
+        assertEquals(AuthenticationMethod.EmailCode, state.session.method)
+        val stored = store.read()!!
+        assertEquals("refresh_new", stored.refreshToken.expose())
+        assertEquals("access_new", stored.accessToken.expose())
+        assertEquals(now.plusSeconds(900), stored.accessExpiresAt)
+        assertEquals(now.plusSeconds(30L * 86_400), stored.session.expiresAt)
+    }
+
+    @Test
+    fun `email failures map to what the person can act on`() = runTest {
+        val api = FakeIdentityApi()
+        val repo = repository(FakeSecureCredentialStore(), this, api)
+        assertEquals(AuthAttemptState.Failed(AuthFailure.InvalidEmail), repo.startEmailSignIn("nope"))
+        api.refuse = ApiResult.Refused(429, WireErrorCodes.RATE_LIMITED, null, "slow down", 60)
+        assertEquals(AuthAttemptState.Failed(AuthFailure.RateLimited), repo.startEmailSignIn("a@b.co"))
+        api.refuse = null
+        api.unreachable = true
+        assertEquals(AuthAttemptState.Failed(AuthFailure.NetworkUnavailable), repo.startEmailSignIn("a@b.co"))
+        api.unreachable = false
+
+        repo.startEmailSignIn("a@b.co")
+        assertEquals(AuthAttemptState.Failed(AuthFailure.InvalidCode), repo.verifyEmailCode("12"))
+        api.refuse = ApiResult.Refused(401, WireErrorCodes.UNAUTHORIZED, WireReasons.CODE_INVALID, "wrong", null)
+        assertEquals(AuthAttemptState.Failed(AuthFailure.InvalidCode), repo.verifyEmailCode("111111"))
+        api.refuse = ApiResult.Refused(401, WireErrorCodes.UNAUTHORIZED, WireReasons.CHALLENGE_EXHAUSTED, "spent", null)
+        assertEquals(AuthAttemptState.Failed(AuthFailure.ExpiredCode), repo.verifyEmailCode("111111"))
+        api.refuse = null
+        assertEquals("a spent code ends the attempt", AuthAttemptState.Failed(AuthFailure.ExpiredCode), repo.verifyEmailCode("123456"))
+        assertEquals(SessionState.Unauthenticated, repo.sessionState.value)
+    }
+
+    @Test
+    fun `a locked account is reported and the state says so`() = runTest {
+        val api = FakeIdentityApi()
+        val repo = repository(FakeSecureCredentialStore(), this, api)
+        repo.startEmailSignIn("a@b.co")
+        api.refuse = ApiResult.Refused(403, WireErrorCodes.FORBIDDEN, WireReasons.ACCOUNT_LOCKED, "paused", null)
+        assertEquals(AuthAttemptState.Failed(AuthFailure.AccountLocked), repo.verifyEmailCode("123456"))
+        assertEquals(SessionState.Locked, repo.sessionState.value)
+    }
+
+    // ---- the one refresh path ------------------------------------------------------------------------------------
+
+    @Test
+    fun `a fresh access token is used as is`() = runTest {
+        val api = FakeIdentityApi()
+        val repo = repository(FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.plusSeconds(600))), this, api)
+        assertTrue(repo.account() is AccountOutcome.Ok)
+        assertEquals(listOf("account:access_1"), api.calls)
+    }
+
+    @Test
+    fun `an access token about to expire is refreshed first, once, and persisted`() = runTest {
+        val api = FakeIdentityApi()
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.plusSeconds(10)))
+        val repo = repository(store, this, api)
+        val results = listOf(async { repo.account() }, async { repo.sessions() }, async { repo.securityHistory() }).awaitAll()
+        assertTrue(results.all { it is AccountOutcome.Ok })
+        assertEquals("exactly one refresh for three concurrent callers", 1, api.calls.count { it.startsWith("refresh:") })
+        assertEquals("refresh:refresh_1:dev_1", api.calls.first())
+        assertTrue(api.calls.drop(1).all { it.endsWith(":access_new") })
+        assertEquals("refresh_new", store.read()!!.refreshToken.expose())
+        assertEquals(SessionState.Authenticated(store.read()!!.session), repo.sessionState.value)
+    }
+
+    @Test
+    fun `a 401 SessionExpired on a call triggers one refresh and a retry`() = runTest {
+        val api = FakeIdentityApi()
+        api.refuseOnce = ApiResult.Refused(401, WireErrorCodes.UNAUTHORIZED, WireReasons.SESSION_EXPIRED, "refresh", null)
+        val repo = repository(FakeSecureCredentialStore(session(now.plusSeconds(3600))), this, api)
+        assertTrue(repo.account() is AccountOutcome.Ok)
+        assertEquals(listOf("account:access_1", "refresh:refresh_1:dev_1", "account:access_new"), api.calls)
+    }
+
+    @Test
+    fun `offline is offline - the session stays and the call says Offline`() = runTest {
+        val api = FakeIdentityApi()
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.plusSeconds(10)))
+        val repo = repository(store, this, api)
+        api.unreachable = true
+        assertEquals(AccountOutcome.Offline, repo.account())
+        assertTrue(repo.sessionState.value is SessionState.Authenticated)
+        assertEquals("access_1", store.read()!!.accessToken.expose())
+    }
+
+    @Test
+    fun `a revoked session is wiped and the state says Revoked`() = runTest {
+        val api = FakeIdentityApi()
+        api.refuse = ApiResult.Refused(401, WireErrorCodes.UNAUTHORIZED, WireReasons.SESSION_REVOKED, "gone", null)
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.plusSeconds(10)))
+        val repo = repository(store, this, api)
+        assertEquals(AccountOutcome.SignedOut, repo.account())
+        assertEquals(SessionState.Revoked, repo.sessionState.value)
+        assertTrue(store.cleared)
+    }
+
+    @Test
+    fun `server verdicts map to the session states the auth screen explains`() = runTest {
+        for ((reason, expected) in listOf(
+            WireReasons.ACCOUNT_LOCKED to SessionState.Locked,
+            WireReasons.ACCOUNT_PENDING_DELETION to SessionState.RecoveryRequired,
+            null to SessionState.Unauthenticated
+        )) {
+            val api = FakeIdentityApi()
+            api.refuse = ApiResult.Refused(401, WireErrorCodes.UNAUTHORIZED, reason, "x", null)
+            val repo = repository(FakeSecureCredentialStore(session(now.plusSeconds(3600))), this, api)
+            assertEquals(AccountOutcome.SignedOut, repo.sessions())
+            assertEquals(reason.toString(), expected, repo.sessionState.value)
+        }
+        val api = FakeIdentityApi()
+        api.refuse = ApiResult.Refused(401, WireErrorCodes.UNAUTHORIZED, WireReasons.SESSION_EXPIRED, "x", null)
+        val stored = session(now.plusSeconds(3600), accessExpiresAt = now.plusSeconds(10))
+        val repo = repository(FakeSecureCredentialStore(stored), this, api)
+        assertEquals(AccountOutcome.SignedOut, repo.account())
+        assertEquals(SessionState.Expired(stored.session), repo.sessionState.value)
+    }
+
+    @Test
+    fun `requesting deletion signs this device out with the reason the screen explains`() = runTest {
+        val api = FakeIdentityApi()
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600)))
+        val repo = repository(store, this, api)
+        assertEquals(AccountOutcome.Ok(now.plusSeconds(7L * 86_400)), repo.requestDeletion())
+        assertEquals(SessionState.RecoveryRequired, repo.sessionState.value)
+        assertTrue(store.cleared)
+    }
+
+    @Test
+    fun `a grant is stored at whole seconds so memory and disk agree`() = runTest {
+        val api = FakeIdentityApi()
+        api.fractional = true
+        val store = FakeSecureCredentialStore()
+        val repo = repository(store, this, api)
+        repo.startEmailSignIn("a@b.co")
+        repo.verifyEmailCode("123456")
+        val inMemory = (repo.sessionState.value as SessionState.Authenticated).session
+        val onDisk = StoredSessionCodec.decode(StoredSessionCodec.encode(store.read()!!)).session
+        assertEquals(onDisk, inMemory)
+        assertEquals(0, inMemory.issuedAt.nano)
+    }
+
+    @Test
+    fun `a stored session never prints its tokens`() {
+        val printed = session(now.plusSeconds(3600)).toString()
+        assertTrue(!printed.contains("refresh_1") && !printed.contains("access_1"))
+    }
+}
+
+/** In-memory store with switchable failure, so every repository branch is reachable. */
+private class FakeSecureCredentialStore(
+    initial: StoredSession? = null,
+    private val failWith: Exception? = null,
+    private val clearFailsWith: Exception? = null
+) : SecureCredentialStore {
+    private var value: StoredSession? = initial
+    var cleared = false
+        private set
+    var reads = 0
+        private set
+
+    override suspend fun read(): StoredSession? {
+        reads += 1
+        failWith?.let { throw it }
+        return value
+    }
+
+    override suspend fun write(stored: StoredSession) { value = stored }
+
+    override suspend fun clear() {
+        clearFailsWith?.let { throw it }
+        value = null
+        cleared = true
+    }
+}
+
+/** A scripted server: records every call, answers with fixed grants, and can refuse or vanish on demand. */
+private class FakeIdentityApi : IdentityApi {
+    val calls = mutableListOf<String>()
+    var refuse: ApiResult.Refused? = null
+    var refuseOnce: ApiResult.Refused? = null
+    var unreachable = false
+    /** The server's clock has nanos; the client must not care. */
+    var fractional = false
+    private val now: Instant get() = if (fractional) Instant.parse("2026-09-15T12:00:00.123456789Z") else Instant.parse("2026-09-15T12:00:00Z")
+
+    private fun <T> answer(call: String, value: () -> T): ApiResult<T> {
+        calls += call
+        if (unreachable) return ApiResult.Unreachable(java.io.IOException("no route"))
+        refuseOnce?.let { refuseOnce = null; return it }
+        refuse?.let { return it }
+        return ApiResult.Ok(value())
+    }
+
+    private fun grant(deviceId: String, method: String) = SessionGrant("sess_new", "acct_9", deviceId, method, "access_new", now.plusSeconds(900), "refresh_new", now.plusSeconds(30L * 86_400), now)
+
+    override suspend fun startEmail(email: String, device: DeviceDescriptor) = answer("start:$email:${device.deviceId}") { EmailCodeStartResponse("chal-1", now.plusSeconds(600), 6) }
+    override suspend fun verifyEmail(challengeId: String, code: String, device: DeviceDescriptor) = answer("verify:$challengeId:$code:${device.deviceId}") { SignInResponse(grant(device.deviceId, "EmailCode"), true) }
+    override suspend fun refresh(refreshToken: Secret, deviceId: String) = answer("refresh:${refreshToken.expose()}:$deviceId") { RefreshResponse(grant(deviceId, "Passkey")) }
+    override suspend fun logout(accessToken: Secret) = answer("logout:${accessToken.expose()}") { }
+    override suspend fun account(accessToken: Secret) = answer("account:${accessToken.expose()}") { AccountResponse("acct_1", "a@b.co", "Active", now, null, emptyList()) }
+    override suspend fun sessions(accessToken: Secret) = answer("sessions:${accessToken.expose()}") { SessionsResponse(listOf(SessionSummary("sess_1", "dev_1", "Test phone", "android", "Passkey", now, now, true))) }
+    override suspend fun revokeSession(accessToken: Secret, sessionId: String) = answer("revoke:$sessionId:${accessToken.expose()}") { }
+    override suspend fun revokeAllSessions(accessToken: Secret, keepCurrent: Boolean) = answer("revokeAll:${accessToken.expose()}") { RevokeAllResponse(1) }
+    override suspend fun deleteAccount(accessToken: Secret) = answer("delete:${accessToken.expose()}") { DeleteAccountResponse(now.plusSeconds(7L * 86_400)) }
+    override suspend fun audit(accessToken: Secret) = answer("audit:${accessToken.expose()}") { AuditResponse(emptyList()) }
+    override suspend fun passkeyRegistrationOptions(accessToken: Secret) = answer("regOptions:${accessToken.expose()}") { PasskeyRegistrationOptionsResponse("chal-r", "{}") }
+    override suspend fun registerPasskey(accessToken: Secret, challengeId: String, credentialJson: String, name: String) = answer("register:${accessToken.expose()}") { PasskeyRegistrationResponse(PasskeySummary("cred", name, now, null, false)) }
+    override suspend fun passkeyAuthenticationOptions(device: DeviceDescriptor) = answer("authOptions:${device.deviceId}") { PasskeyAuthenticationOptionsResponse("chal-a", "{}") }
+    override suspend fun authenticatePasskey(challengeId: String, credentialJson: String, device: DeviceDescriptor) = answer("authenticate:$challengeId:${device.deviceId}") { SignInResponse(grant(device.deviceId, "Passkey"), false) }
+    override suspend fun renamePasskey(accessToken: Secret, credentialId: String, name: String) = answer("rename:$credentialId") { }
+    override suspend fun removePasskey(accessToken: Secret, credentialId: String) = answer("remove:$credentialId") { }
+}

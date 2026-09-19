@@ -25,7 +25,8 @@ import java.time.Instant
  */
 internal object StoredSessionCodec {
 
-    private const val VERSION: Byte = 1
+    /** Version 2 (Phase 11c) carries the session id, both tokens and the access expiry. Version 1 never held a real session. */
+    private const val VERSION: Byte = 2
 
     fun encode(stored: StoredSession): ByteArray {
         val bytes = ByteArrayOutputStream()
@@ -36,7 +37,10 @@ internal object StoredSessionCodec {
             out.writeByte(stored.session.method.ordinal)
             out.writeLong(stored.session.issuedAt.epochSecond)
             out.writeLong(stored.session.expiresAt.epochSecond)
-            out.writeUTF(stored.credential.expose())
+            out.writeUTF(stored.sessionId)
+            out.writeUTF(stored.refreshToken.expose())
+            out.writeUTF(stored.accessToken.expose())
+            out.writeLong(stored.accessExpiresAt.epochSecond)
         }
         return bytes.toByteArray()
     }
@@ -57,15 +61,24 @@ internal object StoredSessionCodec {
                 )
             val issuedAt = Instant.ofEpochSecond(input.readLong())
             val expiresAt = Instant.ofEpochSecond(input.readLong())
-            val credential = Secret(input.readUTF())
+            val sessionId = input.readUTF()
+            val refreshToken = Secret(input.readUTF())
+            val accessToken = Secret(input.readUTF())
+            val accessExpiresAt = Instant.ofEpochSecond(input.readLong())
             if (input.read() != -1) {
                 throw CredentialStoreException.Corrupt(
                     IllegalStateException("Trailing bytes after stored session")
                 )
             }
+            if (sessionId.isBlank() || refreshToken.isEmpty || accessToken.isEmpty) {
+                throw CredentialStoreException.Corrupt(IllegalStateException("Stored session is missing its credentials"))
+            }
             StoredSession(
                 session = Session(accountId, deviceId, method, issuedAt, expiresAt),
-                credential = credential
+                sessionId = sessionId,
+                refreshToken = refreshToken,
+                accessToken = accessToken,
+                accessExpiresAt = accessExpiresAt
             )
         }
     } catch (e: CredentialStoreException) {

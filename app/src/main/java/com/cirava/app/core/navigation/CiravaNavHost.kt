@@ -25,13 +25,16 @@ import androidx.navigation.navigation
 import com.cirava.app.core.design.component.CiravaStateContainer
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AuthAttemptState
-import com.cirava.app.domain.identity.AuthenticationMethod
 import com.cirava.app.domain.identity.SessionState
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.notification.NotificationTarget
 import com.cirava.app.domain.notification.TargetResolution
 import com.cirava.app.domain.place.PlaceId
 import com.cirava.app.domain.safety.SafetyAlertId
+import com.cirava.app.domain.identity.AuthFailure
+import com.cirava.app.features.auth.AccountHost
+import com.cirava.app.features.auth.AccountMessage
+import com.cirava.app.features.auth.AuthActions
 import com.cirava.app.features.auth.AuthEntryScreen
 import com.cirava.app.features.auth.SessionScreen
 import com.cirava.app.features.circles.CircleCopy
@@ -103,10 +106,12 @@ fun CiravaNavHost(
     safety: SafetyHost,
     driving: DrivingHost,
     messaging: MessagingHost,
+    account: AccountHost,
     onOnboardingFinished: () -> Unit,
-    onSignIn: (AuthenticationMethod) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
+    auth: AuthActions = AuthActions(),
+    codeFailure: AuthFailure? = null,
     navController: NavHostController = rememberNavController(),
     pendingTarget: NotificationTarget? = null,
     onTargetConsumed: () -> Unit = {}
@@ -211,7 +216,11 @@ fun CiravaNavHost(
                     AuthEntryScreen(
                         sessionState = sessionState,
                         attemptState = attemptState,
-                        onSignIn = onSignIn
+                        codeFailure = codeFailure,
+                        onRequestCode = auth.onRequestCode,
+                        onVerifyCode = auth.onVerifyCode,
+                        onUsePasskey = auth.onUsePasskey,
+                        onCancel = auth.onCancel
                     )
                 }
             }
@@ -381,9 +390,26 @@ fun CiravaNavHost(
                 composable(CiravaDestinations.Main.SESSION) {
                     val session = (sessionState as? SessionState.Authenticated)?.session
                     if (session != null) {
+                        LaunchedEffect(Unit) { account.load() }
+                        val accountState by account.uiState.collectAsStateWithLifecycle()
+                        val busy by account.isBusy.collectAsStateWithLifecycle()
+                        val accountMessage by account.message.collectAsStateWithLifecycle()
+                        LaunchedEffect(accountMessage) {
+                            val m = accountMessage ?: return@LaunchedEffect
+                            snackbar.showSnackbar(when (m) { is AccountMessage.Info -> m.text; is AccountMessage.Problem -> m.text })
+                            account.consumeMessage()
+                        }
                         SessionScreen(
                             session = session,
+                            state = accountState,
+                            busy = busy,
                             onSignOut = onSignOut,
+                            onRevokeSession = account::revokeSession,
+                            onSignOutEverywhereElse = account::signOutEverywhereElse,
+                            onAddPasskey = account::addPasskey,
+                            onRemovePasskey = account::removePasskey,
+                            onDeleteAccount = { account.deleteAccount { } },
+                            onRetry = account::load,
                             onOpenNotifications = { navController.navigate(CiravaDestinations.Main.NOTIFICATIONS) }
                         )
                     }

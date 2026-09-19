@@ -22,7 +22,12 @@ class BackendConfigTest {
         "CIRAVA_DB_MIGRATION_PASSWORD" to "another-secret",
         "CIRAVA_REDIS_URI" to "rediss://cache.internal:6379/0",
         "CIRAVA_HTTP_BEHIND_TLS" to "true",
-        "CIRAVA_DB_MIGRATE_ON_START" to "false"
+        "CIRAVA_DB_MIGRATE_ON_START" to "false",
+        "CIRAVA_AUTH_PEPPER" to "a-real-pepper-from-the-secret-manager-0123456789",
+        "CIRAVA_WEBAUTHN_RP_ID" to "api.cirava.example",
+        "CIRAVA_WEBAUTHN_ORIGINS" to "https://api.cirava.example, android:apk-key-hash:abc123",
+        "CIRAVA_ANDROID_CERT_SHA256" to "AA:BB",
+        "CIRAVA_EMAIL_PROVIDER" to "resend"
     )
 
     @Test
@@ -57,6 +62,22 @@ class BackendConfigTest {
         assertFalse(c.database.migrateOnStart)
         assertEquals("s3cret-from-the-secret-manager", c.database.password)
         assertEquals("another-secret", c.database.migrationPassword)
+        assertEquals(listOf("https://api.cirava.example", "android:apk-key-hash:abc123"), c.auth.webAuthn.origins)
+        assertEquals(listOf("AA:BB"), c.auth.webAuthn.androidCertSha256)
+    }
+
+    @Test
+    fun `production refuses development identity settings`() {
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_AUTH_PEPPER") }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv + ("CIRAVA_AUTH_PEPPER" to "cirava-local-only-pepper")) }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv + ("CIRAVA_AUTH_PEPPER" to "short")) }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_WEBAUTHN_RP_ID") }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv + ("CIRAVA_WEBAUTHN_ORIGINS" to "http://api.cirava.example")) }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_EMAIL_PROVIDER") }
+        // Locally all of those are defaults, and none is a secret worth protecting.
+        val local = BackendConfig.from(yaml, env = emptyMap())
+        assertEquals("localhost", local.auth.webAuthn.rpId)
+        assertEquals("local", local.auth.emailProvider)
     }
 
     @Test
@@ -88,6 +109,7 @@ class BackendConfigTest {
         val dump = c.toString()
         assertFalse(dump.contains("s3cret-from-the-secret-manager"), dump)
         assertFalse(dump.contains("another-secret"), dump)
+        assertFalse(dump.contains("a-real-pepper"), dump)
         assertTrue(dump.contains("<redacted>"))
     }
 }

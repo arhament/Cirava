@@ -53,10 +53,21 @@ Cirava/
 │                events/ (transactional outbox + dispatcher, ADR 0035)
 │                persistence/ (PostgreSQL/PostGIS via plain JDBC + Flyway; Redis via Lettuce)
 │                infrastructure/ (fail-closed config, OpenTelemetry with redaction, hashing)
-│                auth/ accounts/ devices/ sessions/ (11c)  circles/ invitations/ authorization/ (11d)
+│                auth/ (email codes, WebAuthn relying party, bearer sessions)  accounts/ (accounts, devices, audit,
+│                deletion)  sessions/ (issue, refresh + rotation, revoke)  notifications/ (transactional email boundary)
+│                circles/ invitations/ authorization/ (11d)
 │                notifications/ (11e). Tests run against real PostGIS + Redis in Testcontainers.
 └── infra/     ← infra/local: docker compose (PostGIS, Redis, Jaeger) + the role init script.
 ```
+
+`shared/` also carries the `/v1` wire contract (`com.cirava.contract.v1`): the DTOs both
+sides compile against, serialised with kotlinx-serialization (multiplatform, no
+platform code), so a field cannot drift between the app and the server.
+
+On the app side, `data/identity/BackendIdentityRepository` implements both
+`IdentityRepository` and `AccountRepository` over `IdentityApi` (Ktor client with
+OkHttp); it is the only holder of the refresh path and the only place a server
+verdict about the session is applied (ADR 0033).
 
 The backend's request path: CallId (`X-Request-Id`) → CallLogging (path + status,
 MDC request id) → DefaultHeaders → ContentNegotiation (strict JSON) → OpenTelemetry →

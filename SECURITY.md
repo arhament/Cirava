@@ -30,23 +30,31 @@ Concepts are kept separate; there is no single "User" object.
 |---|---|---|
 | `AccountId` — opaque, server-issued | IMPLEMENTED | `domain/identity/Identifiers.kt` |
 | `DeviceId` — app-generated, rotated on sign-out; not a hardware identifier | IMPLEMENTED (type) | same |
-| Authentication identity (passkey, email, Google) | IMPLEMENTED as `AuthenticationMethod`; enrolment REQUIRES BACKEND | `AuthenticationMethod.kt` |
+| Authentication identity (passkey, email, Google) | IMPLEMENTED — email code and passkeys end to end (ADR 0033); Google remains an optional boundary | `backend/auth`, `AuthenticationMethod.kt` |
 | `Session` — description only; never the token | IMPLEMENTED | `Session.kt` |
-| Trusted device list, recognition, per-device revocation | REQUIRES BACKEND | — |
+| Trusted device list, recognition, per-device revocation | IMPLEMENTED — `GET /v1/sessions`, `DELETE /v1/sessions/{id}`, revoke-all; the account screen | `backend/sessions`, `features/auth/SessionScreen.kt` |
 | Profile (display name, image) | PLANNED for Phase 3b; not created until a screen needs it | — |
 | Circle membership, roles, permission boundary | IMPLEMENTED (Phase 4) — ADRs 0006, 0007 | `domain/circle`, `domain/permission` |
-| Recovery methods | REQUIRES BACKEND | — |
+| Recovery methods | IMPLEMENTED — a verified email code signs into the existing account from any device; passkeys re-enrol from the account screen | `backend/auth/EmailCodeService.kt` |
 
 ## Authentication strategy
 
 Passkeys primary, passwordless email code fallback, Sign in with Google optional
 later, no passwords, no SMS as an auth method. Full reasoning in
-`docs/adr/0004-authentication-strategy.md`. **All methods REQUIRE BACKEND.**
+`docs/adr/0004-authentication-strategy.md`; the implementation in ADR 0033.
 
-The client contract exists now (**IMPLEMENTED**): `IdentityRepository.beginSignIn`
-returns `AuthAttemptState.Unavailable(NoBackend)` and the auth screen says so in plain
-language. The tap → attempt → state → message path is the one a working sign-in will
-use; only the repository's answer changes.
+**IMPLEMENTED (Phase 11c):** email code (`/v1/auth/email/start` + `verify`; one flow
+for a new and a returning person; six digits, ten minutes, five attempts, one live
+code per address, bound to the requesting device, stored as an HMAC under the server
+pepper, never logged, enumeration-safe start response, rate-limited per client and
+per address hash) and passkeys (WebAuthn relying party on webauthn4j; discoverable
+credentials with user verification; challenges single-use; origin and RP id from
+configuration; Digital Asset Links served from `CIRAVA_ANDROID_CERT_SHA256`). On the
+LAN the Android passkey ceremony cannot succeed without an HTTPS RP id and published
+asset links, and the app says `PasskeyUnavailable` instead of pretending; the relying
+party is verified server-side with a real authenticator model (`PasskeyFlowTest`) and
+the on-device ceremony is verified in 11e. Without a configured backend address the
+app still answers `NoBackend`.
 
 ## Session model
 
@@ -56,9 +64,11 @@ use; only the repository's answer changes.
 | In-flight attempt (`AuthAttemptState`) | IMPLEMENTED | Kept separate from session lifecycle by design |
 | Expiry evaluation against device clock | IMPLEMENTED | `SessionPolicy`; a wrong clock costs a re-sign-in, never a lockout; server re-validates on first use |
 | Local sign-out (wipe credential + key) | IMPLEMENTED | Works offline; `signOut` never depends on a successful read |
-| Access token / refresh / renewal | REQUIRES BACKEND | Refresh tokens rotate on use; access tokens short-lived |
-| Server-side revocation, sign-out-all, session list | REQUIRES BACKEND | |
-| Suspicious-session handling | REQUIRES BACKEND | New device, new region, impossible travel → require re-auth |
+| Access token / refresh / renewal | IMPLEMENTED | Opaque 256-bit tokens stored as SHA-256; 15-minute access, 30-day rotating refresh bound to the device id; retired-token reuse beyond a 60 s leeway revokes the session (`RefreshReuseDetected`); one refresh coordinator in the app |
+| Server-side revocation, sign-out-all, session list | IMPLEMENTED | Immediate: every protected call resolves the access token against the sessions table; account screen offers per-device and everywhere-else sign-out |
+| Suspicious-session handling | PARTIAL | Device mismatch and refresh reuse revoke immediately; region / impossible-travel signals would need addresses Cirava does not store — deliberately not built |
+| Account lock | IMPLEMENTED (platform-set) | `accounts.state = locked` refuses new sign-ins and every session with `AccountLocked`; no automatic lock yet |
+| Deletion | IMPLEMENTED | Every session revoked now, purge after a 7-day grace, cancelled by proving the email again; cascades remove everything |
 
 ## Credential storage
 
@@ -79,15 +89,16 @@ loss cannot leave an empty, "corrupt" record behind.
 
 ## Device trust
 
-**PLANNED / REQUIRES BACKEND.** A user will be able to see every signed-in device,
-recognise it (model, first seen, last seen), revoke it, and revoke all. Only
-`DeviceId`, device model, and first/last-seen timestamps are collected — nothing that
-could function as a tracking identifier. Device trust must never become covert
-tracking; the list is visible to the account holder, always.
+**IMPLEMENTED (Phase 11c).** The account screen shows every signed-in device
+(name the phone reports of itself, platform, method, signed-in and last-seen), marks
+this one, and can sign any other out or all of them at once. Only the app-generated
+`DeviceId`, the model name, the app version and first/last-seen are stored — no IP
+address, user agent or hardware identifier (`AccountLifecycleTest` asserts the
+columns). The list is visible to the account holder, always.
 
 ## Account recovery
 
-**REQUIRES BACKEND.** Principles fixed now:
+**IMPLEMENTED (Phase 11c)** on the principles fixed in Phase 3:
 
 - Recovery proceeds only from a verified email code, followed by passkey re-enrolment.
 - Recovery never proceeds from profile facts (name, birthday, circle members).

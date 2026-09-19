@@ -29,3 +29,15 @@ cirava:
     batchSize: 50
     pollIntervalMillis: 1000
     maxAttempts: 8
+  auth:
+    accessTokenTtlSeconds: 900
+    refreshTokenTtlSeconds: 2592000
+    emailCodeTtlSeconds: 600
+    emailCodeMaxAttempts: 5
+    deletionGraceSeconds: 604800
+    emailProvider: local
+    webauthn:
+      rpId: localhost
+      rpName: Cirava
+      origins: http://localhost:8080
+      androidPackage: com.cirava.app

@@ -5,6 +5,7 @@ import com.cirava.app.domain.identity.AuthAttemptState
 import com.cirava.app.domain.identity.AuthenticationMethod
 import com.cirava.app.domain.identity.DeviceId
 import com.cirava.app.domain.identity.IdentityRepository
+import com.cirava.app.domain.identity.PasskeyCeremonyStart
 import com.cirava.app.domain.identity.Session
 import com.cirava.app.domain.identity.SessionState
 import com.cirava.app.domain.identity.UnavailableReason
@@ -21,8 +22,11 @@ class TestIdentity(initial: SessionState) : IdentityRepository {
     private val state = MutableStateFlow(initial)
     override val sessionState: StateFlow<SessionState> = state
     override suspend fun awaitSessionState(): SessionState = state.value
-    override suspend fun beginSignIn(method: AuthenticationMethod): AuthAttemptState =
-        AuthAttemptState.Unavailable(UnavailableReason.NoBackend)
+    override suspend fun startEmailSignIn(email: String): AuthAttemptState = AuthAttemptState.Unavailable(UnavailableReason.NoBackend)
+    override suspend fun verifyEmailCode(code: String): AuthAttemptState = AuthAttemptState.Unavailable(UnavailableReason.NoBackend)
+    override suspend fun cancelSignIn() = Unit
+    override suspend fun startPasskeySignIn(): PasskeyCeremonyStart = PasskeyCeremonyStart.NotStarted(AuthAttemptState.Unavailable(UnavailableReason.NoBackend))
+    override suspend fun completePasskeySignIn(challengeId: String, credentialJson: String): AuthAttemptState = AuthAttemptState.Unavailable(UnavailableReason.NoBackend)
 
     override suspend fun signOut() {
         state.value = SessionState.Unauthenticated

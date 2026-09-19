@@ -37,6 +37,7 @@ import com.cirava.app.domain.safety.errorOrNull
 import com.cirava.app.domain.safety.getOrNull
 import com.cirava.app.testing.MutableClock
 import com.cirava.app.testing.TestDriving
+import com.cirava.app.testing.TestAccount
 import com.cirava.app.testing.TestMessaging
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestIdentity
@@ -113,8 +114,8 @@ class SafetyFlowTest {
                     safety = safety.viewModel,
                     driving = driving.viewModel,
                     messaging = messaging.viewModel,
+                    account = TestAccount.host(),
                     onOnboardingFinished = {},
-                    onSignIn = {},
                     onSignOut = {},
                     pendingTarget = pendingTargetState.value,
                     onTargetConsumed = { pendingTargetState.value = null }

@@ -46,6 +46,7 @@ dependencies {
     implementation(libs.postgresql.jdbc)
     implementation(libs.hikaricp)
     implementation(libs.lettuce.core)
+    implementation(libs.webauthn4j.core)
 
     implementation(libs.opentelemetry.api)
     implementation(libs.opentelemetry.sdk)
@@ -63,6 +64,7 @@ dependencies {
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(testFixtures(project(":shared")))
+    testImplementation(libs.webauthn4j.test)
 }
 
 tasks.withType<Test>().configureEach {

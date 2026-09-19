@@ -16,11 +16,35 @@ import kotlinx.serialization.Serializable
  */
 fun Route.v1Routes(backend: Backend) {
     healthRoutes(backend)
+    assetLinks(backend)
     route("/v1") {
         get("/meta") { call.respond(MetaResponse(api = "v1", service = backend.config.telemetry.serviceName)) }
-        // 11c: /v1/accounts, /v1/auth, /v1/devices, /v1/sessions — 11d: /v1/circles, /v1/invitations
+        authRoutes(backend)
+        // 11d: /v1/circles, /v1/invitations
     }
 }
+
+/**
+ * Digital Asset Links: the statement that lets Android treat this host as the app's
+ * passkey origin. Served only when the signing certificates are configured, so a
+ * misconfigured deployment answers 404 rather than an empty or wrong statement.
+ */
+fun Route.assetLinks(backend: Backend) {
+    val web = backend.config.auth.webAuthn
+    if (web.androidCertSha256.isEmpty()) return
+    get("/.well-known/assetlinks.json") {
+        call.respond(listOf(AssetLinkStatement(
+            relation = listOf("delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"),
+            target = AssetLinkTarget(namespace = "android_app", package_name = web.androidPackage, sha256_cert_fingerprints = web.androidCertSha256)
+        )))
+    }
+}
+
+@Serializable
+data class AssetLinkStatement(val relation: List<String>, val target: AssetLinkTarget)
+
+@Serializable
+data class AssetLinkTarget(val namespace: String, val package_name: String, val sha256_cert_fingerprints: List<String>)
 
 @Serializable
 data class MetaResponse(val api: String, val service: String)

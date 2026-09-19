@@ -2,14 +2,22 @@ package com.cirava.app.data.identity
 
 import com.cirava.app.core.security.Secret
 import com.cirava.app.domain.identity.Session
+import java.time.Instant
 
 /**
- * A [Session] together with the credential that proves it. This is the only type in
- * the app that carries the token, and the token is a [Secret] so it cannot be printed.
+ * A [Session] together with the credentials that prove it (docs/adr/0033): the
+ * rotating refresh token and the short-lived access token with its expiry. This is
+ * the only type in the app that carries either secret, and both are [Secret]s so they
+ * cannot be printed. [Session.expiresAt] is the refresh token's expiry — the session's
+ * own lifetime; the access token's is separate and much shorter.
  */
 data class StoredSession(
     val session: Session,
-    val credential: Secret
+    /** The server's id for this session, so the device list can mark "this device". */
+    val sessionId: String,
+    val refreshToken: Secret,
+    val accessToken: Secret,
+    val accessExpiresAt: Instant
 )
 
 /**

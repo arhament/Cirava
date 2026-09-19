@@ -17,7 +17,8 @@ data class BackendConfig(
     val database: Database,
     val redis: Redis,
     val telemetry: Telemetry,
-    val outbox: Outbox
+    val outbox: Outbox,
+    val auth: Auth
 ) {
     enum class Profile { Local, Test, Staging, Production }
 
@@ -44,10 +45,40 @@ data class BackendConfig(
 
     data class Outbox(val enabled: Boolean, val batchSize: Int, val pollIntervalMillis: Long, val maxAttempts: Int)
 
+    /**
+     * Identity settings (docs/adr/0033). The pepper keys the HMAC over email codes so a
+     * copied database cannot brute-force six digits; it is a secret from the environment.
+     * The WebAuthn relying party id is the backend's public host; its origins are the
+     * Android app's signing-key origins (`android:apk-key-hash:…`) plus, locally, the
+     * plain HTTP origin. Digital Asset Links are served from the same settings.
+     */
+    data class Auth(
+        val pepper: String,
+        val accessTokenTtl: java.time.Duration,
+        val refreshTokenTtl: java.time.Duration,
+        val emailCodeTtl: java.time.Duration,
+        val emailCodeMaxAttempts: Int,
+        val deletionGrace: java.time.Duration,
+        val webAuthn: WebAuthn,
+        val emailProvider: String
+    ) {
+        override fun toString() = "Auth(accessTokenTtl=$accessTokenTtl, refreshTokenTtl=$refreshTokenTtl, emailCodeTtl=$emailCodeTtl, emailCodeMaxAttempts=$emailCodeMaxAttempts, deletionGrace=$deletionGrace, webAuthn=$webAuthn, emailProvider=$emailProvider, pepper=<redacted>)"
+    }
+
+    data class WebAuthn(
+        val rpId: String,
+        val rpName: String,
+        val origins: List<String>,
+        /** The Android package and signing-certificate SHA-256 fingerprints published in assetlinks.json. */
+        val androidPackage: String,
+        val androidCertSha256: List<String>
+    )
+
     val isProduction: Boolean get() = profile == Profile.Production
 
     companion object {
         private const val DEV_DB_PASSWORD = "cirava-local-only"
+        private const val DEV_PEPPER = "cirava-local-only-pepper"
 
         fun from(config: ApplicationConfig, env: Map<String, String> = System.getenv()): BackendConfig {
             fun str(key: String, envName: String, default: String? = null): String =
@@ -69,6 +100,9 @@ data class BackendConfig(
             val dbPassword = str("cirava.database.password", "CIRAVA_DB_PASSWORD", if (production) null else DEV_DB_PASSWORD)
             val migrationUser = str("cirava.database.migrationUsername", "CIRAVA_DB_MIGRATION_USERNAME", str("cirava.database.username", "CIRAVA_DB_USERNAME", "cirava_app"))
             val migrationPassword = str("cirava.database.migrationPassword", "CIRAVA_DB_MIGRATION_PASSWORD", dbPassword)
+            fun seconds(key: String, envName: String, default: Long) = java.time.Duration.ofSeconds(str(key, envName, default.toString()).toLongOrNull()
+                ?: throw ConfigurationException("$key must be a number of seconds"))
+            fun list(key: String, envName: String, default: String) = str(key, envName, default).split(',').map { it.trim() }.filter { it.isNotEmpty() }
             val cfg = BackendConfig(
                 profile = profile,
                 http = Http(
@@ -97,6 +131,22 @@ data class BackendConfig(
                     batchSize = int("cirava.outbox.batchSize", "CIRAVA_OUTBOX_BATCH", 50),
                     pollIntervalMillis = str("cirava.outbox.pollIntervalMillis", "CIRAVA_OUTBOX_POLL_MS", "1000").toLong(),
                     maxAttempts = int("cirava.outbox.maxAttempts", "CIRAVA_OUTBOX_MAX_ATTEMPTS", 8)
+                ),
+                auth = Auth(
+                    pepper = str("cirava.auth.pepper", "CIRAVA_AUTH_PEPPER", if (production) null else DEV_PEPPER),
+                    accessTokenTtl = seconds("cirava.auth.accessTokenTtlSeconds", "CIRAVA_AUTH_ACCESS_TTL_SECONDS", 15 * 60),
+                    refreshTokenTtl = seconds("cirava.auth.refreshTokenTtlSeconds", "CIRAVA_AUTH_REFRESH_TTL_SECONDS", 30L * 24 * 3600),
+                    emailCodeTtl = seconds("cirava.auth.emailCodeTtlSeconds", "CIRAVA_AUTH_EMAIL_CODE_TTL_SECONDS", 10 * 60),
+                    emailCodeMaxAttempts = int("cirava.auth.emailCodeMaxAttempts", "CIRAVA_AUTH_EMAIL_CODE_MAX_ATTEMPTS", 5),
+                    deletionGrace = seconds("cirava.auth.deletionGraceSeconds", "CIRAVA_AUTH_DELETION_GRACE_SECONDS", 7L * 24 * 3600),
+                    webAuthn = WebAuthn(
+                        rpId = str("cirava.auth.webauthn.rpId", "CIRAVA_WEBAUTHN_RP_ID", "localhost"),
+                        rpName = str("cirava.auth.webauthn.rpName", "CIRAVA_WEBAUTHN_RP_NAME", "Cirava"),
+                        origins = list("cirava.auth.webauthn.origins", "CIRAVA_WEBAUTHN_ORIGINS", "http://localhost:8080"),
+                        androidPackage = str("cirava.auth.webauthn.androidPackage", "CIRAVA_ANDROID_PACKAGE", "com.cirava.app"),
+                        androidCertSha256 = list("cirava.auth.webauthn.androidCertSha256", "CIRAVA_ANDROID_CERT_SHA256", "")
+                    ),
+                    emailProvider = str("cirava.auth.emailProvider", "CIRAVA_EMAIL_PROVIDER", "local")
                 )
             )
             cfg.validate()
@@ -111,9 +161,15 @@ data class BackendConfig(
             if (!http.behindTls) throw ConfigurationException("CIRAVA_HTTP_BEHIND_TLS must be true: production is HTTPS only")
             if (database.migrateOnStart) throw ConfigurationException("Migrations run as a deliberate step in $profile, not at start")
             if (database.jdbcUrl.contains("localhost")) throw ConfigurationException("Database URL points at localhost in $profile")
+            if (auth.pepper == DEV_PEPPER || auth.pepper.length < 32) throw ConfigurationException("CIRAVA_AUTH_PEPPER must be a real secret of at least 32 characters")
+            if (auth.webAuthn.rpId == "localhost") throw ConfigurationException("CIRAVA_WEBAUTHN_RP_ID must be the public host in $profile")
+            if (auth.webAuthn.origins.any { it.startsWith("http://") }) throw ConfigurationException("WebAuthn origins must be https or android app origins in $profile")
+            if (auth.emailProvider == "local") throw ConfigurationException("CIRAVA_EMAIL_PROVIDER must be a real provider in $profile")
         }
         require(http.maxBodyBytes in 1024..(16L * 1024 * 1024)) { "maxBodyBytes out of range" }
         require(outbox.batchSize in 1..1000 && outbox.maxAttempts in 1..50)
+        require(auth.emailCodeMaxAttempts in 1..10 && !auth.accessTokenTtl.isNegative && auth.refreshTokenTtl > auth.accessTokenTtl)
+        require(auth.webAuthn.rpId.isNotBlank() && auth.webAuthn.origins.isNotEmpty())
     }
 }
 

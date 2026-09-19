@@ -1,6 +1,12 @@
 package com.cirava.backend
 
+import com.cirava.backend.accounts.AccountService
 import com.cirava.backend.api.BodyLimitPlugin
+import com.cirava.backend.auth.EmailCodeService
+import com.cirava.backend.auth.PasskeyService
+import com.cirava.backend.notifications.LocalSinkEmailProvider
+import com.cirava.backend.notifications.TransactionalEmailProvider
+import com.cirava.backend.sessions.SessionService
 import com.cirava.backend.api.IdempotencyStore
 import com.cirava.backend.api.RateLimiter
 import com.cirava.backend.api.clientAddress
@@ -50,11 +56,17 @@ class Backend(
     val db: Db,
     val redis: RedisStore,
     val telemetry: OpenTelemetry,
-    val clock: Clock = Clock.systemUTC()
+    val clock: Clock = Clock.systemUTC(),
+    /** The transactional email boundary; the local sink unless the environment names a provider (11e). */
+    val email: TransactionalEmailProvider = LocalSinkEmailProvider()
 ) : AutoCloseable {
     val outboxWriter = OutboxWriter(clock)
     val idempotency = IdempotencyStore(db, clock)
     val rateLimiter = RateLimiter(redis)
+    val sessions = SessionService(db, config.auth, clock)
+    val emailCodes = EmailCodeService(db, config.auth, sessions, email, outboxWriter, clock)
+    val passkeys = PasskeyService(db, config.auth, sessions, clock)
+    val accounts = AccountService(db, config.auth, sessions, outboxWriter, clock)
     /** The anonymous rate-limit subject for this deployment's proxy situation. */
     val anonymousSubject: (io.ktor.server.application.ApplicationCall) -> String = { it.clientAddress(config.http.behindTls) }
     private val closers = ArrayDeque<AutoCloseable>()
@@ -69,7 +81,11 @@ fun Application.module() {
     val db = Db.open(config.database)
     val redis = RedisStore.open(config.redis.uri)
     val (otel, otelCloser) = Telemetry.open(config.telemetry)
-    val backend = Backend(config, db, redis, otel).also { it.onClose(otelCloser) }
+    val email: TransactionalEmailProvider = when (config.auth.emailProvider) {
+        "local" -> LocalSinkEmailProvider()
+        else -> throw com.cirava.backend.infrastructure.ConfigurationException("Unknown email provider '${config.auth.emailProvider}' (a hosted provider arrives in 11e)")
+    }
+    val backend = Backend(config, db, redis, otel, email = email).also { it.onClose(otelCloser) }
     // 11e binds the push sink; until then dispatched events are acknowledged into the log only.
     val sink = OutboxSink { event -> LoggerFactory.getLogger("cirava.outbox").info("outbox.event type={} aggregate={} id={}", event.eventType, event.aggregateType, event.id) }
     installBackend(backend, sink)
@@ -119,6 +135,10 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
     if (config.outbox.enabled) {
         OutboxDispatcher(backend.db, sink, config.outbox.batchSize, config.outbox.maxAttempts, backend.clock, backend.telemetry)
             .start(workers, Duration.ofMillis(config.outbox.pollIntervalMillis))
+        // Housekeeping rides the same switch: deletions past their grace period, stale challenges, spent idempotency keys.
+        backend.accounts.startMaintenance(workers, Duration.ofMinutes(5)) {
+            backend.emailCodes.purgeExpired(); backend.passkeys.purgeExpiredChallenges(); backend.idempotency.purgeExpired()
+        }
     }
     monitor.subscribe(ApplicationStopped) {
         workers.cancel()

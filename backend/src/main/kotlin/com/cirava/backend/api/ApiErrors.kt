@@ -37,12 +37,13 @@ enum class ErrorCode(val status: HttpStatusCode) {
 @Serializable
 data class ErrorEnvelope(val error: ErrorBody)
 
+/** [reason] is a finer `WireReasons` value for the client's copy; present only where it reveals nothing about anyone else. */
 @Serializable
-data class ErrorBody(val code: String, val message: String, val requestId: String? = null)
+data class ErrorBody(val code: String, val message: String, val requestId: String? = null, val reason: String? = null)
 
-class ApiException(val code: ErrorCode, message: String, val retryAfterSeconds: Long? = null, cause: Throwable? = null) : RuntimeException(message, cause)
+class ApiException(val code: ErrorCode, message: String, val retryAfterSeconds: Long? = null, cause: Throwable? = null, val reason: String? = null) : RuntimeException(message, cause)
 
-fun ApplicationCall.errorEnvelope(code: ErrorCode, message: String) = ErrorEnvelope(ErrorBody(code.name, message, callId))
+fun ApplicationCall.errorEnvelope(code: ErrorCode, message: String, reason: String? = null) = ErrorEnvelope(ErrorBody(code.name, message, callId, reason))
 
 /** Installs the mapping from anything thrown to the envelope. Details stay in the log, keyed by request id. */
 fun Application.installErrorContract() {
@@ -50,7 +51,7 @@ fun Application.installErrorContract() {
     install(StatusPages) {
         exception<ApiException> { call, e ->
             e.retryAfterSeconds?.let { call.response.headers.append("Retry-After", it.toString()) }
-            call.respond(e.code.status, call.errorEnvelope(e.code, e.message ?: e.code.name))
+            call.respond(e.code.status, call.errorEnvelope(e.code, e.message ?: e.code.name, e.reason))
         }
         exception<SerializationException> { call, _ ->
             call.respond(ErrorCode.ValidationFailed.status, call.errorEnvelope(ErrorCode.ValidationFailed, "The request body is not valid."))

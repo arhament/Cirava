@@ -75,7 +75,11 @@ class MessagingServiceTest {
         val state = MutableStateFlow(initial)
         override val sessionState: StateFlow<SessionState> = state.asStateFlow()
         override suspend fun awaitSessionState() = state.value
-        override suspend fun beginSignIn(method: AuthenticationMethod) = AuthAttemptState.Unavailable(UnavailableReason.NoBackend)
+        override suspend fun startEmailSignIn(email: String) = AuthAttemptState.Unavailable(UnavailableReason.NoBackend)
+        override suspend fun verifyEmailCode(code: String) = AuthAttemptState.Unavailable(UnavailableReason.NoBackend)
+        override suspend fun cancelSignIn() = Unit
+        override suspend fun startPasskeySignIn() = com.cirava.app.domain.identity.PasskeyCeremonyStart.NotStarted(AuthAttemptState.Unavailable(UnavailableReason.NoBackend))
+        override suspend fun completePasskeySignIn(challengeId: String, credentialJson: String) = AuthAttemptState.Unavailable(UnavailableReason.NoBackend)
         override suspend fun signOut() { state.value = SessionState.Unauthenticated }
     }
 

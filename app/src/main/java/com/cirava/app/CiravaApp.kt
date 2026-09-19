@@ -6,6 +6,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.cirava.app.core.navigation.CiravaNavHost
+import com.cirava.app.features.auth.AccountViewModel
+import com.cirava.app.features.auth.AuthActions
 import com.cirava.app.features.auth.GateState
 import com.cirava.app.features.auth.SessionGateViewModel
 import com.cirava.app.features.circles.CirclesViewModel
@@ -35,11 +37,13 @@ fun CiravaApp(
     safety: SafetyViewModel = viewModel(),
     driving: DrivingViewModel = viewModel(),
     messaging: MessagingViewModel = viewModel(),
+    account: AccountViewModel = viewModel(),
     pendingTargets: PendingTargetStore? = null
 ) {
     val gateState by gate.gateState.collectAsStateWithLifecycle()
     val sessionState by gate.sessionState.collectAsStateWithLifecycle()
     val attemptState by gate.attemptState.collectAsStateWithLifecycle()
+    val codeFailure by gate.codeFailure.collectAsStateWithLifecycle()
     val pendingTarget by (pendingTargets?.pending ?: MutableStateFlow(null)).collectAsStateWithLifecycle()
 
     when (val current = gateState) {
@@ -56,10 +60,17 @@ fun CiravaApp(
             safety = safety,
             driving = driving,
             messaging = messaging,
+            account = account,
+            codeFailure = codeFailure,
             pendingTarget = pendingTarget,
             onTargetConsumed = { pendingTargets?.consume() },
             onOnboardingFinished = gate::completeOnboarding,
-            onSignIn = gate::signIn,
+            auth = AuthActions(
+                onRequestCode = gate::requestEmailCode,
+                onVerifyCode = gate::verifyEmailCode,
+                onUsePasskey = gate::signInWithPasskey,
+                onCancel = gate::cancelSignIn
+            ),
             onSignOut = gate::signOut
         )
     }

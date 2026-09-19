@@ -48,6 +48,7 @@ import com.cirava.app.testing.TestDriving
 import com.cirava.app.testing.TestIdentity
 import com.cirava.app.testing.TestLocation
 import com.cirava.app.testing.TestMap
+import com.cirava.app.testing.TestAccount
 import com.cirava.app.testing.TestMessaging
 import com.cirava.app.testing.TestNotifications
 import com.cirava.app.testing.TestSafety
@@ -124,8 +125,8 @@ class MessagingFlowTest {
                     safety = safety.viewModel,
                     driving = driving.viewModel,
                     messaging = messaging.viewModel,
+                    account = TestAccount.host(),
                     onOnboardingFinished = {},
-                    onSignIn = {},
                     onSignOut = {},
                     pendingTarget = pendingTargetState.value,
                     onTargetConsumed = { pendingTargetState.value = null }

@@ -1,0 +1,32 @@
+package com.cirava.app.testing
+
+import android.content.Context
+import com.cirava.app.features.auth.AccountHost
+import com.cirava.app.features.auth.AccountMessage
+import com.cirava.app.features.auth.AccountUiState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.time.Instant
+
+/**
+ * A fixed account area for screens that only need a signed-in subject. Reports
+ * [AccountUiState.Offline] by default — the honest state for a test with no backend —
+ * and records what was asked of it.
+ */
+object TestAccount {
+    class Host(initial: AccountUiState = AccountUiState.Offline) : AccountHost {
+        val actions = mutableListOf<String>()
+        override val uiState = MutableStateFlow(initial)
+        override val isBusy: StateFlow<Boolean> = MutableStateFlow(false)
+        override val message = MutableStateFlow<AccountMessage?>(null)
+        override fun load() { actions += "load" }
+        override fun consumeMessage() { message.value = null }
+        override fun revokeSession(sessionId: String, deviceName: String) { actions += "revoke:$sessionId" }
+        override fun signOutEverywhereElse() { actions += "revokeOthers" }
+        override fun addPasskey(activity: Context, name: String) { actions += "addPasskey" }
+        override fun removePasskey(credentialId: String) { actions += "removePasskey:$credentialId" }
+        override fun deleteAccount(onScheduled: (Instant) -> Unit) { actions += "delete" }
+    }
+
+    fun host(initial: AccountUiState = AccountUiState.Offline) = Host(initial)
+}

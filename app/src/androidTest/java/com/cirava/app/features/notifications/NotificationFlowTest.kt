@@ -32,6 +32,7 @@ import com.cirava.app.domain.identity.AuthAttemptState
 import com.cirava.app.domain.notification.NotificationTarget
 import com.cirava.app.domain.notification.NotificationTargetCodec
 import com.cirava.app.testing.TestDriving
+import com.cirava.app.testing.TestAccount
 import com.cirava.app.testing.TestMessaging
 import com.cirava.app.testing.TestCircles
 import com.cirava.app.testing.TestIdentity
@@ -108,8 +109,8 @@ class NotificationFlowTest {
                     safety = safety.viewModel,
                     driving = driving.viewModel,
                     messaging = messaging.viewModel,
+                    account = TestAccount.host(),
                     onOnboardingFinished = {},
-                    onSignIn = {},
                     onSignOut = {},
                     pendingTarget = pendingTargetState.value,
                     onTargetConsumed = { pendingTarget = null }

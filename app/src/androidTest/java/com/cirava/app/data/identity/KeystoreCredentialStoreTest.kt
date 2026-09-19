@@ -40,7 +40,10 @@ class KeystoreCredentialStoreTest {
             issuedAt = Instant.parse("2026-09-15T10:00:00Z"),
             expiresAt = Instant.parse("2026-10-15T10:00:00Z")
         ),
-        credential = Secret("tok_keystore_round_trip_7f3a")
+        sessionId = "sess_device_test",
+        refreshToken = Secret("tok_keystore_round_trip_7f3a"),
+        accessToken = Secret("access_keystore_round_trip_7f3a"),
+        accessExpiresAt = Instant.parse("2026-09-15T10:15:00Z")
     )
 
     @Before
@@ -58,7 +61,7 @@ class KeystoreCredentialStoreTest {
     fun writeThenRead_roundTrips(): Unit = runBlocking {
         store.write(stored)
         assertEquals(stored, store.read())
-        assertEquals("tok_keystore_round_trip_7f3a", store.read()!!.credential.expose())
+        assertEquals("tok_keystore_round_trip_7f3a", store.read()!!.refreshToken.expose())
     }
 
     @Test
@@ -106,7 +109,7 @@ class KeystoreCredentialStoreTest {
     @Test
     fun overwrite_replacesPreviousRecordAtomically(): Unit = runBlocking {
         store.write(stored)
-        val rotated = stored.copy(credential = Secret("tok_rotated_b2c1"))
+        val rotated = stored.copy(refreshToken = Secret("tok_rotated_b2c1"), accessToken = Secret("access_rotated_b2c1"))
         store.write(rotated)
         assertEquals(rotated, store.read())
         assertFalse(File(file.parentFile, "session.bin.tmp").exists())

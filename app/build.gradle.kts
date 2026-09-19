@@ -30,6 +30,11 @@ android {
         // An Android API key is not a server secret, but it is billable and must be
         // restricted to this package and signing certificate (SECURITY.md).
         manifestPlaceholders["mapsApiKey"] = localProperty("MAPS_API_KEY")
+
+        // The backend address for this build, from local.properties as CIRAVA_BACKEND_BASE_URL
+        // (the LAN address of the developer's machine for device tests; an https:// origin for
+        // a hosted environment). Empty means "no backend": sign-in reports NoBackend honestly.
+        buildConfigField("String", "BACKEND_BASE_URL", "\"${localProperty("CIRAVA_BACKEND_BASE_URL")}\"")
     }
 
     buildTypes {
@@ -48,6 +53,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -68,6 +74,10 @@ dependencies {
     ksp(libs.hilt.android.compiler)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.maps.compose)
+    implementation(libs.ktor.client.okhttp)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))

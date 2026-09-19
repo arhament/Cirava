@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug only: the backend runs on the developer's machine and the Xiaomi reaches it over
+     the LAN without TLS (infra/local/README.md). Release builds use the main config, which
+     forbids cleartext entirely. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- Deliberate, debug-only: see the comment above. -->
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
     `java-test-fixtures`
 }
 
@@ -19,6 +20,9 @@ kotlin {
 }
 
 dependencies {
+    // The `/v1` wire contract (com.cirava.contract.v1) is data both sides compile against;
+    // kotlinx-serialization is multiplatform and carries no platform or transport code.
+    api(libs.kotlinx.serialization.core)
     // The golden authorization table lives in test fixtures so the backend's tests can run
     // the very same cases against contexts built from its database (docs/adr/0031).
     testFixturesImplementation(project(":shared"))

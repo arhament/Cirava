@@ -66,7 +66,17 @@ object TestInfra {
         database = databaseConfig,
         redis = BackendConfig.Redis(redisUri),
         telemetry = BackendConfig.Telemetry("cirava-backend-test", null, exportEnabled = false),
-        outbox = BackendConfig.Outbox(outboxEnabled, 10, 100, 3)
+        outbox = BackendConfig.Outbox(outboxEnabled, 10, 100, 3),
+        auth = BackendConfig.Auth(
+            pepper = "test-pepper-not-a-secret-0123456789",
+            accessTokenTtl = java.time.Duration.ofMinutes(15),
+            refreshTokenTtl = java.time.Duration.ofDays(30),
+            emailCodeTtl = java.time.Duration.ofMinutes(10),
+            emailCodeMaxAttempts = 5,
+            deletionGrace = java.time.Duration.ofDays(7),
+            webAuthn = BackendConfig.WebAuthn("localhost", "Cirava Test", listOf("http://localhost:8080"), "com.cirava.app", emptyList()),
+            emailProvider = "local"
+        )
     )
 
     fun openDb(): Db = Db.open(databaseConfig)
@@ -93,8 +103,9 @@ object TestInfra {
         outboxEnabled: Boolean = false,
         maxBodyBytes: Long = 256 * 1024,
         behindTls: Boolean = false,
-        redis: RedisStore = openRedis()
-    ): Backend = Backend(config(outboxEnabled, maxBodyBytes, behindTls), openDb(), redis, OpenTelemetry.noop(), clock)
+        redis: RedisStore = openRedis(),
+        email: com.cirava.backend.notifications.TransactionalEmailProvider = com.cirava.backend.notifications.LocalSinkEmailProvider()
+    ): Backend = Backend(config(outboxEnabled, maxBodyBytes, behindTls), openDb(), redis, OpenTelemetry.noop(), clock, email)
 
     /** Ktor's test host with the full plugin and route graph over [backend], plus any test-only [routes]. */
     fun app(backend: Backend, sink: OutboxSink = OutboxSink { }, routes: Route.() -> Unit = {}, block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
@@ -107,7 +118,19 @@ object TestInfra {
     }
 
     /** Empties the mutable tables between tests through the application role (DELETE is granted; TRUNCATE is not). */
-    suspend fun clear(db: Db) { db.transaction { tx -> tx.execute("DELETE FROM outbox_events"); tx.execute("DELETE FROM idempotency_keys") } }
+    private val redisAdmin by lazy { io.lettuce.core.RedisClient.create(redisUri).connect() }
+
+    /** Rate-limit counters live in Redis under real TTLs; tests start from an empty keyspace. */
+    fun clearRedis() { redisAdmin.sync().flushdb() }
+
+    suspend fun clear(db: Db) {
+        clearRedis()
+        db.transaction { tx ->
+            tx.execute("DELETE FROM accounts") // cascades devices, sessions, passkeys, audit, account-bound challenges
+            tx.execute("DELETE FROM email_challenges"); tx.execute("DELETE FROM webauthn_challenges")
+            tx.execute("DELETE FROM outbox_events"); tx.execute("DELETE FROM idempotency_keys")
+        }
+    }
 }
 
 class MutableClock(private var now: Instant = Instant.parse("2026-09-18T12:00:00Z")) : Clock() {

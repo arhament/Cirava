@@ -26,14 +26,19 @@ class StoredSessionCodecTest {
             issuedAt = Instant.parse("2026-09-15T10:00:00Z"),
             expiresAt = Instant.parse("2026-10-15T10:00:00Z")
         ),
-        credential = Secret("tok_round_trip")
+        sessionId = "sess_42",
+        refreshToken = Secret("tok_round_trip"),
+        accessToken = Secret("access_round_trip"),
+        accessExpiresAt = Instant.parse("2026-09-15T10:15:00Z")
     )
 
     @Test
     fun `round trip preserves every field`() {
         val decoded = StoredSessionCodec.decode(StoredSessionCodec.encode(stored))
         assertEquals(stored, decoded)
-        assertEquals("tok_round_trip", decoded.credential.expose())
+        assertEquals("tok_round_trip", decoded.refreshToken.expose())
+        assertEquals("access_round_trip", decoded.accessToken.expose())
+        assertEquals("sess_42", decoded.sessionId)
     }
 
     @Test

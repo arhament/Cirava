@@ -16,8 +16,19 @@ by the same `postgres-init/01-roles.sql` before the first migration. The backend
 always connects as `cirava_app` (DML only — `MigrationsTest` proves it).
 
 The backend listens on `0.0.0.0:8080` so the Xiaomi can reach it over the LAN; set
-`CIRAVA_BACKEND_BASE_URL` for the app build (never commit an address). Everything is the
-`local` profile; `CIRAVA_PROFILE=production` refuses these defaults.
+`CIRAVA_BACKEND_BASE_URL=http://<pc-lan-ip>:8080` in `local.properties` for the app
+build (never commit an address; debug builds allow cleartext, release builds refuse a
+non-HTTPS address). Everything is the `local` profile; `CIRAVA_PROFILE=production`
+refuses these defaults.
+
+Sign-in locally: codes go to the in-memory mail sink instead of a mailbox. Read the
+last code for an address with `GET /v1/_local/mail?to=<address>` (this route exists
+only in the `local` profile). Identity settings and their environment overrides:
+`CIRAVA_AUTH_PEPPER` (a real secret of ≥ 32 chars in staging/production),
+`CIRAVA_WEBAUTHN_RP_ID` / `CIRAVA_WEBAUTHN_ORIGINS` / `CIRAVA_ANDROID_CERT_SHA256`
+(the public host, the app origins, the signing-certificate fingerprints for
+`/.well-known/assetlinks.json`), `CIRAVA_EMAIL_PROVIDER` (`local` here; a hosted
+provider in 11e), and the TTLs (`CIRAVA_AUTH_*_TTL_SECONDS`).
 
 Reset the database (for example after editing a not-yet-committed migration):
 `docker compose -f infra/local/docker-compose.yml down -v`. Once a migration is

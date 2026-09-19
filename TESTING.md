@@ -48,7 +48,15 @@ the same `infra/local/postgres-init/01-roles.sql` the local stack uses, migrates
 the least-privilege grants. Docker Desktop must be running; without it the suite fails
 (it never skips). The first run pulls ~240 MB of images; later runs start in seconds.
 
-Suites (49 tests, ADR 0032 §9): `MigrationsTest` (clean/no-op migrate, tampered checksum
+Suites (72 tests, ADR 0032 §9 and ADR 0033): `EmailSignInFlowTest` (account bootstrap,
+enumeration-safe start, single-use device-bound attempt-limited codes, expiry, refresh
+rotation with leeway and reuse detection, device mismatch, token expiry, the device
+list and revocation, bearer refusals, the audit trail, per-address limits),
+`PasskeyFlowTest` (creation options, enrolment + sign-in with a real WebAuthn
+authenticator model, counter update, consumed / expired / foreign challenges, tampered
+assertion, unknown credential, wrong origin, rename / remove, asset links),
+`AccountLifecycleTest` (deletion grace and purge cascade, cancellation by signing in,
+lock state, no forbidden columns at rest), plus the 11b suites: `MigrationsTest` (clean/no-op migrate, tampered checksum
 refused, PostGIS geodesic distance, constraints, indexes, role privileges),
 `OutboxTest` (atomicity, ordering, backoff/dead-letter, lease, abandoned-lease
 recovery, 120 events × 4 concurrent dispatchers delivered exactly once),
@@ -427,6 +435,24 @@ runs were recorded once it was left alone.
 something on hardware: round trip, ciphertext-is-not-plaintext, single-bit tamper →
 `Corrupt`, truncation → `Corrupt`, clear removes file *and key*, atomic overwrite, and
 an old file restored after clear does not decrypt.
+
+`BackendIdentityDeviceTest` (Phase 11c) signs the phone into the developer's backend
+over the LAN: a real code read from the local mail sink (`/v1/_local/mail`), the
+session stored under the Keystore, `/v1/account` and `/v1/sessions` through the one
+refresh path, sign-out (the server then refuses the old token), deletion and revival.
+It needs `CIRAVA_BACKEND_BASE_URL=http://<pc-lan-ip>:8080` in `local.properties`, the
+compose stack up and the backend running (infra/local/README.md); without the address
+it is *skipped and says so* — count it in the run's zeros, never in its -4s. The
+passkey ceremony is not exercised on the phone until 11e (ADR 0033 §3).
+
+`CiravaNavHostTest` covers the sign-in screens without a backend: the email step, the
+code step (six digits only, cancel), the locked state, the account screen with devices
+and passkeys routing every action, and the offline account area.
+
+MIUI resets the background-activity-start appop on every reinstall: run
+`adb shell appops set com.cirava.app 10021 allow` after `installDebug` or the runner's
+first activity start is aborted ("Abort background activity starts") and the suite
+hangs on its first test.
 
 JUnit 4 rule that bit once: `@Test` methods must return `Unit`. A test written as
 `fun x() = runBlocking { … assertThrows(…) }` infers the exception type as its return

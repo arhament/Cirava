@@ -52,7 +52,10 @@ class SecretTest {
                 issuedAt = Instant.parse("2026-09-15T10:00:00Z"),
                 expiresAt = Instant.parse("2026-09-15T11:00:00Z")
             ),
-            credential = Secret(token)
+            sessionId = "sess_1",
+            refreshToken = Secret(token),
+            accessToken = Secret("access-" + token),
+            accessExpiresAt = Instant.parse("2026-09-15T10:15:00Z")
         )
         val printed = stored.toString()
         assertFalse(printed.contains(token))

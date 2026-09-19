@@ -1,19 +1,45 @@
 package com.cirava.app.features.auth
 
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.cirava.app.core.design.component.CiravaStateContainer
+import com.cirava.app.core.design.component.DegradedBanner
 import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.identity.AccountSummary
 import com.cirava.app.domain.identity.AuthenticationMethod
 import com.cirava.app.domain.identity.DeviceId
+import com.cirava.app.domain.identity.DeviceSession
+import com.cirava.app.domain.identity.RegisteredPasskey
+import com.cirava.app.domain.identity.SecurityEvent
 import com.cirava.app.domain.identity.Session
 import com.cirava.app.ui.theme.CiravaTheme
 import java.time.Instant
@@ -22,66 +48,188 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /**
- * The signed-in state, and the way out of it.
- *
- * This is the seed of the future account/devices area: it shows what the app knows
- * about the session and offers sign-out prominently. Sign-out is never hidden.
+ * The signed-in person's account (docs/adr/0033): the session on this device, every
+ * device that is signed in, the passkeys that can sign in, the security history, and
+ * the ways out — sign out here, sign out everywhere else, delete the account.
+ * Everything shown comes from the server on this visit; offline, nothing is
+ * presented as known.
  */
 @Composable
 fun SessionScreen(
     session: Session,
+    state: AccountUiState,
+    busy: Boolean,
     onSignOut: () -> Unit,
+    onRevokeSession: (sessionId: String, deviceName: String) -> Unit,
+    onSignOutEverywhereElse: () -> Unit,
+    onAddPasskey: (activity: android.content.Context, name: String) -> Unit,
+    onRemovePasskey: (credentialId: String) -> Unit,
+    onDeleteAccount: () -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenNotifications: (() -> Unit)? = null
 ) {
-    val expires = DateTimeFormatter
-        .ofLocalizedDateTime(FormatStyle.MEDIUM)
-        .withZone(ZoneId.systemDefault())
-        .format(session.expiresAt)
+    val activity = LocalActivity.current ?: LocalContext.current
+    val dateTime = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
     val method = when (session.method) {
         AuthenticationMethod.Passkey -> "a passkey"
         AuthenticationMethod.EmailCode -> "an email code"
         AuthenticationMethod.Google -> "Google"
     }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
-        CiravaStateContainer(modifier = Modifier.padding(innerPadding)) {
+        Column(
+            modifier = Modifier.padding(innerPadding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("You're signed in", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
             Text(
-                text = "You're signed in",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center
+                text = "Signed in with $method on this device. This session ends ${dateTime.format(session.expiresAt)} unless you sign out first.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
             )
-            Text(
-                text = "Signed in with $method on this device. This session ends $expires " +
-                    "unless you sign out first.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            onOpenNotifications?.let { open ->
-                OutlinedButton(onClick = open) { Text("Notifications") }
+
+            when (state) {
+                AccountUiState.Loading -> Text("Checking with Cirava…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AccountUiState.Offline -> DegradedBanner(
+                    message = "Couldn't reach Cirava",
+                    detail = "Your devices and passkeys can't be shown right now. You can still sign out of this device.",
+                    actionLabel = "Try again", onAction = onRetry
+                )
+                is AccountUiState.Failed -> DegradedBanner(message = "Something went wrong", detail = state.message, actionLabel = "Try again", onAction = onRetry)
+                is AccountUiState.Content -> AccountSections(state, busy, dateTime, onRevokeSession, onSignOutEverywhereElse, { name -> onAddPasskey(activity, name) }, onRemovePasskey)
             }
-            OutlinedButton(onClick = onSignOut) {
-                Text("Sign out of this device")
+
+            HorizontalDivider()
+            onOpenNotifications?.let { open -> OutlinedButton(onClick = open) { Text("Notifications") } }
+            OutlinedButton(onClick = onSignOut, modifier = Modifier.testTag("account.signOut")) { Text("Sign out of this device") }
+            TextButton(onClick = { confirmDelete = true }, enabled = state is AccountUiState.Content && !busy, modifier = Modifier.testTag("account.delete")) {
+                Text("Delete my account", color = MaterialTheme.colorScheme.error)
             }
         }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete your account?") },
+            text = {
+                Text(
+                    "Cirava will sign out every device now and delete the account, with everything in it, after seven days. " +
+                        "If you change your mind in that time, sign in again with your email and nothing is lost."
+                )
+            },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDeleteAccount() }, modifier = Modifier.testTag("account.delete.confirm")) { Text("Delete in 7 days", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep my account") } }
+        )
+    }
+}
+
+@Composable
+private fun AccountSections(
+    content: AccountUiState.Content,
+    busy: Boolean,
+    dateTime: DateTimeFormatter,
+    onRevokeSession: (String, String) -> Unit,
+    onSignOutEverywhereElse: () -> Unit,
+    onAddPasskey: (String) -> Unit,
+    onRemovePasskey: (String) -> Unit
+) {
+    val shortDate = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
+
+    SectionTitle("Account")
+    Text(content.account.email, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("account.email"))
+    Text("Member since ${shortDate.format(content.account.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    SectionTitle("Passkeys")
+    if (content.account.passkeys.isEmpty()) {
+        Text("No passkey yet. A passkey lets you sign in with your fingerprint or face — nothing to type, nothing to phish.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+    content.account.passkeys.forEach { key ->
+        Row(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Passkey ${key.name}" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(key.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "Added ${shortDate.format(key.createdAt)}" + (key.lastUsedAt?.let { " · last used ${shortDate.format(it)}" } ?: "") + if (key.backedUp) " · synced" else "",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = { onRemovePasskey(key.credentialId) }, enabled = !busy) { Text("Remove") }
+        }
+    }
+    OutlinedButton(onClick = { onAddPasskey(android.os.Build.MODEL ?: "This phone") }, enabled = !busy, modifier = Modifier.testTag("account.addPasskey")) { Text("Add a passkey on this phone") }
+
+    SectionTitle("Devices")
+    content.sessions.forEach { s ->
+        Row(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Device ${s.deviceName}${if (s.current) ", this device" else ""}" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(if (s.current) "${s.deviceName} (this device)" else s.deviceName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "Signed in ${shortDate.format(s.createdAt)} with ${methodName(s.method)} · last seen ${dateTime.format(s.lastSeenAt)}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (!s.current) TextButton(onClick = { onRevokeSession(s.sessionId, s.deviceName) }, enabled = !busy) { Text("Sign out") }
+        }
+    }
+    if (content.sessions.count { !it.current } > 0) {
+        OutlinedButton(onClick = onSignOutEverywhereElse, enabled = !busy, modifier = Modifier.testTag("account.signOutOthers")) { Text("Sign out everywhere else") }
+    }
+
+    SectionTitle("Security history")
+    content.history.take(10).forEach { e ->
+        Text(
+            "${dateTime.format(e.at)} — ${historyLine(e)}",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+}
+
+private fun methodName(method: AuthenticationMethod?) = when (method) {
+    AuthenticationMethod.Passkey -> "a passkey"
+    AuthenticationMethod.EmailCode -> "an email code"
+    AuthenticationMethod.Google -> "Google"
+    null -> "an unknown method"
+}
+
+private fun historyLine(e: SecurityEvent): String {
+    val where = e.deviceName?.let { " on $it" } ?: ""
+    return when (e.kind) {
+        "AccountCreated" -> "Account created$where"
+        "SignedIn" -> "Signed in with ${methodName(e.method)}$where"
+        "SignedOut" -> "Signed out$where"
+        "SessionRevoked" -> "A device was signed out from$where"
+        "SessionsRevokedAll" -> "Signed out everywhere else$where"
+        "RefreshReuseDetected" -> "A session was ended because its credential was reused$where"
+        "PasskeyAdded" -> "Passkey added$where"
+        "PasskeyRemoved" -> "Passkey removed$where"
+        "PasskeyRenamed" -> "Passkey renamed$where"
+        "DeletionRequested" -> "Account deletion requested$where"
+        "DeletionCancelled" -> "Account deletion cancelled$where"
+        "AccountLocked" -> "Account paused by Cirava"
+        else -> e.kind
     }
 }
 
 @Preview(name = "Session · light", showBackground = true)
 @Composable
 private fun SessionPreview() {
+    val now = Instant.parse("2026-09-19T08:00:00Z")
     CiravaTheme {
         SessionScreen(
-            session = Session(
-                accountId = AccountId("acct_preview"),
-                deviceId = DeviceId("dev_preview"),
-                method = AuthenticationMethod.Passkey,
-                issuedAt = Instant.parse("2026-09-15T08:00:00Z"),
-                expiresAt = Instant.parse("2026-10-15T08:00:00Z")
+            session = Session(AccountId("acct_preview"), DeviceId("dev_preview"), AuthenticationMethod.Passkey, now, now.plusSeconds(30L * 86_400)),
+            state = AccountUiState.Content(
+                AccountSummary(AccountId("acct_preview"), "ana@example.com", "Active", now, null, listOf(RegisteredPasskey("k1", "Xiaomi 14", now, now, true))),
+                listOf(DeviceSession("s1", DeviceId("d1"), "Xiaomi 14", "android", AuthenticationMethod.Passkey, now, now, true), DeviceSession("s2", DeviceId("d2"), "Tablet", "android", AuthenticationMethod.EmailCode, now, now, false)),
+                listOf(SecurityEvent("SignedIn", now, "Xiaomi 14", AuthenticationMethod.Passkey), SecurityEvent("AccountCreated", now, "Xiaomi 14", AuthenticationMethod.EmailCode))
             ),
-            onSignOut = {}
+            busy = false, onSignOut = {}, onRevokeSession = { _, _ -> }, onSignOutEverywhereElse = {}, onAddPasskey = { _, _ -> }, onRemovePasskey = {}, onDeleteAccount = {}, onRetry = {}
         )
     }
 }
