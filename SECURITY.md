@@ -155,12 +155,12 @@ deterministic and returns its reason with every decision.
 | Circle domain, kinds, computed expiry | IMPLEMENTED | Temporary circles cannot exist without an end; expiry is recomputed on every check |
 | Membership state machine (7 states, tested table) | IMPLEMENTED | Terminal states have no exits; a removed member is denied everything, including viewing |
 | Roles: Owner / Admin / Member, one owner | IMPLEMENTED | Role is an input, never a bypass; no `allowEverything` branch exists |
-| Permission evaluator, 11 actions, explainable decisions | IMPLEMENTED | Portable rule table; the server must enforce the same policy independently |
+| Permission evaluator, 11 actions, explainable decisions | IMPLEMENTED on both sides | The server runs the same `PermissionEvaluator` over database rows (`CircleAuthority`); `CircleAuthorityParityTest` proves every circle golden case decides identically (ADR 0034) |
 | Consent-gated actions | `ViewLocation` IMPLEMENTED; history and safety data PLANNED | `ViewLocation` is allowed only by a `LocationShareGrant` from the target to the subject (ADR 0012); no role substitutes. History and safety data will follow the same pattern |
 | Invitations: unguessable token, expiry, single use, recipient binding, revocation, self-accept refused | IMPLEMENTED | Token is a `Secret`; acceptance grants exactly `Member` |
-| Invitation delivery, caps, rate limits, recipient blocking | REQUIRES BACKEND | The invite screen says delivery is unavailable and never shows the token |
-| Audit events for every sensitive change | IMPLEMENTED (local) | `CircleEvent` names actor, target, time; identifiers only. Durable log REQUIRES BACKEND |
-| Multi-account collaboration, cross-device state | REQUIRES BACKEND | `LocalCircleRepository` is in-memory and says so |
+| Invitation delivery, caps, rate limits, recipient blocking | IMPLEMENTED (delivery, rate limits); blocking PLANNED | Tokens are stored only as SHA-256, returned once at creation, redeemed under a row lock (one winner); the app shares `cirava://join/<token>` through the system share sheet; circle writes are rate-limited per account |
+| Audit events for every sensitive change | IMPLEMENTED (server) | `circle_events` written in the same transaction as the change; identifiers and roles only; shown only to those the evaluator allows |
+| Multi-account collaboration, cross-device state | IMPLEMENTED | The server is the authority; the phone keeps a Keystore-encrypted cache and shows whether it is current (`CircleSyncState`); offline, nothing is presented as current and every change is refused as `Unavailable` |
 
 Abuse considerations addressed structurally: **leaving is every member's right**
 (only the sole owner must transfer first); **there is no stealth membership** — every

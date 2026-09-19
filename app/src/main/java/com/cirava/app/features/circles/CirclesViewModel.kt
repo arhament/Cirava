@@ -16,9 +16,10 @@ import com.cirava.app.domain.circle.InvitationState
 import com.cirava.app.domain.circle.Membership
 import com.cirava.app.domain.circle.MembershipState
 import com.cirava.app.domain.circle.Role
-import com.cirava.app.domain.circle.service.CircleService
-import com.cirava.app.domain.circle.service.InvitationService
-import com.cirava.app.domain.circle.service.MembershipService
+import com.cirava.app.data.circle.CircleSyncSource
+import com.cirava.app.data.circle.CircleSyncState
+import com.cirava.app.domain.circle.InvitationLink
+import com.cirava.app.domain.circle.CircleCommands
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.IdentityRepository
 import com.cirava.app.domain.identity.SessionState
@@ -107,12 +108,13 @@ sealed interface CirclesMessage {
 class CirclesViewModel @Inject constructor(
     private val identity: IdentityRepository,
     private val repository: CircleRepository,
-    private val circles: CircleService,
-    private val memberships: MembershipService,
-    private val invitations: InvitationService,
+    private val commands: CircleCommands,
     private val grants: LocationShareRepository,
-    private val clock: Clock
+    private val clock: Clock,
+    private val sync: CircleSyncSource
 ) : ViewModel(), CirclesHost {
+
+    override val syncState: StateFlow<CircleSyncState> = sync.state
 
     override fun now(): Instant = clock.instant()
 
@@ -153,7 +155,17 @@ class CirclesViewModel @Inject constructor(
 
     override fun select(circleId: CircleId) {
         selected.value = circleId
-        viewModelScope.launch { circles.reconcileExpiry(circleId) }
+        viewModelScope.launch { commands.reconcileExpiry(circleId) }
+    }
+
+    override fun refresh() {
+        viewModelScope.launch { sync.refresh() }
+    }
+
+    /** A pasted link or bare token; the server decides what it opens. */
+    override fun join(linkOrToken: String) = act("You joined the circle") { me ->
+        val token = InvitationLink.parse(linkOrToken) ?: return@act CircleOutcome.Err(CircleError.InvalidInput("That doesn't look like a Cirava invitation link"))
+        commands.join(me, token).also { outcome -> if (outcome is CircleOutcome.Ok) createdFlow.value = outcome.value.circleId }
     }
 
     override fun clearMessage() {
@@ -165,19 +177,19 @@ class CirclesViewModel @Inject constructor(
     }
 
     override fun createCircle(displayName: String, kind: CircleKind) = act { me ->
-        circles.create(me, displayName, kind).also { outcome ->
+        commands.create(me, displayName, kind).also { outcome ->
             if (outcome is CircleOutcome.Ok) createdFlow.value = outcome.value.id
         }
     }
 
-    override fun dissolve(circleId: CircleId) = act("Circle dissolved") { me -> circles.dissolve(me, circleId) }
-    override fun leave(circleId: CircleId) = act("You left the circle") { me -> memberships.leave(me, circleId) }
-    override fun remove(circleId: CircleId, target: AccountId) = act("Member removed") { me -> memberships.remove(me, circleId, target) }
-    override fun confirm(circleId: CircleId, target: AccountId) = act("Member confirmed") { me -> memberships.confirm(me, circleId, target) }
-    override fun changeRole(circleId: CircleId, target: AccountId, role: Role) = act("Role updated") { me -> memberships.changeRole(me, circleId, target, role) }
-    override fun transferOwnership(circleId: CircleId, target: AccountId) = act("Ownership transferred") { me -> memberships.transferOwnership(me, circleId, target) }
-    override fun createInvitationLink(circleId: CircleId) = act("Invitation created") { me -> invitations.create(me, circleId, recipient = null) }
-    override fun revokeInvitation(invitationId: InvitationId) = act("Invitation revoked") { me -> invitations.revoke(me, invitationId) }
+    override fun dissolve(circleId: CircleId) = act("Circle dissolved") { me -> commands.dissolve(me, circleId) }
+    override fun leave(circleId: CircleId) = act("You left the circle") { me -> commands.leave(me, circleId) }
+    override fun remove(circleId: CircleId, target: AccountId) = act("Member removed") { me -> commands.remove(me, circleId, target) }
+    override fun confirm(circleId: CircleId, target: AccountId) = act("Member confirmed") { me -> commands.confirm(me, circleId, target) }
+    override fun changeRole(circleId: CircleId, target: AccountId, role: Role) = act("Role updated") { me -> commands.changeRole(me, circleId, target, role) }
+    override fun transferOwnership(circleId: CircleId, target: AccountId) = act("Ownership transferred") { me -> commands.transferOwnership(me, circleId, target) }
+    override fun createInvitationLink(circleId: CircleId) = act("Invitation created") { me -> commands.createInvitationLink(me, circleId) }
+    override fun revokeInvitation(invitationId: InvitationId) = act("Invitation revoked") { me -> commands.revokeInvitation(me, invitationId) }
 
     private fun act(successText: String? = null, operation: suspend (AccountId) -> CircleOutcome<*>) {
         viewModelScope.launch {

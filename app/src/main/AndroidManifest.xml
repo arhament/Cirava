@@ -51,6 +51,14 @@
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Invitation links (docs/adr/0034): cirava://join/<token>. An https app link needs the
+                 hosted domain and its asset links, which arrive with 11e. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cirava" android:host="join" />
+            </intent-filter>
         </activity>
     </application>
 

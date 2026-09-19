@@ -60,7 +60,7 @@ class BackendIdentityRepository @Inject constructor(
     private val scope: CoroutineScope,
     api: Optional<IdentityApi>,
     private val devices: DeviceDescriptorProvider
-) : IdentityRepository, AccountRepository {
+) : IdentityRepository, AccountRepository, SessionAccess {
 
     private val api: IdentityApi? = api.orElse(null)
     private val mutex = Mutex()
@@ -218,7 +218,7 @@ class BackendIdentityRepository @Inject constructor(
      * expire and once more if the server says it expired anyway. Every other 401 is a
      * verdict about the session and is applied to [sessionState].
      */
-    private suspend fun <T> withAccess(call: suspend (Secret) -> ApiResult<T>): AccountOutcome<T> {
+    override suspend fun <T> withAccess(call: suspend (Secret) -> ApiResult<T>): AccountOutcome<T> {
         if (api == null) return AccountOutcome.Failed("Cirava's account service isn't configured on this build.")
         var token = accessToken(forceRefresh = false) ?: return AccountOutcome.SignedOut
         var result = call(token)
@@ -369,6 +369,15 @@ class BackendIdentityRepository @Inject constructor(
         /** Refresh this long before the access token expires, so a call in flight never carries a token about to die. */
         val REFRESH_AHEAD: Duration = Duration.ofSeconds(30)
     }
+}
+
+/**
+ * The one door to an authenticated call for every other backend-backed repository:
+ * a live access token, refreshed under the coordinator, with server verdicts applied
+ * to the session state. Nothing else in the app touches a token.
+ */
+interface SessionAccess {
+    suspend fun <T> withAccess(call: suspend (Secret) -> ApiResult<T>): AccountOutcome<T>
 }
 
 /** How this installation describes itself to the server: a name the person will recognise, never a hardware identifier. */

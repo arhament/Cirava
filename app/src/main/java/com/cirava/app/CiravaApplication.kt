@@ -1,6 +1,7 @@
 package com.cirava.app
 
 import android.app.Application
+import com.cirava.app.data.circle.CircleSync
 import com.cirava.app.domain.notification.NotificationService
 import com.cirava.app.domain.driving.service.DrivingService
 import com.cirava.app.domain.messaging.service.MessagingService
@@ -15,6 +16,7 @@ class CiravaApplication : Application() {
     @Inject lateinit var safety: SafetyService
     @Inject lateinit var driving: DrivingService
     @Inject lateinit var messaging: MessagingService
+    @Inject lateinit var circleSync: CircleSync
 
     override fun onCreate() {
         super.onCreate()
@@ -23,5 +25,7 @@ class CiravaApplication : Application() {
         safety.start()
         driving.start()
         messaging.start()
+        // Pull the server's circles when a session exists and the app is in front; wipe them when it ends (docs/adr/0034).
+        circleSync.start()
     }
 }

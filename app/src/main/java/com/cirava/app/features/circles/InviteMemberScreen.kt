@@ -20,6 +20,8 @@ import com.cirava.app.core.design.CiravaSpacing
 import com.cirava.app.core.design.component.CiravaStateContainer
 import com.cirava.app.core.design.component.DegradedBanner
 import com.cirava.app.domain.circle.InvitationId
+import com.cirava.app.domain.circle.InvitationLink
+import androidx.compose.ui.platform.testTag
 import com.cirava.app.domain.permission.Decision
 import com.cirava.app.ui.theme.CiravaTheme
 import java.time.Duration
@@ -38,7 +40,10 @@ fun InviteMemberScreen(
     onBack: () -> Unit,
     onCreateLink: () -> Unit,
     onRevoke: (InvitationId) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** False without a backend: a link would lead nowhere, so none is offered. */
+    linksShareable: Boolean = false,
+    onShare: (String) -> Unit = {}
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         val content = state as? CircleDetailState.Content
@@ -69,11 +74,20 @@ fun InviteMemberScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            DegradedBanner(
-                message = "Invitations can't be sent yet",
-                detail = "Cirava's account service is still being built. You can create and cancel " +
-                    "invitations, but nothing can deliver them to another person yet."
-            )
+            if (!linksShareable) {
+                DegradedBanner(
+                    message = "Invitations can't be sent from this build",
+                    detail = "This build has no account service configured. You can create and cancel " +
+                        "invitations, but nothing can deliver them to another person."
+                )
+            } else {
+                Text(
+                    "Share a link through whatever you already use to reach that person. The link is the whole " +
+                        "invitation: anyone who has it can join once, so send it only to them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             Button(onClick = onCreateLink, enabled = content.canInvite.isAllowed) { Text("Create invitation link") }
             if (content.canInvite is Decision.Denied) {
@@ -104,8 +118,13 @@ fun InviteMemberScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (content.canRevokeInvitation(inv).isAllowed) {
-                        TextButton(onClick = { onRevoke(inv.id) }) { Text("Cancel") }
+                    Row {
+                        if (linksShareable && inv.recipient == null && inv.token.expose() != com.cirava.app.data.circle.CircleCache.UNKNOWN_TOKEN) {
+                            TextButton(onClick = { onShare(InvitationLink.build(inv.token)) }, modifier = Modifier.testTag("invite.share")) { Text("Share") }
+                        }
+                        if (content.canRevokeInvitation(inv).isAllowed) {
+                            TextButton(onClick = { onRevoke(inv.id) }) { Text("Cancel") }
+                        }
                     }
                 }
             }

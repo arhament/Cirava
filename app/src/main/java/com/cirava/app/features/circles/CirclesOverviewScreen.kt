@@ -19,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
@@ -60,7 +61,10 @@ fun CirclesOverviewScreen(
     drivingStatus: String? = null,
     onOpenMessages: (() -> Unit)? = null,
     /** One line while there are unread messages; null otherwise. */
-    messagesStatus: String? = null
+    messagesStatus: String? = null,
+    /** Whether what is shown is what the server currently says; null hides the line (docs/adr/0034). */
+    syncStatus: SyncStatusLine? = null,
+    onJoin: (() -> Unit)? = null
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
@@ -116,19 +120,37 @@ fun CirclesOverviewScreen(
                 )
             }
 
+            syncStatus?.let { line ->
+                Text(
+                    line.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (line.degraded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (line.onRetry != null) Modifier.clickable(onClick = line.onRetry) else Modifier)
+                        .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.xs)
+                        .testTag("circles.sync")
+                )
+            }
+
             when (state) {
                 CirclesOverviewState.NoSession -> CiravaStateContainer {
                     Text("Sign in to see your circles", style = MaterialTheme.typography.titleMedium)
                 }
                 CirclesOverviewState.Loading -> Unit
                 is CirclesOverviewState.Content -> if (state.circles.isEmpty()) {
-                    EmptyState(
-                        title = "No circles yet",
-                        description = "A circle is a group of people who agree to share with each other. " +
-                            "Start with the people closest to you.",
-                        actionLabel = "Create a circle",
-                        onAction = onCreate
-                    )
+                    Column {
+                        EmptyState(
+                            title = "No circles yet",
+                            description = "A circle is a group of people who agree to share with each other. " +
+                                "Start with the people closest to you.",
+                            actionLabel = "Create a circle",
+                            onAction = onCreate
+                        )
+                        if (onJoin != null) {
+                            TextButton(onClick = onJoin, modifier = Modifier.padding(horizontal = CiravaSpacing.lg).testTag("circles.join")) { Text("Join with an invitation link") }
+                        }
+                    }
                 } else {
                     LazyColumn(
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -144,6 +166,9 @@ fun CirclesOverviewScreen(
                                 onClick = onCreate,
                                 modifier = Modifier.padding(top = CiravaSpacing.md)
                             ) { Text("Create a circle") }
+                            if (onJoin != null) {
+                                TextButton(onClick = onJoin, modifier = Modifier.testTag("circles.join")) { Text("Join with an invitation link") }
+                            }
                         }
                     }
                 }

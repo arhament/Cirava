@@ -55,7 +55,8 @@ Cirava/
 │                infrastructure/ (fail-closed config, OpenTelemetry with redaction, hashing)
 │                auth/ (email codes, WebAuthn relying party, bearer sessions)  accounts/ (accounts, devices, audit,
 │                deletion)  sessions/ (issue, refresh + rotation, revoke)  notifications/ (transactional email boundary)
-│                circles/ invitations/ authorization/ (11d)
+│                circles/ (CircleStore rows → shared domain types, CircleAuthority = the shared evaluator over
+│                rows, CircleService = one transaction per mutation with circle_events + outbox, ADR 0034)
 │                notifications/ (11e). Tests run against real PostGIS + Redis in Testcontainers.
 └── infra/     ← infra/local: docker compose (PostGIS, Redis, Jaeger) + the role init script.
 ```
@@ -67,7 +68,16 @@ platform code), so a field cannot drift between the app and the server.
 On the app side, `data/identity/BackendIdentityRepository` implements both
 `IdentityRepository` and `AccountRepository` over `IdentityApi` (Ktor client with
 OkHttp); it is the only holder of the refresh path and the only place a server
-verdict about the session is applied (ADR 0033).
+verdict about the session is applied (ADR 0033). It also exposes `SessionAccess`, the
+one door every other backend-backed repository uses for an authenticated call.
+
+Circles (ADR 0034): `data/circle/CachedCircleRepository` is the `CircleRepository`
+every feature reads — a Keystore-encrypted cache of what the server last said, with a
+`CircleSyncState`. `CircleSync` pulls the snapshot on session and foreground and turns
+server history into local `CircleEvent`s once; `CircleCommands` is the screens' write
+boundary with two implementations, `BackendCircleCommands` (server, idempotent per
+attempt, answer applied to the cache) and `LocalCircleCommands` (the Phase 4 services,
+when no backend is configured).
 
 The backend's request path: CallId (`X-Request-Id`) → CallLogging (path + status,
 MDC request id) → DefaultHeaders → ContentNegotiation (strict JSON) → OpenTelemetry →

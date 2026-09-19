@@ -126,6 +126,7 @@ object TestInfra {
     suspend fun clear(db: Db) {
         clearRedis()
         db.transaction { tx ->
+            tx.execute("DELETE FROM circles") // cascades memberships, invitations, circle events
             tx.execute("DELETE FROM accounts") // cascades devices, sessions, passkeys, audit, account-bound challenges
             tx.execute("DELETE FROM email_challenges"); tx.execute("DELETE FROM webauthn_challenges")
             tx.execute("DELETE FROM outbox_events"); tx.execute("DELETE FROM idempotency_keys")

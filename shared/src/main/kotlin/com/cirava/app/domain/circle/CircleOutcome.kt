@@ -12,6 +12,9 @@ sealed interface CircleError {
     data class InvalidInvitationTransition(val from: InvitationState, val to: InvitationState) : CircleError
     data class InvitationRejected(val reason: InvitationRejection) : CircleError
     data class InvalidInput(val message: String) : CircleError
+
+    /** The server could not be reached; nothing changed, and nothing local pretends otherwise (docs/adr/0034). */
+    data object Unavailable : CircleError
 }
 
 sealed interface CircleOutcome<out T> {

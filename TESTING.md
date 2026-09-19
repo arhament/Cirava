@@ -96,12 +96,29 @@ in-memory repository: replay, theft, expiry, revocation, self-acceptance, link-j
 confirmation, removal revoking access on the next evaluation, one-owner transfer,
 temporary expiry reconciliation, and events naming actor and time without the token.
 
-Instrumented (`CircleFlowTest`): the real ViewModel, services, evaluator and
-repository driven through the real screens on the Xiaomi. Only identity is a test
-double (`testing/TestIdentity`), because sign-in requires a backend. Covers create →
-detail as owner with the evaluator's reasons rendered, temporary circle ending, the
-honest invitation screen (create link, cancel, no token shown), disabled create until
-the name is valid, dissolve, and the honest "what is shared" area.
+Instrumented (`CircleFlowTest`): the real ViewModel, local services, evaluator and
+repository driven through the real screens on the Xiaomi over `LocalCircleCommands`.
+Only identity is a test double (`testing/TestIdentity`). Covers create → detail as
+owner with the evaluator's reasons rendered, temporary circle ending, the invitation
+screen (create link, cancel), disabled create until the name is valid, dissolve, and
+the honest "what is shared" area.
+
+Phase 11d adds, on the JVM, `CachedCircleRepositoryTest` (codec round trip incl.
+tokens and events, corrupt → empty, server views replacing local state, events
+announced once, tokens surviving a sync, clear) and `BackendCircleCommandsTest`
+(every server refusal mapped to its `CircleError`, offline never touching the cache,
+invitation links built and parsed, joining); and on the phone
+`CircleBackendDeviceTest`: two full client stacks (identity + cache + commands) on
+the Xiaomi sharing one circle through the LAN backend — create, link, join, the
+inviter's sync seeing the pending member and confirming, the joiner's sync seeing
+everyone and the event pipeline hearing `MemberConfirmed`, a spent link refused by
+the server, leave, dissolve. Skipped and said so without `CIRAVA_BACKEND_BASE_URL`.
+
+Backend: `CircleAuthorityParityTest` (every circle golden case from database rows)
+and `CircleFlowTest` (three accounts over HTTP: idempotent creation, a link race won
+by exactly one of two concurrent accepts, targeted invitations, roles, one-owner
+transfer, leave / remove / dissolve with the full event list, expiry on the server's
+clock, an account deletion leaving the circle's history intact).
 
 ## Location tests
 

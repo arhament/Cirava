@@ -17,7 +17,29 @@ import java.time.Instant
  * Every domain reason rendered as something a person can act on. Permission
  * explanations are the product: "why can't I?" must never be answered with a code.
  */
+/** One line about freshness; [degraded] paints it as a warning, [onRetry] makes it a tap target. */
+data class SyncStatusLine(val text: String, val degraded: Boolean, val onRetry: (() -> Unit)?)
+
 internal object CircleCopy {
+    /** How the circle list stands relative to the server (docs/adr/0034). Null when there is nothing to say. */
+    fun syncStatus(state: com.cirava.app.data.circle.CircleSyncState, now: java.time.Instant, onRetry: () -> Unit): SyncStatusLine? = when (state) {
+        com.cirava.app.data.circle.CircleSyncState.LocalOnly -> null
+        com.cirava.app.data.circle.CircleSyncState.NeverSynced -> SyncStatusLine("Not yet checked with Cirava — tap to try", degraded = true, onRetry = onRetry)
+        com.cirava.app.data.circle.CircleSyncState.Syncing -> SyncStatusLine("Checking with Cirava…", degraded = false, onRetry = null)
+        is com.cirava.app.data.circle.CircleSyncState.Synced -> SyncStatusLine("Up to date · checked ${ago(java.time.Duration.between(state.at, now))}", degraded = false, onRetry = onRetry)
+        is com.cirava.app.data.circle.CircleSyncState.Offline -> SyncStatusLine(
+            state.lastSyncedAt?.let { "Offline — showing what Cirava said ${ago(java.time.Duration.between(it, now))}. Tap to retry" } ?: "Offline — nothing from Cirava yet. Tap to retry",
+            degraded = true, onRetry = onRetry
+        )
+    }
+
+    private fun ago(d: java.time.Duration): String = when {
+        d.seconds < 60 -> "just now"
+        d.toMinutes() < 60 -> "${d.toMinutes()} min ago"
+        d.toHours() < 24 -> "${d.toHours()} h ago"
+        else -> "${d.toDays()} d ago"
+    }
+
 
     fun role(role: Role): String = when (role) {
         Role.Owner -> "Owner"
@@ -148,6 +170,7 @@ internal object CircleCopy {
         is CircleError.InvalidMembershipTransition ->
             "That change isn't possible from ${membershipState(error.from).lowercase()}."
         is CircleError.InvalidInvitationTransition -> "That invitation can no longer be changed."
+        CircleError.Unavailable -> "Couldn't reach Cirava. Nothing changed — try again when you're back online."
         is CircleError.InvitationRejected -> when (error.reason) {
             InvitationRejection.NotFound -> "That invitation doesn't exist."
             InvitationRejection.NotPending -> "That invitation has already been used or cancelled."

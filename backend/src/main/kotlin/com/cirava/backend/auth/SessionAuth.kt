@@ -55,13 +55,14 @@ private fun message(reason: String?) = when (reason) {
 }
 
 fun Route.authenticated(sessions: SessionService, build: Route.() -> Unit): Route {
-    val route = createChild(AuthRouteSelector)
+    // A fresh selector per call: Ktor reuses a child whose selector is equal, and a plugin cannot be installed twice on it.
+    val route = createChild(AuthRouteSelector())
     route.install(SessionAuthPlugin) { this.sessions = sessions }
     route.build()
     return route
 }
 
-private object AuthRouteSelector : RouteSelector() {
+private class AuthRouteSelector : RouteSelector() {
     override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int) = RouteSelectorEvaluation.Transparent
     override fun toString() = "(authenticated)"
 }

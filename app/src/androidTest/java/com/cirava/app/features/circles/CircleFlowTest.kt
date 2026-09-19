@@ -124,7 +124,7 @@ class CircleFlowTest {
         createCircle("Family")
         composeTestRule.onNodeWithText("Invite people").performClick()
 
-        composeTestRule.onNodeWithText("Invitations can't be sent yet").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Invitations can't be sent from this build").assertIsDisplayed()
         composeTestRule.onNodeWithText("No pending invitations").assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Create invitation link").performClick()

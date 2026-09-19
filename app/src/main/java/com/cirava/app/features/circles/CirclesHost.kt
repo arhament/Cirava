@@ -1,5 +1,6 @@
 package com.cirava.app.features.circles
 
+import com.cirava.app.data.circle.CircleSyncState
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.circle.CircleKind
 import com.cirava.app.domain.circle.InvitationId
@@ -15,6 +16,8 @@ import java.time.Instant
  */
 interface CirclesHost {
     val overview: StateFlow<CirclesOverviewState>
+    /** Whether what is shown is what the server currently says (docs/adr/0034). */
+    val syncState: StateFlow<CircleSyncState>
     val detail: StateFlow<CircleDetailState>
     val message: StateFlow<CirclesMessage?>
     val created: StateFlow<CircleId?>
@@ -34,4 +37,8 @@ interface CirclesHost {
     fun transferOwnership(circleId: CircleId, target: AccountId)
     fun createInvitationLink(circleId: CircleId)
     fun revokeInvitation(invitationId: InvitationId)
+    /** Redeems a pasted invitation link or token. */
+    fun join(linkOrToken: String)
+    /** Asks the server again; a no-op without a backend. */
+    fun refresh()
 }

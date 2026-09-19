@@ -67,6 +67,7 @@ class Backend(
     val emailCodes = EmailCodeService(db, config.auth, sessions, email, outboxWriter, clock)
     val passkeys = PasskeyService(db, config.auth, sessions, clock)
     val accounts = AccountService(db, config.auth, sessions, outboxWriter, clock)
+    val circles = com.cirava.backend.circles.CircleService(db, outboxWriter, clock)
     /** The anonymous rate-limit subject for this deployment's proxy situation. */
     val anonymousSubject: (io.ktor.server.application.ApplicationCall) -> String = { it.clientAddress(config.http.behindTls) }
     private val closers = ArrayDeque<AutoCloseable>()
@@ -137,7 +138,7 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
             .start(workers, Duration.ofMillis(config.outbox.pollIntervalMillis))
         // Housekeeping rides the same switch: deletions past their grace period, stale challenges, spent idempotency keys.
         backend.accounts.startMaintenance(workers, Duration.ofMinutes(5)) {
-            backend.emailCodes.purgeExpired(); backend.passkeys.purgeExpiredChallenges(); backend.idempotency.purgeExpired()
+            backend.emailCodes.purgeExpired(); backend.passkeys.purgeExpiredChallenges(); backend.idempotency.purgeExpired(); backend.circles.expireDue()
         }
     }
     monitor.subscribe(ApplicationStopped) {

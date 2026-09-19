@@ -16,6 +16,7 @@ import com.cirava.app.features.location.LocationViewModel
 import com.cirava.app.features.map.MapViewModel
 import com.cirava.app.features.messaging.MessagingViewModel
 import com.cirava.app.features.notifications.NotificationsViewModel
+import com.cirava.app.features.circles.PendingJoinStore
 import com.cirava.app.features.notifications.PendingTargetStore
 import com.cirava.app.features.place.PlacesViewModel
 import com.cirava.app.features.safety.SafetyViewModel
@@ -38,13 +39,16 @@ fun CiravaApp(
     driving: DrivingViewModel = viewModel(),
     messaging: MessagingViewModel = viewModel(),
     account: AccountViewModel = viewModel(),
-    pendingTargets: PendingTargetStore? = null
+    pendingTargets: PendingTargetStore? = null,
+    pendingJoins: PendingJoinStore? = null,
+    onShareLink: (String) -> Unit = {}
 ) {
     val gateState by gate.gateState.collectAsStateWithLifecycle()
     val sessionState by gate.sessionState.collectAsStateWithLifecycle()
     val attemptState by gate.attemptState.collectAsStateWithLifecycle()
     val codeFailure by gate.codeFailure.collectAsStateWithLifecycle()
     val pendingTarget by (pendingTargets?.pending ?: MutableStateFlow(null)).collectAsStateWithLifecycle()
+    val pendingJoin by (pendingJoins?.pending ?: MutableStateFlow(null)).collectAsStateWithLifecycle()
 
     when (val current = gateState) {
         GateState.Resolving -> Unit
@@ -64,6 +68,9 @@ fun CiravaApp(
             codeFailure = codeFailure,
             pendingTarget = pendingTarget,
             onTargetConsumed = { pendingTargets?.consume() },
+            pendingJoinLink = pendingJoin,
+            onJoinLinkConsumed = { pendingJoins?.consume() },
+            onShareLink = onShareLink,
             onOnboardingFinished = gate::completeOnboarding,
             auth = AuthActions(
                 onRequestCode = gate::requestEmailCode,

@@ -32,12 +32,14 @@ import com.cirava.app.domain.notification.TargetResolution
 import com.cirava.app.domain.place.PlaceId
 import com.cirava.app.domain.safety.SafetyAlertId
 import com.cirava.app.domain.identity.AuthFailure
+import com.cirava.app.data.circle.CircleSyncState
+import com.cirava.app.features.circles.CircleCopy
+import com.cirava.app.features.circles.JoinCircleScreen
 import com.cirava.app.features.auth.AccountHost
 import com.cirava.app.features.auth.AccountMessage
 import com.cirava.app.features.auth.AuthActions
 import com.cirava.app.features.auth.AuthEntryScreen
 import com.cirava.app.features.auth.SessionScreen
-import com.cirava.app.features.circles.CircleCopy
 import com.cirava.app.features.circles.CircleDetailScreen
 import com.cirava.app.features.circles.CirclesHost
 import com.cirava.app.features.circles.CirclesMessage
@@ -114,7 +116,12 @@ fun CiravaNavHost(
     codeFailure: AuthFailure? = null,
     navController: NavHostController = rememberNavController(),
     pendingTarget: NotificationTarget? = null,
-    onTargetConsumed: () -> Unit = {}
+    onTargetConsumed: () -> Unit = {},
+    /** An invitation link the app was opened with; consumed when the join screen shows it. */
+    pendingJoinLink: String? = null,
+    onJoinLinkConsumed: () -> Unit = {},
+    /** Hands an invitation link to the system share sheet. */
+    onShareLink: (String) -> Unit = {}
 ) {
     LaunchedEffect(sessionState) {
         val current = navController.currentDestination?.parent?.route ?: startGraph
@@ -231,9 +238,15 @@ fun CiravaNavHost(
             ) {
                 composable(CiravaDestinations.Main.CIRCLES) {
                     val overview by circles.overview.collectAsStateWithLifecycle()
+                    val sync by circles.syncState.collectAsStateWithLifecycle()
+                    LaunchedEffect(pendingJoinLink) {
+                        if (pendingJoinLink != null && sessionState is SessionState.Authenticated) navController.navigate(CiravaDestinations.Main.JOIN_CIRCLE)
+                    }
                     CirclesOverviewScreen(
                         state = overview,
                         now = circles.now(),
+                        syncStatus = CircleCopy.syncStatus(sync, circles.now(), onRetry = circles::refresh),
+                        onJoin = if (sync is CircleSyncState.LocalOnly) null else ({ navController.navigate(CiravaDestinations.Main.JOIN_CIRCLE) }),
                         onCreate = { navController.navigate(CiravaDestinations.Main.CREATE_CIRCLE) },
                         onOpen = { id -> navController.navigate(CiravaDestinations.Main.circleDetail(id.value)) },
                         onOpenAccount = { navController.navigate(CiravaDestinations.Main.SESSION) },
@@ -245,6 +258,26 @@ fun CiravaNavHost(
                         drivingStatus = drivingStatusLine(drivingOverview),
                         onOpenMessages = { navController.navigate(CiravaDestinations.Main.CONVERSATIONS) },
                         messagesStatus = messagesStatusLine(conversationsOverview)
+                    )
+                }
+
+                composable(CiravaDestinations.Main.JOIN_CIRCLE) {
+                    val sync by circles.syncState.collectAsStateWithLifecycle()
+                    val created by circles.created.collectAsStateWithLifecycle()
+                    LaunchedEffect(created) {
+                        val id = created ?: return@LaunchedEffect
+                        circles.consumeCreated()
+                        navController.navigate(CiravaDestinations.Main.circleDetail(id.value)) {
+                            popUpTo(CiravaDestinations.Main.JOIN_CIRCLE) { inclusive = true }
+                        }
+                    }
+                    val link = pendingJoinLink
+                    LaunchedEffect(link) { if (link != null) onJoinLinkConsumed() }
+                    JoinCircleScreen(
+                        initialLink = link,
+                        canJoin = sync !is CircleSyncState.LocalOnly,
+                        onJoin = circles::join,
+                        onBack = { navController.popBackStack() }
                     )
                 }
 
@@ -292,12 +325,15 @@ fun CiravaNavHost(
                     val id = CircleId(entry.arguments!!.getString(CiravaDestinations.Main.CIRCLE_ID_ARG)!!)
                     LaunchedEffect(id) { circles.select(id) }
                     val detail by circles.detail.collectAsStateWithLifecycle()
+                    val sync by circles.syncState.collectAsStateWithLifecycle()
                     InviteMemberScreen(
                         state = detail,
                         now = circles.now(),
                         onBack = { navController.popBackStack() },
                         onCreateLink = { circles.createInvitationLink(id) },
-                        onRevoke = circles::revokeInvitation
+                        onRevoke = circles::revokeInvitation,
+                        linksShareable = sync !is CircleSyncState.LocalOnly,
+                        onShare = onShareLink
                     )
                 }
 

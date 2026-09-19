@@ -20,7 +20,7 @@ fun Route.v1Routes(backend: Backend) {
     route("/v1") {
         get("/meta") { call.respond(MetaResponse(api = "v1", service = backend.config.telemetry.serviceName)) }
         authRoutes(backend)
-        // 11d: /v1/circles, /v1/invitations
+        circleRoutes(backend)
     }
 }
 

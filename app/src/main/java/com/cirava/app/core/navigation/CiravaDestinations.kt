@@ -23,6 +23,8 @@ object CiravaDestinations {
         const val GRAPH = "main"
         const val CIRCLES = "main/circles"
         const val CREATE_CIRCLE = "main/circles/new"
+        /** The join screen; the link itself travels through `PendingJoinStore`, never a route argument. */
+        const val JOIN_CIRCLE = "main/circles/join"
         const val SESSION = "main/session"
         const val LOCATION = "main/location"
         const val MAP = "main/map"

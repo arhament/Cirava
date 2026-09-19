@@ -2,7 +2,9 @@ package com.cirava.app.testing
 
 import com.cirava.app.data.circle.LocalCircleRepository
 import com.cirava.app.data.location.LocalLocationShareRepository
+import com.cirava.app.data.circle.CircleSyncSource
 import com.cirava.app.domain.circle.service.CircleAuthorization
+import com.cirava.app.domain.circle.service.LocalCircleCommands
 import com.cirava.app.domain.circle.service.CircleService
 import com.cirava.app.domain.circle.service.InvitationService
 import com.cirava.app.domain.circle.service.MembershipService
@@ -34,11 +36,10 @@ object TestCircles {
         val viewModel = CirclesViewModel(
             identity = identity,
             repository = repository,
-            circles = circles,
-            memberships = members,
-            invitations = invitations,
+            commands = LocalCircleCommands(circles, members, invitations),
             grants = grants,
-            clock = clock
+            clock = clock,
+            sync = CircleSyncSource.None
         )
         return Stack(repository, grants, circles, invitations, members, LocationSharingService(repository, grants, clock), viewModel)
     }

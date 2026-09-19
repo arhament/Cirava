@@ -7,6 +7,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.cirava.app.domain.notification.AppForegroundState
 import com.cirava.app.domain.notification.NotificationTargetCodec
+import com.cirava.app.domain.circle.InvitationLink
+import com.cirava.app.features.circles.PendingJoinStore
 import com.cirava.app.features.notifications.PendingTargetStore
 import com.cirava.app.ui.theme.CiravaTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -22,14 +24,16 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var foreground: AppForegroundState
     @Inject lateinit var pendingTargets: PendingTargetStore
+    @Inject lateinit var pendingJoins: PendingJoinStore
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         offerTarget(intent)
+        offerJoinLink(intent)
         setContent {
             CiravaTheme {
-                CiravaApp(pendingTargets = pendingTargets)
+                CiravaApp(pendingTargets = pendingTargets, pendingJoins = pendingJoins, onShareLink = ::shareLink)
             }
         }
     }
@@ -37,6 +41,24 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         offerTarget(intent)
+        offerJoinLink(intent)
+    }
+
+    /** A `cirava://join/<token>` link: handed to the join screen through the store, never logged or kept in the intent. */
+    private fun offerJoinLink(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme != InvitationLink.SCHEME || data.host != InvitationLink.HOST) return
+        pendingJoins.offer(data.toString())
+        intent.data = null
+    }
+
+    /** The system share sheet is the delivery channel: the person picks whom to send the link to (docs/adr/0034). */
+    private fun shareLink(link: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "Join my circle on Cirava: $link")
+        }
+        startActivity(Intent.createChooser(send, "Send invitation"))
     }
 
     override fun onStart() {
