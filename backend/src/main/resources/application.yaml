@@ -38,6 +38,11 @@ cirava:
     inlineTimeoutMillis: 3000
   push:
     provider: local
+  location:
+    realtime: websocket
+    historyDays: 1
+    historySpacingSeconds: 300
+    historyMaxPoints: 400
   email:
     provider: local
     fromName: Cirava

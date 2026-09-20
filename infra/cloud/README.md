@@ -106,6 +106,17 @@ report `migrated=0`.
   so the Dockerfile is proven only through its build stage's Gradle invocation above. The first
   `build-image.sh` run is the first real build of it.
 
+## Location cloud on this environment (Phase 12)
+
+`CIRAVA_REALTIME_MODE=poll` is set in `main.tf`: on request-billed Cloud Run an open WebSocket
+is one request for its whole life and the free allowance is about fifty connection-hours a
+month, so phones poll the circle snapshot every 10 s while a map is open (a 304 when nothing
+changed). Switch to `websocket` only on an always-on instance (`cpu_idle = false`,
+`min_instance_count = 1`), which is not free. V005 adds the location tables; the migrate job
+applies it. History defaults (1 day, 5-minute spacing, 400 points per account) were chosen for
+Neon's 0.5 GiB. Before a Play release with continuous sharing: the Play Console
+foreground-service type declaration for `location` (docs/adr/0040).
+
 ## Costs that are not free, deferred
 
 A custom domain (the RP id is chosen so one can be added later without breaking passkeys —

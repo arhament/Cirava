@@ -19,9 +19,9 @@ import dagger.hilt.components.SingletonComponent
 @InstallIn(SingletonComponent::class)
 abstract class LocationModule {
 
-    /** The only route to android.location. See AndroidLocationDataSource. */
+    /** Fused when Play services are usable, the platform client otherwise; the engine never knows which (docs/adr/0037). */
     @Binds
-    abstract fun bindLocationDataSource(impl: AndroidLocationDataSource): LocationDataSource
+    abstract fun bindLocationDataSource(impl: com.cirava.app.data.location.LocationProviderSelector): LocationDataSource
 
     @Binds
     abstract fun bindLocationRepository(impl: DeviceLocationRepository): LocationRepository

@@ -19,12 +19,15 @@ data class SamplingPlan(
     val quality: SamplingQuality,
     val interval: Duration,
     val minInterval: Duration,
-    val maxDelay: Duration
+    val maxDelay: Duration,
+    /** The platform may drop fixes that moved less than this; zero means every fix (docs/adr/0041). */
+    val minDisplacementMeters: Float = 0f
 ) {
     init {
         require(interval > Duration.ZERO) { "interval must be positive" }
         require(minInterval >= Duration.ZERO && minInterval <= interval) { "minInterval must be within [0, interval]" }
         require(maxDelay >= Duration.ZERO) { "maxDelay cannot be negative" }
+        require(minDisplacementMeters >= 0f && minDisplacementMeters.isFinite()) { "minDisplacement cannot be negative" }
     }
 }
 
@@ -56,7 +59,8 @@ data class SamplingPolicy(
     fun plan(mode: CollectionMode, accuracyMode: LocationAccuracyMode, powerSaveMode: Boolean): SamplingPlan? {
         val base = when (mode) {
             CollectionMode.Idle -> return null
-            CollectionMode.ForegroundUse -> when (accuracyMode) {
+            // Continuous sharing is planned by LocationPowerPolicy from movement and battery; the foreground plan is its floor.
+            CollectionMode.ForegroundUse, CollectionMode.ContinuousSharing -> when (accuracyMode) {
                 LocationAccuracyMode.Precise -> foregroundPrecise
                 // Unknown is treated as approximate: when in doubt, ask for less.
                 LocationAccuracyMode.Approximate, LocationAccuracyMode.Unknown -> foregroundApproximate

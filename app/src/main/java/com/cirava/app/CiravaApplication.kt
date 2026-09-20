@@ -19,6 +19,7 @@ class CiravaApplication : Application() {
     @Inject lateinit var messaging: MessagingService
     @Inject lateinit var circleSync: CircleSync
     @Inject lateinit var push: PushGateway
+    @Inject lateinit var locationCloud: com.cirava.app.data.location.cloud.LocationCloudService
 
     override fun onCreate() {
         super.onCreate()
@@ -31,5 +32,7 @@ class CiravaApplication : Application() {
         circleSync.start()
         // Register this phone's push address for the session so the server can wake it; honest state otherwise (docs/adr/0036).
         push.start()
+        // The location cloud: publishes only when the person's switch and the server's grants say so; views while in front (docs/adr/0038).
+        locationCloud.start()
     }
 }

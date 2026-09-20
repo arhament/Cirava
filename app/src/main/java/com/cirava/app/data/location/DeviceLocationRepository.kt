@@ -8,6 +8,7 @@ import com.cirava.app.domain.location.LocationPermissionStatus
 import com.cirava.app.domain.location.LocationRepository
 import com.cirava.app.domain.location.LocationTelemetry
 import com.cirava.app.domain.location.OwnLocationState
+import com.cirava.app.domain.location.SamplingPlan
 import com.cirava.app.domain.location.SamplingPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -57,11 +58,34 @@ class DeviceLocationRepository @Inject constructor(
     )
     override val state: StateFlow<OwnLocationState> = mutableState.asStateFlow()
 
-    override fun setMode(mode: CollectionMode) {
+    /**
+     * Who wants collection and how much (docs/adr/0040). The screen's Start/Stop is one
+     * demand; the location cloud's publishing is another. The engine runs the highest,
+     * so the screen leaving does not silence continuous sharing and continuous sharing
+     * ending does not cut a screen that is looking.
+     */
+    private val demands = mutableMapOf<String, CollectionMode>()
+    private var continuousPlan: SamplingPlan? = null
+
+    override fun setMode(mode: CollectionMode) = requestMode(SCREEN, mode)
+
+    fun requestMode(demand: String, mode: CollectionMode) {
         synchronized(lock) {
-            if (mutableState.value.mode == mode) return
-            mutableState.update { it.copy(mode = mode, system = source.systemStatus()) }
+            if (mode == CollectionMode.Idle) demands.remove(demand) else demands[demand] = mode
+            val effective = demands.values.maxByOrNull { it.ordinal } ?: CollectionMode.Idle
+            if (mutableState.value.mode == effective) return
+            mutableState.update { it.copy(mode = effective, system = source.systemStatus()) }
+            if (job != null) stop() // the plan may differ between modes; reconcile restarts under the new one
             reconcile()
+        }
+    }
+
+    /** The plan continuous sharing wants right now (movement, battery); a change restarts the registration. */
+    fun setContinuousPlan(plan: SamplingPlan?) {
+        synchronized(lock) {
+            if (continuousPlan == plan) return
+            continuousPlan = plan
+            if (mutableState.value.mode == CollectionMode.ContinuousSharing && job != null) { stop(); reconcile() }
         }
     }
 
@@ -75,7 +99,7 @@ class DeviceLocationRepository @Inject constructor(
     /** Must hold [lock]. */
     private fun reconcile() {
         val s = mutableState.value
-        val allowed = s.mode == CollectionMode.ForegroundUse &&
+        val allowed = s.mode != CollectionMode.Idle &&
             s.system.permission != LocationPermissionStatus.NotGranted &&
             s.system.servicesEnabled
         val running = job != null
@@ -87,7 +111,8 @@ class DeviceLocationRepository @Inject constructor(
 
     /** Must hold [lock]. */
     private fun start(s: OwnLocationState) {
-        val plan = policy.plan(s.mode, s.system.permission.accuracyMode, s.system.powerSaveMode) ?: return
+        val plan = (if (s.mode == CollectionMode.ContinuousSharing) continuousPlan else null)
+            ?: policy.plan(s.mode, s.system.permission.accuracyMode, s.system.powerSaveMode) ?: return
         telemetry.reset()
         mutableState.update { it.copy(phase = EnginePhase.Acquiring, telemetry = telemetry.snapshot()) }
         val started = scope.launch {
@@ -109,7 +134,8 @@ class DeviceLocationRepository @Inject constructor(
                         it.copy(phase = if (it.latest != null && !it.latestIsLastKnown) EnginePhase.Running else EnginePhase.Acquiring)
                     }
                     LocationEvent.PermissionLost -> {
-                        // The grant is gone. Drop the mode too: the screen must ask again, not retry.
+                        // The grant is gone. Drop every demand too: the screen must ask again, not retry.
+                        synchronized(lock) { demands.clear() }
                         mutableState.update { it.copy(mode = CollectionMode.Idle, phase = EnginePhase.Idle, system = source.systemStatus()) }
                         cancel()
                     }
@@ -133,3 +159,5 @@ class DeviceLocationRepository @Inject constructor(
         mutableState.update { it.copy(phase = EnginePhase.Idle) }
     }
 }
+
+private const val SCREEN = "screen"

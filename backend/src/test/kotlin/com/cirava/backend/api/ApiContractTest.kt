@@ -104,7 +104,7 @@ class ApiContractTest {
     fun `v1 meta names the version and the service`() = app {
         val meta = client.get("/v1/meta")
         assertEquals(HttpStatusCode.OK, meta.status)
-        assertEquals(mapOf("api" to "v1", "service" to "cirava-backend-test"), meta.json().mapValues { it.value.jsonPrimitive.content })
+        assertEquals(mapOf("api" to "v1", "service" to "cirava-backend-test", "realtime" to "websocket"), meta.json().mapValues { it.value.jsonPrimitive.content })
     }
 
     @Test

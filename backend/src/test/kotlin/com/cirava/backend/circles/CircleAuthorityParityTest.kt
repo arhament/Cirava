@@ -45,14 +45,17 @@ class CircleAuthorityParityTest {
 
     private val circleActions = setOf(
         Action.ViewCircle, Action.ViewMembers, Action.UpdateCircle, Action.DissolveCircle, Action.LeaveCircle, Action.InviteMember,
-        Action.RevokeInvitation, Action.ConfirmMember, Action.RemoveMember, Action.ChangeMemberRole, Action.TransferOwnership, Action.StartDirectConversation
+        Action.RevokeInvitation, Action.ConfirmMember, Action.RemoveMember, Action.ChangeMemberRole, Action.TransferOwnership, Action.StartDirectConversation,
+        // Phase 12: the location grant is a row, so consent cases run from rows too (docs/adr/0038).
+        Action.ViewLocation
     )
 
     private fun applicable(c: AuthorizationGolden.Case): Boolean {
         val ctx = c.context
         val circle = ctx.circle ?: return false
         if (c.action !in circleActions) return false
-        if (ctx.locationGrant != null || ctx.drivingGrant != null || ctx.conversation != null || ctx.conversationMembership != null) return false
+        if (ctx.drivingGrant != null || ctx.conversation != null || ctx.conversationMembership != null) return false
+        if (ctx.locationGrant != null && c.action != Action.ViewLocation) return false
         if (c.resource is Resource.ConversationResource || c.resource is Resource.SafetyResource) return false
         if (c.resource.circleId != circle.id) return false
         ctx.subjectMembership?.let { if (it.accountId != c.subject || it.circleId != circle.id) return false }
@@ -94,6 +97,17 @@ class CircleAuthorityParityTest {
                 listOfNotNull(c.context.subjectMembership, c.context.targetMembership).distinct().forEach { m ->
                     CircleStore.upsertMembership(tx, m.copy(circleId = CircleId(circleUuid.toString()), accountId = AccountId(ids.account(m.accountId).toString())))
                 }
+                // The consent row, in whatever circle the case put it (a foreign circle gets its own row so the FK holds).
+                c.context.locationGrant?.let { g ->
+                    listOf(g.granter, g.recipient).forEach { if (it !in everyone) tx.account(ids.account(it)) }
+                    val grantCircle = if (g.circleId == circle.id) circleUuid else ids.circle(g.circleId).also { other ->
+                        CircleStore.insertCircle(tx, circle.copy(id = CircleId(other.toString()), createdBy = AccountId(ids.account(circle.createdBy).toString())))
+                    }
+                    com.cirava.backend.location.LocationStore.insertGrant(tx, g.copy(
+                        id = com.cirava.app.domain.location.share.GrantId(UUID.randomUUID().toString()), circleId = CircleId(grantCircle.toString()),
+                        granter = AccountId(ids.account(g.granter).toString()), recipient = AccountId(ids.account(g.recipient).toString())
+                    ))
+                }
                 val resource: Resource = when (val r = c.resource) {
                     is Resource.CircleResource -> Resource.CircleResource(CircleId(circleUuid.toString()))
                     is Resource.MemberResource -> Resource.MemberResource(CircleId(circleUuid.toString()), AccountId(ids.account(r.accountId).toString()))
@@ -124,7 +138,7 @@ class CircleAuthorityParityTest {
                 ctx.subjectMembership?.let { it.accountId != c.subject || it.circleId != ctx.circle?.id } == true ||
                 ctx.targetMembership?.let { it.circleId != ctx.circle?.id } == true ||
                 ((c.resource as? Resource.MemberResource) == null && ctx.targetMembership != null)
-            val otherPhase = ctx.locationGrant != null || ctx.drivingGrant != null || ctx.conversation != null || ctx.conversationMembership != null ||
+            val otherPhase = (ctx.locationGrant != null && c.action != Action.ViewLocation) || ctx.drivingGrant != null || ctx.conversation != null || ctx.conversationMembership != null ||
                 c.resource is Resource.ConversationResource || c.resource is Resource.SafetyResource || c.action !in circleActions
             assertTrue(shapeOnly || otherPhase, "unexpectedly skipped: ${c.name}")
         }

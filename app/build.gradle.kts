@@ -87,6 +87,8 @@ dependencies {
     implementation(libs.androidx.credentials.play.services)
     // Push wake-ups only (docs/adr/0036): no analytics, no crash reporting, no other Firebase product.
     implementation(libs.firebase.messaging)
+    // Fused location provider; selected at run time only when Play services are usable (docs/adr/0037).
+    implementation(libs.play.services.location)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))

@@ -62,3 +62,39 @@ database; both are Phase 22 items and are listed at the end.
 - **Dependency CVE sweep** — Phase 22 with a tool that has a database; versions are pinned and were verified against Maven Central on 2026-09-18/19.
 - **Base-image digest pinning** in the Dockerfile — when the first image is built, pin the digests that build.
 - **Per-account read rate limits** — with Phase 12's realtime traffic, where the numbers exist.
+
+---
+
+# Phase 12 addendum — location cloud review (2026-09-20)
+
+**Scope:** V005 and the `location/` package, `/v1/location/*`, `/v1/circles/{id}/locations`,
+`/v1/circles/{id}/location-grants`, `/v1/location-grants/{id}`, `/v1/realtime`, the app's
+`data/location/cloud` package, the foreground service, and the Terraform change. The threat
+model is in SECURITY.md ("Location threat model"). Findings during the phase, all fixed
+before commit:
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| 1 | Medium | A `Location` frame already in flight when a `visibility: Ended` frame landed would have re-created the revoked member's marker on the phone until the next snapshot. | `RemoteLocationRepository.applyEvent` ignores a member whose visibility ended until a snapshot re-includes them; tested. |
+| 2 | Medium | The server's authorisation context loaded only *live* grants, so a revoked grant was reported as "no grant" — a denial with the wrong reason (and a parity failure against the golden table). | `findLatestGrant`: the pair's most recent grant whatever its state; the evaluator's `GrantPolicy` decides; parity from rows passes for all seven consent cases. |
+| 3 | Low | A signed-out device's last point stayed visible to viewers until it expired or the person stopped by hand. | Session revocation deletes the device's `latest_locations` row in the same commit (`Sessions.revokeInTx`); tested over HTTP. |
+| 4 | Low | The realtime writer was cancelled before the `Closing` frame flushed, so a client saw a bare close instead of its reason. | The route drains the writer before closing the socket; tested. |
+| 5 | Info | The device suite's sign-in count (12 per run) exceeds the per-client sign-in limit (10 per 10 min), which is a *good* limit. | The limit became configuration with the production default unchanged and **refused above 10 in hosted profiles**; the LAN developer backend runs 40. |
+| 6 | Info | Observed, not found: a harness bug made 32 clients publish every 250 ms; each was cut off with 429 after its 120 points, the other operations were unaffected (146 reads, 0 failed) and every accepted point still fanned out. | Nothing to fix — the publish limit holds under a runaway client. Kept here as the one measurement of it. |
+
+Checklist walked (each row verified in code or by a test named in TESTING.md): no route by
+account id; every location read inside a circle the caller is an active member of, decided
+per member by the shared evaluator over rows; publish only by the session's own account and
+device with a per-device sequence, capture-time bounds against the server clock, coordinate
+and accuracy/speed/bearing bounds, monotonic replacement; rate limits on publish, read,
+grants; realtime token in the first frame, one connection per session, subscriptions
+validated and refusals audited, fan-out per recipient per circle, Redis as a bridge only;
+audit tables have no coordinate column; outbox payloads carry ids only; backend and app
+logs coordinate-free (privacy-audit.sh); the phone's cache Keystore-encrypted,
+account-scoped, wiped on sign-out; no `ACCESS_BACKGROUND_LOCATION`; foreground service
+started only from the foreground with a notification and Stop; poll mode on request-billed
+hosting so no long-lived connection is opened where it is billed.
+
+Deferred, and to whom: outdoor/driving benchmark and battery-per-hour measurement (owner-run,
+harness in place); the Play foreground-service declaration (launch gate); a GiST index on
+`latest_locations.point` with a measured plan when the first geometric query exists.

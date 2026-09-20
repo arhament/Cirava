@@ -60,7 +60,10 @@ class AndroidNotificationDeliveryTest {
         assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(NotificationChannelKind.Important.id).importance)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(NotificationChannelKind.Security.id).importance)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(NotificationChannelKind.Safety.id).importance)
-        assertEquals(4, manager.notificationChannels.count { it.id.startsWith("cirava.") })
+        // The continuous-sharing service owns one more channel, created when it first runs: low importance (docs/adr/0040).
+        val sharing = com.cirava.app.data.location.cloud.ContinuousSharingService.CHANNEL
+        manager.getNotificationChannel(sharing)?.let { assertEquals(NotificationManager.IMPORTANCE_LOW, it.importance) }
+        assertEquals(4, manager.notificationChannels.count { it.id.startsWith("cirava.") && it.id != sharing })
         println("CIRAVA-NOTIF channels ok enabled=$enabled")
     }
 

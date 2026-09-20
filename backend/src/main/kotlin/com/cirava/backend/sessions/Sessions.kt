@@ -202,6 +202,9 @@ class SessionService(private val db: Db, private val auth: BackendConfig.Auth, p
         tx.execute("UPDATE sessions SET revoked_at = ?, revoked_reason = ? WHERE id = ? AND revoked_at IS NULL", now, reason, s.id)
         // A revoked session must never be woken again: its push token goes in the same commit (docs/adr/0036).
         tx.execute("DELETE FROM push_tokens WHERE session_id = ?", s.id)
+        // A device whose session ended no longer stands behind the point it published: the point goes with the
+        // session, in the same commit, so no viewer is shown a position from a signed-out phone (docs/adr/0038 §50–51).
+        tx.execute("DELETE FROM latest_locations WHERE account_id = ? AND device_id = ?", s.accountId, s.deviceId)
     }
 
     companion object {

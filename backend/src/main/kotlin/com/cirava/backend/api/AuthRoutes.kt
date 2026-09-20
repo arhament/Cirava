@@ -54,7 +54,7 @@ import java.util.UUID
  * reads the actor from the session and nothing else.
  */
 object AuthPolicies {
-    val emailStartByClient = RateLimitPolicy("auth-email-start-client", 10, Duration.ofMinutes(10))
+    fun emailStartByClient(limit: Int) = RateLimitPolicy("auth-email-start-client", limit.toLong(), Duration.ofMinutes(10))
     val emailStartByAddress = RateLimitPolicy("auth-email-start-address", 3, Duration.ofMinutes(10))
     val emailVerify = RateLimitPolicy("auth-email-verify", 20, Duration.ofMinutes(10))
     val refresh = RateLimitPolicy("auth-refresh", 60, Duration.ofMinutes(10))
@@ -71,7 +71,7 @@ fun Route.authRoutes(backend: Backend) {
     val anonymous = backend.anonymousSubject
 
     route("/auth") {
-        rateLimited(limiter, AuthPolicies.emailStartByClient, anonymous) {
+        rateLimited(limiter, AuthPolicies.emailStartByClient(backend.config.auth.emailStartsPerClient), anonymous) {
             post("/email/start") {
                 val request = call.receive<EmailCodeStartRequest>()
                 validateDevice(request.device)

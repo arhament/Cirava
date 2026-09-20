@@ -151,12 +151,13 @@ pipeline learn he is a member without the app having been opened; after Ben sign
 address is never woken again. What it cannot prove is FCM's own radio; that needs the
 Firebase project and is verified on the hosted environment (`infra/cloud/README.md`).
 
-**Cadence of the device gate.** A full run makes nine email-code sign-ins from the phone
-(identity 5, circles 2, push 2) against the backend's per-client limit of ten
-`/v1/auth/email/start` calls in ten minutes. Two runs closer together than that make the
-second one's backend tests fail with `Failed(reason=RateLimited)` — the limiter doing its
-job, not a defect, and not a reason to raise it. Space the three runs at least ten
-minutes apart (the run script sleeps between them).
+**Cadence of the device gate.** A full run makes twelve email-code sign-ins from the phone
+(identity 5, circles 2, push 2, location 3) against the backend's per-client limit of
+`/v1/auth/email/start` calls in ten minutes — ten in production, which the limiter would
+trip inside a single run. The limit is configuration (`CIRAVA_AUTH_EMAIL_STARTS_PER_CLIENT`,
+refused above 10 in hosted profiles); the LAN developer backend runs 40, and the gate
+still spaces its three runs ten minutes apart. A `Failed(reason=RateLimited)` in a device
+run means the backend was started without it.
 
 ## Load baseline (Phase 11)
 
@@ -178,6 +179,52 @@ Done once for Phase 11 against the local stack: `pg_dump --format=custom` of `ci
 `pg_restore` into a fresh `cirava_drill`, row counts matching, then
 `CIRAVA_DB_JDBC_URL=…/cirava_drill backend migrate` reporting `migrated=0`. The hosted
 drill is the same steps against a Neon branch (`infra/cloud/README.md`).
+
+## Location cloud tests (Phase 12)
+
+Shared: `RemoteLocationUploadPolicyTest` — time and distance together per movement class,
+staleness overriding, safety never slowed, approximate never fast, offline never
+publishing, older never resent, coalescing, the power policy's plans, the publication
+rules' bounds, monotonic acceptance and freshness from capture.
+
+Backend: `LocationFlowTest` over HTTP against real PostGIS — consent opens exactly one
+pair in one circle and only the granter ends it, temporary grants expire on the server's
+clock and are refused outside 1 min–30 days, publishes are validated per point with a
+reason (future, too old, out of range, accuracy), ordered by capture (a late older point
+never moves anyone back), a retried batch applied nowhere twice, mocked and approximate
+kept, the trail spaced and bounded and retained, leaving/removal/dissolution ending
+visibility without touching the grant, stopping and a session's end withdrawing the
+point, the snapshot's version for polling, no route by account id, deletion, an audit
+without a coordinate column. `RealtimeFlowTest` over a real WebSocket — token in the
+first frame, a publish reaching the entitled viewer only, revocation as a frame that
+silences the stream, anonymous / foreign-circle / replaced connections refused and
+audited, a session's end closing the stream with its reason. `CircleAuthorityParityTest`
+now runs the seven `ViewLocation` golden cases from rows.
+
+App JVM: `RemoteLocationRepositoryTest` (snapshot replaces, event only when newer, ended
+visibility drops now and blocks frames in flight, forget, account scoping, encrypted-store
+round trip with etag, freshness from capture) and `LocationCloudServiceTest` (nothing
+published until switch + server grant, rising sequence, OS-bounded precision, offline
+keeps one point and sends it on return, rejected not counted, stop withdraws, sign-out
+stops and resets and clears). Note for these: `advanceUntilIdle()` drains only foreground
+tasks in kotlinx-coroutines-test 1.9 — `runCurrent()` runs the background-scope work.
+
+Device (Xiaomi, LAN backend): `LocationCloudDeviceTest` — three full client stacks; A's
+real provider feeds A's real `LocationCloudService`; B's real WebSocket delivers A's point
+into B's cache as Live; C sees `NotAuthorized`; revocation drops B's marker before A's
+next point, which reaches nobody; Stop withdraws the server point.
+`ContinuousSharingDeviceTest` — the service refuses to start from the background, starts
+from a visible app with its notification within seconds, keeps the engine collecting with
+the app in the background, and Stop from the notification ends it.
+`LocationProviderBenchmark` — run on purpose (`-e benchmark true`), results in
+`docs/ops/location-provider-benchmark.md`. All three need a visible activity: without one
+Android hands the process no fixes at all.
+
+Load: `./gradlew :backend:locationLoadBaseline` — families publishing at mixed cadences,
+polling every 10 s, half streaming; zero failed requests and ≥ 99 % of expected frames
+delivered (a point rejected inside a 200 counts as a failure); numbers in
+`docs/ops/location-load-baseline.md`. The harness runs the server on the wall clock
+(`MutableClock.followSystem()`) because real captures are validated against it.
 
 ## Location tests
 
@@ -587,6 +634,13 @@ adb shell am instrument -w -r -e class 'com.cirava.app.CiravaNavHostTest' \
   device restrictions). Nothing above it can be trusted.
 
 ## MIUI / HyperOS devices (the Xiaomi test phone)
+
+Phase 12 additions: `POST_NOTIFICATIONS` must be granted for the continuous-sharing
+service's notification (`adb shell pm grant … POST_NOTIFICATIONS`); HyperOS's own battery
+saver is not `PowerManager.isPowerSaveMode` (`settings put global low_power 1` leaves the
+flag false) — a saver in effect shows only as fewer fixes; and the phone's USB link drops
+under long runs on this cable — every device command here has a timeout so a drop fails
+loudly instead of hanging.
 
 Two device-side conditions must hold or Compose UI tests hang **indefinitely with no
 exception and no timeout**, because the test process sleeps waiting for a frame that

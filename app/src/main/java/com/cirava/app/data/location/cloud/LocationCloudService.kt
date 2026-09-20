@@ -1,0 +1,335 @@
+package com.cirava.app.data.location.cloud
+
+import com.cirava.app.data.identity.ApiResult
+import com.cirava.app.data.identity.SessionAccess
+import com.cirava.app.data.location.DeviceLocationRepository
+import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.circle.CircleRepository
+import com.cirava.app.domain.circle.MembershipState
+import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.identity.AccountOutcome
+import com.cirava.app.domain.identity.IdentityRepository
+import com.cirava.app.domain.identity.SessionState
+import com.cirava.app.domain.location.CollectionMode
+import com.cirava.app.domain.location.EnginePhase
+import com.cirava.app.domain.location.LocationPermissionStatus
+import com.cirava.app.domain.location.LocationPrecision
+import com.cirava.app.domain.location.LocationSample
+import com.cirava.app.domain.location.cloud.LocationPowerPolicy
+import com.cirava.app.domain.location.cloud.LocationPublicationState
+import com.cirava.app.domain.location.cloud.MovementClassifier
+import com.cirava.app.domain.location.cloud.PauseReason
+import com.cirava.app.domain.location.cloud.PublishedPoint
+import com.cirava.app.domain.location.cloud.PublishingMode
+import com.cirava.app.domain.location.cloud.RemoteLocationUnavailableReason
+import com.cirava.app.domain.location.cloud.RemoteLocationUploadPolicy
+import com.cirava.app.domain.location.cloud.SkipReason
+import com.cirava.app.domain.location.cloud.UploadDecision
+import com.cirava.app.domain.location.cloud.UploadSituation
+import com.cirava.app.domain.location.share.LocationShareGrant
+import com.cirava.app.domain.notification.AppForegroundState
+import com.cirava.contract.v1.LocationPointDto
+import com.cirava.contract.v1.PublishLocationRequest
+import com.cirava.contract.v1.RealtimeModes
+import com.cirava.contract.v1.RealtimeServerFrame
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.Instant
+import java.util.Optional
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Where the backend is, for the one thing that needs the raw address: the WebSocket URL. Null when no backend is configured. */
+data class BackendEndpoint(val baseUrl: String?)
+
+/** A grant this person gave, as the server holds it: what "sharing with Family" actually rests on. */
+data class GivenGrants(val given: List<LocationShareGrant>, val received: List<LocationShareGrant>, val fetchedAt: Instant)
+
+/**
+ * The orchestrator of the location cloud on the phone (docs/adr/0038 §80). Two loops:
+ *
+ * **Publishing** — runs only while there is a session, the person's switch is on, the
+ * server holds at least one live grant they gave, and a provider can deliver. Asks the
+ * engine for collection (foreground, or continuous through the foreground service),
+ * runs every fix through [RemoteLocationUploadPolicy], sends what is material with a
+ * per-device sequence, keeps at most one point while offline, and stops the instant
+ * any condition goes — sign-out included, where it also asks the server to withdraw the
+ * point. Never starts because the app launched.
+ *
+ * **Viewing** — for the circles this person is in, while the app is in front: a snapshot
+ * first, then either the realtime stream (websocket mode) or a polling loop against the
+ * snapshot's version (poll mode, what the free-tier deployment runs), with bounded
+ * backoff. Visibility frames drop a member now; membership changes forget a circle.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@Singleton
+class LocationCloudService(
+    private val identity: IdentityRepository,
+    private val session: SessionAccess,
+    api: Optional<RemoteLocationApi>,
+    private val engine: DeviceLocationRepository,
+    private val circles: CircleRepository,
+    private val settings: LocationSharingSettings,
+    private val situationSource: DeviceSituationSource,
+    private val foreground: AppForegroundState,
+    private val remote: RemoteLocationRepository,
+    private val continuous: ContinuousSharingController,
+    private val endpoint: BackendEndpoint,
+    private val clock: Clock,
+    private val scope: CoroutineScope,
+    private val uploadPolicy: RemoteLocationUploadPolicy = RemoteLocationUploadPolicy.InitialDefaults,
+    private val powerPolicy: LocationPowerPolicy = LocationPowerPolicy.InitialDefaults,
+    private val realtimeFactory: (String) -> RealtimeLocationDataSource = { RealtimeLocationDataSource(it) },
+    /** Push wake-ups about a circle (docs/adr/0036): a grant given, ended or expired refreshes what this phone knows. */
+    private val wakeUps: kotlinx.coroutines.flow.Flow<com.cirava.app.domain.notification.PushWakeUp> = kotlinx.coroutines.flow.emptyFlow()
+) {
+    /** Hilt does not read Kotlin defaults: the production graph gets the initial policies, the real WebSocket and the real wake-ups. */
+    @Inject
+    constructor(
+        identity: IdentityRepository, session: SessionAccess, api: Optional<RemoteLocationApi>, engine: DeviceLocationRepository, circles: CircleRepository,
+        settings: LocationSharingSettings, situationSource: DeviceSituationSource, foreground: AppForegroundState, remote: RemoteLocationRepository,
+        continuous: ContinuousSharingController, endpoint: BackendEndpoint, clock: Clock, scope: CoroutineScope, push: com.cirava.app.domain.notification.RemotePushDelivery
+    ) : this(identity, session, api, engine, circles, settings, situationSource, foreground, remote, continuous, endpoint, clock, scope, RemoteLocationUploadPolicy.InitialDefaults, LocationPowerPolicy.InitialDefaults, { RealtimeLocationDataSource(it) }, push.wakeUps)
+
+    private val api: RemoteLocationApi? = api.orElse(null)
+
+    private val publication = MutableStateFlow<LocationPublicationState>(LocationPublicationState.NotSharing)
+    val publicationState: StateFlow<LocationPublicationState> = publication.asStateFlow()
+
+    private val grants = MutableStateFlow<GivenGrants?>(null)
+    val givenGrants: StateFlow<GivenGrants?> = grants.asStateFlow()
+
+    private val realtimeState = MutableStateFlow<RealtimeState>(RealtimeState.Disconnected)
+    val realtime: StateFlow<RealtimeState> = realtimeState.asStateFlow()
+    private var realtimeMode: String = RealtimeModes.POLL
+    val mode: String get() = realtimeMode
+
+    private var started = false
+    private var deviceSeq = 0L
+    private var lastPublished: PublishedPoint? = null
+    private var pending: LocationSample? = null
+
+    fun start() {
+        if (started) return
+        started = true
+        val api = api ?: return
+        scope.launch { publishingLoop(api) }
+        scope.launch { viewingLoop(api, endpoint.baseUrl) }
+        scope.launch { visibilityLoop(api) }
+        // A wake-up about a circle: grants may have changed on the server (given to me, ended, expired) — re-read them,
+        // and re-read that circle's picture so a viewer sees a new share without waiting for the poll.
+        scope.launch { wakeUps.collect { w -> refreshVisibility(api); if (w.targetType == com.cirava.contract.v1.PushKeys.TARGET_CIRCLE && identity.sessionState.value is SessionState.Authenticated) snapshot(api, CircleId(w.targetId)) } }
+    }
+
+    // ---- who I share with (server truth) ---------------------------------------------------------------------------
+
+    private suspend fun refreshVisibility(api: RemoteLocationApi): Boolean {
+        val r = session.withAccess { api.visibility(it) }
+        if (r is AccountOutcome.Ok) {
+            grants.value = GivenGrants(r.value.given.map { it.toGrant() }, r.value.received.map { it.toGrant() }, r.value.serverTime)
+            return true
+        }
+        return false
+    }
+
+    suspend fun refreshVisibility(): Boolean = api?.let { refreshVisibility(it) } ?: false
+
+    private suspend fun visibilityLoop(api: RemoteLocationApi) {
+        combine(identity.sessionState, foreground.isForeground) { s, f -> (s as? SessionState.Authenticated)?.session?.accountId to f }.distinctUntilChanged().collectLatest { (account, inFront) ->
+            if (account == null) { grants.value = null; return@collectLatest }
+            remote.bind(account)
+            if (inFront) { refreshVisibility(api); while (true) { delay(60_000); refreshVisibility(api) } }
+        }
+    }
+
+    // ---- publishing ---------------------------------------------------------------------------------------------------
+
+    private suspend fun publishingLoop(api: RemoteLocationApi) {
+        val wants = combine(identity.sessionState, settings.settings, grants, foreground.isForeground) { s, set, g, fg ->
+            val account = (s as? SessionState.Authenticated)?.session?.accountId
+            Wants(account, set.enabled && account != null, set.precision, set.continuous, g?.given?.isNotEmpty() == true, fg)
+        }.distinctUntilChanged()
+        var previousAccount: AccountId? = null
+        wants.collectLatest { w ->
+            if (w.account == null) {
+                // Session ended: stop collecting, forget the sequence, withdraw the point if we still can (best effort), reset the switch.
+                engine.requestMode(DEMAND, CollectionMode.Idle)
+                continuous.stop()
+                if (previousAccount != null) { settings.reset(); remote.clear(); lastPublished = null; pending = null }
+                previousAccount = null
+                publication.value = LocationPublicationState.NotSharing
+                return@collectLatest
+            }
+            previousAccount = w.account
+            if (!w.enabled) { engine.requestMode(DEMAND, CollectionMode.Idle); continuous.stop(); publication.value = LocationPublicationState.NotSharing; return@collectLatest }
+            if (!w.hasGrants) { engine.requestMode(DEMAND, CollectionMode.Idle); continuous.stop(); publication.value = LocationPublicationState.Revoked; return@collectLatest }
+            val mode = if (w.continuous && continuous.start()) CollectionMode.ContinuousSharing else if (w.foreground) CollectionMode.ForegroundUse else CollectionMode.Idle
+            if (mode == CollectionMode.Idle) { engine.requestMode(DEMAND, CollectionMode.Idle); publication.value = LocationPublicationState.Paused(PauseReason.NoFix, lastPublished?.capturedAt); return@collectLatest }
+            engine.requestMode(DEMAND, mode)
+            publication.value = LocationPublicationState.Preparing
+            val publishingMode = if (mode == CollectionMode.ContinuousSharing) PublishingMode.Continuous else PublishingMode.Foreground
+            try {
+                combine(engine.state, situationSource.situation(w.account, w.precision, w.foreground)) { s, sit -> s to sit }.collect { (state, situation) ->
+                    if (mode == CollectionMode.ContinuousSharing) {
+                        val movement = state.latest?.let { MovementClassifier.classify(it, lastPublished) } ?: com.cirava.app.domain.location.cloud.MovementClass.Stationary
+                        engine.setContinuousPlan(powerPolicy.plan(mode, state.system.permission.accuracyMode, movement, situation))
+                    }
+                    val latest = state.latest
+                    when {
+                        state.system.permission == LocationPermissionStatus.NotGranted -> publication.value = LocationPublicationState.Paused(PauseReason.PermissionRestricted, lastPublished?.capturedAt)
+                        !state.system.servicesEnabled -> publication.value = LocationPublicationState.Paused(PauseReason.ServicesDisabled, lastPublished?.capturedAt)
+                        state.phase is EnginePhase.ProviderUnavailable || latest == null || state.latestIsLastKnown -> if (publication.value !is LocationPublicationState.Sharing) publication.value = LocationPublicationState.Preparing
+                        else -> consider(api, latest, situation, publishingMode)
+                    }
+                }
+            } finally {
+                engine.requestMode(DEMAND, CollectionMode.Idle)
+                engine.setContinuousPlan(null)
+            }
+        }
+    }
+
+    private data class Wants(val account: AccountId?, val enabled: Boolean, val precision: LocationPrecision, val continuous: Boolean, val hasGrants: Boolean, val foreground: Boolean)
+
+    private suspend fun consider(api: RemoteLocationApi, sample: LocationSample, situation: UploadSituation, mode: PublishingMode) {
+        // Coalesce: while offline or too soon, keep the single best candidate rather than a queue.
+        pending = pending?.let { uploadPolicy.betterOf(it, sample) } ?: sample
+        val candidate = pending ?: return
+        when (val d = uploadPolicy.decide(candidate, lastPublished, situation, clock.instant())) {
+            is UploadDecision.Publish -> send(api, candidate, situation.sharingPrecision, mode)
+            is UploadDecision.Skip -> when (d.reason) {
+                SkipReason.Offline -> publication.value = LocationPublicationState.Paused(PauseReason.Offline, lastPublished?.capturedAt)
+                SkipReason.NotNewer -> pending = null
+                else -> Unit
+            }
+        }
+    }
+
+    private suspend fun send(api: RemoteLocationApi, sample: LocationSample, precision: LocationPrecision, mode: PublishingMode) {
+        // The OS decides the ceiling: approximate permission is never sent as precise, whatever the switch says.
+        val effective = if (sample.accuracyMode == com.cirava.app.domain.location.LocationAccuracyMode.Precise) precision else LocationPrecision.Approximate
+        val seq = ++deviceSeq
+        val point = LocationPointDto(seq, sample.coordinate.latitude, sample.coordinate.longitude, sample.capturedAt, sample.accuracyMeters, sample.source.name, effective.name, sample.mocked, sample.speedMps, sample.bearingDegrees)
+        when (val r = session.withAccess { api.publish(it, PublishLocationRequest(listOf(point))) }) {
+            is AccountOutcome.Ok -> {
+                pending = null
+                if (seq in r.value.accepted) {
+                    lastPublished = PublishedPoint(sample.coordinate, sample.capturedAt, sample.accuracyMeters)
+                    publication.value = LocationPublicationState.Sharing(sample.capturedAt, mode)
+                } else publication.value = LocationPublicationState.Paused(PauseReason.NoFix, lastPublished?.capturedAt) // rejected: the next fix tries again
+            }
+            AccountOutcome.Offline -> publication.value = LocationPublicationState.Paused(PauseReason.Offline, lastPublished?.capturedAt)
+            AccountOutcome.SignedOut -> publication.value = LocationPublicationState.Unavailable(RemoteLocationUnavailableReason.SessionEnded)
+            is AccountOutcome.Failed -> publication.value = if (r.message.contains("RateLimited")) LocationPublicationState.Paused(PauseReason.RateLimited, lastPublished?.capturedAt) else LocationPublicationState.Unavailable(RemoteLocationUnavailableReason.ServerUnavailable)
+        }
+    }
+
+    /** The person's Stop: withdraw the point the server holds, so nobody is shown a position they no longer stand behind. */
+    suspend fun stopSharing() {
+        settings.update { it.copy(enabled = false, continuous = false) }
+        api?.let { session.withAccess { a -> it.stopPublishing(a) } }
+        lastPublished = null; pending = null
+    }
+
+    // ---- viewing ------------------------------------------------------------------------------------------------------
+
+    private suspend fun viewingLoop(api: RemoteLocationApi, realtimeUrl: String?) {
+        val followed = identity.sessionState.flatMapLatest { s ->
+            val account = (s as? SessionState.Authenticated)?.session?.accountId
+            if (account == null) kotlinx.coroutines.flow.flowOf(emptySet()) else circles.observeCirclesFor(account).map { list -> list.map { it.id }.toSet() }
+        }
+        combine(followed, foreground.isForeground, identity.sessionState.map { it is SessionState.Authenticated }) { ids, fg, signedIn -> Triple(ids, fg, signedIn) }.distinctUntilChanged().collectLatest { (ids, inFront, signedIn) ->
+            if (!signedIn) { realtimeState.value = RealtimeState.Disconnected; return@collectLatest }
+            remote.state.value.keys.filter { it !in ids }.forEach { remote.forget(it) }
+            if (!inFront || ids.isEmpty()) { realtimeState.value = RealtimeState.Disconnected; return@collectLatest }
+            (api.realtimeMode() as? ApiResult.Ok)?.value?.let { realtimeMode = it }
+            ids.forEach { snapshot(api, it) }
+            if (realtimeMode == RealtimeModes.WEBSOCKET && realtimeUrl != null) streamLoop(api, realtimeUrl, ids) else pollLoop(api, ids)
+        }
+    }
+
+    private suspend fun snapshot(api: RemoteLocationApi, circleId: CircleId) {
+        val etag = remote.state.value[circleId]?.etag
+        when (val r = session.withAccess { api.snapshot(it, circleId.value, etag) }) {
+            is AccountOutcome.Ok -> when (val s = r.value) {
+                is SnapshotResult.Changed -> remote.applySnapshot(s.response, s.etag)
+                SnapshotResult.NotModified -> remote.confirmUnchanged(circleId)
+            }
+            AccountOutcome.Offline -> remote.markProblem(circleId, RemoteLocationUnavailableReason.Offline)
+            AccountOutcome.SignedOut -> remote.markProblem(circleId, RemoteLocationUnavailableReason.SessionEnded)
+            is AccountOutcome.Failed -> remote.markProblem(circleId, if (r.message.contains("RateLimited")) RemoteLocationUnavailableReason.RateLimited else if (r.message.contains("Forbidden") || r.message.contains("can't")) RemoteLocationUnavailableReason.NotAuthorized else RemoteLocationUnavailableReason.ServerUnavailable)
+        }
+    }
+
+    private suspend fun pollLoop(api: RemoteLocationApi, ids: Set<CircleId>) {
+        while (true) { delay(POLL_MILLIS); ids.forEach { snapshot(api, it) } }
+    }
+
+    private suspend fun streamLoop(api: RemoteLocationApi, url: String, ids: Set<CircleId>) {
+        val backoff = RealtimeBackoff()
+        while (true) {
+            val token = (session.withAccess { ApiResult.Ok(it.expose()) } as? AccountOutcome.Ok)?.value ?: return
+            val source = realtimeFactory(url)
+            val relay = scope.launch {
+                source.frames.collect { f ->
+                    when (f) {
+                        is RealtimeServerFrame.Location -> remote.applyEvent(f)
+                        is RealtimeServerFrame.Visibility -> { remote.applyVisibility(f); if (f.state == "Granted") snapshot(api, CircleId(f.circleId)) }
+                        is RealtimeServerFrame.Subscribed -> { val held = remote.state.value[CircleId(f.circleId)]?.version; if (held != f.version) snapshot(api, CircleId(f.circleId)) }
+                        else -> Unit
+                    }
+                }
+            }
+            val connectedAt = clock.instant()
+            var giveUp = false
+            try {
+                source.connect(token, ids.map { it.value })
+                source.state.collect { st ->
+                    realtimeState.value = st
+                    when (st) {
+                        is RealtimeState.Connected -> backoff.reset()
+                        // The server ended it for a reason no reconnect fixes; the session loop restarts us when the session does.
+                        is RealtimeState.Closed -> if (st.reason == "SessionEnded" || st.reason == "Unauthorized") { giveUp = true; throw Reconnect() }
+                        else -> Unit
+                    }
+                    // The first value seen is Connecting (connect() ran before this collect); any Disconnected after it is a failure.
+                    if (st is RealtimeState.Disconnected) throw Reconnect()
+                }
+            } catch (e: Reconnect) {
+                backoff.connectedFor(java.time.Duration.between(connectedAt, clock.instant()).toMillis())
+            } finally {
+                relay.cancel(); source.disconnect()
+            }
+            if (giveUp) return
+            val wait = backoff.next()
+            realtimeState.value = RealtimeState.Disconnected
+            delay(wait)
+            // Whatever was missed while disconnected is repaired by the snapshot before the stream resumes.
+            ids.forEach { snapshot(api, it) }
+        }
+    }
+
+    private class Reconnect : RuntimeException()
+
+    companion object {
+        const val DEMAND = "cloud"
+        const val POLL_MILLIS = 10_000L
+        private fun com.cirava.contract.v1.LocationGrantDto.toGrant() = LocationShareGrant(
+            com.cirava.app.domain.location.share.GrantId(grantId), AccountId(granter), AccountId(recipient), CircleId(circleId),
+            com.cirava.app.domain.location.share.LocationShareScope.valueOf(scope), createdAt, expiresAt, com.cirava.app.domain.location.share.GrantState.valueOf(state), revokedAt
+        )
+    }
+}

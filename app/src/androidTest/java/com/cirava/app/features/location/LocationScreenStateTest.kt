@@ -179,9 +179,10 @@ class LocationScreenStateTest {
             }
         }
 
-        // The consent answer is real and, with one local account, honestly "no one".
+        // The consent answer is real and, with one local account, honestly "no one". (The cloud section's
+        // own words are LocationCloudDeviceTest's; this screen has no cloud host.)
         composeTestRule.onNodeWithText("Not sharing").assertIsDisplayed()
-        composeTestRule.onNodeWithText("No one. Being in a circle never shares your location by itself — sharing is a separate choice you make per person, and it isn't available yet.").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("No one. Being in a circle never shares your location by itself — sharing is a separate choice you make per person.").performScrollTo().assertIsDisplayed()
     }
 
     @Test

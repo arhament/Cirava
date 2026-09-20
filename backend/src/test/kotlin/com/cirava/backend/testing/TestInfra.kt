@@ -73,11 +73,13 @@ object TestInfra {
             refreshTokenTtl = java.time.Duration.ofDays(30),
             emailCodeTtl = java.time.Duration.ofMinutes(10),
             emailCodeMaxAttempts = 5,
+            emailStartsPerClient = 10,
             deletionGrace = java.time.Duration.ofDays(7),
             webAuthn = BackendConfig.WebAuthn("localhost", "Cirava Test", listOf("http://localhost:8080"), "com.cirava.app", emptyList())
         ),
         push = BackendConfig.Push("local", null),
-        email = BackendConfig.Email("local", null, null, "Cirava")
+        email = BackendConfig.Email("local", null, null, "Cirava"),
+        location = BackendConfig.Location("websocket", com.cirava.backend.location.LocationService.HistoryPolicy())
     )
 
     fun openDb(): Db = Db.open(databaseConfig)
@@ -130,6 +132,7 @@ object TestInfra {
         db.transaction { tx ->
             tx.execute("DELETE FROM circles") // cascades memberships, invitations, circle events
             tx.execute("DELETE FROM push_tokens")
+            tx.execute("DELETE FROM location_history"); tx.execute("DELETE FROM location_publications"); tx.execute("DELETE FROM location_audit")
             tx.execute("DELETE FROM accounts") // cascades devices, sessions, passkeys, audit, account-bound challenges
             tx.execute("DELETE FROM email_challenges"); tx.execute("DELETE FROM webauthn_challenges")
             tx.execute("DELETE FROM outbox_events"); tx.execute("DELETE FROM idempotency_keys")
@@ -138,9 +141,12 @@ object TestInfra {
 }
 
 class MutableClock(private var now: Instant = Instant.parse("2026-09-18T12:00:00Z")) : Clock() {
-    fun advance(seconds: Long) { now = now.plusSeconds(seconds) }
-    fun set(instant: Instant) { now = instant }
-    override fun instant(): Instant = now
+    /** Follows the wall clock until [set] or [advance] pins it: for load runs, where real captures must not be "too old". */
+    private var live = false
+    fun advance(seconds: Long) { now = instant().plusSeconds(seconds); live = false }
+    fun set(instant: Instant) { now = instant; live = false }
+    fun followSystem() { live = true }
+    override fun instant(): Instant = if (live) Instant.now() else now
     override fun getZone(): ZoneId = ZoneOffset.UTC
     override fun withZone(zone: ZoneId?): Clock = this
 }

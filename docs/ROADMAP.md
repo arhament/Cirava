@@ -198,16 +198,29 @@ acknowledgement.
 
 **Not in 11:** location upload, messaging sync (12/15), Places/Routes (13).
 
-### Phase 12 — Location Cloud + Realtime Circles
+### Phase 12 — Location Cloud + Realtime Circles — DONE (ADRs 0037–0041)
 
-Location upload gateway (batched, freshness-tagged, consent-checked server-side),
-realtime member stream (WebSocket + FCM wake), server-written view-audit log,
-temporary sharing, "who can see me" from server truth, member markers on the map.
-**Decisions:** FLP provider behind `LocationProvider` (benchmark first); whether and
-how to request `ACCESS_BACKGROUND_LOCATION` and a `location` foreground service for
-sharing while the app is closed (ADR required; the honest fallback is foreground-only
-sharing with clear copy). Battery status as opt-in coarse data rides on the same
-upload. Location history is *not* here (Phase 21).
+Delivered: V005 (`location_grants` as the server's consent, `latest_locations` upserted
+under the monotonic rule, a bounded `location_history`, per-device publication cursors,
+`location_audit` without coordinates); `LocationService` (grant/revoke/expire, validated
+publish with per-point reasons, snapshot decided per member by the shared evaluator,
+retention, deletion) and `RealtimeHub` (WebSocket `/v1/realtime`, token in the first
+frame, server-validated subscriptions, per-recipient fan-out, Redis pub/sub bridge);
+`/v1/location/*`, `/v1/circles/{id}/locations` with `ETag`, `/v1/circles/{id}/location-grants`;
+`CIRAVA_REALTIME_MODE` (`websocket` locally, `poll` on request-billed Cloud Run). Android:
+`FusedLocationDataSource` + `LocationProviderSelector` behind the existing
+`LocationDataSource` (Xiaomi benchmark in `docs/ops/location-provider-benchmark.md`),
+`RemoteLocationUploadPolicy` and `LocationPowerPolicy` (shared, tested invariants),
+`LocationCloudService` (publishing and viewing loops), `RemoteLocationRepository`
+(encrypted, account-scoped cache and the map's `MemberLocationSource`),
+`ContinuousSharingService` (user-started location foreground service, no
+`ACCESS_BACKGROUND_LOCATION`), the sharing card (switches, who can see me, temporary
+sharing, stop). Proven on hardware: `LocationCloudDeviceTest` (real provider → real
+backend → real WebSocket → the authorised phone; a member without a grant excluded;
+revocation drops the marker before the next point). Load: `:backend:locationLoadBaseline`.
+**Owner-run still owed:** outdoor/driving benchmark, battery per hour of continuous
+sharing, the Play foreground-service declaration before any Play release.
+Location history UI remains Phase 21; battery upload deferred until a feature needs it.
 
 ### Phase 13 — Maps / Places / Geocoding production
 

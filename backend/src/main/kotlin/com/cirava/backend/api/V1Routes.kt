@@ -18,10 +18,11 @@ fun Route.v1Routes(backend: Backend) {
     healthRoutes(backend)
     assetLinks(backend)
     route("/v1") {
-        get("/meta") { call.respond(MetaResponse(api = "v1", service = backend.config.telemetry.serviceName)) }
+        get("/meta") { call.respond(MetaResponse(api = "v1", service = backend.config.telemetry.serviceName, realtime = backend.config.location.realtime)) }
         authRoutes(backend)
         circleRoutes(backend)
         pushRoutes(backend)
+        locationRoutes(backend)
     }
 }
 
@@ -48,7 +49,7 @@ data class AssetLinkStatement(val relation: List<String>, val target: AssetLinkT
 data class AssetLinkTarget(val namespace: String, val package_name: String, val sha256_cert_fingerprints: List<String>)
 
 @Serializable
-data class MetaResponse(val api: String, val service: String)
+data class MetaResponse(val api: String, val service: String, /** "websocket" or "poll" (docs/adr/0039). */ val realtime: String = "poll")
 
 @Serializable
 data class HealthResponse(val status: String, val components: Map<String, String> = emptyMap())

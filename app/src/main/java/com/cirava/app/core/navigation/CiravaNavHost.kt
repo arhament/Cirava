@@ -112,6 +112,8 @@ fun CiravaNavHost(
     onOnboardingFinished: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The location cloud's sharing card (docs/adr/0038); absent on builds and tests without a backend. */
+    cloudSharing: com.cirava.app.features.location.CloudSharingHost? = null,
     auth: AuthActions = AuthActions(),
     codeFailure: AuthFailure? = null,
     navController: NavHostController = rememberNavController(),
@@ -338,7 +340,7 @@ fun CiravaNavHost(
                 }
 
                 composable(CiravaDestinations.Main.LOCATION) {
-                    LocationScreen(host = location, onBack = { navController.popBackStack() })
+                    LocationScreen(host = location, onBack = { navController.popBackStack() }, cloud = cloudSharing)
                 }
 
                 composable(CiravaDestinations.Main.MAP) {

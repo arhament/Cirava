@@ -30,7 +30,16 @@ only in the `local` profile). Identity settings and their environment overrides:
 `/.well-known/assetlinks.json`), `CIRAVA_EMAIL_PROVIDER` (`local` here; `brevo` hosted),
 `CIRAVA_PUSH_PROVIDER` (`local` here: wake-ups are recorded, readable per token at
 `GET /v1/_local/push?token=<token>` for the device tests; `fcm` hosted), and the TTLs
-(`CIRAVA_AUTH_*_TTL_SECONDS`). The hosted environment is `infra/cloud/README.md`.
+(`CIRAVA_AUTH_*_TTL_SECONDS`), and the location cloud's `CIRAVA_REALTIME_MODE` (`websocket`
+here — the WebSocket at `/v1/realtime`; `poll` on request-billed hosting) and
+`CIRAVA_LOCATION_HISTORY_DAYS` / `_SPACING_SECONDS` / `_MAX_POINTS` (1 / 300 / 400). The hosted
+environment is `infra/cloud/README.md`.
+
+**Sign-in codes in a real inbox (Phase 12 decision: Brevo).** The local backend sends codes to
+the in-memory sink by default; to receive them in Gmail while developing on the phone, create a
+free Brevo account, verify your sender address, and start the backend with
+`CIRAVA_EMAIL_PROVIDER=brevo CIRAVA_EMAIL_API_KEY=<key> CIRAVA_EMAIL_FROM_ADDRESS=<verified address>`.
+The device tests keep reading codes from `/v1/_local/mail`, which exists whatever provider sends.
 
 Reset the database (for example after editing a not-yet-committed migration):
 `docker compose -f infra/local/docker-compose.yml down -v`. Once a migration is

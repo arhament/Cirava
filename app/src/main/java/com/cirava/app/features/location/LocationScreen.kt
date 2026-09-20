@@ -61,7 +61,8 @@ import java.util.Locale
 fun LocationScreen(
     host: LocationHost,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cloud: CloudSharingHost? = null
 ) {
     val presentation by host.presentation.collectAsStateWithLifecycle()
     val viewers by host.viewers.collectAsStateWithLifecycle()
@@ -90,6 +91,7 @@ fun LocationScreen(
     LocationScreenContent(
         presentation = presentation,
         viewers = viewers,
+        cloud = cloud,
         onBack = onBack,
         onRemediate = { remediation ->
             when (remediation) {
@@ -118,7 +120,8 @@ fun LocationScreenContent(
     viewers: List<Viewer>,
     onBack: () -> Unit,
     onRemediate: (LocationRemediation) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cloud: CloudSharingHost? = null
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(
@@ -150,31 +153,34 @@ fun LocationScreenContent(
                 else -> StatusCard(presentation, onRemediate)
             }
 
-            HorizontalDivider()
-
-            Text("Who may see this", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            if (viewers.isEmpty()) {
+            if (cloud != null) {
+                // The server's answer to "who can see me", and the switches that decide what this phone sends (docs/adr/0038).
+                CloudSharingSection(cloud, now = java.time.Instant.now())
+            } else {
+                HorizontalDivider()
+                Text("Who may see this", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                if (viewers.isEmpty()) {
+                    Text(
+                        "No one. Being in a circle never shares your location by itself — sharing is a separate choice you make per person.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    viewers.forEach { v ->
+                        Text(
+                            "${v.account.value} — allowed because you chose to share it" +
+                                (v.grant.expiresAt?.let { " · until $it" } ?: ""),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
                 Text(
-                    "No one. Being in a circle never shares your location by itself — sharing is a separate " +
-                        "choice you make per person, and it isn't available yet.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    "Nothing leaves this phone on this build: no Cirava service is configured.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            } else {
-                viewers.forEach { v ->
-                    Text(
-                        "${v.account.value} — allowed because you chose to share it" +
-                            (v.grant.expiresAt?.let { " · until $it" } ?: ""),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
             }
-            Text(
-                "Nothing leaves this phone. There is no Cirava server yet, so no one else can be shown this position.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

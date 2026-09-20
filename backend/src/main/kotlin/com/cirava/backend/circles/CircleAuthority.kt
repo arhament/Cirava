@@ -26,7 +26,10 @@ object CircleAuthority {
             circle = circle,
             subjectMembership = CircleStore.getMembership(tx, circleId, subject),
             targetMembership = target?.let { CircleStore.getMembership(tx, circleId, it) },
-            now = now
+            now = now,
+            // Consent for ViewLocation: the target's live grant to the subject in this circle (docs/adr/0038).
+            // Expiry is computed by the evaluator's GrantPolicy against `now`, never assumed from the row.
+            locationGrant = target?.let { com.cirava.backend.location.LocationStore.findLatestGrant(tx, circleId, it, subject) }
         )
     }
 

@@ -3,8 +3,6 @@ package com.cirava.app.di
 import com.cirava.app.data.map.ManifestMapConfiguration
 import com.cirava.app.data.place.KeystorePlaceRepository
 import com.cirava.app.domain.map.MapConfiguration
-import com.cirava.app.domain.map.MemberLocationSource
-import com.cirava.app.domain.map.NoMemberLocations
 import com.cirava.app.domain.place.PlaceRepository
 import com.cirava.app.domain.place.search.PlaceSearchDataSource
 import com.cirava.app.domain.place.search.UnavailablePlaceSearchDataSource
@@ -29,9 +27,5 @@ abstract class MapModule {
         /** No provider in this phase (ADR 0014). The search surface says so; nothing leaves the device. */
         @Provides
         fun providePlaceSearchDataSource(): PlaceSearchDataSource = UnavailablePlaceSearchDataSource
-
-        /** REQUIRES BACKEND. See MemberLocationSource. */
-        @Provides
-        fun provideMemberLocationSource(): MemberLocationSource = NoMemberLocations
     }
 }

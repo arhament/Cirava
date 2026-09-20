@@ -44,6 +44,23 @@ class RedisStore(private val client: RedisClient, private val connection: Statef
 
     suspend fun delete(vararg keys: String): Long = async.del(*keys).await()
 
+    suspend fun publish(channel: String, message: String): Long = async.publish(channel, message).await()
+
+    /**
+     * A dedicated pub/sub connection (a subscribed connection can do nothing else). Messages
+     * on [channel] arrive on [onMessage] from Lettuce's event loop; keep the handler short.
+     * The returned handle closes the connection. Cross-instance fan-out only — nothing that
+     * arrives here is remembered anywhere (docs/adr/0039).
+     */
+    fun subscribe(channel: String, onMessage: (String) -> Unit): AutoCloseable {
+        val pubsub = client.connectPubSub()
+        pubsub.addListener(object : io.lettuce.core.pubsub.RedisPubSubAdapter<String, String>() {
+            override fun message(ch: String, message: String) { if (ch == channel) onMessage(message) }
+        })
+        pubsub.sync().subscribe(channel)
+        return AutoCloseable { runCatching { pubsub.close() } }
+    }
+
     override fun close() {
         runCatching { connection.close() }
         runCatching { client.shutdown() }

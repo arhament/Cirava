@@ -20,7 +20,8 @@ data class BackendConfig(
     val outbox: Outbox,
     val auth: Auth,
     val push: Push,
-    val email: Email
+    val email: Email,
+    val location: Location
 ) {
     enum class Profile { Local, Test, Staging, Production }
 
@@ -64,6 +65,14 @@ data class BackendConfig(
         override fun toString() = "Push(provider=$provider, fcmServiceAccount=${if (fcmServiceAccountJson == null) "absent" else "<redacted>"})"
     }
 
+    /**
+     * The location cloud (docs/adr/0038, 0039). [realtime] is `websocket` where a connection may live
+     * (the LAN backend, an always-on instance) and `poll` where every open connection is billed as a
+     * request (request-billed Cloud Run); the phone reads it from `/v1/meta`. The trail is bounded by
+     * [history]: days kept, minimum spacing between points, and a hard cap per account.
+     */
+    data class Location(val realtime: String, val history: com.cirava.backend.location.LocationService.HistoryPolicy)
+
     /** Transactional email (docs/adr/0033, 0036): `local` is the in-memory sink; `brevo` is the hosted provider. */
     data class Email(val provider: String, val apiKey: String?, val fromAddress: String?, val fromName: String) {
         override fun toString() = "Email(provider=$provider, fromAddress=$fromAddress, fromName=$fromName, apiKey=${if (apiKey == null) "absent" else "<redacted>"})"
@@ -82,6 +91,8 @@ data class BackendConfig(
         val refreshTokenTtl: java.time.Duration,
         val emailCodeTtl: java.time.Duration,
         val emailCodeMaxAttempts: Int,
+        /** Sign-in starts one client address may make in ten minutes. 10 in production; the LAN developer backend, where one phone runs whole test suites, may raise it. */
+        val emailStartsPerClient: Int,
         val deletionGrace: java.time.Duration,
         val webAuthn: WebAuthn
     ) {
@@ -163,6 +174,7 @@ data class BackendConfig(
                     refreshTokenTtl = seconds("cirava.auth.refreshTokenTtlSeconds", "CIRAVA_AUTH_REFRESH_TTL_SECONDS", 30L * 24 * 3600),
                     emailCodeTtl = seconds("cirava.auth.emailCodeTtlSeconds", "CIRAVA_AUTH_EMAIL_CODE_TTL_SECONDS", 10 * 60),
                     emailCodeMaxAttempts = int("cirava.auth.emailCodeMaxAttempts", "CIRAVA_AUTH_EMAIL_CODE_MAX_ATTEMPTS", 5),
+                    emailStartsPerClient = int("cirava.auth.emailStartsPerClient", "CIRAVA_AUTH_EMAIL_STARTS_PER_CLIENT", 10),
                     deletionGrace = seconds("cirava.auth.deletionGraceSeconds", "CIRAVA_AUTH_DELETION_GRACE_SECONDS", 7L * 24 * 3600),
                     webAuthn = WebAuthn(
                         rpId = str("cirava.auth.webauthn.rpId", "CIRAVA_WEBAUTHN_RP_ID", "localhost"),
@@ -184,6 +196,14 @@ data class BackendConfig(
                     apiKey = env["CIRAVA_EMAIL_API_KEY"]?.takeIf { it.isNotBlank() },
                     fromAddress = str("cirava.email.fromAddress", "CIRAVA_EMAIL_FROM_ADDRESS", "").takeIf { it.isNotBlank() },
                     fromName = str("cirava.email.fromName", "CIRAVA_EMAIL_FROM_NAME", "Cirava")
+                ),
+                location = Location(
+                    realtime = str("cirava.location.realtime", "CIRAVA_REALTIME_MODE", "websocket").lowercase(),
+                    history = com.cirava.backend.location.LocationService.HistoryPolicy(
+                        retention = java.time.Duration.ofDays(int("cirava.location.historyDays", "CIRAVA_LOCATION_HISTORY_DAYS", 1).toLong()),
+                        minSpacing = java.time.Duration.ofSeconds(int("cirava.location.historySpacingSeconds", "CIRAVA_LOCATION_HISTORY_SPACING_SECONDS", 300).toLong()),
+                        maxPointsPerAccount = int("cirava.location.historyMaxPoints", "CIRAVA_LOCATION_HISTORY_MAX_POINTS", 400).toLong()
+                    )
                 )
             )
             cfg.validate()
@@ -216,6 +236,10 @@ data class BackendConfig(
             else -> throw ConfigurationException("CIRAVA_EMAIL_PROVIDER must be local or brevo")
         }
         require(outbox.inlineTimeoutMillis in 100..30_000) { "inlineTimeoutMillis out of range" }
+        require(auth.emailStartsPerClient in 3..100) { "emailStartsPerClient out of range" }
+        if ((profile == Profile.Production || profile == Profile.Staging) && auth.emailStartsPerClient > 10) throw ConfigurationException("CIRAVA_AUTH_EMAIL_STARTS_PER_CLIENT above 10 is a developer setting, refused in $profile")
+        if (location.realtime != "websocket" && location.realtime != "poll") throw ConfigurationException("CIRAVA_REALTIME_MODE must be websocket or poll")
+        require(location.history.retention.toDays() in 1..30 && location.history.minSpacing.seconds in 10..3600 && location.history.maxPointsPerAccount in 10..10_000) { "location history policy out of range" }
         require(http.maxBodyBytes in 1024..(16L * 1024 * 1024)) { "maxBodyBytes out of range" }
         require(outbox.batchSize in 1..1000 && outbox.maxAttempts in 1..50)
         require(auth.emailCodeMaxAttempts in 1..10 && !auth.accessTokenTtl.isNegative && auth.refreshTokenTtl > auth.accessTokenTtl)

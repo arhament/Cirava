@@ -81,6 +81,8 @@ MIIB
         assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_WEBAUTHN_RP_ID") }
         assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv + ("CIRAVA_WEBAUTHN_ORIGINS" to "http://api.cirava.example")) }
         assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_EMAIL_PROVIDER") }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv + ("CIRAVA_AUTH_EMAIL_STARTS_PER_CLIENT" to "40")) }
+        assertEquals(40, BackendConfig.from(yaml, env = mapOf("CIRAVA_AUTH_EMAIL_STARTS_PER_CLIENT" to "40")).auth.emailStartsPerClient, "a developer backend may raise it")
         assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_EMAIL_API_KEY") }
         assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_EMAIL_FROM_ADDRESS") }
         // Locally all of those are defaults, and none is a secret worth protecting.

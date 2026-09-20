@@ -86,6 +86,8 @@ class Backend(
     /** The push platform: the local recorder, FCM, or none (registrations kept, wake-ups counted and dropped). */
     val pushSender: PushSender? = LocalPushSender()
 ) : AutoCloseable {
+    // Declared first: members below register themselves here during construction.
+    private val closers = ArrayDeque<AutoCloseable>()
     /** Bound to the dispatcher by [installBackend]; until then an append nudges nothing. */
     val outboxNudge = LateBoundNudge()
     val outboxWriter = OutboxWriter(clock, outboxNudge)
@@ -99,9 +101,11 @@ class Backend(
     val passkeys = PasskeyService(db, config.auth, sessions, clock)
     val accounts = AccountService(db, config.auth, sessions, outboxWriter, clock)
     val circles = com.cirava.backend.circles.CircleService(db, outboxWriter, clock)
+    /** The location cloud (docs/adr/0038) and its realtime hub (docs/adr/0039); the hub bridges instances through Redis. */
+    val locations = com.cirava.backend.location.LocationService(db, outboxWriter, clock, config.location.history)
+    val realtime = com.cirava.backend.location.RealtimeHub(if (config.location.realtime == com.cirava.contract.v1.RealtimeModes.WEBSOCKET) redis else null, telemetry = telemetry).also { onClose(it) }
     /** The anonymous rate-limit subject for this deployment's proxy situation. */
     val anonymousSubject: (io.ktor.server.application.ApplicationCall) -> String = { it.clientAddress(config.http.behindTls) }
-    private val closers = ArrayDeque<AutoCloseable>()
     fun onClose(c: AutoCloseable) = closers.addFirst(c)
     override fun close() { closers.forEach { runCatching { it.close() } }; runCatching { redis.close() }; runCatching { db.close() } }
 }
@@ -169,11 +173,18 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
         install(KtorServerTelemetry) { setOpenTelemetry(backend.telemetry) }
     }
     install(BodyLimitPlugin) { maxBytes = config.http.maxBodyBytes }
+    install(io.ktor.server.websocket.WebSockets) {
+        pingPeriodMillis = 30_000
+        timeoutMillis = 60_000
+        maxFrameSize = com.cirava.contract.v1.RealtimeLimits.MAX_FRAME_BYTES.toLong()
+        masking = false
+    }
     installErrorContract()
 
     routing { v1Routes(backend) }
 
     val workers = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    backend.realtime.bridgeScope = workers
     if (config.outbox.enabled) {
         val dispatcher = OutboxDispatcher(backend.db, sink, config.outbox.batchSize, config.outbox.maxAttempts, backend.clock, backend.telemetry)
         dispatcher.start(workers, Duration.ofMillis(config.outbox.pollIntervalMillis))
@@ -183,6 +194,7 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
         // Housekeeping rides the same switch: deletions past their grace period, stale challenges, spent idempotency keys.
         backend.accounts.startMaintenance(workers, Duration.ofMinutes(5)) {
             backend.emailCodes.purgeExpired(); backend.passkeys.purgeExpiredChallenges(); backend.idempotency.purgeExpired(); backend.circles.expireDue()
+            backend.locations.expireDue(); backend.locations.applyRetention()
         }
     }
     monitor.subscribe(ApplicationStopped) {

@@ -38,6 +38,8 @@ dependencies {
     implementation(libs.ktor.server.default.headers)
     implementation(libs.ktor.server.auth)
     implementation(libs.ktor.server.config.yaml)
+    // Realtime location stream (docs/adr/0039).
+    implementation(libs.ktor.server.websockets)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
     // Outbound HTTP to the hosted providers (FCM, email); the mock engine scripts them in tests.
@@ -63,6 +65,7 @@ dependencies {
     testImplementation(libs.ktor.client.mock)
     // The load baseline's client: the engine the app itself uses, with real connection reuse.
     testImplementation(libs.ktor.client.okhttp)
+    testImplementation(libs.ktor.client.websockets)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
@@ -103,5 +106,20 @@ tasks.register<Test>("loadBaseline") {
     outputs.upToDateWhen { false }
     for (k in listOf("cirava.load.vus", "cirava.load.seconds", "cirava.load.thinkMillis")) System.getProperty(k)?.let { systemProperty(k, it) }
     systemProperty("cirava.load.report", rootProject.file("docs/ops/load-baseline.md").absolutePath)
+    filter { includeTestsMatching("com.cirava.backend.load.LoadBaseline") }
+    testLogging { showStandardStreams = true; events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}
+
+// The location load baseline (docs/ops/location-load-baseline.md): families publishing, polling and streaming.
+tasks.register<Test>("locationLoadBaseline") {
+    description = "Runs the location load baseline and writes docs/ops/location-load-baseline.md"
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("load") }
+    filter { includeTestsMatching("com.cirava.backend.load.LocationLoadBaseline") }
+    outputs.upToDateWhen { false }
+    for (k in listOf("cirava.load.families", "cirava.load.seconds")) System.getProperty(k)?.let { systemProperty(k, it) }
+    systemProperty("cirava.load.report", rootProject.file("docs/ops/location-load-baseline.md").absolutePath)
     testLogging { showStandardStreams = true; events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

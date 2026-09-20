@@ -18,5 +18,13 @@ enum class CollectionMode {
      * Collection stops the moment that surface leaves the foreground. Never survives
      * process death. Requires foreground location permission only.
      */
-    ForegroundUse
+    ForegroundUse,
+    /**
+     * The person enabled continuous sharing (docs/adr/0040): a location foreground service
+     * with its persistent notification keeps collection alive while the app is not in front.
+     * Started only by that person's tap while the app is visible; ends on their Stop, on
+     * sign-out, on the session's revocation, and when their last grant ends. Never survives
+     * a reboot. Requires foreground location permission only, never background permission.
+     */
+    ContinuousSharing
 }

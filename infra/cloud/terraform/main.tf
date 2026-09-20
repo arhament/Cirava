@@ -170,6 +170,8 @@ locals {
     CIRAVA_EMAIL_FROM_ADDRESS     = var.email_from_address
     CIRAVA_EMAIL_FROM_NAME        = "Cirava"
     CIRAVA_PUSH_PROVIDER          = var.push_provider
+    # Request-billed Cloud Run bills an open WebSocket as one long request; the phone polls the snapshot instead (docs/adr/0039).
+    CIRAVA_REALTIME_MODE          = "poll"
   }
 
   # The serving container never migrates, so it never sees the migration role's password;

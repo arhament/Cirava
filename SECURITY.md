@@ -170,30 +170,52 @@ role change or removal takes effect on the very next evaluation**.
 
 ## Location and the consent boundary
 
-Full reasoning in `docs/adr/0009` – `0012`. Location is the most sensitive data Cirava
-will ever hold, and Phase 5 establishes how it is collected, described and authorised
-before a single sample leaves the device — which none does yet.
+Full reasoning in `docs/adr/0009` – `0012` and, for the cloud, `0037` – `0041`. Location is
+the most sensitive data Cirava will ever hold. Phase 5 established how it is collected,
+described and authorised on the phone; Phase 12 made it leave the phone — only to the
+server, only from a person who switched sharing on, only to viewers that person granted.
 
 | Aspect | Status | Notes |
 |---|---|---|
-| Foreground collection from the platform `LocationManager` | IMPLEMENTED | `AndroidLocationDataSource` is the only caller of `android.location`; permission is read on every resume and every registration; `SecurityException` fails closed as `PermissionLost` |
-| Manifest permissions | IMPLEMENTED | `ACCESS_COARSE_LOCATION` + `ACCESS_FINE_LOCATION` only. **No `ACCESS_BACKGROUND_LOCATION`, no foreground service, no `FOREGROUND_SERVICE_LOCATION`** — adding any requires revising ADR 0010 |
+| Collection behind one boundary | IMPLEMENTED | `LocationDataSource` with two implementations — Play's fused client (default when Play services are usable) and the platform `LocationManager` — chosen by `LocationProviderSelector`; permission is read on every registration; `SecurityException` fails closed as `PermissionLost` (ADR 0037) |
+| Manifest permissions | IMPLEMENTED | `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`. **No `ACCESS_BACKGROUND_LOCATION`** (ADR 0040): continuous sharing is a location foreground service the person starts by a tap while the app is visible, with a persistent notification and Stop; the merged release manifest is checked |
 | Permission request at the feature boundary, from a tap | IMPLEMENTED | Never during onboarding or sign-in; never repeated automatically; permanent denial routes to App Settings instead of a dialog Android will not show |
 | Approximate vs precise | IMPLEMENTED | Derived from the actual grant, never inferred from an accuracy number; every sample carries its `accuracyMode` |
 | Truthful timestamps | IMPLEMENTED | `capturedAt` from the monotonic clock, `receivedAt` from the injected `Clock`; future fixes rejected; wall-clock disagreement flagged as a caveat |
 | Mock-location flag | IMPLEMENTED | `Location.isMock` is carried and shown as a caveat; a test provider never reads as a real fix |
 | No coordinates in logs | IMPLEMENTED, tested | `Coordinate.toString()` is redacted; presentation text is asserted coordinate-free; logcat is checked on every device run |
-| Consent: `LocationShareGrant`, `Action.ViewLocation` | IMPLEMENTED (local) | Allowed only when both people are active members of an active circle **and** an effective grant runs from target to subject. No role path exists. Removal, leaving, expiry, revocation and dissolution deny on the next evaluation |
-| Revocation belongs to the granter | IMPLEMENTED | Recipient, admin and owner get `NotTheGranter` |
-| "Who may see me" / "who may I see" | IMPLEMENTED (local) | Live answers from grants + memberships; shown on the location screen and in circle detail. No UI creates a grant yet — deliberately (ADR 0012) |
-| A second person actually seeing a position | REQUIRES BACKEND | No sample is transmitted, stored, or shared. The client evaluator is a UX/security *view*; the server will be the authority and will record every view (ADR 0003) |
-| Background collection, trips, safety, emergency modes | PLANNED (ADR 0010) | Each must arrive with its consumer, its disclosure, and its own verified phase |
-| Location history persistence | NOT IMPLEMENTED | The engine holds the latest sample only; nothing survives process death |
+| Consent: `LocationShareGrant`, `Action.ViewLocation` | IMPLEMENTED, server-authoritative (ADR 0038) | `location_grants` is the server's copy; on every `ViewLocation` decision the server loads the pair's latest grant into the shared evaluator's context, so a denial says why. Both people must be active members of an active circle **and** an effective grant must run from target to subject. No role path exists; the seven golden consent cases run from database rows |
+| Revocation belongs to the granter | IMPLEMENTED, tested over HTTP | Recipient, admin and owner get `NotTheGranter`; revocation ends visibility on the next read and, on the stream, at once |
+| "Who may see me" / "who may I see" | IMPLEMENTED from server truth | `GET /v1/location/visibility`; the location screen's sharing card lists every grant given with its expiry and a Stop, offers sharing per person per circle for 15 min / 1 h / until stopped, and "Stop sharing with everyone" |
+| Publishing | IMPLEMENTED (ADR 0038, 0041) | Never starts because the app launched: needs the session, the person's switch, at least one live grant they gave and a provider; stops with any of them. Points are validated on the server (range, ±60 s future, 24 h age, accuracy/speed/bearing bounds, per-device sequence) and accepted only if newer than the row held; sign-out and session revocation delete the device's point in the same commit |
+| Precision and mocked | IMPLEMENTED | The phone caps precision at what the OS granted whatever the switch says; the row keeps `mocked` and `precision`; the viewer's presentation shows both as caveats |
+| A second person actually seeing a position | IMPLEMENTED, proven on hardware | `LocationCloudDeviceTest`: real provider → real backend → real WebSocket → the authorised phone's cache with freshness from capture; a member without a grant sees `NotAuthorized`; revocation drops the marker before the next point |
+| Realtime | IMPLEMENTED (ADR 0039) | Token in the first frame, one connection per session, subscriptions only to circles the caller may view (refusals audited), fan-out decided by the evaluator per recipient per circle, Redis pub/sub as a bridge only, monotonic acceptance on the phone; `poll` mode on request-billed hosting |
+| Continuous sharing | IMPLEMENTED (ADR 0040) | The person's own switch; foreground service with `location` type; notification with Stop that stops *sharing*; ends on sign-out, revocation, the last grant ending; never survives reboot; Play foreground-service declaration is a launch gate |
+| Location history | IMPLEMENTED as storage only (ADR 0038 §7) | `location_history`, spaced 5 min, capped 400 per account, retained 1 day; the person deletes trail and point with `DELETE /v1/location/history`; no UI until Phase 21 |
+| Location audit | IMPLEMENTED | `location_audit`: actor, subject, circle, action, time — grant / revoke / expire / publishing start-stop / view or subscription denied / history deleted. Never a coordinate (the table has no such column, asserted) |
+| Cache on the phone | IMPLEMENTED | Latest points of visible members only, Keystore-encrypted, account-scoped (another account empties it), invalidated on `Ended`, on leaving a circle and on sign-out; a frame in flight cannot resurrect an ended member |
 | Telemetry | IMPLEMENTED (in-memory, identifier-free) | Intervals and capture-to-receive latency only; never coordinates; never leaves the device; not shown to users |
 
 Abuse considerations addressed structurally: **membership is not consent**; **an owner
 cannot see a member who has not chosen to share**; **a grant cannot be revoked on
-someone's behalf**; **nothing runs when the screen is not visible**.
+someone's behalf**; **nothing runs when the screen is not visible unless the person
+turned continuous sharing on, and then a notification says so the whole time**.
+
+### Location threat model (Phase 12)
+
+| Threat | Mitigation |
+|---|---|
+| Stalking through a circle | Membership is not consent; a grant is per person, per circle, from the subject only; "who can see me" from server truth with a Stop per person; a persistent notification whenever collection outlives the screen; the sharer's audit line for every grant and revocation |
+| Enumeration / scraping | No route by account id; visibility only inside a circle the caller is an active member of; per-account rate limits on publish (120/10 min), snapshot (300/10 min), grants (60/10 min); 20 subscriptions per connection, one connection per session |
+| Stale authorisation | Every read and every fan-out re-evaluates from rows now; no server-side authorisation cache; a revocation reaches an open stream as a frame and blocks frames in flight |
+| Stolen session | Sessions are short-lived and device-bound (ADR 0033); a revoked session's stream is closed on its next frame and its point deleted in the revocation's commit |
+| Replayed / forged publication | Only the session's own account and device may publish for it; per-device sequence cursor; capture-time bounds against the server clock; monotonic replacement |
+| Fake location | `mocked` is carried and shown, never rewritten; whether mocked points count for any future rule is that rule's decision |
+| Cache leakage | Keystore-encrypted, account-scoped, bounded to visible members' latest points, wiped on sign-out |
+| Backup leakage | `allowBackup=false` on the phone; the server's trail is small and short-lived; backups follow `infra/cloud/README.md` (encrypted, owner-held) |
+| Operator access | Audit rows carry no coordinate; latest and trail are the only coordinate-bearing tables; retention is enforced by a worker, not by promise |
+| Telemetry | Counters and timings only (`cirava.realtime.delivered/dropped`, request logs by path and status); coordinate-pattern grep over backend and app logs is part of every device gate |
 
 ## Maps, places and the API key
 

@@ -198,6 +198,9 @@ class BackendCircleCommands(
                 "MemberRemoved" -> if (actor != null && member != null) CircleEvent.MemberRemoved(c, actor, at, member) else null
                 "MemberLeft" -> actor?.let { CircleEvent.MemberLeft(c, it, at) }
                 "MembershipExpired" -> member?.let { CircleEvent.MembershipExpired(c, at, it) }
+                // Consent lines from the location cloud (docs/adr/0038): the Phase 7 pipeline already knows these kinds.
+                "LocationShareGranted" -> if (actor != null && member != null) CircleEvent.LocationShareGranted(c, actor, at, member, null) else null
+                "LocationShareRevoked" -> if (actor != null && member != null) CircleEvent.LocationShareRevoked(c, actor, at, member) else null
                 else -> null
             }
         }

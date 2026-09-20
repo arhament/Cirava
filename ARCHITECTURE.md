@@ -57,7 +57,10 @@ Cirava/
 │                deletion)  sessions/ (issue, refresh + rotation, revoke)  notifications/ (transactional email boundary)
 │                circles/ (CircleStore rows → shared domain types, CircleAuthority = the shared evaluator over
 │                rows, CircleService = one transaction per mutation with circle_events + outbox, ADR 0034)
-│                push/ (PushTokenStore, PushSender = FCM over HTTP v1 with the JDK's service-account JWT | local
+│                location/ (LocationStore over PostGIS geography, LocationService = consent + validated publish under
+│                the monotonic rule + snapshot decided per member by the evaluator + bounded trail + audit without
+│                coordinates, RealtimeHub = WebSocket sessions, server-validated subscriptions, per-recipient fan-out,
+│                Redis pub/sub bridge; ADR 0038, 0039), push/ (PushTokenStore, PushSender = FCM over HTTP v1 with the JDK's service-account JWT | local
 │                recorder, PushFanOut = the outbox sink: a circle event → identifiers-only wake-ups to every phone it
 │                concerns, ADR 0036), notifications/ (local sink | Brevo). Tests run against real PostGIS + Redis
 │                in Testcontainers; `backend migrate` is the deliberate migration step of a hosted environment.
@@ -266,8 +269,18 @@ tap ─▶ MainActivity(singleTop) ─▶ PendingTargetStore ─▶ Notification
   the decisions. The policy is pure and has no Android import (ADR 0016).
 - **Nothing polls.** The service subscribes to the in-process event stream and the
   session state; the activity writes `AppForegroundState`; deferred events wait in
-  memory. There is no WorkManager or alarm. The one service is Firebase's
-  `CiravaMessagingService` (ADR 0036): a push is a wake-up with an event id and a circle
+  memory. There is no WorkManager or alarm. Two services exist: Firebase's
+  `CiravaMessagingService` (ADR 0036) and the location foreground service
+  `ContinuousSharingService` (ADR 0040), which holds the foreground state and its
+  notification while the engine collects under `CollectionMode.ContinuousSharing`.
+  The location cloud (`data/location/cloud`, ADR 0038): `LocationCloudService` runs the
+  publishing loop (session + switch + server grant + provider → `RemoteLocationUploadPolicy`
+  → `/v1/location/publish`, one held point while offline) and the viewing loop (snapshot,
+  then the OkHttp WebSocket or a 10 s poll by the server's `/v1/meta` mode);
+  `RemoteLocationRepository` is the Keystore-encrypted, account-scoped cache of visible
+  members' latest points and the map's `MemberLocationSource`; `LocationProviderSelector`
+  chooses Play's fused client or the platform client behind `LocationDataSource` (ADR 0037).
+  Firebase's `CiravaMessagingService` (ADR 0036): a push is a wake-up with an event id and a circle
   id, never content; the service fetches the circle snapshot through `CircleSync.refresh`
   within the platform's budget, and the fact enters this same pipeline as a local event.
   `data/push/PushGateway` implements `RemotePushDelivery`: it registers the platform's

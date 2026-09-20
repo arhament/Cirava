@@ -13,6 +13,11 @@
     <!-- Requested only from the Notifications settings screen or an in-app banner, never
          at launch or during onboarding (docs/adr/0016). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Continuous location sharing (docs/adr/0040): a location foreground service the person starts by a
+         tap while the app is visible, with a persistent notification and a Stop action. There is no
+         ACCESS_BACKGROUND_LOCATION: while-in-use permission is all a service started in the foreground needs. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
     <!-- Phase 11c: the account service. Only ever the configured backend origin. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -52,6 +57,11 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <service
+            android:name=".data.location.cloud.ContinuousSharingService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <activity
             android:name=".MainActivity"
