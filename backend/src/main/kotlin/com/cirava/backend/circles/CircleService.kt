@@ -278,7 +278,8 @@ class CircleService(private val db: Db, private val outbox: OutboxWriter, privat
             CircleStore.updateInvitation(tx, invitation.id, InvitationState.Declined, invitation.uses)
             invitation.recipient?.let { CircleStore.deleteInvitedMembership(tx, invitation.circleId, it) }
             CircleStore.appendEvent(tx, invitation.circleId, "InvitationDeclined", actor, now, invitationId = invitation.id)
-            outbox.append(tx, "Invitation", invitation.id.toString(), "InvitationDeclined", """{"invitationId":"${invitation.id}","circleId":"${invitation.circleId}"}""")
+            // The decliner is named so their other phones learn the invitation is gone (docs/adr/0036).
+            outbox.append(tx, "Invitation", invitation.id.toString(), "InvitationDeclined", """{"invitationId":"${invitation.id}","circleId":"${invitation.circleId}","member":"$actor"}""")
             CircleOutcome.Ok(Unit)
         }
     }
@@ -299,7 +300,8 @@ class CircleService(private val db: Db, private val outbox: OutboxWriter, privat
         CircleStore.updateInvitation(tx, invitationId, InvitationState.Revoked, invitation.uses)
         invitation.recipient?.let { CircleStore.deleteInvitedMembership(tx, circleId, it) }
         CircleStore.appendEvent(tx, circleId, "InvitationRevoked", actor, now, invitationId = invitationId)
-        outbox.append(tx, "Invitation", invitationId.toString(), "InvitationRevoked", """{"invitationId":"$invitationId","circleId":"$circleId"}""")
+        // A revoked targeted invitation names its recipient: their Invited standing just vanished and their phone must hear it.
+        outbox.append(tx, "Invitation", invitationId.toString(), "InvitationRevoked", """{"invitationId":"$invitationId","circleId":"$circleId"${invitation.recipient?.let { ",\"recipient\":\"$it\"" } ?: ""}}""")
         CircleOutcome.Ok(view(tx, circleId, actor, now))
     }
 

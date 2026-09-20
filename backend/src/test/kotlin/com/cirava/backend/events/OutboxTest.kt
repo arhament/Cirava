@@ -23,6 +23,8 @@ import org.junit.jupiter.api.assertThrows
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.cancel
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -199,5 +201,44 @@ class OutboxTest {
         assertTrue(deliveries.values.all { it.get() == 1 }, "some event was delivered more than once")
         val pending = db.read { tx -> tx.queryOne("SELECT count(*) FROM outbox_events WHERE status <> 'dispatched'") { rs -> rs.getLong(1) } }
         assertEquals(0L, pending)
+    }
+
+    @Test
+    fun `the nudge runs after a commit that appended an event, never after a rollback`() = runBlocking<Unit> {
+        val nudges = AtomicInteger()
+        val nudged = OutboxWriter(clock) { nudges.incrementAndGet() }
+        db.transaction { tx -> nudged.append(tx, "Circle", "c-1", "CircleCreated", """{"circleId":"c-1"}"""); nudged.append(tx, "Circle", "c-1", "CircleUpdated", """{"circleId":"c-1"}""") }
+        assertEquals(2, nudges.get(), "once per append, after the commit")
+        assertThrows<IllegalStateException> { db.transaction { tx -> nudged.append(tx, "Circle", "c-2", "CircleCreated", """{"circleId":"c-2"}"""); error("refused") } }
+        assertEquals(2, nudges.get(), "a rolled-back event announces nothing")
+        db.transaction { tx -> tx.queryOne("SELECT 1") { rs -> rs.getInt(1) } }
+        assertEquals(2, nudges.get(), "a transaction without an event nudges nothing")
+        assertThrows<IllegalStateException> { db.read { tx -> tx.afterCommit { } } }
+    }
+
+    @Test
+    fun `an inline nudge delivers the event before the appending call returns`() = runBlocking<Unit> {
+        val delivered = CopyOnWriteArrayList<UUID>()
+        val dispatcher = OutboxDispatcher(db, { delivered += it.id }, batchSize = 10, maxAttempts = 3, clock = clock)
+        val inline = OutboxWriter(clock, dispatcher.inlineNudge(Duration.ofSeconds(5)))
+        val id = db.transaction { tx -> inline.append(tx, "Circle", "c-1", "CircleCreated", """{"circleId":"c-1"}""") }
+        assertEquals(listOf(id), delivered, "delivered inside the call, not by a poll")
+        assertEquals("dispatched", row(id).status)
+        assertEquals(0, dispatcher.dispatchOnce())
+    }
+
+    @Test
+    fun `a kick wakes an idle loop before its poll interval`() = runBlocking<Unit> {
+        val delivered = CompletableDeferred<UUID>()
+        val dispatcher = OutboxDispatcher(db, { delivered.complete(it.id) }, batchSize = 10, maxAttempts = 3, clock = clock)
+        val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.Default + kotlinx.coroutines.SupervisorJob())
+        val job = dispatcher.start(scope, pollInterval = Duration.ofHours(1))
+        try {
+            val kicked = OutboxWriter(clock) { dispatcher.kick() }
+            val id = db.transaction { tx -> kicked.append(tx, "Circle", "c-1", "CircleCreated", """{"circleId":"c-1"}""") }
+            assertEquals(id, withTimeout(10_000) { delivered.await() }, "an hour-long poll would never have got here")
+        } finally {
+            job.cancel(); scope.cancel()
+        }
     }
 }

@@ -12,9 +12,21 @@ import com.cirava.backend.api.RateLimiter
 import com.cirava.backend.api.clientAddress
 import com.cirava.backend.api.installErrorContract
 import com.cirava.backend.api.v1Routes
+import com.cirava.backend.events.LateBoundNudge
 import com.cirava.backend.events.OutboxDispatcher
+import com.cirava.backend.events.OutboxNudge
 import com.cirava.backend.events.OutboxSink
 import com.cirava.backend.events.OutboxWriter
+import com.cirava.backend.notifications.BrevoEmailProvider
+import com.cirava.backend.push.FcmPushSender
+import com.cirava.backend.push.GoogleServiceAccount
+import com.cirava.backend.push.LocalPushSender
+import com.cirava.backend.push.PushFanOut
+import com.cirava.backend.push.PushSender
+import com.cirava.backend.push.PushTokenStore
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
 import com.cirava.backend.infrastructure.BackendConfig
 import com.cirava.backend.infrastructure.Telemetry
 import com.cirava.backend.persistence.Db
@@ -39,13 +51,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.Json
-import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
 import java.time.Clock
 import java.time.Duration
 import java.util.UUID
 
-fun main(args: Array<String>) = EngineMain.main(args)
+/**
+ * `backend` serves; `backend migrate` applies the migrations as the migration role and
+ * exits — the deliberate step a hosted environment runs before a new revision serves
+ * (docs/adr/0032, 0036), instead of migrating at start.
+ */
+fun main(args: Array<String>) {
+    if (args.firstOrNull() == "migrate") {
+        val config = BackendConfig.from(io.ktor.server.config.yaml.YamlConfig("application.yaml") ?: io.ktor.server.config.MapApplicationConfig())
+        val result = Db.migrate(config.database)
+        println("migrated=" + result.migrationsExecuted + " schema=" + (result.targetSchemaVersion ?: "current"))
+        return
+    }
+    EngineMain.main(args)
+}
 
 /**
  * Everything the process owns, built once per start and closed in reverse on stop.
@@ -57,10 +81,17 @@ class Backend(
     val redis: RedisStore,
     val telemetry: OpenTelemetry,
     val clock: Clock = Clock.systemUTC(),
-    /** The transactional email boundary; the local sink unless the environment names a provider (11e). */
-    val email: TransactionalEmailProvider = LocalSinkEmailProvider()
+    /** The transactional email boundary: the local sink, or the hosted provider the environment names (docs/adr/0036). */
+    val email: TransactionalEmailProvider = LocalSinkEmailProvider(),
+    /** The push platform: the local recorder, FCM, or none (registrations kept, wake-ups counted and dropped). */
+    val pushSender: PushSender? = LocalPushSender()
 ) : AutoCloseable {
-    val outboxWriter = OutboxWriter(clock)
+    /** Bound to the dispatcher by [installBackend]; until then an append nudges nothing. */
+    val outboxNudge = LateBoundNudge()
+    val outboxWriter = OutboxWriter(clock, outboxNudge)
+    val pushTokens = PushTokenStore(db, clock)
+    /** The outbox sink of this deployment: every circle event wakes the phones it concerns (docs/adr/0036). */
+    val pushFanOut = PushFanOut(db, pushTokens, pushSender, clock, telemetry)
     val idempotency = IdempotencyStore(db, clock)
     val rateLimiter = RateLimiter(redis)
     val sessions = SessionService(db, config.auth, clock)
@@ -82,14 +113,24 @@ fun Application.module() {
     val db = Db.open(config.database)
     val redis = RedisStore.open(config.redis.uri)
     val (otel, otelCloser) = Telemetry.open(config.telemetry)
-    val email: TransactionalEmailProvider = when (config.auth.emailProvider) {
-        "local" -> LocalSinkEmailProvider()
-        else -> throw com.cirava.backend.infrastructure.ConfigurationException("Unknown email provider '${config.auth.emailProvider}' (a hosted provider arrives in 11e)")
+    // One outbound client for the hosted providers (email, push): TLS by the JDK, bounded timeouts, no retries of its own.
+    val outbound = HttpClient(CIO) {
+        install(HttpTimeout) { connectTimeoutMillis = 5_000; requestTimeoutMillis = 10_000; socketTimeoutMillis = 10_000 }
+        expectSuccess = false
     }
-    val backend = Backend(config, db, redis, otel, email = email).also { it.onClose(otelCloser) }
-    // 11e binds the push sink; until then dispatched events are acknowledged into the log only.
-    val sink = OutboxSink { event -> LoggerFactory.getLogger("cirava.outbox").info("outbox.event type={} aggregate={} id={}", event.eventType, event.aggregateType, event.id) }
-    installBackend(backend, sink)
+    val email: TransactionalEmailProvider = when (config.email.provider) {
+        "local" -> LocalSinkEmailProvider()
+        "brevo" -> BrevoEmailProvider(config.email.apiKey!!, config.email.fromAddress!!, config.email.fromName, outbound)
+        else -> throw com.cirava.backend.infrastructure.ConfigurationException("Unknown email provider '${config.email.provider}'")
+    }
+    val push: PushSender? = when (config.push.provider) {
+        "local" -> LocalPushSender()
+        "fcm" -> FcmPushSender(GoogleServiceAccount.parse(config.push.fcmServiceAccountJson!!), outbound)
+        "none" -> null
+        else -> throw com.cirava.backend.infrastructure.ConfigurationException("Unknown push provider '${config.push.provider}'")
+    }
+    val backend = Backend(config, db, redis, otel, email = email, pushSender = push).also { it.onClose(otelCloser); it.onClose(outbound) }
+    installBackend(backend, backend.pushFanOut)
     // The module created the graph, so the module closes it; installBackend never owns what it was handed.
     monitor.subscribe(ApplicationStopped) { backend.close() }
 }
@@ -134,8 +175,11 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
 
     val workers = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     if (config.outbox.enabled) {
-        OutboxDispatcher(backend.db, sink, config.outbox.batchSize, config.outbox.maxAttempts, backend.clock, backend.telemetry)
-            .start(workers, Duration.ofMillis(config.outbox.pollIntervalMillis))
+        val dispatcher = OutboxDispatcher(backend.db, sink, config.outbox.batchSize, config.outbox.maxAttempts, backend.clock, backend.telemetry)
+        dispatcher.start(workers, Duration.ofMillis(config.outbox.pollIntervalMillis))
+        // After a commit that appended events: a pass in the request itself where CPU only exists during
+        // requests, otherwise a wake-up of the loop so nothing waits for the poll interval (docs/adr/0036).
+        backend.outboxNudge.target = if (config.outbox.dispatchInline) dispatcher.inlineNudge(Duration.ofMillis(config.outbox.inlineTimeoutMillis)) else OutboxNudge { dispatcher.kick() }
         // Housekeeping rides the same switch: deletions past their grace period, stale challenges, spent idempotency keys.
         backend.accounts.startMaintenance(workers, Duration.ofMinutes(5)) {
             backend.emailCodes.purgeExpired(); backend.passkeys.purgeExpiredChallenges(); backend.idempotency.purgeExpired(); backend.circles.expireDue()
@@ -145,5 +189,5 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
         workers.cancel()
         log.info("backend.stopped")
     }
-    log.info("backend.started profile={} port={} outbox={}", config.profile, config.http.port, config.outbox.enabled)
+    log.info("backend.started profile={} port={} outbox={} inline={} push={} email={}", config.profile, config.http.port, config.outbox.enabled, config.outbox.dispatchInline, backend.pushSender?.name ?: "none", backend.email.name)
 }

@@ -1,0 +1,13 @@
+# Only what the backend image needs reaches the Docker build context (infra/cloud/Dockerfile).
+*
+!gradlew
+!settings.gradle.kts
+!build.gradle.kts
+!gradle.properties
+!gradle/
+!shared/
+!backend/
+**/build/
+**/.gradle/
+**/.kotlin/
+**/local.properties

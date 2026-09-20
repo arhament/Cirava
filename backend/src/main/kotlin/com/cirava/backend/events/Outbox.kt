@@ -9,7 +9,8 @@ import io.opentelemetry.api.metrics.LongCounter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
@@ -49,8 +50,28 @@ fun interface OutboxSink {
     suspend fun dispatch(event: OutboxEvent)
 }
 
-/** Writes an event on the caller's transaction. */
-class OutboxWriter(private val clock: Clock = Clock.systemUTC()) {
+/**
+ * What happens once a transaction that appended events has committed (docs/adr/0036):
+ * the dispatcher is nudged so delivery does not wait for the next poll — and on a
+ * platform that only grants CPU while a request is in flight, the nudge runs the pass
+ * before the request answers. Replaceable so tests can bind any behaviour, including none.
+ */
+fun interface OutboxNudge {
+    suspend fun afterCommit()
+
+    companion object {
+        val NONE = OutboxNudge { }
+    }
+}
+
+/** A nudge whose target is bound after construction: the writer exists before the dispatcher does. */
+class LateBoundNudge : OutboxNudge {
+    @Volatile var target: OutboxNudge = OutboxNudge.NONE
+    override suspend fun afterCommit() = target.afterCommit()
+}
+
+/** Writes an event on the caller's transaction and arranges the nudge for after its commit. */
+class OutboxWriter(private val clock: Clock = Clock.systemUTC(), private val nudge: OutboxNudge = OutboxNudge.NONE) {
     fun append(tx: Tx, aggregateType: String, aggregateId: String, eventType: String, payloadJson: String): UUID {
         require(aggregateType.length in 1..64 && eventType.length in 1..64 && aggregateId.length in 1..128)
         require(payloadJson.length <= 8_192) { "outbox payloads are identifiers, not documents" }
@@ -60,6 +81,7 @@ class OutboxWriter(private val clock: Clock = Clock.systemUTC()) {
                VALUES (?, ?, ?, ?, ?::jsonb, ?, ?, 0, 'pending')""",
             id, aggregateType, aggregateId, eventType, payloadJson, clock.instant(), clock.instant()
         )
+        tx.afterCommit { nudge.afterCommit() }
         return id
     }
 }
@@ -131,13 +153,34 @@ class OutboxDispatcher(
         return claimed.size
     }
 
-    /** Runs [dispatchOnce] until the scope is cancelled; an idle pass waits [pollInterval]. */
+    private val kicks = Channel<Unit>(Channel.CONFLATED)
+
+    /** Wakes the polling loop now instead of at the next interval. Cheap; safe from any coroutine. */
+    fun kick() { kicks.trySend(Unit) }
+
+    /**
+     * The nudge for a platform that grants CPU only while a request is in flight (Cloud Run
+     * with request-based billing, docs/adr/0036): one pass in the caller's coroutine, bounded by
+     * [timeout], so the wake-up has left the building before the request answers. A pass that
+     * fails or runs out of time is logged and left to the loop; the request is never failed by it.
+     */
+    fun inlineNudge(timeout: Duration): OutboxNudge = OutboxNudge {
+        try {
+            if (withTimeoutOrNull(timeout.toMillis()) { dispatchOnce() } == null) log.warn("outbox.inline_timeout after={}ms", timeout.toMillis())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            log.error("outbox.inline_failed reason={}", t.toString())
+        }
+    }
+
+    /** Runs [dispatchOnce] until the scope is cancelled; an idle pass waits [pollInterval] or a [kick]. */
     fun start(scope: CoroutineScope, pollInterval: Duration): Job = scope.launch {
         while (isActive) {
             val n = try { dispatchOnce() } catch (e: CancellationException) { throw e } catch (t: Throwable) {
                 log.error("outbox.pass_failed reason={}", t.toString()); 0
             }
-            if (n == 0) delay(pollInterval.toMillis())
+            if (n == 0) withTimeoutOrNull(pollInterval.toMillis()) { kicks.receive() }
         }
     }
 

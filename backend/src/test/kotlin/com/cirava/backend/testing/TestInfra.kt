@@ -66,7 +66,7 @@ object TestInfra {
         database = databaseConfig,
         redis = BackendConfig.Redis(redisUri),
         telemetry = BackendConfig.Telemetry("cirava-backend-test", null, exportEnabled = false),
-        outbox = BackendConfig.Outbox(outboxEnabled, 10, 100, 3),
+        outbox = BackendConfig.Outbox(outboxEnabled, 10, 100, 3, dispatchInline = false, inlineTimeoutMillis = 3000),
         auth = BackendConfig.Auth(
             pepper = "test-pepper-not-a-secret-0123456789",
             accessTokenTtl = java.time.Duration.ofMinutes(15),
@@ -74,9 +74,10 @@ object TestInfra {
             emailCodeTtl = java.time.Duration.ofMinutes(10),
             emailCodeMaxAttempts = 5,
             deletionGrace = java.time.Duration.ofDays(7),
-            webAuthn = BackendConfig.WebAuthn("localhost", "Cirava Test", listOf("http://localhost:8080"), "com.cirava.app", emptyList()),
-            emailProvider = "local"
-        )
+            webAuthn = BackendConfig.WebAuthn("localhost", "Cirava Test", listOf("http://localhost:8080"), "com.cirava.app", emptyList())
+        ),
+        push = BackendConfig.Push("local", null),
+        email = BackendConfig.Email("local", null, null, "Cirava")
     )
 
     fun openDb(): Db = Db.open(databaseConfig)
@@ -104,8 +105,9 @@ object TestInfra {
         maxBodyBytes: Long = 256 * 1024,
         behindTls: Boolean = false,
         redis: RedisStore = openRedis(),
-        email: com.cirava.backend.notifications.TransactionalEmailProvider = com.cirava.backend.notifications.LocalSinkEmailProvider()
-    ): Backend = Backend(config(outboxEnabled, maxBodyBytes, behindTls), openDb(), redis, OpenTelemetry.noop(), clock, email)
+        email: com.cirava.backend.notifications.TransactionalEmailProvider = com.cirava.backend.notifications.LocalSinkEmailProvider(),
+        pushSender: com.cirava.backend.push.PushSender? = com.cirava.backend.push.LocalPushSender()
+    ): Backend = Backend(config(outboxEnabled, maxBodyBytes, behindTls), openDb(), redis, OpenTelemetry.noop(), clock, email, pushSender)
 
     /** Ktor's test host with the full plugin and route graph over [backend], plus any test-only [routes]. */
     fun app(backend: Backend, sink: OutboxSink = OutboxSink { }, routes: Route.() -> Unit = {}, block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
@@ -127,6 +129,7 @@ object TestInfra {
         clearRedis()
         db.transaction { tx ->
             tx.execute("DELETE FROM circles") // cascades memberships, invitations, circle events
+            tx.execute("DELETE FROM push_tokens")
             tx.execute("DELETE FROM accounts") // cascades devices, sessions, passkeys, audit, account-bound challenges
             tx.execute("DELETE FROM email_challenges"); tx.execute("DELETE FROM webauthn_challenges")
             tx.execute("DELETE FROM outbox_events"); tx.execute("DELETE FROM idempotency_keys")

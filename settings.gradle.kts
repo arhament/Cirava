@@ -23,6 +23,8 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Cirava"
-include(":app")
+// The backend's container image is built without the Android SDK (infra/cloud/Dockerfile):
+// with CIRAVA_BACKEND_ONLY=true the Android module is left out of the build entirely.
+if (System.getenv("CIRAVA_BACKEND_ONLY") != "true") include(":app")
 include(":shared")
 include(":backend")

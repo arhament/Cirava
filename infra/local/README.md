@@ -27,8 +27,10 @@ only in the `local` profile). Identity settings and their environment overrides:
 `CIRAVA_AUTH_PEPPER` (a real secret of ≥ 32 chars in staging/production),
 `CIRAVA_WEBAUTHN_RP_ID` / `CIRAVA_WEBAUTHN_ORIGINS` / `CIRAVA_ANDROID_CERT_SHA256`
 (the public host, the app origins, the signing-certificate fingerprints for
-`/.well-known/assetlinks.json`), `CIRAVA_EMAIL_PROVIDER` (`local` here; a hosted
-provider in 11e), and the TTLs (`CIRAVA_AUTH_*_TTL_SECONDS`).
+`/.well-known/assetlinks.json`), `CIRAVA_EMAIL_PROVIDER` (`local` here; `brevo` hosted),
+`CIRAVA_PUSH_PROVIDER` (`local` here: wake-ups are recorded, readable per token at
+`GET /v1/_local/push?token=<token>` for the device tests; `fcm` hosted), and the TTLs
+(`CIRAVA_AUTH_*_TTL_SECONDS`). The hosted environment is `infra/cloud/README.md`.
 
 Reset the database (for example after editing a not-yet-committed migration):
 `docker compose -f infra/local/docker-compose.yml down -v`. Once a migration is

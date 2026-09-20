@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. Provider keys may instead come from
+# TF_VAR_neon_api_key / TF_VAR_upstash_api_key in the environment.
+project_id          = "your-gcp-project-id"
+billing_account_id  = "XXXXXX-XXXXXX-XXXXXX"
+region              = "europe-west1"
+environment         = "staging"
+image_tag           = "abc1234"
+neon_api_key        = ""
+upstash_email       = "you@example.com"
+upstash_api_key     = ""
+rp_id               = "cirava-backend-xxxxxxxxxx-ew.a.run.app"
+webauthn_origins    = ["https://cirava-backend-xxxxxxxxxx-ew.a.run.app", "android:apk-key-hash:BASE64URL_OF_CERT_SHA256"]
+android_cert_sha256 = ["AA:BB:CC:..."]
+email_from_address  = "you@example.com"
+push_provider       = "none"
+alert_email         = "you@example.com"

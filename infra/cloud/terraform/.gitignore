@@ -1,0 +1,6 @@
+# State and variable files hold provider credentials and generated passwords: never in git.
+*.tfstate
+*.tfstate.*
+*.tfvars
+.terraform/
+crash.log

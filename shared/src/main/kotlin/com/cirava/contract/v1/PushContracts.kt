@@ -1,0 +1,38 @@
+package com.cirava.contract.v1
+
+import kotlinx.serialization.Serializable
+
+/*
+ * Push contract (docs/adr/0036).
+ *
+ * A device registers the token its push platform gave it against the session it is
+ * signed in with; the server keeps one token per session and drops it when the session
+ * ends or the platform reports it dead. A push carries a wake-up only — an event id and
+ * what it is about — never a body, a name, a position or a secret (docs/adr/0035 §2);
+ * the phone fetches the fact over an authenticated call.
+ */
+
+/** `PUT /v1/push/token`: the token this device holds right now, for the current session. */
+@Serializable
+data class PushTokenRequest(
+    /** The push platform; only [PushPlatforms.FCM] exists. */
+    val platform: String,
+    /** 1–4096 chars as the platform issued it. Never logged by the server. */
+    val token: String
+)
+
+object PushPlatforms {
+    const val FCM = "fcm"
+}
+
+/**
+ * The data keys of every push message (an FCM data-only message; no notification
+ * block, so the app decides what, if anything, to show after fetching the fact).
+ */
+object PushKeys {
+    const val EVENT_ID = "eventId"
+    const val TARGET_TYPE = "targetType"
+    const val TARGET_ID = "targetId"
+    /** `targetType` for anything about a circle: the phone refreshes its circles. */
+    const val TARGET_CIRCLE = "circle"
+}

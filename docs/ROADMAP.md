@@ -22,7 +22,7 @@ drawn and deliberately left empty.**
 | Circles (Phase 4) | Circles, membership state machine, roles, invitations (unguessable, expiring, revocable tokens), one `PermissionEvaluator` | none yet — `LocalCircleRepository` is in-memory, process-lifetime |
 | Location (Phase 5) | `LocationManager` engine behind `LocationHost`; Truth-in-Location (freshness, accuracy, source, mocked); foreground only; `LocationShareGrant` + `ViewLocation` | **no gateway declared yet** — nothing ever uploads or receives a position |
 | Maps & Places (Phase 6) | maps-compose behind one adapter, truthful own marker, grant-gated member markers (no producer), private encrypted places | tiles need a restricted key; Places SDK deferred |
-| Notifications (Phase 7) | Typed events, pure policy, 4 channels, privacy templates, re-authorized deep links | `RemotePushDelivery` |
+| Notifications (Phase 7) | Typed events, pure policy, 4 channels, privacy templates, re-authorized deep links | `RemotePushDelivery` — bound to FCM in 11e (ADR 0036) |
 | Safety (Phase 8) | Check-in/journey sessions, missed-check-in and help alerts, safety channel, deadlines evaluated (no alarms) | `SafetySyncGateway` |
 | Driving (Phase 9) | User-started sessions, explainable evidence policy, permission-free interaction counts, circle-scoped share grants, summary-only retention | `DrivingSyncGateway` |
 | Messaging (Phase 10) | Circle + direct conversations on the evaluator, join-forward history, encrypted per-conversation store, offline-first sends that honestly wait, reactions/edit/delete/receipts/drafts/labels | `MessagingSyncGateway`, `RemoteMessagingDelivery` |
@@ -116,8 +116,8 @@ capability the app cannot verify is shown as "waiting" until acknowledged.
   service, migrations, tests), `infra/` (IaC), `docs/`. One commit history keeps the
   client and server evaluator in lock-step.
 - **Local stack**: `docker compose` with Postgres/PostGIS + Redis; the backend runs
-  on the dev machine; the Xiaomi reaches it over the LAN for device tests. No cloud
-  needed until Phase 11e.
+  on the dev machine; the Xiaomi reaches it over the LAN for device tests. The hosted
+  environment is `infra/cloud` (Phase 11e, ADR 0036).
 - **Gates extended**: JVM tests (app + shared + backend), backend integration tests
   (Testcontainers), contract tests (the app's gateway clients against the real
   service), then the existing device gate (three consecutive green full runs) with a
@@ -134,8 +134,8 @@ capability the app cannot verify is shown as "waiting" until acknowledged.
   container runtime with an always-free allowance and HTTPS on its default hostname,
   a free-tier managed Postgres that supports the PostGIS extension, a free-tier hosted
   Redis, FCM (free), and a transactional email provider's free allowance. The exact
-  services are named in the 11e plan when that sub-phase starts, with each one's
-  free-tier limits and the budget alerts to set. What is *not* free and is deferred:
+  services, each one's free-tier limits and the budget alerts are in
+  `infra/cloud/README.md` (11e): Cloud Run, Neon, Upstash, FCM, Brevo. What is *not* free and is deferred:
   a custom domain (a few dollars a year; the passkey RP ID is chosen so the domain can
   be added later — see ADR 0033), Google Maps Platform beyond its monthly credit
   (Phase 13), SMS (Phase 22).
@@ -192,7 +192,7 @@ acknowledgement.
 | 11b Backend skeleton — **DONE** (ADR 0032, 0035) | `backend/` Ktor service, PostgreSQL/PostGIS via Flyway migrations, Redis, OpenTelemetry, health checks, docker compose, request ids, structured logging, rate limiting, idempotency keys, transactional outbox, least-privilege roles, fail-closed config | 49 backend integration tests green against Testcontainers; `docker compose up` + the backend answer `/health/ready` locally and from the Xiaomi over the LAN; Jaeger shows redacted traces |
 | 11c Account service — **DONE** (ADR 0033) | Verified-email bootstrap and sign-in, **passkeys** (WebAuthn relying party on webauthn4j; Credential Manager on Android — on-device ceremony needs the 11e HTTPS host and asset links), Google as an unimplemented optional boundary, device-bound sessions (15 min access + 30 d rotating refresh, reuse detection), device list, per-device and everywhere-else revocation, recovery by verified email, deletion with a 7-day grace, rate limits, lock state, audit trail; Android: backend repository with one refresh coordinator, Keystore codec v2, sign-in and account screens | 72 backend integration tests (incl. real WebAuthn ceremonies); app JVM 247; `BackendIdentityDeviceTest` signs the Xiaomi into the LAN backend with a real code, stores under the Keystore, lists devices, signs out, deletes and revives; full device suite OK(109) ×3 |
 | 11d Circles on the server — **DONE** (ADR 0034) | `/v1/circles` + `/v1/invitations` on the shared evaluator over rows (`CircleAuthority`), server `joinedAt`, one-owner index, transactional owner transfer / leave / remove / dissolve, single-use bearer links won by exactly one redeemer, per-actor idempotency, outbox events; Android: `CachedCircleRepository` (Keystore-encrypted, sync state shown), `CircleSync` (session + foreground pull, server history → local events once), `BackendCircleCommands` / `LocalCircleCommands`, join screen + `cirava://join` links + share sheet | Backend 80 (golden parity from DB rows, 3-account flows, concurrent accept race); app JVM 260; `CircleBackendDeviceTest` runs two full client stacks on the Xiaomi through the LAN backend (create → link → join → confirm → leave → dissolve); full device suite OK(110) ×3 |
-| 11e Push + deploy | FCM binding of `RemotePushDelivery` (token registration, server-side send, privacy-safe payloads that only carry an event id — the phone fetches the fact); first deployment (single region, IaC), backups, alerting | An invitation created on one phone rings on the other through FCM; deployed environment passes the same suite |
+| 11e Push + deploy — **DONE in code** (ADR 0036); hosted apply, real FCM delivery and the on-device passkey ceremony await the owner's accounts | `push_tokens` per session (V004), `PUT/DELETE /v1/push/token`, `PushFanOut` outbox sink → identifiers-only data messages to every phone a circle event concerns (dead tokens forgotten, platform outages retried then dead-lettered with an alert), `FcmPushSender` over the HTTP v1 API with the JDK's own service-account JWT, after-commit outbox nudge with inline dispatch for request-billed CPU, Brevo email provider, `backend migrate`; Android: `PushGateway` (register per session and token rotation with backoff, honest `PushState` on the account screen), `CiravaMessagingService` (fetch within the platform's budget), Firebase initialised by hand from `local.properties` — no plugin, no JSON, no analytics; `infra/cloud`: Terraform for Cloud Run + Neon + Upstash + Secret Manager + alerts + budget, Dockerfile, migrate job, backup script | Backend 97 (push flows incl. fan-out targets, dead token, retry, sign-out silence; FCM sender against a scripted Google with a verified RS256 assertion; Brevo; nudge/inline/kick); app JVM 266; `PushDeviceTest` on the Xiaomi: a confirmation on one phone wakes the other through the LAN backend's recorded wake-up, fed through the real parser and gateway; `terraform validate` against real provider schemas; full device suite ×3 |
 
 **Not in 11:** location upload, messaging sync (12/15), Places/Routes (13).
 

@@ -29,13 +29,19 @@ cirava:
     batchSize: 50
     pollIntervalMillis: 1000
     maxAttempts: 8
+    dispatchInline: false
+    inlineTimeoutMillis: 3000
+  push:
+    provider: local
+  email:
+    provider: local
+    fromName: Cirava
   auth:
     accessTokenTtlSeconds: 900
     refreshTokenTtlSeconds: 2592000
     emailCodeTtlSeconds: 600
     emailCodeMaxAttempts: 5
     deletionGraceSeconds: 604800
-    emailProvider: local
     webauthn:
       rpId: localhost
       rpName: Cirava

@@ -53,7 +53,8 @@ configuration; Digital Asset Links served from `CIRAVA_ANDROID_CERT_SHA256`). On
 LAN the Android passkey ceremony cannot succeed without an HTTPS RP id and published
 asset links, and the app says `PasskeyUnavailable` instead of pretending; the relying
 party is verified server-side with a real authenticator model (`PasskeyFlowTest`) and
-the on-device ceremony is verified in 11e. Without a configured backend address the
+the on-device ceremony needs the hosted HTTPS environment (`infra/cloud/README.md`,
+"Passkeys on the phone") and is verified there. Without a configured backend address the
 app still answers `NoBackend`.
 
 ## Session model
@@ -226,7 +227,7 @@ Full reasoning in `docs/adr/0016` – `0018`.
 | `POST_NOTIFICATIONS` | IMPLEMENTED | Requested only from the settings screen or an in-app banner; never at launch or onboarding; permanent denial → Android settings; delivery checks `areNotificationsEnabled` and catches the withdrawn-permission `SecurityException` |
 | Channels | IMPLEMENTED | Three, by meaning; Security is separate so it cannot be muted together with the rest |
 | Security switch in preferences | NONE, by design | Security cannot be muted in-app; the OS channel remains the person's control |
-| Remote push | BACKEND REQUIRED | `RemotePushDelivery` interface only; no FCM, no token, no registration |
+| Remote push | IMPLEMENTED (ADR 0036) | A push is a wake-up (`eventId`, `targetType`, `targetId`) in an FCM data-only message; no content, no notification block, the phone fetches the fact over its session. One token per session, registered over the authenticated API, rate-limited, never logged or echoed, deleted with the session's revocation and on the platform's "unregistered". FCM spoken directly with a service account from Secret Manager; on the phone Firebase is messaging only, initialised by hand, token auto-init and delivery metrics off, no Google services plugin or JSON in the tree; the account screen says whether the phone can be woken, without a token in the text |
 | Notification history | NOT IMPLEMENTED | Last 50 decisions in memory as reason codes for diagnostics; nothing persisted |
 
 Abuse considerations addressed structurally: **a notification cannot reveal what the

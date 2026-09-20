@@ -11,8 +11,8 @@ enum class NotificationPermissionStatus {
 
 /**
  * The platform boundary for system notifications. The only implementation is local
- * (`AndroidNotificationDelivery`); [RemotePushDelivery] names the future boundary and
- * has no implementation, because there is no backend to push from.
+ * (`AndroidNotificationDelivery`); [RemotePushDelivery] is the wake-up boundary a server
+ * uses to make this phone fetch a fact (docs/adr/0036).
  */
 interface NotificationDelivery {
     fun permission(): NotificationPermissionStatus
@@ -28,11 +28,33 @@ interface NotificationDelivery {
 }
 
 /**
- * BACKEND REQUIRED. Remote push (FCM or otherwise) will implement this once a server
- * exists to send anything; the policy above it is unchanged by where an event came
- * from. Deliberately has no implementation and no dependency in this phase.
+ * A wake-up a server pushed to this phone (docs/adr/0036): which event, and what it is
+ * about. Never content — the phone fetches the fact over an authenticated call and the
+ * fact enters the same pipeline as a local one: authorization, then policy.
+ */
+data class PushWakeUp(val eventId: String, val targetType: String, val targetId: String)
+
+/** Whether this phone can be woken by the server, honestly. */
+sealed interface PushState {
+    /** This build has no push platform configured (no Firebase settings) or no backend. Updates arrive when the app is opened. */
+    data class Unavailable(val reason: String) : PushState
+    /** Nobody is signed in on this phone, so there is nobody to wake. */
+    data object SignedOut : PushState
+    /** The platform has not handed over an address yet (first start). */
+    data object AwaitingToken : PushState
+    /** The address is known but the server has not accepted it yet (offline, not signed in). */
+    data object Registering : PushState
+    /** The server accepted this phone's address for the current session. */
+    data class Registered(val at: java.time.Instant) : PushState
+}
+
+/**
+ * The remote push boundary. The FCM implementation (`data/push/FcmPushGateway`) is bound
+ * only when the build carries Firebase settings; otherwise a stub reports
+ * [PushState.Unavailable] and the circle list says updates arrive on open.
  */
 interface RemotePushDelivery {
-    /** Events a server pushed to this device. They enter the same pipeline as local ones: authorization, then policy. */
-    val remoteEvents: Flow<CiravaEvent>
+    /** Every wake-up received, after the fetch it triggered has been attempted. */
+    val wakeUps: Flow<PushWakeUp>
+    val state: kotlinx.coroutines.flow.StateFlow<PushState>
 }

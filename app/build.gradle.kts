@@ -35,6 +35,13 @@ android {
         // (the LAN address of the developer's machine for device tests; an https:// origin for
         // a hosted environment). Empty means "no backend": sign-in reports NoBackend honestly.
         buildConfigField("String", "BACKEND_BASE_URL", "\"${localProperty("CIRAVA_BACKEND_BASE_URL")}\"")
+
+        // Firebase (push only, docs/adr/0036): the four values the console shows for the Android app,
+        // from local.properties, so no google-services.json and no Google services plugin are needed.
+        // All four empty means "no push on this build": the app says updates arrive when it is opened.
+        for ((field, key) in listOf("FIREBASE_PROJECT_ID" to "CIRAVA_FIREBASE_PROJECT_ID", "FIREBASE_APP_ID" to "CIRAVA_FIREBASE_APP_ID", "FIREBASE_API_KEY" to "CIRAVA_FIREBASE_API_KEY", "FIREBASE_SENDER_ID" to "CIRAVA_FIREBASE_SENDER_ID")) {
+            buildConfigField("String", field, "\"${localProperty(key)}\"")
+        }
     }
 
     buildTypes {
@@ -78,6 +85,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services)
+    // Push wake-ups only (docs/adr/0036): no analytics, no crash reporting, no other Firebase product.
+    implementation(libs.firebase.messaging)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))

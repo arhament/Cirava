@@ -120,6 +120,44 @@ by exactly one of two concurrent accepts, targeted invitations, roles, one-owner
 transfer, leave / remove / dissolve with the full event list, expiry on the server's
 clock, an account deletion leaving the circle's history intact).
 
+## Push tests (Phase 11e, ADR 0036)
+
+Backend: `PushFlowTest` over HTTP — a token registered and validated per session, a
+circle event waking exactly the phones the circle concerns (the creator's tablet too,
+the invited person from the moment of the invitation, never a stranger; the decliner and
+the leaver named so their other phones hear it, then never again), an identifiers-only
+wake-up, a dead token forgotten, an unavailable platform retried by the outbox with the
+same event id, a signed-out or revoked session never woken, a token moving to a new
+session. `FcmPushSenderTest` against a scripted Google: the RS256 assertion verified with
+the account's public key, one bearer token reused until near expiry, a data-only high-
+priority message carrying exactly the wake-up, every platform answer mapped (dead /
+unavailable / sent, a rejected bearer re-granted). `BrevoEmailProviderTest`: the request
+Brevo expects and every refusal honest. `OutboxTest` gained the after-commit nudge (once
+per append, never after a rollback, nothing without an event), the inline pass delivering
+before the appending call returns, and a kick waking an hour-long poll.
+
+App JVM: `PushGatewayTest` — registration following the session and the token and
+re-registering on either change, backoff while offline, a refusal / a platform failure /
+no backend / no Firebase settings each reported as what it is, a wake-up being one refresh
+then announced, the messaging service accepting only a well-formed payload, the account
+line never carrying a token.
+
+Device: `PushDeviceTest` — two full client stacks on the Xiaomi against the LAN backend:
+Ben's gateway registers his address for the session; Ben joins Ana's circle by link and
+Ana confirms him; the backend's fan-out records the exact wake-up it would have handed to
+FCM (`GET /v1/_local/push?token=`, local profile only); that wake-up goes through the real
+`CiravaMessagingService.parse` and `PushGateway.deliver`, and Ben's cache and event
+pipeline learn he is a member without the app having been opened; after Ben signs out his
+address is never woken again. What it cannot prove is FCM's own radio; that needs the
+Firebase project and is verified on the hosted environment (`infra/cloud/README.md`).
+
+**Cadence of the device gate.** A full run makes nine email-code sign-ins from the phone
+(identity 5, circles 2, push 2) against the backend's per-client limit of ten
+`/v1/auth/email/start` calls in ten minutes. Two runs closer together than that make the
+second one's backend tests fail with `Failed(reason=RateLimited)` — the limiter doing its
+job, not a defect, and not a reason to raise it. Space the three runs at least ten
+minutes apart (the run script sleeps between them).
+
 ## Location tests
 
 JVM (`domain/location`, `domain/location/share`, `data/location`, `features/location`):
@@ -460,7 +498,8 @@ refresh path, sign-out (the server then refuses the old token), deletion and rev
 It needs `CIRAVA_BACKEND_BASE_URL=http://<pc-lan-ip>:8080` in `local.properties`, the
 compose stack up and the backend running (infra/local/README.md); without the address
 it is *skipped and says so* — count it in the run's zeros, never in its -4s. The
-passkey ceremony is not exercised on the phone until 11e (ADR 0033 §3).
+passkey ceremony is exercised on the phone only against the hosted HTTPS environment
+(ADR 0033 §3, `infra/cloud/README.md`).
 
 `CiravaNavHostTest` covers the sign-in screens without a backend: the email step, the
 code step (six digits only, cancel), the locked state, the account screen with devices

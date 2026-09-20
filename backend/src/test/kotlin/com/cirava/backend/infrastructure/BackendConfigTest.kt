@@ -27,7 +27,14 @@ class BackendConfigTest {
         "CIRAVA_WEBAUTHN_RP_ID" to "api.cirava.example",
         "CIRAVA_WEBAUTHN_ORIGINS" to "https://api.cirava.example, android:apk-key-hash:abc123",
         "CIRAVA_ANDROID_CERT_SHA256" to "AA:BB",
-        "CIRAVA_EMAIL_PROVIDER" to "resend"
+        "CIRAVA_EMAIL_PROVIDER" to "brevo",
+        "CIRAVA_EMAIL_API_KEY" to "xkeysib-not-a-real-key",
+        "CIRAVA_EMAIL_FROM_ADDRESS" to "hello@cirava.example",
+        "CIRAVA_PUSH_PROVIDER" to "fcm",
+        "CIRAVA_FCM_SERVICE_ACCOUNT_JSON" to """{"type":"service_account","project_id":"cirava-test","private_key":"-----BEGIN PRIVATE KEY-----
+MIIB
+-----END PRIVATE KEY-----
+","client_email":"fcm@cirava-test.iam.gserviceaccount.com","token_uri":"https://oauth2.googleapis.com/token"}"""
     )
 
     @Test
@@ -74,10 +81,26 @@ class BackendConfigTest {
         assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_WEBAUTHN_RP_ID") }
         assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv + ("CIRAVA_WEBAUTHN_ORIGINS" to "http://api.cirava.example")) }
         assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_EMAIL_PROVIDER") }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_EMAIL_API_KEY") }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_EMAIL_FROM_ADDRESS") }
         // Locally all of those are defaults, and none is a secret worth protecting.
         val local = BackendConfig.from(yaml, env = emptyMap())
         assertEquals("localhost", local.auth.webAuthn.rpId)
-        assertEquals("local", local.auth.emailProvider)
+        assertEquals("local", local.email.provider)
+    }
+
+    @Test
+    fun `push must be real in production, may be absent in staging, is local otherwise`() {
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_PUSH_PROVIDER") }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv + ("CIRAVA_PUSH_PROVIDER" to "none")) }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = productionEnv - "CIRAVA_FCM_SERVICE_ACCOUNT_JSON") }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = mapOf("CIRAVA_PUSH_PROVIDER" to "apns")) }
+        val staging = BackendConfig.from(yaml, env = productionEnv + ("CIRAVA_PROFILE" to "staging") + ("CIRAVA_PUSH_PROVIDER" to "none") - "CIRAVA_FCM_SERVICE_ACCOUNT_JSON")
+        assertEquals("none", staging.push.provider)
+        assertTrue(staging.outbox.dispatchInline, "hosted profiles dispatch inline by default (docs/adr/0036)")
+        val local = BackendConfig.from(yaml, env = emptyMap())
+        assertEquals("local", local.push.provider)
+        assertFalse(local.outbox.dispatchInline)
     }
 
     @Test
@@ -110,6 +133,8 @@ class BackendConfigTest {
         assertFalse(dump.contains("s3cret-from-the-secret-manager"), dump)
         assertFalse(dump.contains("another-secret"), dump)
         assertFalse(dump.contains("a-real-pepper"), dump)
+        assertFalse(dump.contains("xkeysib"), dump)
+        assertFalse(dump.contains("PRIVATE KEY"), dump)
         assertTrue(dump.contains("<redacted>"))
     }
 }

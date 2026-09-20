@@ -35,10 +35,11 @@ sealed interface AccountMessage {
 }
 
 @HiltViewModel
-class AccountViewModel @Inject constructor(private val accounts: AccountRepository) : ViewModel(), AccountHost {
+class AccountViewModel @Inject constructor(private val accounts: AccountRepository, push: com.cirava.app.domain.notification.RemotePushDelivery) : ViewModel(), AccountHost {
 
     private val state = MutableStateFlow<AccountUiState>(AccountUiState.Loading)
     override val uiState: StateFlow<AccountUiState> = state.asStateFlow()
+    override val pushState: StateFlow<com.cirava.app.domain.notification.PushState> = push.state
 
     private val messages = MutableStateFlow<AccountMessage?>(null)
     override val message: StateFlow<AccountMessage?> = messages.asStateFlow()

@@ -18,7 +18,9 @@ data class BackendConfig(
     val redis: Redis,
     val telemetry: Telemetry,
     val outbox: Outbox,
-    val auth: Auth
+    val auth: Auth,
+    val push: Push,
+    val email: Email
 ) {
     enum class Profile { Local, Test, Staging, Production }
 
@@ -43,7 +45,29 @@ data class BackendConfig(
 
     data class Telemetry(val serviceName: String, val otlpEndpoint: String?, val exportEnabled: Boolean)
 
-    data class Outbox(val enabled: Boolean, val batchSize: Int, val pollIntervalMillis: Long, val maxAttempts: Int)
+    /**
+     * [dispatchInline] runs an outbox pass inside the request that appended the event, bounded by
+     * [inlineTimeoutMillis], before the request answers (docs/adr/0036): on a platform that grants
+     * CPU only while a request is in flight, the background loop alone would deliver nothing
+     * until the next request happened to arrive.
+     */
+    data class Outbox(val enabled: Boolean, val batchSize: Int, val pollIntervalMillis: Long, val maxAttempts: Int, val dispatchInline: Boolean, val inlineTimeoutMillis: Long)
+
+    /**
+     * Push (docs/adr/0036). `local` records wake-ups in memory for the developer and the device
+     * tests; `fcm` needs the Firebase service account JSON (the whole document, from the
+     * environment or a mounted secret file — never a committed file); `none` accepts token
+     * registrations and drops wake-ups, counted, for a staging environment that has no push
+     * platform yet. Production refuses anything but `fcm`.
+     */
+    data class Push(val provider: String, val fcmServiceAccountJson: String?) {
+        override fun toString() = "Push(provider=$provider, fcmServiceAccount=${if (fcmServiceAccountJson == null) "absent" else "<redacted>"})"
+    }
+
+    /** Transactional email (docs/adr/0033, 0036): `local` is the in-memory sink; `brevo` is the hosted provider. */
+    data class Email(val provider: String, val apiKey: String?, val fromAddress: String?, val fromName: String) {
+        override fun toString() = "Email(provider=$provider, fromAddress=$fromAddress, fromName=$fromName, apiKey=${if (apiKey == null) "absent" else "<redacted>"})"
+    }
 
     /**
      * Identity settings (docs/adr/0033). The pepper keys the HMAC over email codes so a
@@ -59,10 +83,9 @@ data class BackendConfig(
         val emailCodeTtl: java.time.Duration,
         val emailCodeMaxAttempts: Int,
         val deletionGrace: java.time.Duration,
-        val webAuthn: WebAuthn,
-        val emailProvider: String
+        val webAuthn: WebAuthn
     ) {
-        override fun toString() = "Auth(accessTokenTtl=$accessTokenTtl, refreshTokenTtl=$refreshTokenTtl, emailCodeTtl=$emailCodeTtl, emailCodeMaxAttempts=$emailCodeMaxAttempts, deletionGrace=$deletionGrace, webAuthn=$webAuthn, emailProvider=$emailProvider, pepper=<redacted>)"
+        override fun toString() = "Auth(accessTokenTtl=$accessTokenTtl, refreshTokenTtl=$refreshTokenTtl, emailCodeTtl=$emailCodeTtl, emailCodeMaxAttempts=$emailCodeMaxAttempts, deletionGrace=$deletionGrace, webAuthn=$webAuthn, pepper=<redacted>)"
     }
 
     data class WebAuthn(
@@ -130,7 +153,9 @@ data class BackendConfig(
                     enabled = bool("cirava.outbox.enabled", "CIRAVA_OUTBOX_ENABLED", true),
                     batchSize = int("cirava.outbox.batchSize", "CIRAVA_OUTBOX_BATCH", 50),
                     pollIntervalMillis = str("cirava.outbox.pollIntervalMillis", "CIRAVA_OUTBOX_POLL_MS", "1000").toLong(),
-                    maxAttempts = int("cirava.outbox.maxAttempts", "CIRAVA_OUTBOX_MAX_ATTEMPTS", 8)
+                    maxAttempts = int("cirava.outbox.maxAttempts", "CIRAVA_OUTBOX_MAX_ATTEMPTS", 8),
+                    dispatchInline = bool("cirava.outbox.dispatchInline", "CIRAVA_OUTBOX_DISPATCH_INLINE", production),
+                    inlineTimeoutMillis = str("cirava.outbox.inlineTimeoutMillis", "CIRAVA_OUTBOX_INLINE_TIMEOUT_MS", "3000").toLong()
                 ),
                 auth = Auth(
                     pepper = str("cirava.auth.pepper", "CIRAVA_AUTH_PEPPER", if (production) null else DEV_PEPPER),
@@ -145,8 +170,20 @@ data class BackendConfig(
                         origins = list("cirava.auth.webauthn.origins", "CIRAVA_WEBAUTHN_ORIGINS", "http://localhost:8080"),
                         androidPackage = str("cirava.auth.webauthn.androidPackage", "CIRAVA_ANDROID_PACKAGE", "com.cirava.app"),
                         androidCertSha256 = list("cirava.auth.webauthn.androidCertSha256", "CIRAVA_ANDROID_CERT_SHA256", "")
-                    ),
-                    emailProvider = str("cirava.auth.emailProvider", "CIRAVA_EMAIL_PROVIDER", "local")
+                    )
+                ),
+                push = Push(
+                    provider = str("cirava.push.provider", "CIRAVA_PUSH_PROVIDER", "local").lowercase(),
+                    fcmServiceAccountJson = env["CIRAVA_FCM_SERVICE_ACCOUNT_JSON"]?.takeIf { it.isNotBlank() }
+                        ?: env["CIRAVA_FCM_SERVICE_ACCOUNT_FILE"]?.takeIf { it.isNotBlank() }?.let { path ->
+                            runCatching { java.io.File(path).readText() }.getOrElse { throw ConfigurationException("CIRAVA_FCM_SERVICE_ACCOUNT_FILE cannot be read") }
+                        }
+                ),
+                email = Email(
+                    provider = str("cirava.email.provider", "CIRAVA_EMAIL_PROVIDER", "local").lowercase(),
+                    apiKey = env["CIRAVA_EMAIL_API_KEY"]?.takeIf { it.isNotBlank() },
+                    fromAddress = str("cirava.email.fromAddress", "CIRAVA_EMAIL_FROM_ADDRESS", "").takeIf { it.isNotBlank() },
+                    fromName = str("cirava.email.fromName", "CIRAVA_EMAIL_FROM_NAME", "Cirava")
                 )
             )
             cfg.validate()
@@ -164,8 +201,21 @@ data class BackendConfig(
             if (auth.pepper == DEV_PEPPER || auth.pepper.length < 32) throw ConfigurationException("CIRAVA_AUTH_PEPPER must be a real secret of at least 32 characters")
             if (auth.webAuthn.rpId == "localhost") throw ConfigurationException("CIRAVA_WEBAUTHN_RP_ID must be the public host in $profile")
             if (auth.webAuthn.origins.any { it.startsWith("http://") }) throw ConfigurationException("WebAuthn origins must be https or android app origins in $profile")
-            if (auth.emailProvider == "local") throw ConfigurationException("CIRAVA_EMAIL_PROVIDER must be a real provider in $profile")
+            if (email.provider == "local") throw ConfigurationException("CIRAVA_EMAIL_PROVIDER must be a real provider in $profile")
+            if (push.provider == "local") throw ConfigurationException("CIRAVA_PUSH_PROVIDER must be fcm (or none in staging) in $profile")
+            if (profile == Profile.Production && push.provider != "fcm") throw ConfigurationException("CIRAVA_PUSH_PROVIDER must be fcm in production")
         }
+        when (push.provider) {
+            "local", "none" -> Unit
+            "fcm" -> if (push.fcmServiceAccountJson == null) throw ConfigurationException("CIRAVA_PUSH_PROVIDER=fcm needs CIRAVA_FCM_SERVICE_ACCOUNT_JSON or CIRAVA_FCM_SERVICE_ACCOUNT_FILE")
+            else -> throw ConfigurationException("CIRAVA_PUSH_PROVIDER must be local, none or fcm")
+        }
+        when (email.provider) {
+            "local" -> Unit
+            "brevo" -> if (email.apiKey == null || email.fromAddress == null) throw ConfigurationException("CIRAVA_EMAIL_PROVIDER=brevo needs CIRAVA_EMAIL_API_KEY and CIRAVA_EMAIL_FROM_ADDRESS")
+            else -> throw ConfigurationException("CIRAVA_EMAIL_PROVIDER must be local or brevo")
+        }
+        require(outbox.inlineTimeoutMillis in 100..30_000) { "inlineTimeoutMillis out of range" }
         require(http.maxBodyBytes in 1024..(16L * 1024 * 1024)) { "maxBodyBytes out of range" }
         require(outbox.batchSize in 1..1000 && outbox.maxAttempts in 1..50)
         require(auth.emailCodeMaxAttempts in 1..10 && !auth.accessTokenTtl.isNegative && auth.refreshTokenTtl > auth.accessTokenTtl)

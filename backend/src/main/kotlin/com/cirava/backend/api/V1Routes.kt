@@ -21,6 +21,7 @@ fun Route.v1Routes(backend: Backend) {
         get("/meta") { call.respond(MetaResponse(api = "v1", service = backend.config.telemetry.serviceName)) }
         authRoutes(backend)
         circleRoutes(backend)
+        pushRoutes(backend)
     }
 }
 

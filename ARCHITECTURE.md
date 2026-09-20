@@ -57,8 +57,13 @@ Cirava/
 │                deletion)  sessions/ (issue, refresh + rotation, revoke)  notifications/ (transactional email boundary)
 │                circles/ (CircleStore rows → shared domain types, CircleAuthority = the shared evaluator over
 │                rows, CircleService = one transaction per mutation with circle_events + outbox, ADR 0034)
-│                notifications/ (11e). Tests run against real PostGIS + Redis in Testcontainers.
+│                push/ (PushTokenStore, PushSender = FCM over HTTP v1 with the JDK's service-account JWT | local
+│                recorder, PushFanOut = the outbox sink: a circle event → identifiers-only wake-ups to every phone it
+│                concerns, ADR 0036), notifications/ (local sink | Brevo). Tests run against real PostGIS + Redis
+│                in Testcontainers; `backend migrate` is the deliberate migration step of a hosted environment.
 └── infra/     ← infra/local: docker compose (PostGIS, Redis, Jaeger) + the role init script.
+               infra/cloud: Dockerfile, Terraform (Cloud Run + Neon + Upstash + Secret Manager + alerts + budget),
+               the migrate job, grant and backup scripts, README with the free-tier limits (ADR 0036).
 ```
 
 `shared/` also carries the `/v1` wire contract (`com.cirava.contract.v1`): the DTOs both
@@ -143,7 +148,7 @@ com.cirava.app
 │   │                     CircleEventAdapter, SafetyEventAdapter, DrivingEventAdapter
 │   ├── notification/   ← created — NotificationPolicy, DeliveryLedger, BudgetPolicy, Preferences,
 │   │                     QuietPeriod, Notification + Templates, Target + Codec + Resolver,
-│   │                     NotificationDelivery (+ RemotePushDelivery interface), NotificationService (ADR 0016–0018)
+│   │                     NotificationDelivery, RemotePushDelivery (+ PushWakeUp, PushState), NotificationService (ADR 0016–0018, 0036)
 │   ├── safety/         ← created — SafetySession(+Kind, State, Transitions, Policy), SafetyAlert(+Cause,
 │   │   │                 State, Transitions, DeliveryStatus), SafetyEvent, SafetyPreferences,
 │   │   │                 SafetyRetentionPolicy, SafetyRepository, SafetySyncGateway (interface only)
@@ -261,8 +266,14 @@ tap ─▶ MainActivity(singleTop) ─▶ PendingTargetStore ─▶ Notification
   the decisions. The policy is pure and has no Android import (ADR 0016).
 - **Nothing polls.** The service subscribes to the in-process event stream and the
   session state; the activity writes `AppForegroundState`; deferred events wait in
-  memory. There is no WorkManager, alarm, service or FCM. `RemotePushDelivery` is an
-  interface with no implementation (BACKEND REQUIRED).
+  memory. There is no WorkManager or alarm. The one service is Firebase's
+  `CiravaMessagingService` (ADR 0036): a push is a wake-up with an event id and a circle
+  id, never content; the service fetches the circle snapshot through `CircleSync.refresh`
+  within the platform's budget, and the fact enters this same pipeline as a local event.
+  `data/push/PushGateway` implements `RemotePushDelivery`: it registers the platform's
+  token for the session through `PushApi`, re-registers on rotation and new sessions with
+  backoff, and reports `PushState` honestly (no Firebase settings on the build → unavailable,
+  said so on the account screen).
 - **Privacy is in the templates and the delivery** (ADR 0017); **authorization is in
   the resolver** (ADR 0018). Delivery knows nothing about Compose navigation; the
   navigation host owns `routeFor(target)`.

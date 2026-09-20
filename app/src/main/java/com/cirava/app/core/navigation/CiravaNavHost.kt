@@ -430,6 +430,7 @@ fun CiravaNavHost(
                         val accountState by account.uiState.collectAsStateWithLifecycle()
                         val busy by account.isBusy.collectAsStateWithLifecycle()
                         val accountMessage by account.message.collectAsStateWithLifecycle()
+                        val pushState by account.pushState.collectAsStateWithLifecycle()
                         LaunchedEffect(accountMessage) {
                             val m = accountMessage ?: return@LaunchedEffect
                             snackbar.showSnackbar(when (m) { is AccountMessage.Info -> m.text; is AccountMessage.Problem -> m.text })
@@ -446,7 +447,8 @@ fun CiravaNavHost(
                             onRemovePasskey = account::removePasskey,
                             onDeleteAccount = { account.deleteAccount { } },
                             onRetry = account::load,
-                            onOpenNotifications = { navController.navigate(CiravaDestinations.Main.NOTIFICATIONS) }
+                            onOpenNotifications = { navController.navigate(CiravaDestinations.Main.NOTIFICATIONS) },
+                            pushState = pushState
                         )
                     }
                 }

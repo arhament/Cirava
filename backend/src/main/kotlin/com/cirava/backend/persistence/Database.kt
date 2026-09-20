@@ -29,11 +29,13 @@ class Db(private val dataSource: DataSource) : AutoCloseable {
      * return, rolls back on any throwable, and never leaks a connection.
      */
     suspend fun <T> transaction(block: (Tx) -> T): T = withContext(Dispatchers.IO) {
-        dataSource.connection.use { c ->
+        val hooks = ArrayList<suspend () -> Unit>()
+        val out = dataSource.connection.use { c ->
             val previous = c.autoCommit
             c.autoCommit = false
             try {
-                val out = block(Tx(c))
+                val tx = Tx(c, hooks)
+                val out = block(tx)
                 c.commit()
                 out
             } catch (t: Throwable) {
@@ -43,6 +45,10 @@ class Db(private val dataSource: DataSource) : AutoCloseable {
                 runCatching { c.autoCommit = previous }
             }
         }
+        // After-commit hooks run once the connection is back in the pool, so a hook that opens
+        // its own transaction (the outbox nudge, docs/adr/0036) can never starve the pool.
+        hooks.forEach { it() }
+        out
     }
 
     /** A single auto-committed read on the IO dispatcher. */
@@ -99,7 +105,16 @@ class Db(private val dataSource: DataSource) : AutoCloseable {
 }
 
 /** One connection inside one transaction (or one auto-committed read). Parameter binding only. */
-class Tx(val connection: Connection) {
+class Tx(val connection: Connection, private val afterCommitHooks: MutableList<suspend () -> Unit>? = null) {
+
+    /**
+     * Runs [hook] after this transaction commits, outside the connection. Never runs on a
+     * rollback. Only a [Db.transaction] supports it; a read has nothing to commit.
+     */
+    fun afterCommit(hook: suspend () -> Unit) {
+        val hooks = afterCommitHooks ?: throw IllegalStateException("afterCommit needs a transaction, not a read")
+        hooks += hook
+    }
 
     fun <T> query(sql: String, vararg params: Any?, map: (ResultSet) -> T): List<T> =
         connection.prepareStatement(sql).use { st ->

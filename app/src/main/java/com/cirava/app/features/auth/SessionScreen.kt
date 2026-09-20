@@ -41,6 +41,7 @@ import com.cirava.app.domain.identity.DeviceSession
 import com.cirava.app.domain.identity.RegisteredPasskey
 import com.cirava.app.domain.identity.SecurityEvent
 import com.cirava.app.domain.identity.Session
+import com.cirava.app.domain.notification.PushState
 import com.cirava.app.ui.theme.CiravaTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -67,7 +68,8 @@ fun SessionScreen(
     onDeleteAccount: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpenNotifications: (() -> Unit)? = null
+    onOpenNotifications: (() -> Unit)? = null,
+    pushState: PushState? = null
 ) {
     val activity = LocalActivity.current ?: LocalContext.current
     val dateTime = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
@@ -89,6 +91,13 @@ fun SessionScreen(
                 text = "Signed in with $method on this device. This session ends ${dateTime.format(session.expiresAt)} unless you sign out first.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
             )
+            pushState?.let { push ->
+                Text(
+                    text = pushStatusText(push, dateTime),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("account.push")
+                )
+            }
 
             when (state) {
                 AccountUiState.Loading -> Text("Checking with Cirava…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -215,6 +224,15 @@ private fun historyLine(e: SecurityEvent): String {
         "AccountLocked" -> "Account paused by Cirava"
         else -> e.kind
     }
+}
+
+/** One honest line about whether this phone can be woken (docs/adr/0036). Never a token, never a project id. */
+internal fun pushStatusText(state: PushState, dateTime: DateTimeFormatter): String = when (state) {
+    is PushState.Registered -> "Live updates: on. Cirava can wake this phone when something changes (since ${dateTime.format(state.at)})."
+    PushState.Registering -> "Live updates: connecting… Until then, changes arrive when you open the app."
+    PushState.AwaitingToken -> "Live updates: waiting for Google Play services. Until then, changes arrive when you open the app."
+    PushState.SignedOut -> "Live updates: off until you sign in."
+    is PushState.Unavailable -> "Live updates: off. ${state.reason}. Changes arrive when you open the app."
 }
 
 @Preview(name = "Session · light", showBackground = true)

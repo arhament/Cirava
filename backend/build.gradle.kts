@@ -40,6 +40,9 @@ dependencies {
     implementation(libs.ktor.server.config.yaml)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
+    // Outbound HTTP to the hosted providers (FCM, email); the mock engine scripts them in tests.
+    implementation(libs.ktor.client.core)
+    implementation(libs.ktor.client.cio)
 
     implementation(libs.flyway.core)
     implementation(libs.flyway.postgresql)
@@ -57,6 +60,7 @@ dependencies {
 
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.ktor.client.content.negotiation)
+    testImplementation(libs.ktor.client.mock)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)

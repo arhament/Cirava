@@ -17,6 +17,7 @@ object TestAccount {
     class Host(initial: AccountUiState = AccountUiState.Offline) : AccountHost {
         val actions = mutableListOf<String>()
         override val uiState = MutableStateFlow(initial)
+        override val pushState: StateFlow<com.cirava.app.domain.notification.PushState> = MutableStateFlow(com.cirava.app.domain.notification.PushState.Unavailable("This build has no push settings"))
         override val isBusy: StateFlow<Boolean> = MutableStateFlow(false)
         override val message = MutableStateFlow<AccountMessage?>(null)
         override fun load() { actions += "load" }

@@ -200,6 +200,8 @@ class SessionService(private val db: Db, private val auth: BackendConfig.Auth, p
 
     private fun revokeInTx(tx: Tx, s: SessionRecord, now: Instant, reason: String) {
         tx.execute("UPDATE sessions SET revoked_at = ?, revoked_reason = ? WHERE id = ? AND revoked_at IS NULL", now, reason, s.id)
+        // A revoked session must never be woken again: its push token goes in the same commit (docs/adr/0036).
+        tx.execute("DELETE FROM push_tokens WHERE session_id = ?", s.id)
     }
 
     companion object {
