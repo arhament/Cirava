@@ -1,6 +1,5 @@
 package com.cirava.app.di
 
-import com.cirava.app.BuildConfig
 import com.cirava.app.data.circle.BackendCircleCommands
 import com.cirava.app.data.circle.CachedCircleRepository
 import com.cirava.app.data.circle.CircleApi
@@ -39,10 +38,7 @@ abstract class CircleModule {
         /** Present only when a backend address is configured on this build. */
         @Provides
         @Singleton
-        fun provideCircleApi(): Optional<CircleApi> {
-            val url = BuildConfig.BACKEND_BASE_URL.trim()
-            return if (url.isEmpty()) Optional.empty() else Optional.of(KtorCircleApi(url))
-        }
+        fun provideCircleApi(): Optional<CircleApi> = Optional.ofNullable(BackendAddress.configured()?.let { KtorCircleApi(it) })
 
         /** Server commands when there is a server; the Phase 4 local services otherwise. The screens cannot tell. */
         @Provides

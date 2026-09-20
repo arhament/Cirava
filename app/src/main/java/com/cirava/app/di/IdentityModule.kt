@@ -70,10 +70,17 @@ abstract class IdentityModule {
 object BackendModule {
     @Provides
     @Singleton
-    fun provideIdentityApi(): java.util.Optional<IdentityApi> {
+    fun provideIdentityApi(): java.util.Optional<IdentityApi> =
+        java.util.Optional.ofNullable(BackendAddress.configured()?.let { KtorIdentityApi(it) })
+}
+
+/** The one place the backend address is read, so every client obeys the same rule. */
+object BackendAddress {
+    /** Null when no backend is configured; throws on a release build given anything but https. */
+    fun configured(): String? {
         val url = BuildConfig.BACKEND_BASE_URL.trim()
-        if (url.isEmpty()) return java.util.Optional.empty()
+        if (url.isEmpty()) return null
         require(BuildConfig.DEBUG || url.startsWith("https://")) { "A release build talks to Cirava over HTTPS only" }
-        return java.util.Optional.of(KtorIdentityApi(url))
+        return url
     }
 }

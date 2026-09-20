@@ -61,6 +61,8 @@ dependencies {
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.ktor.client.content.negotiation)
     testImplementation(libs.ktor.client.mock)
+    // The load baseline's client: the engine the app itself uses, with real connection reuse.
+    testImplementation(libs.ktor.client.okhttp)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
@@ -85,4 +87,21 @@ tasks.named<CreateStartScripts>("startScripts") {
         val script = windowsScript
         script.writeText(script.readText().replace(Regex("set CLASSPATH=.*"), Regex.escapeReplacement("set CLASSPATH=%APP_HOME%\\lib\\*")))
     }
+}
+
+// The unit and integration suite never runs the load baseline; that task includes the tag itself.
+tasks.named<Test>("test") { useJUnitPlatform { excludeTags("load") } }
+
+// The load baseline (docs/ops/load-baseline.md): the real engine over the containers, run on
+// purpose, never with the unit suite. `./gradlew :backend:loadBaseline -Dcirava.load.vus=100`
+tasks.register<Test>("loadBaseline") {
+    description = "Runs the backend load baseline and writes docs/ops/load-baseline.md"
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("load") }
+    outputs.upToDateWhen { false }
+    for (k in listOf("cirava.load.vus", "cirava.load.seconds", "cirava.load.thinkMillis")) System.getProperty(k)?.let { systemProperty(k, it) }
+    systemProperty("cirava.load.report", rootProject.file("docs/ops/load-baseline.md").absolutePath)
+    testLogging { showStandardStreams = true; events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

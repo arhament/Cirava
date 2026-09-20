@@ -359,6 +359,16 @@ Not yet present, by design: authentication (11c), any personal data at rest (11c
 and every server-side authorization decision (11d, with the shared evaluator and the
 golden table already asserted on the backend classpath).
 
+## Phase 11 review (2026-09-20)
+
+The whole Phase 11 surface — API, identity, sessions, circles, push, email,
+configuration, image, Terraform, and the app's backend-facing layers — was walked
+against a checklist with a file named for every control; the checklist, the four
+findings and their fixes (migration password scoped to the migrate job, Netty
+read/write timeouts, one HTTPS rule for every backend client, FCM dead-token
+classification) are in `docs/security/phase-11-review.md`. Deferred to Phase 22: an
+external penetration test and a dependency-CVE sweep.
+
 ## Backend responsibilities (summary)
 
 Issue and refresh sessions; run the WebAuthn relying party; send and verify email

@@ -172,14 +172,16 @@ locals {
     CIRAVA_PUSH_PROVIDER          = var.push_provider
   }
 
+  # The serving container never migrates, so it never sees the migration role's password;
+  # only the migrate job does (docs/security/phase-11-review.md).
   env_secret = {
     CIRAVA_DB_PASSWORD              = "db-password"
-    CIRAVA_DB_MIGRATION_PASSWORD    = "db-migration-password"
     CIRAVA_REDIS_URI                = "redis-uri"
     CIRAVA_AUTH_PEPPER              = "auth-pepper"
     CIRAVA_EMAIL_API_KEY            = "email-api-key"
     CIRAVA_FCM_SERVICE_ACCOUNT_JSON = "fcm-service-account"
   }
+  env_secret_job = merge(local.env_secret, { CIRAVA_DB_MIGRATION_PASSWORD = "db-migration-password" })
 }
 
 resource "google_cloud_run_v2_service" "backend" {
@@ -267,7 +269,7 @@ resource "google_cloud_run_v2_job" "migrate" {
           }
         }
         dynamic "env" {
-          for_each = local.env_secret
+          for_each = local.env_secret_job
           content {
             name = env.key
             value_source {

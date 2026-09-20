@@ -4,6 +4,11 @@ ktor:
   deployment:
     host: 0.0.0.0
     port: 8080
+    # A connection that trickles its request or will not read its answer is closed: a slow
+    # client must not hold a worker (docs/security/phase-11-review.md). The hosted proxy
+    # enforces its own 30 s on top.
+    requestReadTimeoutSeconds: 30
+    responseWriteTimeoutSeconds: 30
   application:
     modules:
       - com.cirava.backend.ApplicationKt.module

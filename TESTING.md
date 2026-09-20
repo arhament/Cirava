@@ -158,6 +158,27 @@ second one's backend tests fail with `Failed(reason=RateLimited)` — the limite
 job, not a defect, and not a reason to raise it. Space the three runs at least ten
 minutes apart (the run script sleeps between them).
 
+## Load baseline (Phase 11)
+
+`./gradlew :backend:loadBaseline` (`backend/src/test/.../load/LoadBaseline.kt`, JUnit tag
+`load`, never part of `test`) starts the real Netty engine over Testcontainers PostGIS and
+Redis, signs in N virtual users — each with its own forwarded address, `behindTls=true`,
+so the rate limiters see distinct clients as they would behind the platform's proxy — and
+runs a read-heavy mix (circle list and detail, account, sessions, rename, refresh, push
+registration) with a think time between requests. The gate is zero failed requests; the
+latencies are written to `docs/ops/load-baseline.md` as the number a later change is
+compared against on the same machine. The client is OkHttp, as on the phone: Ktor's CIO
+client opened one socket per request here and exhausted Windows' ephemeral ports within a
+minute (`BindException`), which looked like a 15 % server failure rate until the TIME_WAIT
+count gave it away. Knobs: `-Dcirava.load.vus`, `-Dcirava.load.seconds`, `-Dcirava.load.thinkMillis`.
+
+## Restore drill
+
+Done once for Phase 11 against the local stack: `pg_dump --format=custom` of `cirava`,
+`pg_restore` into a fresh `cirava_drill`, row counts matching, then
+`CIRAVA_DB_JDBC_URL=…/cirava_drill backend migrate` reporting `migrated=0`. The hosted
+drill is the same steps against a Neon branch (`infra/cloud/README.md`).
+
 ## Location tests
 
 JVM (`domain/location`, `domain/location/share`, `data/location`, `features/location`):

@@ -1,6 +1,5 @@
 package com.cirava.app.di
 
-import com.cirava.app.BuildConfig
 import com.cirava.app.data.push.FirebaseTokenSource
 import com.cirava.app.data.push.KtorPushApi
 import com.cirava.app.data.push.PushApi
@@ -31,9 +30,6 @@ abstract class PushModule {
         /** Present only when a backend address is configured on this build. */
         @Provides
         @Singleton
-        fun providePushApi(): Optional<PushApi> {
-            val url = BuildConfig.BACKEND_BASE_URL.trim()
-            return if (url.isEmpty()) Optional.empty() else Optional.of(KtorPushApi(url))
-        }
+        fun providePushApi(): Optional<PushApi> = Optional.ofNullable(BackendAddress.configured()?.let { KtorPushApi(it) })
     }
 }
