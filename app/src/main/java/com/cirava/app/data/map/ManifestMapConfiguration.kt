@@ -11,8 +11,9 @@ import javax.inject.Singleton
 /**
  * Reads whether a Maps key was injected into the manifest at build time
  * (`com.google.android.geo.API_KEY`, from `MAPS_API_KEY` in the developer's
- * local.properties). The value itself is never read into a variable that outlives this
- * check and is never logged; only its presence matters here.
+ * local.properties). The value is never kept in a variable that outlives the call that
+ * needs it and is never logged; the one consumer of the value itself is the Places SDK's
+ * initialisation ([withKey]), because Google's Places client takes the key as a string.
  *
  * Absent or blank means the build was made without a key, and the map is not
  * initialised at all — the screen says "Map isn't configured on this build" instead of
@@ -23,10 +24,19 @@ class ManifestMapConfiguration @Inject constructor(
     @param:ApplicationContext private val context: Context
 ) : MapConfiguration {
 
-    override fun availability(): MapAvailability {
+    override fun availability(): MapAvailability =
+        if (read()?.isNotBlank() == true) MapAvailability.Available else MapAvailability.NotConfigured
+
+    /**
+     * Hands the key to one SDK initialisation and to nothing else (Places needs it as a
+     * string, Maps reads the manifest itself). The value lives only for the call; it is
+     * never returned, stored or logged. Null when the build has no key.
+     */
+    internal fun <T> withKey(block: (String) -> T): T? = read()?.takeIf { it.isNotBlank() }?.let(block)
+
+    private fun read(): String? {
         val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
-        val configured = info.metaData?.getString(META_DATA_KEY)?.isNotBlank() == true
-        return if (configured) MapAvailability.Available else MapAvailability.NotConfigured
+        return info.metaData?.getString(META_DATA_KEY)
     }
 
     private companion object {

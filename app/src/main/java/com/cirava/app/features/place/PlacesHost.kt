@@ -3,6 +3,7 @@ package com.cirava.app.features.place
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.place.Place
 import com.cirava.app.domain.place.PlaceId
+import com.cirava.app.domain.place.PlaceKind
 import com.cirava.app.domain.place.PlaceStoreStatus
 import kotlinx.coroutines.flow.StateFlow
 
@@ -30,8 +31,9 @@ interface PlacesHost {
     fun clearMessage()
     fun consumeCreated()
 
-    fun create(name: String, coordinate: Coordinate)
+    fun create(name: String, coordinate: Coordinate, kind: PlaceKind = PlaceKind.Custom)
     fun rename(id: PlaceId, name: String)
+    fun setKind(id: PlaceId, kind: PlaceKind)
     fun delete(id: PlaceId)
 
     /** Discards an unreadable store. Only from an explicit, explained tap. */

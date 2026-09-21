@@ -81,6 +81,9 @@ dependencies {
     ksp(libs.hilt.android.compiler)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.maps.compose)
+    // Places SDK (New): autocomplete and details behind the domain's PlaceSearchDataSource, bound only
+    // when a Maps key is configured; the same restricted key serves both SDKs (docs/adr/0042).
+    implementation(libs.google.places)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.credentials)

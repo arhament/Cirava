@@ -5,8 +5,10 @@ import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.location.LocationAccuracyMode
 import com.cirava.app.domain.location.LocationFreshness
 import com.cirava.app.domain.location.LocationPresentationModel
+import com.cirava.app.domain.location.cloud.RemoteLocationUnavailableReason
 import com.cirava.app.domain.permission.Decision
 import com.cirava.app.domain.place.PlaceId
+import com.cirava.app.domain.place.PlaceKind
 
 /** Whether the map can be rendered at all. Read from the build, never assumed. */
 enum class MapAvailability {
@@ -45,7 +47,11 @@ data class MapMarker(
     val isLastKnown: Boolean,
     val accessibleDescription: String,
     val placeId: PlaceId? = null,
-    val account: AccountId? = null
+    val account: AccountId? = null,
+    /** For a place marker: what it means to its owner, so the glyph can say so. */
+    val placeKind: PlaceKind? = null,
+    /** For a location marker: the reading's age in words, as the presentation carried it. */
+    val ageLabel: String? = null
 )
 
 /** Where the camera looks. Owned by the ViewModel; the renderer follows it and reports gestures back. */
@@ -76,3 +82,49 @@ data class MemberLocation(
     val presentation: LocationPresentationModel,
     val decision: Decision
 )
+
+/** Why a person the viewer knows about is not drawn. Each is a fact the viewer is entitled to, and nothing more. */
+enum class HiddenReason {
+    /** Their last reading is too old to draw as a position; the age is shown instead. */
+    Stale,
+    /** They have not chosen to share with this viewer (no grant, or it was refused by the server). */
+    NotSharedWithYou,
+    /** They share, but nothing has been published since their sharing began. */
+    NeverShared,
+    /** They stopped sharing, or their sharing expired. */
+    SharingEnded,
+    /** The server refused for a reason it did not name. */
+    Unknown;
+
+    companion object {
+        fun from(reason: RemoteLocationUnavailableReason): HiddenReason = when (reason) {
+            RemoteLocationUnavailableReason.NotAuthorized -> NotSharedWithYou
+            RemoteLocationUnavailableReason.SharingEnded -> SharingEnded
+            RemoteLocationUnavailableReason.NeverPublished -> NeverShared
+            RemoteLocationUnavailableReason.Offline,
+            RemoteLocationUnavailableReason.ServerUnavailable,
+            RemoteLocationUnavailableReason.SessionEnded,
+            RemoteLocationUnavailableReason.RateLimited -> Unknown
+        }
+    }
+}
+
+/**
+ * A person the map knows about and deliberately does not draw. The screen lists these
+ * beside the drawn ones so an absence is never a mystery — and never a coordinate.
+ */
+data class HiddenPerson(
+    val account: AccountId,
+    val reason: HiddenReason,
+    /** Only for [HiddenReason.Stale]: how old the last reading is, in words. */
+    val ageLabel: String? = null
+) {
+    val description: String
+        get() = when (reason) {
+            HiddenReason.Stale -> "Last seen" + (ageLabel?.let { " $it" } ?: " a while ago") + " · not shown on the map until a newer reading arrives"
+            HiddenReason.NotSharedWithYou -> "Not sharing with you"
+            HiddenReason.NeverShared -> "Sharing with you, but nothing has been received yet"
+            HiddenReason.SharingEnded -> "Stopped sharing"
+            HiddenReason.Unknown -> "Location not available right now"
+        }
+}

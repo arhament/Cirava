@@ -48,3 +48,44 @@ follows it.
 
 `./gradlew :backend:installDist` produces `backend/build/install/backend/bin/backend[.bat]`
 (the Windows script uses a wildcard classpath; the literal one exceeds cmd's line limit).
+
+## Maps and Places key (Phase 13, docs/adr/0042)
+
+The map's tiles and place search need one Google Maps Platform key. Without it the app
+still works: the map screen says "Map isn't configured on this build", search is not
+offered, and every other state (people, saved places, kinds) is verified without it.
+
+**Google Cloud, once, by the owner:**
+
+1. A project with **billing enabled** (Maps Platform requires it; the monthly credit
+   covers development traffic).
+2. Enable **Maps SDK for Android** and **Places API (New)** — not the legacy Places API.
+3. Create an API key and restrict it:
+   - Application restriction **Android apps**: package `com.cirava.app` + the SHA-1 of the
+     signing certificate. Debug builds use the debug keystore's fingerprint
+     (`keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`);
+     a release build needs the release certificate's fingerprint added, or a separate key.
+   - API restriction: exactly the two APIs above.
+4. Protection: a **budget alert** on the project, and per-API **quotas** in the console
+   (Maps SDK map loads per day; Places autocomplete requests and details per day; a
+   figure a few times the expected daily use). Watch "Metrics" per API for a week after
+   any release.
+
+**On this machine:** put `MAPS_API_KEY=<the key>` in `local.properties` (git-ignored; it
+already holds `sdk.dir` and `CIRAVA_BACKEND_BASE_URL`), then rebuild. The value reaches
+the manifest placeholder `com.google.android.geo.API_KEY` and, from there, the Places
+SDK's one initialisation call. It is never in source, `BuildConfig`, logs, screenshots or
+chat; an Android-restricted key is billable but not a server secret — the restriction is
+what limits abuse.
+
+**Production:** the release key is restricted to the release certificate's SHA-1 and
+lives in the release build's `local.properties` (CI secret) only. If an Android-restricted
+key ever proves insufficient, the escalation is a server-side Places proxy with its own
+rate limits — not a looser key.
+
+**What each request costs:** autocomplete and details are billed per request and, for
+details, per field. The app requests exactly four fields (id, display name, location,
+formatted address), sends one session token per search so autocomplete + details bill
+as a session, debounces typing (300 ms, ≥ 3 characters), deduplicates identical queries,
+never searches in the background, and never resolves the same place twice in a search.
+Map loads are billed per map initialisation; the map is created once per screen visit.

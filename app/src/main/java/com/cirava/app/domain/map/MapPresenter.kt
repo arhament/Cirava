@@ -2,9 +2,13 @@ package com.cirava.app.domain.map
 
 import com.cirava.app.domain.location.LocationAccuracyMode
 import com.cirava.app.domain.location.LocationFreshness
+import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.LocationPresentationModel
+import com.cirava.app.domain.location.cloud.RemoteLocationUnavailableReason
 import com.cirava.app.domain.permission.Decision
 import com.cirava.app.domain.place.Place
+import com.cirava.app.domain.place.PlaceKind
+import com.cirava.app.domain.place.PlaceRules
 
 /**
  * Turns what Cirava knows into what the map may draw. Pure and total: the same
@@ -62,7 +66,8 @@ object MapPresenter {
             accuracyRadiusMeters = own.accuracyRadiusMeters,
             accuracyMode = mode,
             isLastKnown = own.isLastKnown,
-            accessibleDescription = description
+            accessibleDescription = description,
+            ageLabel = own.ageLabel
         )
     }
 
@@ -75,8 +80,9 @@ object MapPresenter {
         accuracyRadiusMeters = null,
         accuracyMode = null,
         isLastKnown = false,
-        accessibleDescription = "${place.name}. Private place, added by you.",
-        placeId = place.id
+        accessibleDescription = (if (place.kind.isSingular) "${place.name}, your ${PlaceRules.label(place.kind).lowercase()}. " else "${place.name}. ") + "Private place, added by you.",
+        placeId = place.id,
+        placeKind = place.kind
     )
 
     fun memberMarker(member: MemberLocation): MapMarker? {
@@ -103,9 +109,29 @@ object MapPresenter {
             accuracyMode = p.accuracyMode,
             isLastKnown = p.isLastKnown,
             accessibleDescription = description,
-            account = member.account
+            account = member.account,
+            ageLabel = p.ageLabel
         )
     }
+
+    /**
+     * The people who are *not* drawn, each with the one reason the viewer may know
+     * (Phase 13): a known member whose decision is not `Allowed` or whose reading is
+     * stale, and every member the server listed as unavailable. The complement of
+     * [markers] over the same inputs, so nobody silently disappears.
+     */
+    fun hidden(members: List<MemberLocation>, unavailable: List<Pair<AccountId, RemoteLocationUnavailableReason>>): List<HiddenPerson> = buildList {
+        members.forEach { m ->
+            when {
+                m.decision !is Decision.Allowed -> add(HiddenPerson(m.account, HiddenReason.NotSharedWithYou))
+                m.presentation.coordinate == null || m.presentation.freshness == null -> add(HiddenPerson(m.account, HiddenReason.NeverShared))
+                m.presentation.freshness == LocationFreshness.Stale -> add(HiddenPerson(m.account, HiddenReason.Stale, m.presentation.ageLabel))
+            }
+        }
+        // A member with a reading (drawn or not) outranks the server's older "unavailable" listing for the same person.
+        val known = members.map { it.account }.toSet()
+        unavailable.forEach { (account, reason) -> if (account !in known) add(HiddenPerson(account, HiddenReason.from(reason))) }
+    }.distinctBy { it.account }
 
     /** Where to look first: the person, else their first place, else the world. Never a made-up position. */
     fun initialViewport(own: LocationPresentationModel, places: List<Place>): MapViewport = when {

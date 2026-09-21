@@ -74,7 +74,7 @@ class CiravaNavHostTest {
         val circles = stack.viewModel
         val locationStack = TestLocation.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, stack.repository, stack.grants)
         val location = locationStack.viewModel
-        val mapStack = TestMap.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, locationStack)
+        val mapStack = TestMap.stack(InstrumentationRegistry.getInstrumentation().targetContext, identity, clock, locationStack, stack.repository)
         composeTestRule.setContent {
             CiravaTheme {
                 CiravaNavHost(

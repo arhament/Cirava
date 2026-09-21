@@ -33,6 +33,7 @@ object CiravaDestinations {
         /** Where a tapped notification lands when its subject is no longer available to this person. */
         const val UNAVAILABLE = "main/unavailable"
         const val PLACES = "main/places"
+        const val PLACE_SEARCH = "main/places/search"
 
         const val SAFETY = "main/safety"
         const val SAFETY_NEW = "main/safety/new"

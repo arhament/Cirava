@@ -2,6 +2,8 @@ package com.cirava.app.features.place
 
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.place.PlaceError
+import com.cirava.app.domain.place.PlaceKind
+import com.cirava.app.domain.place.PlaceRules
 import com.cirava.app.domain.place.PlaceScope
 import com.cirava.app.domain.place.PlaceSource
 import com.cirava.app.domain.place.PlaceStoreStatus
@@ -16,7 +18,10 @@ object PlaceCopy {
 
     fun source(source: PlaceSource): String = when (source) {
         PlaceSource.UserCreated -> "Added by you"
+        PlaceSource.GooglePlace -> "Found with place search, saved by you"
     }
+
+    fun kind(kind: PlaceKind): String = PlaceRules.label(kind)
 
     fun coordinate(c: Coordinate): String = String.format(Locale.US, "%.5f, %.5f", c.latitude, c.longitude)
 
@@ -24,6 +29,7 @@ object PlaceCopy {
         PlaceError.NotFound -> "That place no longer exists."
         PlaceError.NotOwner -> "Only the person who added a place can change it."
         is PlaceError.InvalidInput -> error.message
+        is PlaceError.KindTaken -> "“${error.existing.name}” is already your ${PlaceRules.label(error.kind).lowercase()}. Change that place first if this one should take its place."
         PlaceError.StorageUnavailable -> "Saved places can't be written on this device right now."
     }
 

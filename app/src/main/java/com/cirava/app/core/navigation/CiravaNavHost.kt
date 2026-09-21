@@ -114,6 +114,8 @@ fun CiravaNavHost(
     modifier: Modifier = Modifier,
     /** The location cloud's sharing card (docs/adr/0038); absent on builds and tests without a backend. */
     cloudSharing: com.cirava.app.features.location.CloudSharingHost? = null,
+    /** Place search (Phase 13). Null on a stack without it; the search route and its entry points then do not exist. */
+    placeSearch: com.cirava.app.features.place.search.PlaceSearchHost? = null,
     auth: AuthActions = AuthActions(),
     codeFailure: AuthFailure? = null,
     navController: NavHostController = rememberNavController(),
@@ -158,6 +160,15 @@ fun CiravaNavHost(
         snackbar.showSnackbar(when (m) { is PlaceMessage.Success -> m.text; is PlaceMessage.Failure -> m.text })
         places.clearMessage()
     }
+    val searchState = placeSearch?.state?.collectAsStateWithLifecycle()
+    LaunchedEffect(searchState?.value?.message) {
+        val m = searchState?.value?.message ?: return@LaunchedEffect
+        snackbar.showSnackbar(when (m) { is PlaceMessage.Success -> m.text; is PlaceMessage.Failure -> m.text })
+        placeSearch.clearMessage()
+    }
+    // Search is offered only where it can answer: a host exists and the build has a provider.
+    val searchAvailable = searchState?.value?.available == true
+    val openSearch: (() -> Unit)? = if (searchAvailable) ({ navController.navigate(CiravaDestinations.Main.PLACE_SEARCH) }) else null
     val safetyMessage by safety.message.collectAsStateWithLifecycle()
     LaunchedEffect(safetyMessage) {
         val m = safetyMessage ?: return@LaunchedEffect
@@ -359,7 +370,8 @@ fun CiravaNavHost(
                         map = map,
                         location = location,
                         onBack = { navController.popBackStack() },
-                        onOpenPlaces = { navController.navigate(CiravaDestinations.Main.PLACES) }
+                        onOpenPlaces = { navController.navigate(CiravaDestinations.Main.PLACES) },
+                        onOpenSearch = openSearch
                     )
                 }
 
@@ -370,8 +382,27 @@ fun CiravaNavHost(
                         onBack = { navController.popBackStack(CiravaDestinations.Main.CIRCLES, inclusive = false) },
                         onOpen = { id -> navController.navigate(CiravaDestinations.Main.placeDetail(id.value)) },
                         onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) },
+                        onSearch = openSearch,
                         onReset = places::resetStore
                     )
+                }
+
+                if (placeSearch != null) {
+                    composable(CiravaDestinations.Main.PLACE_SEARCH) {
+                        val created = searchState?.value?.created
+                        LaunchedEffect(created) {
+                            val id = created ?: return@LaunchedEffect
+                            placeSearch.consumeCreated()
+                            navController.navigate(CiravaDestinations.Main.placeDetail(id.value)) {
+                                popUpTo(CiravaDestinations.Main.PLACE_SEARCH) { inclusive = true }
+                            }
+                        }
+                        com.cirava.app.features.place.search.PlaceSearchScreen(
+                            host = placeSearch,
+                            onBack = { navController.popBackStack() },
+                            onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) }
+                        )
+                    }
                 }
 
                 composable(
@@ -400,7 +431,7 @@ fun CiravaNavHost(
                     } else {
                         CreatePlaceScreen(
                             coordinate = coordinate,
-                            onSave = { name -> places.create(name, coordinate) },
+                            onSave = { name, kind -> places.create(name, coordinate, kind) },
                             onCancel = { navController.popBackStack() }
                         )
                     }
@@ -417,6 +448,7 @@ fun CiravaNavHost(
                         place = detail,
                         onBack = { navController.popBackStack() },
                         onRename = { name -> places.rename(id, name) },
+                        onSetKind = { kind -> places.setKind(id, kind) },
                         onMove = {
                             detail?.let { map.beginMove(it.id, it.name) }
                             navController.navigate(CiravaDestinations.Main.MAP)

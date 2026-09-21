@@ -219,19 +219,21 @@ turned continuous sharing on, and then a notification says so the whole time**.
 
 ## Maps, places and the API key
 
-Full reasoning in `docs/adr/0013` – `0015`.
+Full reasoning in `docs/adr/0013` – `0015` and `0042`.
 
 | Aspect | Status | Notes |
 |---|---|---|
 | Google Maps key | EXTERNAL PROVIDER REQUIRED | Lives only in the developer's git-ignored `local.properties` as `MAPS_API_KEY`; injected into the manifest placeholder at build time; never in source, `BuildConfig`, logs or chat. Absent → "Map isn't configured on this build"; the SDK is not initialised |
-| Key restrictions (to apply in Google Cloud before use) | REQUIRED | Android app restriction: package `com.cirava.app` + the SHA-1 of the signing certificate (debug now, release later — separate keys per certificate); API restriction: Maps SDK for Android only (Places API (New) added in Phase 6b); quota alerts set. An Android key is billable, not a server secret: restriction is what limits abuse |
+| Key restrictions (to apply in Google Cloud before use) | REQUIRED | Android app restriction: package `com.cirava.app` + the SHA-1 of the signing certificate (debug now, release later — separate keys per certificate); API restriction: Maps SDK for Android and Places API (New) only; a budget alert and per-API quotas. An Android key is billable, not a server secret: restriction is what limits abuse. Setup in `infra/local/README.md` |
+| One key for both SDKs | IMPLEMENTED | Maps reads the manifest itself; Places receives the manifest value through `ManifestMapConfiguration.withKey`, which hands it to one initialisation call and to nothing else. No `BuildConfig` field, no second key. DI binds the Google adapter only when the key is present |
 | Map renders only Cirava's markers | IMPLEMENTED | Platform "my location" layer off; every marker comes from `MapPresenter` over the Phase 5 truth, visible places, and `Allowed` member decisions. The camera cannot reveal an unauthorized member: there is no marker to reveal |
-| Member markers | IMPLEMENTED (rule), REQUIRES BACKEND (data) | `NoMemberLocations` is the only production source. Tests supply a labelled test-only source to prove suppression of denied and stale entries |
+| Member markers | IMPLEMENTED | Data is the Phase 12 cache of what the server said this person may see (`RemoteLocationRepository`); the presenter still draws only Allowed + coordinate + not stale. A circle scope keeps only the people the server listed for that circle (`MapStateAssembler`, tested). People not drawn are listed with one reason and never a coordinate; a revoked member disappears by the Phase 12 rule and is not resurrected from the cache |
 | Saved places private by default | IMPLEMENTED | `PlaceScope.Private` only; `PlaceVisibility` is the single rule; circle membership exposes nothing |
 | Saved places encrypted at rest | IMPLEMENTED, tested on hardware | `KeystoreRecordFile`: AES-256-GCM Keystore key, associated-data bound, atomic writes; tamper or truncation → `Corrupt`, writes refused, evidence untouched, explicit reset only |
 | Screen capture on the map | IMPLEMENTED | `FLAG_SECURE`, as on auth surfaces |
-| Coordinates off-device | NONE | No Places provider is bound; the search bias coordinate is coarsened to ~1 km by design for when one is (ADR 0014) |
-| Place search / autocomplete / details | PLANNED (Phase 6b) | Contract, error model and cost policy exist and are tested; the production surface says search isn't available |
+| Coordinates off-device (Places) | IMPLEMENTED, bounded | Only the query text, a bias coarsened to ~1 km by the domain, one opaque session token and — on selection — a place id leave the device; responses are reduced on the spot to four fields and no provider object outlives the call (`GooglePlacesDataSource`) |
+| Place search / autocomplete / details | IMPLEMENTED (Places SDK for Android (New) 5.3.0) | Four-field mask pinned by a test; one session per search; offline checked before any request; coroutine cancellation cancels the Play task; errors classified, never quoted; Google's attribution shown with results and details |
+| Provider data kept | MINIMUM | A saved provider place keeps the confirmed name and kind, the coordinate, the formatted address and the provider's place id (`Place.providerRef`); nothing else, and attributions are shown, not stored |
 | Location history, geofences, arrival | NOT IMPLEMENTED | The map shows the latest sample only |
 
 ## Notifications and deep links

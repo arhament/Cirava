@@ -2,6 +2,8 @@ package com.cirava.app.di
 
 import com.cirava.app.data.map.ManifestMapConfiguration
 import com.cirava.app.data.place.KeystorePlaceRepository
+import com.cirava.app.data.place.search.GooglePlacesDataSource
+import com.cirava.app.domain.map.MapAvailability
 import com.cirava.app.domain.map.MapConfiguration
 import com.cirava.app.domain.place.PlaceRepository
 import com.cirava.app.domain.place.search.PlaceSearchDataSource
@@ -11,6 +13,8 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import javax.inject.Provider
+import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -24,8 +28,13 @@ abstract class MapModule {
     abstract fun bindMapConfiguration(impl: ManifestMapConfiguration): MapConfiguration
 
     companion object {
-        /** No provider in this phase (ADR 0014). The search surface says so; nothing leaves the device. */
+        /**
+         * The Google adapter only on a build with a key (docs/adr/0042); otherwise the
+         * unavailable source, which says so and sends nothing. Decided once per process.
+         */
         @Provides
-        fun providePlaceSearchDataSource(): PlaceSearchDataSource = UnavailablePlaceSearchDataSource
+        @Singleton
+        fun providePlaceSearchDataSource(configuration: ManifestMapConfiguration, google: Provider<GooglePlacesDataSource>): PlaceSearchDataSource =
+            if (configuration.availability() == MapAvailability.Available) google.get() else UnavailablePlaceSearchDataSource
     }
 }

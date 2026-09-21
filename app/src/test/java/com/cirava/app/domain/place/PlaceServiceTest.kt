@@ -124,4 +124,40 @@ class PlaceServiceTest {
         assertEquals(PlaceError.StorageUnavailable, service.delete(me, place.id).errorOrNull())
         assertEquals("Home", repo.getPlace(place.id)!!.name)
     }
+
+    @Test
+    fun `one home, school and work per owner while custom places are unlimited`() = runTest {
+        val first = service.create(me, "Home", home, kind = PlaceKind.Home).getOrNull()!!
+        val refused = service.create(me, "Flat", home, kind = PlaceKind.Home).errorOrNull()
+        assertEquals(PlaceError.KindTaken(PlaceKind.Home, first), refused)
+        assertTrue(service.create(me, "Cafe", home).isOk)
+        assertTrue(service.create(me, "Gym", home).isOk)
+        // Another owner's home is not this owner's.
+        assertTrue(service.create(other, "Home", home, kind = PlaceKind.Home).isOk)
+        assertEquals(1, repo.observePlacesFor(me).first().count { it.kind == PlaceKind.Home })
+    }
+
+    @Test
+    fun `setKind moves the singular kind between places and refuses while another holds it`() = runTest {
+        val a = service.create(me, "A", home, kind = PlaceKind.Work).getOrNull()!!
+        val b = service.create(me, "B", home).getOrNull()!!
+        assertEquals(PlaceError.KindTaken(PlaceKind.Work, a), service.setKind(me, b.id, PlaceKind.Work).errorOrNull())
+        assertTrue(service.setKind(me, a.id, PlaceKind.Custom).isOk)
+        assertTrue(service.setKind(me, b.id, PlaceKind.Work).isOk)
+        assertEquals(PlaceKind.Work, repo.getPlace(b.id)!!.kind)
+        // Re-affirming a place's own singular kind is not a conflict with itself.
+        assertTrue(service.setKind(me, b.id, PlaceKind.Work).isOk)
+        assertEquals(PlaceError.NotOwner, service.setKind(other, b.id, PlaceKind.Custom).errorOrNull())
+    }
+
+    @Test
+    fun `a provider-sourced place keeps only the confirmed name, coordinate, address and the provider reference`() = runTest {
+        val ref = com.cirava.app.domain.place.search.ProviderPlaceRef("ChIJ123")
+        val place = service.create(me, "  Lycée  ", home, address = " 2 Rue ", kind = PlaceKind.School, providerRef = ref).getOrNull()!!
+        assertEquals(PlaceSource.GooglePlace, place.source)
+        assertEquals(ref, place.providerRef)
+        assertEquals("Lycée", place.name)
+        assertEquals("2 Rue", place.address)
+        assertEquals(PlaceKind.School, place.kind)
+    }
 }

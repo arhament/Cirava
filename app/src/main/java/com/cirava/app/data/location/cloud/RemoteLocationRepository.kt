@@ -219,6 +219,9 @@ class RemoteLocationRepository(
 
     fun observe(circleId: CircleId): Flow<CircleLocations?> = circles.map { it[circleId] }.distinctUntilChanged()
 
+    /** Every circle this device follows, with its unavailable members and confirmation state; the map scopes over this. */
+    fun observeAll(): Flow<Map<CircleId, CircleLocations>> = circles
+
     /**
      * Every visible member across the circles this device follows, as the map wants them:
      * with a freshness that keeps moving while the flow is observed (a marker must go

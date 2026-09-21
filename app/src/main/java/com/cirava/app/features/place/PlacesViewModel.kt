@@ -8,6 +8,7 @@ import com.cirava.app.domain.identity.SessionState
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.place.Place
 import com.cirava.app.domain.place.PlaceId
+import com.cirava.app.domain.place.PlaceKind
 import com.cirava.app.domain.place.PlaceOutcome
 import com.cirava.app.domain.place.PlaceRepository
 import com.cirava.app.domain.place.PlaceService
@@ -71,11 +72,12 @@ class PlacesViewModel @Inject constructor(
         createdFlow.value = null
     }
 
-    override fun create(name: String, coordinate: Coordinate) = act("Place saved") { me ->
-        service.create(me, name, coordinate).also { if (it is PlaceOutcome.Ok) createdFlow.value = it.value.id }
+    override fun create(name: String, coordinate: Coordinate, kind: PlaceKind) = act("Place saved") { me ->
+        service.create(me, name, coordinate, kind = kind).also { if (it is PlaceOutcome.Ok) createdFlow.value = it.value.id }
     }
 
     override fun rename(id: PlaceId, name: String) = act("Place renamed") { me -> service.rename(me, id, name) }
+    override fun setKind(id: PlaceId, kind: PlaceKind) = act("Place updated") { me -> service.setKind(me, id, kind) }
     override fun delete(id: PlaceId) = act("Place deleted") { me -> service.delete(me, id) }
 
     override fun resetStore() {

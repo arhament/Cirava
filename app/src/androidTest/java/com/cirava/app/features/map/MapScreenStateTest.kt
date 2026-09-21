@@ -11,6 +11,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -102,7 +104,7 @@ class MapScreenStateTest {
         val identity = TestIdentity.authenticated(me, clock.instant())
         val circles = TestCircles.stack(identity, clock)
         val location = TestLocation.stack(context, identity, clock, circles.repository, circles.grants)
-        mapStack = TestMap.stack(context, identity, clock, location, members)
+        mapStack = TestMap.stack(context, identity, clock, location, circles.repository, members)
         availability = mapStack.mapViewModel.state.value.availability
         val sessionState = identity.sessionState.value
         composeTestRule.setContent {
@@ -152,7 +154,9 @@ class MapScreenStateTest {
         // Whatever the canvas, the truth card mirrors the location screen's state.
         val headline = mapStack.mapViewModel.state.value.own.headline
         composeTestRule.onNodeWithText(headline).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Nothing yet — no position and no saved places.").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Nothing yet — no position and no saved places.").performScrollTo().assertIsDisplayed()
+        // No backend on this stack: the people section says so instead of showing an empty list.
+        composeTestRule.onNodeWithText(com.cirava.app.features.map.MapCopy.NO_BACKEND).performScrollTo().assertIsDisplayed()
         screenshot("map-${availability.name.lowercase()}")
     }
 
@@ -223,7 +227,12 @@ class MapScreenStateTest {
         }
         launch(members = source)
         waitForText("test_granted, updated 2 min ago, recent, precise, shared with you by their choice.")
-        assertTrue(composeTestRule.onAllNodes(hasText("test_denied", substring = true)).fetchSemanticsNodes().isEmpty())
+        // The denied person is not drawn and has no marker description; they are listed once, with the one
+        // reason the viewer may know and nothing else (Phase 13: an absence is explained, never a mystery).
+        assertTrue(composeTestRule.onAllNodes(hasText("test_denied, updated", substring = true)).fetchSemanticsNodes().isEmpty())
+        assertEquals(1, composeTestRule.onAllNodes(hasText("test_denied", substring = true)).fetchSemanticsNodes().size)
+        composeTestRule.onNodeWithTag("map.hidden.test_denied").assertTextEquals("Not sharing with you")
+        assertTrue(mapStack.mapViewModel.state.value.markers.none { it.account?.value == "test_denied" })
         screenshot("member-marker")
     }
 }

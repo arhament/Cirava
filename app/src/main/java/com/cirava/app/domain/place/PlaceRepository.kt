@@ -21,6 +21,9 @@ sealed interface PlaceError {
     data object NotOwner : PlaceError
     data class InvalidInput(val message: String) : PlaceError
 
+    /** Another place already is this owner's Home / School / Work; the person decides what to do with it. */
+    data class KindTaken(val kind: PlaceKind, val existing: Place) : PlaceError
+
     /** The store refused to read or write. Never silently ignored, never retried into a half-state. */
     data object StorageUnavailable : PlaceError
 }

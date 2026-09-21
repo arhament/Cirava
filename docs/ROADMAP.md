@@ -222,12 +222,23 @@ revocation drops the marker before the next point). Load: `:backend:locationLoad
 sharing, the Play foreground-service declaration before any Play release.
 Location history UI remains Phase 21; battery upload deferred until a feature needs it.
 
-### Phase 13 — Maps / Places / Geocoding production
+### Phase 13 — Production maps and places — DONE (ADR 0042)
 
-Restricted API keys per platform, Places SDK (autocomplete, details, place ids),
-geocoding/reverse geocoding, saved places synced with circle-scoped visibility,
-Home/School/Work semantics, event places. Server-side proxy for Places where billing
-protection requires it.
+The map over Phase 12's truth: scope (everyone / one circle, server-listed membership),
+people not drawn listed with one reason, a lost connection dating the picture, a tested
+camera policy (`MapCameraPolicy`), Cirava's own markers (`MarkerComposable`), loading and
+slow states, "what this device publishes" on the map. Places SDK for Android (New) 5.3.0
+behind the Phase 6 contract (`GooglePlacesDataSource`: four-field mask, session tokens,
+offline short-circuit, cancellation, classified errors, Google attribution) with the same
+restricted key as Maps, bound only when the key exists. Meaningful places: `PlaceKind`
+(Home / School / Work singular per owner, Custom), record layout 2 reading layout 1,
+provider-sourced places keeping the confirmed minimum. Search screen and kinds on
+list/detail. No backend change. **Owner-run still owed:** the restricted key (Maps SDK
++ Places API (New), Android restriction, budget and quotas) and, with it, the keyed
+hardware validation (tiles, canvas markers, camera, real suggestions). **Deferred with
+reasons** (`docs/plans/phase-13-plan.md`): synced / circle-shared places (needs a
+grant-shaped consent, server storage, audit), geocoding / reverse geocoding, profiles and
+display names, a server-side Places proxy (escalation only), event places.
 
 ### Phase 14 — Navigation + Trips / ETA
 

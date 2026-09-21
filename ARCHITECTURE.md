@@ -168,7 +168,7 @@ com.cirava.app
 │   └── place/          ← created — Place, PlaceScope, PlaceSource, PlaceVisibility,
 │       │                 PlaceRepository, PlaceService, PlaceOutcome (ADR 0015)
 │       └── search/     ← created — provider-neutral search contract, error model,
-│                         PlaceSearchCoordinator (cost policy); no provider yet (ADR 0014)
+│                         PlaceSearchCoordinator (cost policy); Google adapter in data/place/search (ADR 0014, 0042)
 ├── di/                 ← created — Hilt modules (IdentityModule, CircleModule, LocationModule, MapModule, NotificationModule, SafetyModule, DrivingModule)
 └── features/
     ├── onboarding/     ← created — OnboardingScreen
@@ -177,9 +177,11 @@ com.cirava.app
     │                     create, detail, invite screens, CircleCopy
     ├── location/       ← created — LocationViewModel (implements LocationHost),
     │                     OwnLocationPresenter (shared derivation), LocationScreen, LocationCopy
-    ├── map/            ← created — MapViewModel (MapHost), MapScreen, GoogleMapAdapter
-    │                     (the ONLY file importing Google Maps types)
-    ├── place/          ← created — PlacesViewModel (PlacesHost), list/create/detail screens
+    ├── map/            ← created — MapViewModel (MapHost), MapStateAssembler (pure), MapCopy,
+    │                     MapScreen, GoogleMapAdapter (the ONLY file importing Google Maps types)
+    ├── place/          ← created — PlacesViewModel (PlacesHost), list/create/detail screens;
+    │   └── search/     ← Phase 13 — PlaceSearchViewModel (PlaceSearchHost), PlaceSearchScreen,
+    │                     GoogleAttribution (the Places SDK's drawables only)
     ├── notifications/  ← created — NotificationsViewModel (NotificationsHost), PendingTargetStore,
     │                     settings screen, in-app banners
     ├── home/           ← not yet created
@@ -249,10 +251,38 @@ MemberLocationSource (Allowed only) ┘         ▼
 - **Places are private, encrypted user content.** `KeystorePlaceRepository` writes the
   whole list through `KeystoreRecordFile` (the Phase 3 mechanism, generalised), fails
   closed on corruption, and never repairs (ADR 0015).
-- **Search is a contract without a provider.** `domain/place/search` defines the
+- **Search is a contract; the provider is one file.** `domain/place/search` defines the
   data-source interface, error model and the cost policy (`PlaceSearchCoordinator`),
-  tested against a fake; production binds `UnavailablePlaceSearchDataSource` until
-  Phase 6b (ADR 0014).
+  tested against a fake. Phase 13 binds `data/place/search/GooglePlacesDataSource`
+  (Places SDK for Android (New)) when the build has a key, and
+  `UnavailablePlaceSearchDataSource` otherwise (ADR 0014, 0042).
+
+### Phase 13 — the production map
+
+```
+OwnLocationPresenter ─────────────┐
+PlaceRepository (visible to me) ──┤
+MemberLocationSource (Phase 12) ──┼─▶ MapViewModel ─▶ MapStateAssembler (pure) ─▶ MapScreenState
+RemoteLocationRepository.observeAll ┤        scope · camera mode · selection · pick
+CircleRepository, LocationCloudService ┘
+                                        MapScreen ─▶ GoogleMapAdapter (markers, CameraTarget, loaded)
+```
+
+- **Scope.** Everyone who shares with this person, or one circle — where the circle view
+  keeps only the people the server listed for that circle, so a grant given elsewhere
+  never leaks into it.
+- **Nobody vanishes silently.** `MapPresenter.hidden` lists the people in scope who are
+  not drawn with the one reason the viewer may know (stale with its age, not sharing
+  with you, nothing received yet, stopped sharing); the screen shows them beside the
+  drawn ones. A stale reading is never drawn as a position.
+- **A problem dates the picture.** A failure to reach the server becomes a note
+  ("showing what was last confirmed 5 min ago — you're offline"); valid local state is
+  never erased by it.
+- **Camera is a policy.** `CameraMode` → `MapCameraPolicy` → `CameraTarget`; a person
+  exploring the map is never overridden by data (`domain/map/MapCamera.kt`, tested).
+- **Meaningful places.** `PlaceKind` (Home / School / Work singular per owner, Custom
+  unbounded; `PlaceRules`, enforced by `PlaceService`); a provider-sourced place keeps
+  the confirmed name and kind, the coordinate, the address and the provider id.
 
 ## Events and notifications (Phase 7)
 

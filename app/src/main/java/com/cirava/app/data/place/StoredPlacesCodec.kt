@@ -4,8 +4,10 @@ import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.place.Place
 import com.cirava.app.domain.place.PlaceId
+import com.cirava.app.domain.place.PlaceKind
 import com.cirava.app.domain.place.PlaceScope
 import com.cirava.app.domain.place.PlaceSource
+import com.cirava.app.domain.place.search.ProviderPlaceRef
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -23,13 +25,18 @@ class StoredPlacesCorruptException(cause: Throwable? = null) : Exception("Stored
  * Plaintext serialisation of the whole place list, applied *before* encryption.
  *
  * Hand-rolled and versioned, like `StoredSessionCodec`: a small, stable layout whose
- * every failure is reported as [StoredPlacesCorruptException]. A version byte other
- * than [VERSION], an unknown enum ordinal, a domain invariant violation, or trailing
+ * every failure is reported as [StoredPlacesCorruptException]. A version byte this
+ * codec never wrote, an unknown enum ordinal, a domain invariant violation, or trailing
  * bytes all reject the whole record — a half-read place list is worse than none.
+ *
+ * Layout 2 (Phase 13) adds the kind and the optional provider reference after the
+ * timestamps; a layout-1 record (Phase 6) is read as custom places with no provider,
+ * which is exactly what they were. Writing is always the current layout.
  */
 internal object StoredPlacesCodec {
 
-    const val VERSION: Byte = 1
+    const val VERSION: Byte = 2
+    private const val VERSION_1: Byte = 1
 
     fun encode(places: List<Place>): ByteArray {
         val bytes = ByteArrayOutputStream()
@@ -48,6 +55,9 @@ internal object StoredPlacesCodec {
                 out.writeByte(p.source.ordinal)
                 out.writeLong(p.createdAt.toEpochMilli())
                 out.writeLong(p.updatedAt.toEpochMilli())
+                out.writeByte(p.kind.ordinal)
+                out.writeBoolean(p.providerRef != null)
+                p.providerRef?.let { out.writeUTF(it.value) }
             }
         }
         return bytes.toByteArray()
@@ -56,7 +66,7 @@ internal object StoredPlacesCodec {
     fun decode(bytes: ByteArray): List<Place> = try {
         DataInputStream(ByteArrayInputStream(bytes)).use { input ->
             val version = input.readByte()
-            if (version != VERSION) throw StoredPlacesCorruptException(IllegalStateException("Unsupported stored places version $version"))
+            if (version != VERSION && version != VERSION_1) throw StoredPlacesCorruptException(IllegalStateException("Unsupported stored places version $version"))
             val count = input.readInt()
             if (count < 0 || count > MAX_PLACES) throw StoredPlacesCorruptException(IllegalStateException("Implausible place count $count"))
             val places = List(count) {
@@ -71,7 +81,10 @@ internal object StoredPlacesCodec {
                     ?: throw StoredPlacesCorruptException(IllegalStateException("Unknown source ordinal"))
                 val createdAt = Instant.ofEpochMilli(input.readLong())
                 val updatedAt = Instant.ofEpochMilli(input.readLong())
-                Place(id, owner, scope, name, coordinate, address, source, createdAt, updatedAt)
+                val kind = if (version == VERSION_1) PlaceKind.Custom else PlaceKind.entries.getOrNull(input.readByte().toInt())
+                    ?: throw StoredPlacesCorruptException(IllegalStateException("Unknown kind ordinal"))
+                val providerRef = if (version != VERSION_1 && input.readBoolean()) ProviderPlaceRef(input.readUTF()) else null
+                Place(id, owner, scope, name, coordinate, address, source, createdAt, updatedAt, kind, providerRef)
             }
             if (input.read() != -1) throw StoredPlacesCorruptException(IllegalStateException("Trailing bytes"))
             if (places.map { it.id }.toSet().size != places.size) throw StoredPlacesCorruptException(IllegalStateException("Duplicate place id"))

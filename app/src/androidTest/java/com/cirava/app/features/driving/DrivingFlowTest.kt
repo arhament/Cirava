@@ -88,7 +88,7 @@ class DrivingFlowTest {
         val identity = TestIdentity.authenticated(me, clock.instant())
         circles = TestCircles.stack(identity, clock)
         val location = TestLocation.stack(context, identity, clock, circles.repository, circles.grants)
-        val map = TestMap.stack(context, identity, clock, location)
+        val map = TestMap.stack(context, identity, clock, location, circles.repository)
         val safetyRepo = TestSafety.MemoryRepository()
         fakeLocation = TestDriving.FakeLocation()
         val foreground = com.cirava.app.domain.notification.AppForegroundState().also { it.set(foreground) }

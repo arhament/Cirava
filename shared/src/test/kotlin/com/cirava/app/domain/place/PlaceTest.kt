@@ -63,7 +63,35 @@ class PlaceTest {
 
     @Test
     fun `only scopes and sources with a producer exist in this phase`() {
+        // Circle scope still has no consent path; the Google source arrived with the Places adapter (Phase 13).
         assertEquals(listOf(PlaceScope.Private), PlaceScope.entries)
-        assertEquals(listOf(PlaceSource.UserCreated), PlaceSource.entries)
+        assertEquals(listOf(PlaceSource.UserCreated, PlaceSource.GooglePlace), PlaceSource.entries)
+    }
+
+    @Test
+    fun `a provider reference exists exactly for a provider-sourced place`() {
+        val ref = com.cirava.app.domain.place.search.ProviderPlaceRef("ChIJ-example")
+        assertThrows(IllegalArgumentException::class.java) { place().copy(source = PlaceSource.GooglePlace) }
+        assertThrows(IllegalArgumentException::class.java) { place().copy(providerRef = ref) }
+        assertEquals(ref, place().copy(source = PlaceSource.GooglePlace, providerRef = ref).providerRef)
+    }
+
+    @Test
+    fun `home, school and work are singular per owner and custom places are not`() {
+        val home = place().copy(id = PlaceId("h"), kind = PlaceKind.Home)
+        val cafe = place(name = "Cafe").copy(id = PlaceId("c1"), kind = PlaceKind.Custom)
+        val owned = listOf(home, cafe)
+        assertEquals(home, PlaceRules.holderOf(PlaceKind.Home, owned))
+        assertEquals(null, PlaceRules.holderOf(PlaceKind.Home, owned, excluding = PlaceId("h")))
+        assertEquals(null, PlaceRules.holderOf(PlaceKind.School, owned))
+        assertEquals(null, PlaceRules.holderOf(PlaceKind.Custom, owned))
+        assertTrue(PlaceKind.Home.isSingular && PlaceKind.School.isSingular && PlaceKind.Work.isSingular)
+        assertFalse(PlaceKind.Custom.isSingular)
+    }
+
+    @Test
+    fun `a place defaults to a custom kind with no provider`() {
+        assertEquals(PlaceKind.Custom, place().kind)
+        assertEquals(null, place().providerRef)
     }
 }

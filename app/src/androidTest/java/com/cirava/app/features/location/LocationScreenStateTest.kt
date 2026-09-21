@@ -77,7 +77,7 @@ class LocationScreenStateTest {
         val identity = TestIdentity.authenticated(me, clock.instant())
         circles = TestCircles.stack(identity, clock)
         location = TestLocation.stack(context, identity, clock, circles.repository, circles.grants)
-        val mapStack = TestMap.stack(context, identity, clock, location)
+        val mapStack = TestMap.stack(context, identity, clock, location, circles.repository)
         val sessionState = identity.sessionState.value
         composeTestRule.setContent {
             CiravaTheme {

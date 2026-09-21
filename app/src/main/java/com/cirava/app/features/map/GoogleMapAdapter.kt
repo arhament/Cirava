@@ -1,5 +1,15 @@
 package com.cirava.app.features.map
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -7,67 +17,96 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.location.LocationAccuracyMode
 import com.cirava.app.domain.location.LocationFreshness
+import com.cirava.app.domain.map.CameraTarget
 import com.cirava.app.domain.map.MapMarker
 import com.cirava.app.domain.map.MapViewport
 import com.cirava.app.domain.map.MarkerKind
+import com.cirava.app.domain.place.PlaceKind
 import com.cirava.app.ui.theme.LocalCiravaExtendedColors
 import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.Dash
 import com.google.android.gms.maps.model.Gap
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.compose.CameraMoveStartedReason
 import com.google.maps.android.compose.Circle
 import com.google.maps.android.compose.ComposeMapColorScheme
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
-import com.google.maps.android.compose.Marker
+import com.google.maps.android.compose.MarkerComposable
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 import kotlin.math.abs
 
 /**
- * The only file in the app that imports Google Maps types (docs/adr/0013). It renders
- * Cirava's [MapMarker]s and follows a [MapViewport]; it decides nothing. The blue
- * "my location" layer is off: Cirava draws its own marker from the truth model, so the
- * map can never show a position the engine did not report.
+ * The only file in the app that imports Google Maps types (docs/adr/0013, 0042). It
+ * renders Cirava's [MapMarker]s and takes the camera where a [CameraTarget] says; it
+ * decides nothing. The blue "my location" layer is off: Cirava draws its own marker
+ * from the truth model, so the map can never show a position the engine did not report.
  *
- * Freshness and accuracy are encoded without relying on colour: the marker title
- * carries the words, stale and last-known markers are drawn translucent, and an
+ * Markers are Cirava's own, drawn in Compose ([MarkerComposable]): a dot for this
+ * device, a lettered disc for a person, a lettered tile for a place — no vendor pins.
+ * Freshness and accuracy are encoded without relying on colour: the marker title and
+ * content description carry the words, last-known markers are translucent, and an
  * approximate radius is a dashed ring where a precise one is solid.
+ *
+ * Camera: a [CameraTarget.Point] animates to a viewport, a [CameraTarget.Bounds] frames
+ * coordinates with padding (only once the map has laid out, or the SDK throws), and
+ * [CameraTarget.Keep] does nothing. A gesture is reported back once, at its end, and
+ * nothing here moves the camera after that until the target changes.
  */
 @Composable
 fun CiravaGoogleMap(
     markers: List<MapMarker>,
-    viewport: MapViewport,
-    followsUser: Boolean,
+    camera: CameraTarget,
     onUserMovedCamera: (MapViewport) -> Unit,
     onSelect: (String) -> Unit,
     onLongPress: (Coordinate) -> Unit,
-    modifier: Modifier = Modifier
+    onLoaded: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val colors = LocalCiravaExtendedColors.current
+    val scheme = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val initial = (camera as? CameraTarget.Point)?.viewport ?: MapViewport.World
     val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(viewport.center.toLatLng(), viewport.zoom)
+        position = CameraPosition.fromLatLngZoom(initial.center.toLatLng(), initial.zoom)
     }
+    var laidOut by remember { mutableStateOf(false) }
 
-    // Follow the ViewModel's viewport only while it differs from where the camera is;
-    // a gesture that was just reported back must not be re-animated.
-    LaunchedEffect(viewport, followsUser) {
-        val current = cameraPositionState.position
-        val same = abs(current.target.latitude - viewport.center.latitude) < EPSILON &&
-            abs(current.target.longitude - viewport.center.longitude) < EPSILON &&
-            abs(current.zoom - viewport.zoom) < ZOOM_EPSILON
-        if (!same && !cameraPositionState.isMoving) {
-            cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(viewport.center.toLatLng(), viewport.zoom))
+    // Take the camera to the target when it changes; a gesture that was just reported
+    // back yields Keep, so it is never re-animated. Bounds wait for the first layout.
+    LaunchedEffect(camera, laidOut) {
+        if (cameraPositionState.isMoving) return@LaunchedEffect
+        when (camera) {
+            CameraTarget.Keep -> Unit
+            is CameraTarget.Point -> {
+                val current = cameraPositionState.position
+                val v = camera.viewport
+                val same = abs(current.target.latitude - v.center.latitude) < EPSILON &&
+                    abs(current.target.longitude - v.center.longitude) < EPSILON &&
+                    abs(current.zoom - v.zoom) < ZOOM_EPSILON
+                if (!same) cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(v.center.toLatLng(), v.zoom))
+            }
+            is CameraTarget.Bounds -> if (laidOut) {
+                val bounds = LatLngBounds.builder().apply { camera.coordinates.forEach { include(it.toLatLng()) } }.build()
+                val padding = with(density) { BOUNDS_PADDING_DP.dp.roundToPx() }
+                runCatching { cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(bounds, padding)) }
+            }
         }
     }
 
@@ -96,25 +135,38 @@ fun CiravaGoogleMap(
             compassEnabled = true
         ),
         mapColorScheme = ComposeMapColorScheme.FOLLOW_SYSTEM,
+        contentPadding = contentPadding,
+        onMapLoaded = { laidOut = true; onLoaded() },
         onMapLongClick = { latLng -> runCatching { Coordinate(latLng.latitude, latLng.longitude) }.getOrNull()?.let(onLongPress) }
     ) {
         markers.forEach { marker ->
             key(marker.id) {
                 val position = marker.coordinate.toLatLng()
                 val translucent = marker.isLastKnown || marker.freshness == LocationFreshness.Stale
-                Marker(
+                val fill = when (marker.kind) {
+                    MarkerKind.OwnLocation -> scheme.primary
+                    MarkerKind.Member -> scheme.tertiary
+                    MarkerKind.Place -> scheme.secondaryContainer
+                }
+                val ink = when (marker.kind) {
+                    MarkerKind.OwnLocation -> scheme.onPrimary
+                    MarkerKind.Member -> scheme.onTertiary
+                    MarkerKind.Place -> scheme.onSecondaryContainer
+                }
+                // Keyed on what the bitmap shows — kind, glyph, colours — not the label, whose age changes every tick.
+                val glyph = if (marker.kind == MarkerKind.Place) MarkerGlyphs.placeGlyph(marker.placeKind) else MarkerGlyphs.initial(marker.label)
+                MarkerComposable(
+                    marker.kind, glyph, fill, ink,
                     state = rememberUpdatedMarkerState(position),
                     title = marker.label,
-                    alpha = if (translucent) 0.5f else 1f,
-                    icon = BitmapDescriptorFactory.defaultMarker(
-                        when (marker.kind) {
-                            MarkerKind.OwnLocation -> BitmapDescriptorFactory.HUE_AZURE
-                            MarkerKind.Place -> BitmapDescriptorFactory.HUE_VIOLET
-                            MarkerKind.Member -> BitmapDescriptorFactory.HUE_GREEN
-                        }
-                    ),
+                    contentDescription = marker.accessibleDescription,
+                    alpha = if (translucent) 0.55f else 1f,
+                    anchor = Offset(0.5f, 0.5f),
+                    zIndex = if (marker.kind == MarkerKind.OwnLocation) 2f else 1f,
                     onClick = { onSelect(marker.id); true }
-                )
+                ) {
+                    CiravaMarkerContent(marker, fill, ink, scheme.surface)
+                }
                 val radius = marker.accuracyRadiusMeters
                 if (radius != null) {
                     val approximate = marker.accuracyMode == LocationAccuracyMode.Approximate
@@ -133,8 +185,47 @@ fun CiravaGoogleMap(
     }
 }
 
+/** Cirava's marker glyphs. Rendered to a bitmap once per (kind, label, colours) by the adapter. */
+@Composable
+private fun CiravaMarkerContent(marker: MapMarker, fill: Color, ink: Color, ring: Color) {
+    when (marker.kind) {
+        MarkerKind.OwnLocation -> Box(
+            modifier = Modifier.size(22.dp).background(ring, CircleShape).padding(3.dp).background(fill, CircleShape)
+        )
+        MarkerKind.Member -> Box(
+            modifier = Modifier.size(36.dp).background(ring, CircleShape).padding(2.dp).background(fill, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(MarkerGlyphs.initial(marker.label), color = ink, style = MaterialTheme.typography.labelLarge)
+        }
+        MarkerKind.Place -> Box(
+            modifier = Modifier.size(30.dp).border(2.dp, ring, RoundedCornerShape(8.dp)).background(fill, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(MarkerGlyphs.placeGlyph(marker.placeKind), color = ink, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+/** The one or two characters a marker shows. Pure, so the choice is tested without a canvas. */
+object MarkerGlyphs {
+    /** First letter of the label's first word, upper-cased; account ids like `acct_sara` drop their prefix. */
+    fun initial(label: String): String {
+        val word = label.substringBefore(" ·").substringBefore(' ').removePrefix("acct_").trim()
+        return word.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "•"
+    }
+
+    /** A place shows its kind's letter; a custom place, a dot. */
+    fun placeGlyph(kind: PlaceKind?): String = when (kind) {
+        PlaceKind.Home -> "H"
+        PlaceKind.School -> "S"
+        PlaceKind.Work -> "W"
+        PlaceKind.Custom, null -> "•"
+    }
+}
+
 private fun Coordinate.toLatLng(): LatLng = LatLng(latitude, longitude)
 
 private const val EPSILON = 1e-6
 private const val ZOOM_EPSILON = 0.01f
-
+private const val BOUNDS_PADDING_DP = 72

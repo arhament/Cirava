@@ -169,4 +169,44 @@ class MapPresenterTest {
         assertThrows(IllegalArgumentException::class.java) { MapViewport(here, 0f) }
         assertThrows(IllegalArgumentException::class.java) { MapViewport(here, 22f) }
     }
+
+    // ---- people not drawn --------------------------------------------------------------
+
+    @Test
+    fun `hidden lists exactly the people markers leave out, each with its one reason`() {
+        val tom = AccountId("acct_tom"); val ada = AccountId("acct_ada"); val ben = AccountId("acct_ben")
+        val members = listOf(
+            MemberLocation(sara, presentation(), Decision.Allowed(Basis.LocationGrant)),
+            MemberLocation(tom, presentation(freshness = LocationFreshness.Stale, age = "3 h ago"), Decision.Allowed(Basis.LocationGrant)),
+            MemberLocation(ada, presentation(), Decision.Denied(DenialReason.NoLocationGrant)),
+            MemberLocation(ben, presentation(coordinate = null, freshness = null), Decision.Allowed(Basis.LocationGrant))
+        )
+        val unavailable = listOf(
+            AccountId("acct_eve") to com.cirava.app.domain.location.cloud.RemoteLocationUnavailableReason.NeverPublished,
+            AccountId("acct_kim") to com.cirava.app.domain.location.cloud.RemoteLocationUnavailableReason.SharingEnded,
+            tom to com.cirava.app.domain.location.cloud.RemoteLocationUnavailableReason.NotAuthorized // stale reading outranks an older listing
+        )
+        val drawn = MapPresenter.markers(noPosition, emptyList(), members).map { it.account }
+        val hidden = MapPresenter.hidden(members, unavailable)
+        assertEquals(listOf(sara), drawn)
+        assertEquals(
+            listOf(
+                HiddenPerson(tom, HiddenReason.Stale, "3 h ago"),
+                HiddenPerson(ada, HiddenReason.NotSharedWithYou),
+                HiddenPerson(ben, HiddenReason.NeverShared),
+                HiddenPerson(AccountId("acct_eve"), HiddenReason.NeverShared),
+                HiddenPerson(AccountId("acct_kim"), HiddenReason.SharingEnded)
+            ),
+            hidden
+        )
+        assertTrue(hidden.none { it.account in drawn })
+        assertTrue(hidden.map { it.description }.none { it.contains("48.") })
+        assertTrue(hidden.first().description.contains("3 h ago"))
+    }
+
+    @Test
+    fun `a transient circle-level problem is not a per-person reason`() {
+        val h = MapPresenter.hidden(emptyList(), listOf(sara to com.cirava.app.domain.location.cloud.RemoteLocationUnavailableReason.Offline))
+        assertEquals(HiddenReason.Unknown, h.single().reason)
+    }
 }

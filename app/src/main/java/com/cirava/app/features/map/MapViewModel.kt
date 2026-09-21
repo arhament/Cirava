@@ -2,14 +2,17 @@ package com.cirava.app.features.map
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cirava.app.data.location.cloud.BackendEndpoint
+import com.cirava.app.data.location.cloud.LocationCloudService
+import com.cirava.app.data.location.cloud.RemoteLocationRepository
+import com.cirava.app.domain.circle.CircleRepository
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.IdentityRepository
 import com.cirava.app.domain.identity.SessionState
 import com.cirava.app.domain.location.Coordinate
+import com.cirava.app.domain.map.CameraMode
 import com.cirava.app.domain.map.MapConfiguration
-import com.cirava.app.domain.map.MapPresenter
 import com.cirava.app.domain.map.MapViewport
-import com.cirava.app.domain.map.MemberLocation
 import com.cirava.app.domain.map.MemberLocationSource
 import com.cirava.app.domain.place.Place
 import com.cirava.app.domain.place.PlaceId
@@ -33,13 +36,16 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Composes the map's state from the sources that already know the truth: the Phase 5
- * location presenter for this device, the place repository (filtered by visibility), and
- * the member-location source (filtered by the evaluator's decision). Nothing here
- * decides freshness, accuracy or authorization — it only assembles what was decided.
+ * Wires the sources that already know the truth into [MapStateAssembler]: the Phase 5
+ * location presenter for this device, the place repository (filtered by visibility),
+ * the Phase 12 member-location cache (server-decided, per circle), the circles the
+ * person is in, and what this device is publishing. Nothing here decides freshness,
+ * accuracy or authorization — it only holds the person's choices (scope, camera,
+ * selection, a pending pick) and assembles what was decided.
  *
- * Camera: the viewport follows the person's position until they move the map
- * themselves; then it stays where they put it until they ask to recenter.
+ * The ViewModel outlives the screen (it is scoped to the app's activity), so scope and
+ * camera survive navigating away and back; the canvas itself is recreated, which is
+ * why [mapLoaded] is reported by the screen.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -49,14 +55,20 @@ class MapViewModel @Inject constructor(
     private val location: OwnLocationPresenter,
     private val placeRepository: PlaceRepository,
     private val placeService: PlaceService,
-    members: MemberLocationSource
+    members: MemberLocationSource,
+    remote: RemoteLocationRepository,
+    cloud: LocationCloudService,
+    circles: CircleRepository,
+    backend: BackendEndpoint
 ) : ViewModel(), MapHost {
 
     private val subject: StateFlow<AccountId?> = identity.sessionState
         .map { (it as? SessionState.Authenticated)?.session?.accountId }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val manualViewport = MutableStateFlow<MapViewport?>(null)
+    private val cameraMode = MutableStateFlow<CameraMode>(CameraMode.Follow)
+    private val scope = MutableStateFlow<MapScope>(MapScope.Everyone)
+    private val loaded = MutableStateFlow(false)
     private val selectedId = MutableStateFlow<String?>(null)
     private val pickTarget = MutableStateFlow<PickTarget?>(null)
     private val eventFlow = MutableStateFlow<MapEvent?>(null)
@@ -69,51 +81,88 @@ class MapViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val memberLocations: StateFlow<List<MemberLocation>> = subject
+    private val memberLocations = subject
         .flatMapLatest { account -> if (account == null) flowOf(emptyList()) else members.observe(account) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val myCircles = subject
+        .flatMapLatest { account -> if (account == null) flowOf(emptyList()) else circles.observeCirclesFor(account) }
+
+    private val hasBackend = backend.baseUrl != null
 
     override val state: StateFlow<MapScreenState> = combine(
-        combine(location.presentation, places, memberLocations) { own, p, m -> Triple(own, p, m) },
-        combine(manualViewport, selectedId, pickTarget) { v, s, t -> Triple(v, s, t) },
-        placeRepository.status
-    ) { (own, visiblePlaces, visibleMembers), (manual, selected, target), storeStatus ->
-        val markers = MapPresenter.markers(own, visiblePlaces, visibleMembers)
-        MapScreenState(
-            availability = configuration.availability(),
-            storeStatus = storeStatus,
-            own = own,
-            markers = markers,
-            viewport = manual ?: MapPresenter.initialViewport(own, visiblePlaces),
-            followsUser = manual == null,
-            selectedMarkerId = selected?.takeIf { id -> markers.any { it.id == id } },
-            pickTarget = target
+        combine(subject, location.presentation, places, memberLocations, myCircles) { s, own, p, m, c -> Sources(s, own, p, m, c) },
+        combine(remote.observeAll(), cloud.publicationState, placeRepository.status) { data, pub, status -> Triple(data, pub, status) },
+        combine(scope, cameraMode, loaded) { sc, cam, l -> Triple(sc, cam, l) },
+        combine(selectedId, pickTarget) { sel, pick -> sel to pick }
+    ) { src, (data, publication, storeStatus), (sc, cam, l), (sel, pick) ->
+        MapStateAssembler.assemble(
+            MapStateAssembler.Inputs(
+                subject = src.subject,
+                availability = configuration.availability(),
+                storeStatus = storeStatus,
+                own = src.own,
+                publication = publication,
+                hasBackend = hasBackend,
+                places = src.places,
+                members = src.members,
+                circles = src.circles,
+                circleData = data,
+                scope = sc,
+                cameraMode = cam,
+                mapLoaded = l,
+                selectedMarkerId = sel,
+                pickTarget = pick
+            )
         )
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        MapScreenState(
-            availability = configuration.availability(),
-            storeStatus = placeRepository.status.value,
-            own = location.current(),
-            markers = emptyList(),
-            viewport = MapViewport.World,
-            followsUser = true,
-            selectedMarkerId = null,
-            pickTarget = null
+        MapStateAssembler.assemble(
+            MapStateAssembler.Inputs(
+                subject = null, availability = configuration.availability(), storeStatus = placeRepository.status.value,
+                own = location.current(), publication = cloud.publicationState.value, hasBackend = hasBackend,
+                places = emptyList(), members = emptyList(), circles = emptyList(), circleData = emptyMap(),
+                scope = MapScope.Everyone, cameraMode = CameraMode.Follow, mapLoaded = false, selectedMarkerId = null, pickTarget = null
+            )
         )
     )
 
+    private class Sources(
+        val subject: AccountId?,
+        val own: com.cirava.app.domain.location.LocationPresentationModel,
+        val places: List<Place>,
+        val members: List<com.cirava.app.domain.map.MemberLocation>,
+        val circles: List<com.cirava.app.domain.circle.Circle>
+    )
+
     override fun onUserMovedCamera(viewport: MapViewport) {
-        manualViewport.value = viewport
+        cameraMode.value = CameraMode.Manual(viewport)
     }
 
     override fun recenter() {
-        manualViewport.value = null
+        cameraMode.value = CameraMode.Follow
+    }
+
+    override fun showEveryone() {
+        cameraMode.value = CameraMode.FitAll
+    }
+
+    override fun focus(markerId: String) {
+        selectedId.value = markerId
+        cameraMode.value = CameraMode.Focus(markerId)
     }
 
     override fun select(markerId: String?) {
         selectedId.value = markerId
+    }
+
+    override fun setScope(scope: MapScope) {
+        this.scope.value = scope
+        // A new scope is a new picture; frame it unless the person is mid-exploration.
+        if (cameraMode.value !is CameraMode.Manual) cameraMode.value = CameraMode.FitAll
+    }
+
+    override fun mapLoaded(loaded: Boolean) {
+        this.loaded.value = loaded
     }
 
     override fun beginMove(placeId: PlaceId, placeName: String) {

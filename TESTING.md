@@ -323,10 +323,38 @@ the same path a relaunch takes. A literal `am force-stop` between write and read
 not scripted (the test cleans up after itself); the Keystore key's survival across
 process death is the same property Phase 3's session store relies on.
 
-**Tile rendering is not yet hardware-verified.** No key is configured on this build; the
-adapter compiles against maps-compose 8.3.1 and the no-key state is the verified one.
-When a restricted key is placed in `local.properties`, the same suite exercises the
-`Available` branch, and camera/marker rendering should be walked by hand.
+### Phase 13 — production map and places
+
+JVM: `MapCameraPolicyTest` (manual never overridden; follow → device, members, first
+place, world; fit frames people not places and refuses a tight cluster; focus falls back;
+span), `MapPresenterTest` additions (`hidden` is the complement of the drawn people, each
+with one reason, never a coordinate; a transient problem is not a per-person reason),
+`MapStateAssemblerTest` (a circle scope keeps only the people the server listed for that
+circle; a stale scope falls back; hidden excludes the viewer; a problem dates the picture
+with the exact sentence; nothing-confirmed-yet and silence; camera obeys the person and a
+gone selection is dropped), `PlaceTest` / `PlaceServiceTest` / `StoredPlacesCodecTest`
+additions (provider ref exactly with the Google source; one Home/School/Work per owner,
+`setKind` refused while another holds it; layout 2 round trip, a byte-for-byte layout-1
+record still read, unknown kind ordinal corrupt), `PlaceSearchViewModelTest` over a fake
+provider (three keystrokes → one autocomplete after the debounce, no bias without a
+position, one details on selection, the saved place keeps the confirmed name, kind,
+address, coordinate and provider id, a second Home refused with the first one's name and
+nothing stored, cancel sends nothing, the unavailable binding reported and never asked),
+`GooglePlacesDataSourceTest` (status codes → named errors with no provider text; the
+four-field mask).
+
+Instrumented, **without a key**: `MapScreenStateTest` (the no-key state; the people
+section says no service on a backend-less stack; the test-only granted/denied source),
+`PlaceSearchScreenTest` (a test-only host on the real Compose runtime: results with
+Google's attribution, selection shows details and kinds, save returns the confirmed
+kind, every error has words, the unconfigured screen offers the map).
+
+**Hardware validation that needs a key** (owner creates it, `infra/local/README.md`):
+tiles render; this device's marker and an authorised member's marker on the canvas;
+Recenter / Everyone / tap-a-person camera behaviour and that panning is never
+overridden; a real suggestion → details → save as School; loss of network while the
+map is open (the note dates the picture, markers stay). Until then those are compiled,
+unit-tested where pure, and **not hardware-verified** — say so.
 
 Text-field tests: `performTextInput` inserts at the field's current cursor, which for a
 pre-filled field is the start. Clear first (`performTextClearance()`), then type.

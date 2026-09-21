@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
@@ -40,6 +42,7 @@ import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.place.Place
 import com.cirava.app.domain.place.PlaceId
+import com.cirava.app.domain.place.PlaceKind
 import com.cirava.app.domain.place.PlaceScope
 import com.cirava.app.domain.place.PlaceSource
 import com.cirava.app.domain.place.PlaceStoreStatus
@@ -47,8 +50,9 @@ import com.cirava.app.ui.theme.CiravaTheme
 import java.time.Instant
 
 /**
- * Every saved place, each one labelled with its scope and source. Search is absent by
- * design in this phase, and the screen says so rather than showing a disabled box.
+ * Every saved place, each one labelled with its kind, scope and source. Search is
+ * offered when the build can answer it ([onSearch]); otherwise the screen says so
+ * rather than showing a disabled box.
  */
 @Composable
 fun PlacesListScreen(
@@ -57,7 +61,8 @@ fun PlacesListScreen(
     onOpen: (PlaceId) -> Unit,
     onOpenMap: () -> Unit,
     onReset: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSearch: (() -> Unit)? = null
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
@@ -75,12 +80,16 @@ fun PlacesListScreen(
                 DegradedBanner(message = message, detail = detail, actionLabel = "Clear saved places", onAction = onReset)
             }
 
-            Text(
-                "Place search isn't available on this build yet. Add a place by choosing a spot on the map.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = CiravaSpacing.lg)
-            )
+            if (onSearch != null) {
+                Button(onClick = onSearch, modifier = Modifier.padding(horizontal = CiravaSpacing.lg).testTag("places.search")) { Text("Find a place") }
+            } else {
+                Text(
+                    "Place search isn't available on this build yet. Add a place by choosing a spot on the map.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = CiravaSpacing.lg)
+                )
+            }
 
             when {
                 state.status == PlaceStoreStatus.Loading -> Unit
@@ -103,7 +112,8 @@ fun PlacesListScreen(
 
 @Composable
 private fun PlaceRow(place: Place, onClick: () -> Unit) {
-    val description = "${place.name}, ${PlaceCopy.scope(place.scope)}, ${PlaceCopy.source(place.source)}"
+    val kind = place.kind.takeIf { it.isSingular }?.let { PlaceCopy.kind(it) }
+    val description = listOfNotNull(place.name, kind, PlaceCopy.scope(place.scope), PlaceCopy.source(place.source)).joinToString(", ")
     Surface(
         tonalElevation = CiravaElevation.raised,
         shape = MaterialTheme.shapes.medium,
@@ -112,7 +122,7 @@ private fun PlaceRow(place: Place, onClick: () -> Unit) {
         Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             Text(place.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                "${PlaceCopy.scope(place.scope)} · ${PlaceCopy.source(place.source)}",
+                listOfNotNull(kind, PlaceCopy.scope(place.scope), PlaceCopy.source(place.source)).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -120,15 +130,16 @@ private fun PlaceRow(place: Place, onClick: () -> Unit) {
     }
 }
 
-/** The map already chose the coordinate; this screen only asks for a name and states what will be stored. */
+/** The map already chose the coordinate; this screen asks for a name and what the place is, and states what will be stored. */
 @Composable
 fun CreatePlaceScreen(
     coordinate: Coordinate,
-    onSave: (name: String) -> Unit,
+    onSave: (name: String, kind: PlaceKind) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var name by rememberSaveable { mutableStateOf("") }
+    var kind by rememberSaveable { mutableStateOf(PlaceKind.Custom) }
     val valid = Place.isValidName(name)
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(
@@ -146,6 +157,12 @@ fun CreatePlaceScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             Text("Spot: ${PlaceCopy.coordinate(coordinate)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("This place is my…", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
+                PlaceKind.entries.forEach { k ->
+                    FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(PlaceCopy.kind(k)) }, modifier = Modifier.testTag("place.new.kind.${k.name}"))
+                }
+            }
             Text(
                 "Private — only you. Stored encrypted on this phone; nothing is sent anywhere.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -153,7 +170,7 @@ fun CreatePlaceScreen(
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm, Alignment.End)) {
                 TextButton(onClick = onCancel) { Text("Cancel") }
-                Button(enabled = valid, onClick = { onSave(name.trim()) }) { Text("Save place") }
+                Button(enabled = valid, onClick = { onSave(name.trim(), kind) }) { Text("Save place") }
             }
         }
     }
@@ -165,6 +182,7 @@ fun PlaceDetailScreen(
     place: Place?,
     onBack: () -> Unit,
     onRename: (String) -> Unit,
+    onSetKind: (PlaceKind) -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -197,6 +215,14 @@ fun PlaceDetailScreen(
             place.address?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
             HorizontalDivider()
+
+            // What this place is to its owner. One Home, School and Work each; the service refuses a second and says which place holds it.
+            Text("This place is my…", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
+                PlaceKind.entries.forEach { k ->
+                    FilterChip(selected = place.kind == k, onClick = { if (place.kind != k) onSetKind(k) }, label = { Text(PlaceCopy.kind(k)) }, modifier = Modifier.testTag("place.kind.${k.name}"))
+                }
+            }
 
             OutlinedTextField(
                 value = name,

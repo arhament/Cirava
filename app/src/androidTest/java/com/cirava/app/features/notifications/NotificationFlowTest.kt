@@ -86,7 +86,7 @@ class NotificationFlowTest {
         val identity = TestIdentity.authenticated(me, clock.instant())
         circles = TestCircles.stack(identity, clock)
         val location = TestLocation.stack(context, identity, clock, circles.repository, circles.grants)
-        val map = TestMap.stack(context, identity, clock, location)
+        val map = TestMap.stack(context, identity, clock, location, circles.repository)
         val safetyRepo = TestSafety.MemoryRepository()
         val messaging = TestMessaging.stack(identity, clock, circles)
         notifications = TestNotifications.stack(context, identity, clock, circles, safety = safetyRepo, messaging = messaging)
