@@ -743,3 +743,28 @@ Do not run an emulator and a Gradle build at the same time on this host. Doing s
 exhausted native memory and crashed the Gradle daemon (`hs_err_pid*.log`). Prefer the
 physical device; if an emulator is unavoidable, stop it before building and stop Gradle
 daemons (`./gradlew --stop`) before booting it.
+
+### Live integration gate — run 2026-09-24
+
+Both external integrations were exercised against the real providers on the Xiaomi and a
+LAN backend. What was observed, and what it proves:
+
+| Leg | Evidence |
+|---|---|
+| Maps SDK renders with a real key | `MapLiveRenderTest`: `onMapLoaded` reached, `availability=Available`, loading cover cleared, no authorisation failure in logcat |
+| Camera obeys the person | Real `swipeUp` on the map surface → `Manual`/`Keep`; arriving data did not take it back; Recenter → `Follow` |
+| Places (New) reaches Google | `GooglePlacesLiveTest`: 5 real predictions, then details in the same session |
+| App → backend → Brevo → inbox | Phone's sign-in screen → `POST /v1/auth/email/start -> 202`, `email.brevo status=201`, one `email_challenges` row, code read from Gmail by hand and accepted: `POST /v1/auth/email/verify -> 200`, one account + session + device, challenge consumed with only a hash stored |
+| Wrong code | Five attempts → `401` each; the **correct** code afterwards → `401` (attempts exhausted) |
+| Expired code | 5-second TTL, verified after 8 s with the correct code → `401`, `reason=CodeExpired` |
+| Per-address limiter | Four starts for one address → `202, 202, 202, 429` (policy is 3 per 10 min) |
+| Revocation on hardware | `aRealFixOnOnePhoneReachesOnlyTheAuthorizedPhoneAndStopsOnRevocation` passes with the backend up |
+
+Suites that day: shared 234, app 298, backend 106, instrumented **118 passed / 2 skipped
+(assumption) / 0 failed of 120**, lint clean, release/R8 built. Privacy audit clean:
+no coordinate or token in the backend log or logcat, Redis holding only rate-limit keys,
+no coordinate in the outbox or any audit table.
+
+**The key used was not restricted.** A plain `places:searchText` curl from a PC returned
+results, which an Android-restricted key refuses — see the probe in `infra/local/README.md`.
+Restricting it (and rotating both credentials, which had been exposed) is the open item.
