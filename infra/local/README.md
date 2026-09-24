@@ -37,9 +37,15 @@ environment is `infra/cloud/README.md`.
 
 **Sign-in codes in a real inbox (Phase 12 decision: Brevo).** The local backend sends codes to
 the in-memory sink by default; to receive them in Gmail while developing on the phone, create a
-free Brevo account, verify your sender address, and start the backend with
-`CIRAVA_EMAIL_PROVIDER=brevo CIRAVA_EMAIL_API_KEY=<key> CIRAVA_EMAIL_FROM_ADDRESS=<verified address>`.
-The device tests keep reading codes from `/v1/_local/mail`, which exists whatever provider sends.
+free Brevo account, verify your sender address, copy `infra/local/local.env.example` to
+`infra/local/local.env` (git-ignored), fill in `CIRAVA_EMAIL_PROVIDER=brevo`, the API key and the
+verified sender, and start the backend with `bash infra/local/run-backend.sh` (it sources the
+file, raises the LAN sign-in limit to 40 and writes logs to the temp directory). The values never
+go into source, docs, chat or logs: the backend log carries `email.brevo status=<http status>`
+and Brevo's error code, nothing else. **`/v1/_local/mail` exists only with `provider=local`**
+(it reads the in-memory sink, which a real provider replaces), so the device suite — twelve
+sign-ins per run, to test addresses — runs against the sink backend; a Brevo-configured backend
+is for the live inbox test only, never for the suite.
 
 Reset the database (for example after editing a not-yet-committed migration):
 `docker compose -f infra/local/docker-compose.yml down -v`. Once a migration is
@@ -77,6 +83,16 @@ the manifest placeholder `com.google.android.geo.API_KEY` and, from there, the P
 SDK's one initialisation call. It is never in source, `BuildConfig`, logs, screenshots or
 chat; an Android-restricted key is billable but not a server secret — the restriction is
 what limits abuse.
+
+**Verifying the restriction without the console.** An Android-restricted key refuses a
+plain HTTPS call, so this must **fail** with `REQUEST_DENIED`:
+
+```
+curl -s -X POST "https://places.googleapis.com/v1/places:searchText"   -H "Content-Type: application/json" -H "X-Goog-Api-Key: $MAPS_API_KEY"   -H "X-Goog-FieldMask: places.id" -d '{"textQuery":"school"}'
+```
+
+If it returns places, the key has **no application restriction**: anyone holding it can
+bill the project. Restrict it before using it anywhere but a throwaway project.
 
 **Production:** the release key is restricted to the release certificate's SHA-1 and
 lives in the release build's `local.properties` (CI secret) only. If an Android-restricted

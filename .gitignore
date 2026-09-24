@@ -10,3 +10,6 @@ build/
 .cxx
 local.properties
 .kotlin/
+
+# Developer-local secrets for the LAN backend (infra/local/run-backend.sh)
+infra/local/local.env

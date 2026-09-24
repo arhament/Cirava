@@ -349,6 +349,27 @@ section says no service on a backend-less stack; the test-only granted/denied so
 Google's attribution, selection shows details and kinds, save returns the confirmed
 kind, every error has words, the unconfigured screen offers the map).
 
+### Live integration tests (real credentials, run by hand)
+
+Three tests talk to the real providers. Each **skips itself** when its credential is
+absent, so the ordinary suites and the device gate are unaffected; each is named in the
+gate report that runs it.
+
+| Test | Needs | Proves | Cost per run |
+|---|---|---|---|
+| `MapLiveRenderTest` (androidTest) | `MAPS_API_KEY` in `local.properties` | The Maps SDK reaches `onMapLoaded` — its own statement that tiles finished rendering with an accepted key — and the loading cover clears; then a **real swipe** takes the camera to Manual/Keep, data does not take it back, and Recenter returns to Follow | one map load |
+| `GooglePlacesLiveTest` (androidTest) | same key | Autocomplete and details against real Google Places through `GooglePlacesDataSource`, reduced to Cirava's four fields | 1 autocomplete + 1 details, one session |
+| `BrevoLiveTest` (`./gradlew :backend:brevoLive`, tag `live`, excluded from `:backend:test`) | `CIRAVA_EMAIL_API_KEY`, `CIRAVA_EMAIL_FROM_ADDRESS`, `CIRAVA_TEST_INBOX` (from `infra/local/local.env`) | The sender is an active verified Brevo sender; the production sign-in template is accepted by Brevo and reported `delivered` in Brevo's event log; the wording carries the code's lifetime and single use and **no** token, session, challenge id or URL | one real email |
+
+None of them print a key, an address, a coordinate or the digits — only statuses, counts
+and lengths. `BrevoLiveTest`'s digits are random and belong to no challenge, so that
+message cannot sign anyone in: it tests deliverability and wording, not authentication.
+
+**Why `onMapLoaded` and not a screenshot:** the map and search screens set `FLAG_SECURE`,
+so `adb exec-out screencap` returns black, and Compose's `captureToImage` does not contain
+the vendor's tile surface. The callback is the stronger evidence: an unauthorised key
+never loads and logs an authorisation failure instead.
+
 **Hardware validation that needs a key** (owner creates it, `infra/local/README.md`):
 tiles render; this device's marker and an authorised member's marker on the canvas;
 Recenter / Everyone / tap-a-person camera behaviour and that panning is never

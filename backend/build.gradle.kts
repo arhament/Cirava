@@ -93,7 +93,22 @@ tasks.named<CreateStartScripts>("startScripts") {
 }
 
 // The unit and integration suite never runs the load baseline; that task includes the tag itself.
-tasks.named<Test>("test") { useJUnitPlatform { excludeTags("load") } }
+tasks.named<Test>("test") { useJUnitPlatform { excludeTags("load", "live") } }
+
+// The live provider check (docs/adr/0036): one real email through Brevo to a real inbox, run by
+// hand during an integration gate. It needs no Docker and no database, and it is excluded from
+// `test` because it spends a real send and depends on an external account. Credentials come from
+// the environment (infra/local/local.env), never from this file.
+tasks.register<Test>("brevoLive") {
+    group = "verification"
+    description = "Sends one real sign-in email through Brevo to CIRAVA_TEST_INBOX and checks Brevo's event log."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("live") }
+    systemProperty("cirava.test.requireDocker", "false")
+    outputs.upToDateWhen { false }
+    testLogging { events("passed", "failed"); showStandardStreams = true }
+}
 
 // The load baseline (docs/ops/load-baseline.md): the real engine over the containers, run on
 // purpose, never with the unit suite. `./gradlew :backend:loadBaseline -Dcirava.load.vus=100`
