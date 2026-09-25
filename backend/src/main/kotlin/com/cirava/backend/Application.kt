@@ -84,7 +84,9 @@ class Backend(
     /** The transactional email boundary: the local sink, or the hosted provider the environment names (docs/adr/0036). */
     val email: TransactionalEmailProvider = LocalSinkEmailProvider(),
     /** The push platform: the local recorder, FCM, or none (registrations kept, wake-ups counted and dropped). */
-    val pushSender: PushSender? = LocalPushSender()
+    val pushSender: PushSender? = LocalPushSender(),
+    /** The routing provider, where this deployment holds a Routes key. Null plans no routes and says so. */
+    private val routesProvider: com.cirava.backend.routing.RoutesProvider? = null
 ) : AutoCloseable {
     // Declared first: members below register themselves here during construction.
     private val closers = ArrayDeque<AutoCloseable>()
@@ -104,6 +106,17 @@ class Backend(
     /** The location cloud (docs/adr/0038) and its realtime hub (docs/adr/0039); the hub bridges instances through Redis. */
     val locations = com.cirava.backend.location.LocationService(db, outboxWriter, clock, config.location.history)
     val realtime = com.cirava.backend.location.RealtimeHub(if (config.location.realtime == com.cirava.contract.v1.RealtimeModes.WEBSOCKET) redis else null, telemetry = telemetry).also { onClose(it) }
+    /**
+     * Route planning (docs/adr/0043). The provider exists only where a key does; the client
+     * never holds one, because a Routes key cannot be restricted to an Android app.
+     */
+    val routes = com.cirava.backend.routing.RouteService(
+        provider = routesProvider ?: com.cirava.backend.routing.UnconfiguredRoutesProvider,
+        redis = redis,
+        clock = clock,
+        cacheTtl = config.routing.cacheTtl
+    )
+
     /** The anonymous rate-limit subject for this deployment's proxy situation. */
     val anonymousSubject: (io.ktor.server.application.ApplicationCall) -> String = { it.clientAddress(config.http.behindTls) }
     fun onClose(c: AutoCloseable) = closers.addFirst(c)
@@ -133,7 +146,9 @@ fun Application.module() {
         "none" -> null
         else -> throw com.cirava.backend.infrastructure.ConfigurationException("Unknown push provider '${config.push.provider}'")
     }
-    val backend = Backend(config, db, redis, otel, email = email, pushSender = push).also { it.onClose(otelCloser); it.onClose(outbound) }
+    val routing = config.routing.apiKey?.let { com.cirava.backend.routing.GoogleRoutesProvider(it, outbound) }
+    val backend = Backend(config, db, redis, otel, email = email, pushSender = push, routesProvider = routing)
+        .also { it.onClose(otelCloser); it.onClose(outbound) }
     installBackend(backend, backend.pushFanOut)
     // The module created the graph, so the module closes it; installBackend never owns what it was handed.
     monitor.subscribe(ApplicationStopped) { backend.close() }

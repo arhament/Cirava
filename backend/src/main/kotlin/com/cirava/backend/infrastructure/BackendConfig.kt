@@ -21,6 +21,7 @@ data class BackendConfig(
     val auth: Auth,
     val push: Push,
     val email: Email,
+    val routing: Routing,
     val location: Location
 ) {
     enum class Profile { Local, Test, Staging, Production }
@@ -72,6 +73,16 @@ data class BackendConfig(
      * [history]: days kept, minimum spacing between points, and a hard cap per account.
      */
     data class Location(val realtime: String, val history: com.cirava.backend.location.LocationService.HistoryPolicy)
+
+    /**
+     * Route planning (docs/adr/0043). The Routes API key is a **server** secret: Google's
+     * web-service keys take IP restrictions only, so this value must never reach an APK.
+     * Absent means the deployment plans no routes and says so.
+     */
+    data class Routing(val apiKey: String?, val cacheTtl: java.time.Duration) {
+        val configured: Boolean get() = apiKey != null
+        override fun toString() = "Routing(configured=$configured, cacheTtl=$cacheTtl, apiKey=${if (apiKey == null) "absent" else "<redacted>"})"
+    }
 
     /** Transactional email (docs/adr/0033, 0036): `local` is the in-memory sink; `brevo` is the hosted provider. */
     data class Email(val provider: String, val apiKey: String?, val fromAddress: String?, val fromName: String) {
@@ -190,6 +201,10 @@ data class BackendConfig(
                         ?: env["CIRAVA_FCM_SERVICE_ACCOUNT_FILE"]?.takeIf { it.isNotBlank() }?.let { path ->
                             runCatching { java.io.File(path).readText() }.getOrElse { throw ConfigurationException("CIRAVA_FCM_SERVICE_ACCOUNT_FILE cannot be read") }
                         }
+                ),
+                routing = Routing(
+                    apiKey = str("cirava.routing.apiKey", "CIRAVA_ROUTES_API_KEY", "").takeIf { it.isNotBlank() },
+                    cacheTtl = seconds("cirava.routing.cacheTtlSeconds", "CIRAVA_ROUTES_CACHE_TTL_SECONDS", 180)
                 ),
                 email = Email(
                     provider = str("cirava.email.provider", "CIRAVA_EMAIL_PROVIDER", "local").lowercase(),

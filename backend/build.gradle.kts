@@ -99,12 +99,25 @@ tasks.named<Test>("test") { useJUnitPlatform { excludeTags("load", "live") } }
 // hand during an integration gate. It needs no Docker and no database, and it is excluded from
 // `test` because it spends a real send and depends on an external account. Credentials come from
 // the environment (infra/local/local.env), never from this file.
+tasks.register<Test>("routesLive") {
+    group = "verification"
+    description = "Calls Google Routes API once with CIRAVA_ROUTES_API_KEY and checks the answer decodes to a shape."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("live") }
+    filter { includeTestsMatching("*RoutesLiveTest*") }
+    systemProperty("cirava.test.requireDocker", "false")
+    outputs.upToDateWhen { false }
+    testLogging { events("passed", "failed"); showStandardStreams = true }
+}
+
 tasks.register<Test>("brevoLive") {
     group = "verification"
     description = "Sends one real sign-in email through Brevo to CIRAVA_TEST_INBOX and checks Brevo's event log."
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform { includeTags("live") }
+    filter { includeTestsMatching("*BrevoLiveTest*") }
     systemProperty("cirava.test.requireDocker", "false")
     outputs.upToDateWhen { false }
     testLogging { events("passed", "failed"); showStandardStreams = true }

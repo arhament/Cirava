@@ -43,6 +43,10 @@ cirava:
     historyDays: 1
     historySpacingSeconds: 300
     historyMaxPoints: 400
+  routing:
+    # The Routes API key comes from the environment only (CIRAVA_ROUTES_API_KEY): a server
+    # secret never has a default here. Absent means this deployment plans no routes.
+    cacheTtlSeconds: 180
   email:
     provider: local
     fromName: Cirava

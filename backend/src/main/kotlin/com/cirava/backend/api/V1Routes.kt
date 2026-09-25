@@ -23,6 +23,7 @@ fun Route.v1Routes(backend: Backend) {
         circleRoutes(backend)
         pushRoutes(backend)
         locationRoutes(backend)
+        routeRoutes(backend)
     }
 }
 
