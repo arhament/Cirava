@@ -47,6 +47,7 @@ import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.MarkerComposable
+import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 import kotlin.math.abs
@@ -72,6 +73,8 @@ import kotlin.math.abs
 fun CiravaGoogleMap(
     markers: List<MapMarker>,
     camera: CameraTarget,
+    /** The route to draw, already decoded. Empty when there is no trip or preview. */
+    routeShape: List<Coordinate> = emptyList(),
     onUserMovedCamera: (MapViewport) -> Unit,
     onSelect: (String) -> Unit,
     onLongPress: (Coordinate) -> Unit,
@@ -139,6 +142,13 @@ fun CiravaGoogleMap(
         onMapLoaded = { laidOut = true; onLoaded() },
         onMapLongClick = { latLng -> runCatching { Coordinate(latLng.latitude, latLng.longitude) }.getOrNull()?.let(onLongPress) }
     ) {
+        // The route goes down first so a person or a place is never hidden behind the line
+        // (phase brief: a polyline must not obscure circle members).
+        if (routeShape.size >= 2) {
+            val line = routeShape.map { it.toLatLng() }
+            Polyline(points = line, color = scheme.primary.copy(alpha = 0.35f), width = 26f, zIndex = 0f)
+            Polyline(points = line, color = scheme.primary, width = 12f, zIndex = 0f)
+        }
         markers.forEach { marker ->
             key(marker.id) {
                 val position = marker.coordinate.toLatLng()

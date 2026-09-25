@@ -1,0 +1,161 @@
+package com.cirava.app.features.navigation
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.cirava.app.core.design.CiravaElevation
+import com.cirava.app.core.design.CiravaSpacing
+import com.cirava.app.domain.navigation.GuidanceState
+import com.cirava.app.domain.navigation.RouteId
+import com.cirava.app.domain.navigation.TripState
+import java.time.Instant
+
+/**
+ * The trip, on the map screen: where you are going, how far, how long, when you will
+ * arrive, and the one large action that matters at this moment. No floating panel, no
+ * second map, and nothing stated that Cirava cannot stand behind — a stale estimate says
+ * so instead of showing a time (docs/adr/0043).
+ */
+@Composable
+fun TripSection(
+    ui: TripUi,
+    onChoose: (RouteId) -> Unit,
+    onStart: () -> Unit,
+    onStartGuidance: () -> Unit,
+    onStopGuidance: () -> Unit,
+    onCancel: () -> Unit,
+    onClear: () -> Unit,
+    onOverview: () -> Unit,
+    modifier: Modifier = Modifier,
+    now: Instant = Instant.now()
+) {
+    val snapshot = ui.snapshot
+    val trip = snapshot.trip
+    if (trip == null) {
+        if (!ui.routingAvailable) {
+            Text(
+                GuidanceCopy.NO_ROUTING,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = modifier.testTag("trip.unavailable")
+            )
+        } else if (snapshot.planning) {
+            Text("Planning a route…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.testTag("trip.planning"))
+        } else {
+            snapshot.error?.let {
+                Text(GuidanceCopy.routeError(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.testTag("trip.error"))
+            }
+        }
+        return
+    }
+
+    Surface(tonalElevation = CiravaElevation.raised, shape = MaterialTheme.shapes.medium, modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
+            Text(trip.destination.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("trip.destination"))
+            trip.destination.address?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // A member's position is a snapshot, and an old one must be called old.
+            if (trip.destination.isSnapshotStale(now)) {
+                Text(
+                    "This was their position a while ago — they may have moved.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("trip.stale.destination")
+                )
+            }
+
+            val remaining = snapshot.progress?.metresRemaining ?: trip.route.distanceMeters
+            Text(
+                GuidanceCopy.mode(trip.route.mode) + " · " + GuidanceCopy.distance(remaining) +
+                    " · " + GuidanceCopy.duration(snapshot.eta?.remaining?.seconds ?: trip.route.duration.seconds),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("trip.distance")
+            )
+            Text(
+                GuidanceCopy.eta(snapshot.eta, now),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("trip.eta")
+            )
+            Text(GuidanceCopy.tripState(trip.state), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("trip.state"))
+            GuidanceCopy.arrival(snapshot.arrival.state)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("trip.arrival"))
+            }
+            ui.guidance.progress?.delay?.label?.takeIf { it.isNotEmpty() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            if (trip.state.isLive) {
+                snapshot.progress?.let { progress ->
+                    LinearProgressIndicator(
+                        progress = { progress.fractionTravelled.toFloat() },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = CiravaSpacing.xs).testTag("trip.progress")
+                    )
+                }
+            }
+
+            // Alternatives are only meaningful before departure, and they cost nothing to switch.
+            val alternatives = snapshot.routes?.alternatives.orEmpty()
+            if (trip.state == TripState.Planned && alternatives.isNotEmpty()) {
+                Text("Other ways", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
+                    snapshot.routes!!.all.forEach { option ->
+                        FilterChip(
+                            selected = option.id == trip.route.id,
+                            onClick = { onChoose(option.id) },
+                            label = { Text((option.label ?: GuidanceCopy.distance(option.distanceMeters)) + " · " + GuidanceCopy.duration(option.duration.seconds)) },
+                            modifier = Modifier.testTag("trip.route.${option.id.value}")
+                        )
+                    }
+                }
+            }
+
+            ui.message?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("trip.message"))
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    trip.state == TripState.Planned -> {
+                        Button(onClick = onStart, modifier = Modifier.testTag("trip.start")) { Text("Start trip") }
+                        OutlinedButton(onClick = onClear, modifier = Modifier.testTag("trip.discard")) { Text("Discard") }
+                    }
+                    trip.state.isLive -> {
+                        if (ui.guidance.state == GuidanceState.Guiding) {
+                            OutlinedButton(onClick = onStopGuidance, modifier = Modifier.testTag("trip.stopnav")) { Text("Stop navigation") }
+                        } else if (ui.guidance.canStart) {
+                            Button(onClick = onStartGuidance, modifier = Modifier.testTag("trip.startnav")) { Text("Navigate") }
+                        }
+                        OutlinedButton(onClick = onCancel, modifier = Modifier.testTag("trip.cancel")) { Text("End trip") }
+                    }
+                    else -> OutlinedButton(onClick = onClear, modifier = Modifier.testTag("trip.done")) { Text("Done") }
+                }
+                TextButton(onClick = onOverview, modifier = Modifier.testTag("trip.overview")) { Text("Overview") }
+            }
+
+            // When guidance cannot be offered, say why rather than showing a dead button.
+            if (trip.state.isLive && !ui.guidance.canStart && ui.guidance.state != GuidanceState.Guiding) {
+                GuidanceCopy.unavailable(ui.guidance)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("trip.nav.unavailable"))
+                }
+            }
+        }
+    }
+}

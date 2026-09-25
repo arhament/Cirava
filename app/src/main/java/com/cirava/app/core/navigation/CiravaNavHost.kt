@@ -116,6 +116,8 @@ fun CiravaNavHost(
     cloudSharing: com.cirava.app.features.location.CloudSharingHost? = null,
     /** Place search (Phase 13). Null on a stack without it; the search route and its entry points then do not exist. */
     placeSearch: com.cirava.app.features.place.search.PlaceSearchHost? = null,
+    /** Trips and turn-by-turn (Phase 14). Null on a stack without them; the route and its entry points then do not exist. */
+    trip: com.cirava.app.features.navigation.TripHost? = null,
     auth: AuthActions = AuthActions(),
     codeFailure: AuthFailure? = null,
     navController: NavHostController = rememberNavController(),
@@ -368,6 +370,8 @@ fun CiravaNavHost(
                     }
                     MapScreen(
                         map = map,
+                        trip = trip,
+                        onOpenNavigation = { navController.navigate(CiravaDestinations.Main.NAVIGATION) },
                         location = location,
                         onBack = { navController.popBackStack() },
                         onOpenPlaces = { navController.navigate(CiravaDestinations.Main.PLACES) },
@@ -385,6 +389,15 @@ fun CiravaNavHost(
                         onSearch = openSearch,
                         onReset = places::resetStore
                     )
+                }
+
+                if (trip != null) {
+                    composable(CiravaDestinations.Main.NAVIGATION) {
+                        com.cirava.app.features.navigation.NavigationScreen(
+                            host = trip,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
                 }
 
                 if (placeSearch != null) {

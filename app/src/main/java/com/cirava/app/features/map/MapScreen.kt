@@ -90,7 +90,10 @@ fun MapScreen(
     onBack: () -> Unit,
     onOpenPlaces: () -> Unit,
     onOpenSearch: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Trips and turn-by-turn (Phase 14). Null on a stack without them: no route, no trip section. */
+    trip: com.cirava.app.features.navigation.TripHost? = null,
+    onOpenNavigation: (() -> Unit)? = null
 ) {
     val state by map.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -132,8 +135,12 @@ fun MapScreen(
         }
     }
 
+    val tripUi = trip?.state?.collectAsStateWithLifecycle()
     MapScreenContent(
         state = state,
+        trip = trip,
+        tripUi = tripUi?.value,
+        onOpenNavigation = onOpenNavigation,
         onBack = onBack,
         onOpenPlaces = onOpenPlaces,
         onOpenSearch = onOpenSearch,
@@ -170,7 +177,10 @@ fun MapScreenContent(
     onCancelPick: () -> Unit,
     modifier: Modifier = Modifier,
     renderCanvas: Boolean = true,
-    now: Instant = Instant.now()
+    now: Instant = Instant.now(),
+    trip: com.cirava.app.features.navigation.TripHost? = null,
+    tripUi: com.cirava.app.features.navigation.TripUi? = null,
+    onOpenNavigation: (() -> Unit)? = null
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
@@ -203,7 +213,7 @@ fun MapScreenContent(
                     Text(MapCopy.NOT_CONFIGURED_TITLE, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(MapCopy.NOT_CONFIGURED_BODY, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                MapAvailability.Available -> MapCanvas(state, renderCanvas, onUserMovedCamera, onSelect, onPick, onLoaded, onRecenter, onShowEveryone)
+                MapAvailability.Available -> MapCanvas(state, renderCanvas, onUserMovedCamera, onSelect, onPick, onLoaded, onRecenter, onShowEveryone, trip?.routeShape.orEmpty())
             }
 
             Column(
@@ -215,7 +225,28 @@ fun MapScreenContent(
                 verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
             ) {
                 state.note?.let { Text(MapCopy.note(it, now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.note")) }
-                state.selected?.let { SelectedCard(it, onClear = { onSelect(null) }) }
+                tripUi?.let { ui ->
+                    com.cirava.app.features.navigation.TripSection(
+                        ui = ui,
+                        onChoose = { trip?.choose(it) },
+                        onStart = { trip?.start() },
+                        onStartGuidance = { trip?.startGuidance(); onOpenNavigation?.invoke() },
+                        onStopGuidance = { trip?.stopGuidance() },
+                        onCancel = { trip?.cancel() },
+                        onClear = { trip?.clear() },
+                        onOverview = onShowEveryone,
+                        now = now
+                    )
+                }
+                state.selected?.let { marker ->
+                    SelectedCard(
+                        marker,
+                        onClear = { onSelect(null) },
+                        onRouteHere = if (trip != null && tripUi?.routingAvailable == true && tripUi.snapshot.trip == null) {
+                            { trip.plan(com.cirava.app.features.map.destinationOf(marker)) }
+                        } else null
+                    )
+                }
                 OwnCard(state, now, onRemediate, onSaveHere = { state.own.coordinate?.let(onPick) })
                 PeopleSection(state, onFocus, onBack)
                 PlacesSection(state, onFocus, onOpenSearch)
@@ -251,13 +282,15 @@ private fun androidx.compose.foundation.layout.ColumnScope.MapCanvas(
     onPick: (Coordinate) -> Unit,
     onLoaded: () -> Unit,
     onRecenter: () -> Unit,
-    onShowEveryone: () -> Unit
+    onShowEveryone: () -> Unit,
+    routeShape: List<Coordinate> = emptyList()
 ) {
     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         if (renderCanvas) {
             CiravaGoogleMap(
                 markers = state.markers,
                 camera = state.camera,
+                routeShape = routeShape,
                 onUserMovedCamera = onUserMovedCamera,
                 onSelect = { onSelect(it) },
                 onLongPress = onPick,
@@ -294,12 +327,15 @@ private fun androidx.compose.foundation.layout.ColumnScope.MapCanvas(
 }
 
 @Composable
-private fun SelectedCard(marker: MapMarker, onClear: () -> Unit) {
+private fun SelectedCard(marker: MapMarker, onClear: () -> Unit, onRouteHere: (() -> Unit)? = null) {
     Surface(tonalElevation = CiravaElevation.raised, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(CiravaSpacing.md), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(marker.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 Text(marker.accessibleDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            onRouteHere?.let { route ->
+                TextButton(onClick = route, modifier = Modifier.testTag("map.routehere")) { Text("Route here") }
             }
             TextButton(onClick = onClear) { Text("Close") }
         }
@@ -420,3 +456,27 @@ private fun PlacesSection(state: MapScreenState, onFocus: (String) -> Unit, onOp
 }
 
 private const val SLOW_AFTER_MILLIS = 8_000L
+
+/**
+ * A marker turned into a destination. A place keeps its identity; a person's marker keeps
+ * the moment their position was captured, so the trip can say how old it is rather than
+ * routing to a stale point as though it were current (docs/adr/0043).
+ */
+internal fun destinationOf(marker: MapMarker): com.cirava.app.domain.navigation.NavigationDestination {
+    val account = marker.account
+    return when {
+        account != null -> com.cirava.app.domain.navigation.NavigationDestination.ofMember(
+            member = account,
+            coordinate = marker.coordinate,
+            capturedAt = marker.capturedAt ?: java.time.Instant.now(),
+            label = account.value
+        )
+        marker.placeId != null -> com.cirava.app.domain.navigation.NavigationDestination(
+            label = marker.label.substringBefore(" ·"),
+            coordinate = marker.coordinate,
+            source = com.cirava.app.domain.navigation.DestinationSource.SavedPlace,
+            placeId = marker.placeId!!.value
+        )
+        else -> com.cirava.app.domain.navigation.NavigationDestination.atPoint(marker.coordinate, marker.label.substringBefore(" ·"))
+    }
+}

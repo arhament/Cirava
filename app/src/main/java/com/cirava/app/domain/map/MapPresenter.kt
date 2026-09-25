@@ -67,7 +67,8 @@ object MapPresenter {
             accuracyMode = mode,
             isLastKnown = own.isLastKnown,
             accessibleDescription = description,
-            ageLabel = own.ageLabel
+            ageLabel = own.ageLabel,
+            capturedAt = own.capturedAt
         )
     }
 
@@ -110,7 +111,8 @@ object MapPresenter {
             isLastKnown = p.isLastKnown,
             accessibleDescription = description,
             account = member.account,
-            ageLabel = p.ageLabel
+            ageLabel = p.ageLabel,
+            capturedAt = p.capturedAt
         )
     }
 

@@ -51,7 +51,9 @@ data class MapMarker(
     /** For a place marker: what it means to its owner, so the glyph can say so. */
     val placeKind: PlaceKind? = null,
     /** For a location marker: the reading's age in words, as the presentation carried it. */
-    val ageLabel: String? = null
+    val ageLabel: String? = null,
+    /** When the reading was captured. Carried so a destination made from it knows its own age. */
+    val capturedAt: java.time.Instant? = null
 )
 
 /** Where the camera looks. Owned by the ViewModel; the renderer follows it and reports gestures back. */

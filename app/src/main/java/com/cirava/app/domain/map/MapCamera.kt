@@ -16,6 +16,9 @@ sealed interface CameraMode {
     /** Show everyone who can be shown, at once. */
     data object FitAll : CameraMode
 
+    /** Frame the whole route being previewed or followed. */
+    data object FitRoute : CameraMode
+
     /** Look at one marker. */
     data class Focus(val markerId: String) : CameraMode
 
@@ -55,8 +58,16 @@ object MapCameraPolicy {
     /** Below this spread, framing bounds would zoom in past what tiles can show; a point is more honest. */
     const val TIGHT_SPAN_METERS = 60.0
 
-    fun target(mode: CameraMode, own: LocationPresentationModel, markers: List<MapMarker>, places: List<Place>): CameraTarget = when (mode) {
+    fun target(
+        mode: CameraMode,
+        own: LocationPresentationModel,
+        markers: List<MapMarker>,
+        places: List<Place>,
+        /** The route being previewed or followed, decoded. Empty when there is none. */
+        routeShape: List<Coordinate> = emptyList()
+    ): CameraTarget = when (mode) {
         is CameraMode.Manual -> CameraTarget.Keep
+        CameraMode.FitRoute -> frame(routeShape) ?: follow(own, markers, places)
         is CameraMode.Focus -> markers.firstOrNull { it.id == mode.markerId }
             ?.let { CameraTarget.Point(MapViewport(it.coordinate, MapViewport.LOCATION_ZOOM)) }
             ?: follow(own, markers, places)

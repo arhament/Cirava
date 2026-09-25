@@ -35,6 +35,9 @@ object CiravaDestinations {
         const val PLACES = "main/places"
         const val PLACE_SEARCH = "main/places/search"
 
+        /** Turn-by-turn guidance for the trip in progress (docs/adr/0043). */
+        const val NAVIGATION = "main/navigation"
+
         const val SAFETY = "main/safety"
         const val SAFETY_NEW = "main/safety/new"
         const val SAFETY_SETTINGS = "main/safety/settings"

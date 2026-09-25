@@ -41,6 +41,7 @@ fun CiravaApp(
     account: AccountViewModel = viewModel(),
     cloudSharing: com.cirava.app.features.location.CloudSharingViewModel = viewModel(),
     placeSearch: com.cirava.app.features.place.search.PlaceSearchViewModel = viewModel(),
+    trip: com.cirava.app.features.navigation.TripViewModel = viewModel(),
     pendingTargets: PendingTargetStore? = null,
     pendingJoins: PendingJoinStore? = null,
     onShareLink: (String) -> Unit = {}
@@ -62,6 +63,7 @@ fun CiravaApp(
             location = location,
             cloudSharing = cloudSharing,
             placeSearch = placeSearch,
+            trip = trip,
             map = map,
             places = places,
             notifications = notifications,
