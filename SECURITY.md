@@ -224,7 +224,7 @@ Full reasoning in `docs/adr/0013` – `0015` and `0042`.
 | Aspect | Status | Notes |
 |---|---|---|
 | Google Maps key | EXTERNAL PROVIDER REQUIRED | Lives only in the developer's git-ignored `local.properties` as `MAPS_API_KEY`; injected into the manifest placeholder at build time; never in source, `BuildConfig`, logs or chat. Absent → "Map isn't configured on this build"; the SDK is not initialised |
-| Key restrictions (to apply in Google Cloud before use) | REQUIRED | Android app restriction: package `com.cirava.app` + the SHA-1 of the signing certificate (debug now, release later — separate keys per certificate); API restriction: Maps SDK for Android and Places API (New) only; a budget alert and per-API quotas. An Android key is billable, not a server secret: restriction is what limits abuse. Setup in `infra/local/README.md` |
+| Key restrictions (to apply in Google Cloud before use) | REQUIRED | Android app restriction: package `com.cirava.app` + the SHA-1 of the signing certificate (debug now, release later — separate keys per certificate); API restriction: Maps SDK for Android, Places API (New) and Navigation SDK only (the Navigation SDK joined in Phase 14, ADR 0043); a budget alert and per-API quotas. An Android key is billable, not a server secret: restriction is what limits abuse. Setup in `infra/local/README.md` |
 | One key for both SDKs | IMPLEMENTED | Maps reads the manifest itself; Places receives the manifest value through `ManifestMapConfiguration.withKey`, which hands it to one initialisation call and to nothing else. No `BuildConfig` field, no second key. DI binds the Google adapter only when the key is present |
 | Map renders only Cirava's markers | IMPLEMENTED | Platform "my location" layer off; every marker comes from `MapPresenter` over the Phase 5 truth, visible places, and `Allowed` member decisions. The camera cannot reveal an unauthorized member: there is no marker to reveal |
 | Member markers | IMPLEMENTED | Data is the Phase 12 cache of what the server said this person may see (`RemoteLocationRepository`); the presenter still draws only Allowed + coordinate + not stale. A circle scope keeps only the people the server listed for that circle (`MapStateAssembler`, tested). People not drawn are listed with one reason and never a coordinate; a revoked member disappears by the Phase 12 rule and is not resurrected from the cache |
@@ -307,6 +307,34 @@ Abuse considerations addressed structurally: **nobody can be made to look like a
 driver by a moving phone** (driving mode is the person's act; movement only qualifies
 the read-out); **nobody sees a driving state without the driver's circle-scoped
 consent**; **the record cannot become a route**.
+
+## Navigation, trips and ETA
+
+Full reasoning in `docs/adr/0043`.
+
+| Aspect | Status | Notes |
+|---|---|---|
+| The Routes credential | EXTERNAL PROVIDER REQUIRED, backend only | `CIRAVA_ROUTES_API_KEY`, read from the environment by the backend. **Never** Android-restricted, because Google's Routes API supports IP restrictions only — an Android application restriction does not apply to it, so a routing key in an APK is an unrestricted key in every user's pocket. It is therefore never a `BuildConfig` field, a manifest placeholder, a gradle property or a response field. Absent → `RoutingNotConfigured`, and the app says so |
+| The Android credential | EXTERNAL PROVIDER REQUIRED | The same Android-restricted key as ADR 0042, now also serving the Navigation SDK. Restriction to apply before use: package `com.cirava.app` + signing SHA-1; API restriction to Maps SDK for Android, Places API (New) and Navigation SDK only; budget alert and per-API quotas |
+| Two credentials, never merged | IMPLEMENTED | Different homes, different scopes, different restriction models. A single key serving both would have to be unrestricted to work on the server, which is the failure this design exists to prevent |
+| Who may see a trip | IMPLEMENTED, tested | `Action.ViewTrip`, consent-gated on a `TripShareGrant` from the traveller to *that circle* for *that trip*, effective now, both active members of an active circle. Role is never read; owner and admin have no bypass. A location grant never unlocks a trip and a trip grant never unlocks location — 12 golden cases pin exactly that, replayed by the backend against its own rows |
+| The grant names the trip | IMPLEMENTED, tested | `Resource.TripResource(circleId, traveller, tripId)`, and the evaluator compares the grant's trip id to the resource's. A grant for one of the traveller's *other* trips is denied, so a caller that fetches the wrong grant produces a refusal rather than someone else's journey |
+| What the server stores | IMPLEMENTED | A destination **label**, a state and an ETA (V006 `trips`). **No coordinate, polyline, waypoint, route geometry or trail** — the tables have no column for one and the DTO has no field for one. Route geometry never leaves the device that planned it, so a breach of these tables cannot reconstruct a journey. A response-body test fails if a field carrying geometry is ever added |
+| Retention | IMPLEMENTED | A finished trip is deleted an hour after it ends, cascading to its shares. A trip is a live thing, not a record of where someone has been; there is no journey history, by design |
+| Where the traveller is | UNCHANGED, separate | Position still comes only from the Phase 12 location cloud under its own grant. Sharing a trip discloses a destination and an ETA, not a position |
+| Revocation | IMPLEMENTED, tested | Withdrawing a circle ends the share row, so the next read is denied by the evaluator rather than filtered by a caller; the realtime hub sends `tripEnded` so the viewer's copy disappears at once instead of freezing on a last ETA. Arrival and cancellation end every share the same way. Only the traveller may revoke — a viewer who can see the trip cannot end the sharing on the traveller's behalf |
+| Failure is never reported as success | IMPLEMENTED, tested | A refused share or revocation is rolled back and said out loud (`TripSharePublisher`). Telling someone their family can follow them when nobody can is the worst outcome this feature has, so it is the case with the most tests |
+| Default audience | IMPLEMENTED, tested | Empty. Chosen per trip, never inherited from the last one; a trip with no chosen circle makes no network call at all |
+| Collection | IMPLEMENTED | The named demand `"trip"` on the existing Phase 12 engine, released when the trip ends or the view model is cleared. No second location service, no second listener, no second driving model, no second realtime stack |
+| Cost control | IMPLEMENTED, tested | No route request on a location update: `ReroutePolicy` needs a 120 m deviation sustained 30 s, a lapsed 2-minute cooldown and an unspent per-trip budget of 8. `/v1/routes:plan` is authenticated, limited to 60 per account per 10 minutes, and served from a short Redis cache keyed by a hash of the rounded request. The provider field mask asks for four fields |
+| Honesty of the ETA | IMPLEMENTED, tested | `EtaSource` (`PlannedDuration` / `LiveRoute` / `Derived`) travels with every ETA to the wire and the screen; an ETA without its source is rejected by a database CHECK. Arrival is decided by `ArrivalPolicy` with accuracy-widened radius, confirmations and hysteresis — driving past the destination does not complete a trip |
+| Logging | IMPLEMENTED | Identifiers, states and reason codes only. `EncodedPolyline` prints a character count; `NavigationDestination`, `TripRow` and `SharedTrip` omit coordinates and free text from `toString`; no coordinate appears in any request log |
+
+Abuse considerations addressed structurally: **a trip cannot be followed without the
+traveller's per-journey consent**; **a grant for one journey cannot open another**;
+**stopping the sharing stops it now, not at the next fetch**; **the server's copy of a
+trip cannot become a route or a history**; **the routing credential cannot leak from an
+APK, because it is never in one**.
 
 ## Messaging
 

@@ -26,6 +26,11 @@ object GuidanceCopy {
     const val NO_ROUTING = "Route planning isn't available on this build — it needs the Cirava service."
     const val NAV_NOT_CONFIGURED = "Turn-by-turn navigation isn't available on this build."
 
+    // Sharing failures are said plainly rather than swallowed: a person who believes their family
+    // can see them, when nobody can, has been misled about the one thing they asked for.
+    const val SHARING_FAILED = "Cirava couldn't share this trip. Nobody has been told about it."
+    const val REVOKE_FAILED = "Cirava couldn't stop the sharing. It's still shared — try again."
+
     private val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
     fun distance(metres: Int): String = when {

@@ -4,12 +4,15 @@ import com.cirava.app.data.identity.SessionAccess
 
 import com.cirava.app.data.map.ManifestMapConfiguration
 import com.cirava.app.data.navigation.BackendRoutePlanningGateway
+import com.cirava.app.data.navigation.BackendTripSharingGateway
 import com.cirava.app.data.navigation.GoogleNavigationBoundary
 import com.cirava.app.domain.map.MapAvailability
 import com.cirava.app.domain.navigation.NavigationBoundary
 import com.cirava.app.domain.navigation.RoutePlanningGateway
+import com.cirava.app.domain.navigation.TripSharingGateway
 import com.cirava.app.domain.navigation.UnavailableNavigationBoundary
 import com.cirava.app.domain.navigation.UnavailableRoutePlanningGateway
+import com.cirava.app.domain.navigation.UnavailableTripSharingGateway
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -35,6 +38,15 @@ object NavigationModule {
     @Singleton
     fun provideRoutePlanningGateway(session: SessionAccess): RoutePlanningGateway =
         BackendAddress.configured()?.let { BackendRoutePlanningGateway(it, session) } ?: UnavailableRoutePlanningGateway
+
+    /**
+     * Trip sharing lives on the same backend, for the same reason: the people a trip is shared
+     * with are decided by rows on a server, not by a client that could be talked out of it.
+     */
+    @Provides
+    @Singleton
+    fun provideTripSharingGateway(session: SessionAccess): TripSharingGateway =
+        BackendAddress.configured()?.let { BackendTripSharingGateway(it, session) } ?: UnavailableTripSharingGateway
 
     @Provides
     @Singleton

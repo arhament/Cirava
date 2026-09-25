@@ -21,6 +21,55 @@ build (never commit an address; debug builds allow cleartext, release builds ref
 non-HTTPS address). Everything is the `local` profile; `CIRAVA_PROFILE=production`
 refuses these defaults.
 
+## Development topology, and why USB is not part of it
+
+```
+Xiaomi  ──Wi-Fi──▶  192.168.18.50:8080 (Windows PC, Wi-Fi adapter)  ──▶  Cirava backend (0.0.0.0:8080)
+                                                                          └──▶  127.0.0.1:5432 Postgres · 127.0.0.1:6379 Redis (Docker)
+```
+
+Production is unchanged and unrelated: `Xiaomi ──Internet──▶ Cloud Run ──▶ Postgres/Redis`.
+
+**USB carries no Cirava traffic, and never has.** Verified rather than assumed: there is no
+`adb reverse` or `adb forward` anywhere in the repository and none configured on the machine
+(`adb reverse --list` and `adb forward --list` are both empty); there is no `10.0.2.2` (the
+emulator's host alias) anywhere; the only `localhost` in the app's sources is inside a JVM unit
+test. The debug build's `BACKEND_BASE_URL` is the PC's **LAN IP**, and the phone's own routing
+table sends that address out of `wlan0`. Unplugging the cable therefore changes nothing about
+the network path.
+
+What USB *does* provide is `adb`, and three things have been reached only through it. Two are
+test-only and one is a trap:
+
+| Over adb today | Needed without USB? |
+|---|---|
+| `appops set com.cirava.app 10021 allow` (MIUI background pop-up) | **No.** It is needed only because instrumentation starts the activity with no foreground UI, which MIUI treats as a background start. A person tapping the launcher icon is a foreground start. Test-only |
+| `pm grant … POST_NOTIFICATIONS` | **No.** The app asks for it itself, with a rationale, in notification settings. The grant is a test shortcut |
+| `pm clear com.cirava.app` | **Not a requirement — a hazard.** It wipes the session and every runtime grant, so the app afterwards looks "broken" (signed out, no notifications) with no connection to USB at all. The device suite clears data; after a suite run, expect to sign in again |
+
+**The firewall is program-scoped, not port-scoped.** There is no inbound rule for port 8080.
+Inbound traffic reaches the backend because an **application** rule allows
+`C:\Program Files\Android\Android Studio\jbr\bin\java.exe` — and `JAVA_HOME` points at that
+JBR, so `run-backend.sh` → `backend.bat` runs exactly that binary. Consequences worth knowing:
+
+- The Wi-Fi network is classified **Public**, and the rule covers the Public profile, so it
+  works — but a *different* JDK would have no rule and would be blocked silently, appearing as
+  a connection timeout on the phone with a perfectly healthy backend. If `JAVA_HOME` ever moves,
+  add a rule for the new binary (`New-NetFirewallRule -DisplayName "Cirava backend 8080" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8080 -Profile Private,Public`),
+  never disable the firewall.
+- ICMP is blocked on the Public profile, so **`ping` from the phone to the PC fails even when
+  the backend is perfectly reachable**. Never use ping to judge this path; connect to 8080.
+
+**The usual actual cause of "Cirava stopped working" is that the stack is down.** The backend
+needs Postgres and Redis, which run in Docker; if Docker is not running, nothing is listening on
+8080 and every request fails regardless of the cable. Check in this order:
+
+```
+docker ps                                   # engine up?
+netstat -ano | findstr :8080                # backend listening?
+adb shell "echo | nc -w 3 192.168.18.50 8080"   # phone reaching it over Wi-Fi? (traffic goes over wlan0)
+```
+
 Sign-in locally: codes go to the in-memory mail sink instead of a mailbox. Read the
 last code for an address with `GET /v1/_local/mail?to=<address>` (this route exists
 only in the `local` profile). Identity settings and their environment overrides:

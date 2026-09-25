@@ -431,6 +431,64 @@ Sign-out / revocation ─▶ repository.wipe() (files + key); Expired ─▶ unb
   selection and a one-minute ticker while a messaging screen is visible; the detail
   screen reports the open conversation so a message for it is never also a banner.
 
+## Navigation, trips and ETA (Phase 14)
+
+```
+Place / map point / member  ─▶ NavigationDestination (records how it was chosen; knows a stale member snapshot)
+        │
+        ▼  RoutePlanningGateway
+BackendRoutePlanningGateway ─▶ POST /v1/routes:plan ─▶ RouteService (validate · hash-keyed Redis cache · limiter)
+        │                                                      └─▶ GoogleRoutesProvider (4-field mask, CIRAVA_ROUTES_API_KEY — SERVER ONLY)
+        ▼
+RoutePlanSet(primary, alternatives) ─▶ Trip (replaceable route, stable id and shares)
+        │
+        ├─ DeviceLocationRepository.requestMode("trip", …)   ← the Phase 12 engine, a named demand, no new service
+        │        └─▶ every fix ─▶ TripController.onLocation
+        │                 ├─ TripProgressCalculator ─▶ TripProgress (measured *along* the route)
+        │                 ├─ Eta ─▶ EtaSnapshot(arrivalAt, source: PlannedDuration|LiveRoute|Derived)
+        │                 ├─ ArrivalPolicy ─▶ Approaching | Arrived | Uncertain (accuracy-widened, hysteresis, sticky)
+        │                 └─ ReroutePolicy ─▶ Reroute | Hold(reason)   ← the only thing that may buy a route
+        │
+        ├─ NavigationBoundary ─▶ GoogleNavigationBoundary ─▶ Navigation SDK 7.9.0 (the Android-restricted key)
+        │        └─ NavigationScreen hosts NavigationView with an explicit lifecycle; arrival is one more witness
+        │
+        └─ TripSharePublisher ─▶ TripSharingGateway ─▶ /v1/trips · /progress · DELETE /shares/{circle}
+                 │                                          └─▶ TripService ─▶ trips + trip_shares (V006: label, state, ETA — no geometry)
+                 │                                                    └─▶ RealtimeHub: trip · tripEnded  (the Phase 12 hub, no second stack)
+                 ▼
+        TripShareGrant (traveller → circle → *this trip*) ─▶ PermissionEvaluator ViewTrip on Resource.TripResource
+```
+
+- **Routing is a server capability, guidance a device one** — and that split is forced, not
+  chosen: Google's Routes API takes IP restrictions only, so a routing key cannot be
+  protected inside an APK. Two credentials, two homes, never merged (ADR 0043).
+- **The Navigation SDK replaced the Maps SDK in place.** It ships
+  `com.google.android.gms.maps.*` itself, so `play-services-maps` is gone and `maps-compose`
+  builds against the SDK's bundled classes. `GoogleMapAdapter`, `MapCamera`, `MapMarker` and
+  the Compose surface were **not** rewritten — the payoff of one vendor file per provider.
+- **Seven types, one job each.** `NavigationDestination`, `RoutePlan`, `Trip`, `TripProgress`,
+  `EtaSnapshot`, `ArrivalAssessment`, `RerouteDecision` — all pure, all in `shared`, all
+  taking `now` as an argument, so a whole journey is a unit test. A reroute swaps the route
+  and keeps the trip, its id and its shares: that is why the two are separate types.
+- **Nothing buys a route on a fix.** A reroute needs a 120 m deviation sustained 30 s, a
+  lapsed 2-minute cooldown and an unspent per-trip budget of 8. The ETA is derived on the
+  device between route purchases and carries its `EtaSource` so a guess is never dressed as
+  a live route.
+- **Arrival is decided, not guessed.** Accuracy-widened radius, repeated confirmations, a
+  stationary requirement, sticky once arrived, driving/walking presets. Driving *past* the
+  destination does not complete a trip.
+- **Consent is per trip.** `TripShareGrant` is one traveller, one circle, one trip —
+  role-blind, revocable, optionally expiring. A location grant does not imply it and it does
+  not imply a location grant, because a trip discloses a *destination*. `Resource.TripResource`
+  carries the trip id so the rule itself checks that the grant in hand is for the journey
+  being asked about.
+- **The server holds a label, a state and an ETA.** No coordinate, polyline or trail has a
+  column or a field; route geometry stays on the device that planned it. A finished trip is
+  dropped after an hour — a trip is a live thing, not a history.
+- **Revocation is immediate**, and a failure to share is never reported as sharing:
+  `TripSharePublisher` rolls back a refused share or revocation and says so. Nothing is
+  shared by default, and an audience is chosen per trip, never inherited.
+
 ## State management
 
 - ViewModels expose a single `StateFlow<UiState>` per screen (sealed class or data class

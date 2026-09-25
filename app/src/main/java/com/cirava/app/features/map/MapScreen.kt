@@ -235,6 +235,7 @@ fun MapScreenContent(
                         onCancel = { trip?.cancel() },
                         onClear = { trip?.clear() },
                         onOverview = onShowEveryone,
+                        onToggleAudience = { trip?.toggleAudience(it) },
                         now = now
                     )
                 }

@@ -74,7 +74,7 @@ fun CiravaGoogleMap(
     markers: List<MapMarker>,
     camera: CameraTarget,
     /** The route to draw, already decoded. Empty when there is no trip or preview. */
-    routeShape: List<Coordinate> = emptyList(),
+    routeShape: List<Coordinate>,
     onUserMovedCamera: (MapViewport) -> Unit,
     onSelect: (String) -> Unit,
     onLongPress: (Coordinate) -> Unit,

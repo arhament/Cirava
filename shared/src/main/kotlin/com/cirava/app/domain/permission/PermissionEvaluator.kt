@@ -121,6 +121,22 @@ object PermissionEvaluator {
 
             // Consent-gated exactly like ViewLocation: the target's grant for this circle, effective now,
             // or nothing. The subject's role is never read; an owner without a grant is a member without one.
+            Action.ViewTrip -> onTrip(subject, resource, context) { trip, target ->
+                val grant = context.tripGrant
+                when {
+                    target.state != MembershipState.Active -> Decision.Denied(DenialReason.TargetNotActiveMember)
+                    // The grant must be this traveller's, for this circle, and for *this* trip.
+                    // A grant for one of their other trips is no grant for this one.
+                    grant == null || grant.granter != target.accountId || grant.circleId != context.circle!!.id ||
+                        grant.tripId != trip.tripId -> Decision.Denied(DenialReason.NoTripGrant)
+                    else -> when (com.cirava.app.domain.navigation.TripGrantPolicy.evaluate(grant, context.now)) {
+                        com.cirava.app.domain.navigation.TripGrantState.Revoked -> Decision.Denied(DenialReason.TripGrantRevoked)
+                        com.cirava.app.domain.navigation.TripGrantState.Expired -> Decision.Denied(DenialReason.TripGrantExpired)
+                        com.cirava.app.domain.navigation.TripGrantState.Granted -> Decision.Allowed(Basis.TripGrant)
+                    }
+                }
+            }
+
             Action.ViewDriving -> onMember(subject, resource, context) { target ->
                 val grant = context.drivingGrant
                 when {
@@ -247,6 +263,27 @@ object PermissionEvaluator {
     private inline fun onSafety(resource: Resource, rule: (Resource.SafetyResource) -> Decision): Decision {
         if (resource !is Resource.SafetyResource) return Decision.Denied(DenialReason.ResourceMismatch)
         return rule(resource)
+    }
+
+    /**
+     * A trip resource and the traveller's membership, checked to be the same person in the
+     * same circle before any consent question is asked. Shaped like [onMember] so a trip
+     * gets no weaker a relationship check than a member does.
+     */
+    private inline fun onTrip(
+        subject: AccountId,
+        resource: Resource,
+        context: AuthorizationContext,
+        rule: (trip: Resource.TripResource, target: com.cirava.app.domain.circle.Membership) -> Decision
+    ): Decision {
+        if (resource !is Resource.TripResource) return Decision.Denied(DenialReason.ResourceMismatch)
+        if (resource.traveller == subject) return Decision.Denied(DenialReason.CannotActOnSelf)
+        val target = context.targetMembership
+            ?: return Decision.Denied(DenialReason.TargetNotFound)
+        if (target.accountId != resource.traveller || target.circleId != resource.circleId) {
+            return Decision.Denied(DenialReason.ResourceMismatch)
+        }
+        return rule(resource, target)
     }
 
     private inline fun onMember(

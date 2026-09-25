@@ -5,6 +5,7 @@ import com.cirava.backend.sessions.Actor
 import com.cirava.contract.v1.MemberLocationDto
 import com.cirava.contract.v1.RealtimeLimits
 import com.cirava.contract.v1.RealtimeServerFrame
+import com.cirava.contract.v1.SharedTripDto
 import io.opentelemetry.api.OpenTelemetry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -111,32 +112,56 @@ class RealtimeHub(
         recipientsByCircle.forEach { (circleId, recipients) ->
             deliverLocal(recipients, circleId, RealtimeServerFrame.Location(circleId.toString(), member))
         }
-        bridge("location", recipientsByCircle, memberJson = json.encodeToString(MemberLocationDto.serializer(), member), subject = member.accountId, state = null)
+        bridge("location", recipientsByCircle, bodyJson = json.encodeToString(MemberLocationDto.serializer(), member), subject = member.accountId, state = null)
     }
 
     /** A grant began or ended: the recipient's devices are told, so a marker appears after a fetch or disappears now. */
     fun publishVisibility(circleId: UUID, subject: UUID, recipient: UUID, state: String) {
         val frame = RealtimeServerFrame.Visibility(circleId.toString(), subject.toString(), state)
         deliverLocal(setOf(recipient), circleId, frame)
-        bridge("visibility", mapOf(circleId to setOf(recipient)), memberJson = null, subject = subject.toString(), state = state)
+        bridge("visibility", mapOf(circleId to setOf(recipient)), bodyJson = null, subject = subject.toString(), state = state)
+    }
+
+    /**
+     * A shared trip started or moved on. The frame carries the whole shared view, so a viewer
+     * updates without a fetch; the caller has already decided, per circle, who may see it
+     * (docs/adr/0043). Nothing geometric is in the frame because nothing geometric is stored.
+     */
+    fun publishTrip(recipientsByCircle: Map<UUID, Set<UUID>>, trip: SharedTripDto) {
+        recipientsByCircle.forEach { (circleId, recipients) ->
+            deliverLocal(recipients, circleId, RealtimeServerFrame.Trip(circleId.toString(), trip))
+        }
+        bridge("trip", recipientsByCircle, bodyJson = json.encodeToString(SharedTripDto.serializer(), trip), subject = trip.accountId, state = null)
+    }
+
+    /**
+     * A trip stopped being visible here: arrival, the traveller stopping, a revocation or an
+     * expiry. Sent so the viewer drops it at once rather than at the next fetch — a share that
+     * has been withdrawn must stop showing immediately, not eventually.
+     */
+    fun publishTripEnded(recipientsByCircle: Map<UUID, Set<UUID>>, tripId: UUID, reason: String) {
+        recipientsByCircle.forEach { (circleId, recipients) ->
+            deliverLocal(recipients, circleId, RealtimeServerFrame.TripEnded(circleId.toString(), tripId.toString(), reason))
+        }
+        bridge("tripEnded", recipientsByCircle, bodyJson = null, subject = tripId.toString(), state = reason)
     }
 
     /** Membership ended or a session was revoked: drop subscriptions and connections at once. */
     fun dropSubscriptions(account: UUID, circleId: UUID) {
         byAccount[account]?.mapNotNull { connections[it] }?.forEach { it.subscriptions -= circleId }
-        bridge("drop", mapOf(circleId to setOf(account)), memberJson = null, subject = account.toString(), state = null)
+        bridge("drop", mapOf(circleId to setOf(account)), bodyJson = null, subject = account.toString(), state = null)
     }
 
     fun closeSession(sessionId: UUID) {
         connections.values.filter { it.actor.sessionId == sessionId }.forEach { close(it, RealtimeServerFrame.Closing("SessionEnded")) }
     }
 
-    private fun bridge(kind: String, recipientsByCircle: Map<UUID, Set<UUID>>, memberJson: String?, subject: String, state: String?) {
+    private fun bridge(kind: String, recipientsByCircle: Map<UUID, Set<UUID>>, bodyJson: String?, subject: String, state: String?) {
         val r = redis ?: return
         val payload = buildJsonObject {
             put("from", instanceId); put("kind", kind); put("subject", subject)
             state?.let { put("state", it) }
-            memberJson?.let { put("member", it) }
+            bodyJson?.let { put("body", it) }
             put("targets", recipientsByCircle.entries.joinToString(";") { (c, rs) -> c.toString() + ":" + rs.joinToString(",") })
         }.toString()
         // Fire and forget; a failure here costs at most one frame on another instance, which the next snapshot repairs.
@@ -157,13 +182,22 @@ class RealtimeHub(
         }
         when (o["kind"]?.jsonPrimitive?.content) {
             "location" -> {
-                val member = o["member"]?.jsonPrimitive?.content?.let { runCatching { json.decodeFromString(MemberLocationDto.serializer(), it) }.getOrNull() } ?: return
+                val member = o["body"]?.jsonPrimitive?.content?.let { runCatching { json.decodeFromString(MemberLocationDto.serializer(), it) }.getOrNull() } ?: return
                 recipientsByCircle.forEach { (circleId, rs) -> deliverLocal(rs, circleId, RealtimeServerFrame.Location(circleId.toString(), member)) }
             }
             "visibility" -> {
                 val subject = o["subject"]?.jsonPrimitive?.content ?: return
                 val state = o["state"]?.jsonPrimitive?.content ?: return
                 recipientsByCircle.forEach { (circleId, rs) -> deliverLocal(rs, circleId, RealtimeServerFrame.Visibility(circleId.toString(), subject, state)) }
+            }
+            "trip" -> {
+                val trip = o["body"]?.jsonPrimitive?.content?.let { runCatching { json.decodeFromString(SharedTripDto.serializer(), it) }.getOrNull() } ?: return
+                recipientsByCircle.forEach { (circleId, rs) -> deliverLocal(rs, circleId, RealtimeServerFrame.Trip(circleId.toString(), trip)) }
+            }
+            "tripEnded" -> {
+                val tripId = o["subject"]?.jsonPrimitive?.content ?: return
+                val reason = o["state"]?.jsonPrimitive?.content ?: return
+                recipientsByCircle.forEach { (circleId, rs) -> deliverLocal(rs, circleId, RealtimeServerFrame.TripEnded(circleId.toString(), tripId, reason)) }
             }
             "drop" -> recipientsByCircle.forEach { (circleId, rs) -> rs.forEach { a -> byAccount[a]?.mapNotNull { connections[it] }?.forEach { it.subscriptions -= circleId } } }
         }

@@ -20,7 +20,7 @@ import java.util.UUID
  */
 object CircleAuthority {
 
-    fun context(tx: Tx, circleId: UUID, subject: UUID, target: UUID?, now: Instant): AuthorizationContext? {
+    fun context(tx: Tx, circleId: UUID, subject: UUID, target: UUID?, now: Instant, trip: UUID? = null): AuthorizationContext? {
         val circle = CircleStore.getCircle(tx, circleId) ?: return null
         return AuthorizationContext(
             circle = circle,
@@ -29,15 +29,25 @@ object CircleAuthority {
             now = now,
             // Consent for ViewLocation: the target's live grant to the subject in this circle (docs/adr/0038).
             // Expiry is computed by the evaluator's GrantPolicy against `now`, never assumed from the row.
-            locationGrant = target?.let { com.cirava.backend.location.LocationStore.findLatestGrant(tx, circleId, it, subject) }
+            locationGrant = target?.let { com.cirava.backend.location.LocationStore.findLatestGrant(tx, circleId, it, subject) },
+            // Consent for ViewTrip: this circle's share of *this* trip (docs/adr/0043). Fetched by trip
+            // id, and the evaluator checks the id again against the resource, so a wrong lookup here is
+            // a denial rather than someone else's journey.
+            tripGrant = trip?.let { com.cirava.backend.trips.TripStore.findShare(tx, it, circleId) }
         )
     }
 
     fun authorize(tx: Tx, subject: UUID, action: Action, resource: Resource, now: Instant): CircleOutcome<AuthorizationContext> {
         val circleId = resource.circleId?.let { runCatching { UUID.fromString(it.value) }.getOrNull() }
             ?: return CircleOutcome.Err(CircleError.CircleNotFound)
-        val target = (resource as? Resource.MemberResource)?.let { runCatching { UUID.fromString(it.accountId.value) }.getOrNull() }
-        val context = context(tx, circleId, subject, target, now) ?: return CircleOutcome.Err(CircleError.CircleNotFound)
+        // A trip resource names its traveller and its trip; both are needed before the rule can be asked.
+        val target = when (resource) {
+            is Resource.MemberResource -> resource.accountId.value
+            is Resource.TripResource -> resource.traveller.value
+            else -> null
+        }?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        val trip = (resource as? Resource.TripResource)?.let { runCatching { UUID.fromString(it.tripId.value) }.getOrNull() }
+        val context = context(tx, circleId, subject, target, now, trip) ?: return CircleOutcome.Err(CircleError.CircleNotFound)
         return when (val decision = PermissionEvaluator.evaluate(AccountId(subject.toString()), action, resource, context)) {
             is Decision.Allowed -> CircleOutcome.Ok(context)
             is Decision.Denied -> CircleOutcome.Err(CircleError.Denied(decision.reason))

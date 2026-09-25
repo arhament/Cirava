@@ -24,6 +24,7 @@ fun Route.v1Routes(backend: Backend) {
         pushRoutes(backend)
         locationRoutes(backend)
         routeRoutes(backend)
+        tripRoutes(backend)
     }
 }
 

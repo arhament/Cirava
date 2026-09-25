@@ -590,6 +590,62 @@ would), never by sleeping; and `uiAutomation.executeShellCommand` returns before
 command runs, so two commands issued back to back (sleep, wake) can land in either
 order — read the stream to completion and wait for the state you asked for.
 
+## Navigation, trips and ETA tests
+
+Full reasoning in `docs/adr/0043`. The point of these suites is that a whole journey
+runs without a device, a provider or a paid request.
+
+JVM (`shared`): `PolylineTest` — decode/encode round trips and malformed input refused
+rather than half-decoded. `RoutePlanTest` — the cache key's 4-dp rounding, so an
+identical question is recognised as one. `TripTransitionsTest` — the exhaustive table and
+the invariants (`endedAt` exactly with a terminal state). `TripProgressCalculatorTest` —
+progress measured *along* the route, not as the crow flies. `EtaTest` — the three sources,
+freshness and what may be shown. `ArrivalPolicyTest` — the accuracy-widened radius,
+repeated confirmations, the stationary requirement, stickiness once arrived, and driving
+*past* the destination not arriving. `ReroutePolicyTest` — hold reasons for a brief
+deviation, a live cooldown and a spent budget; a reroute only for a sustained one.
+`AuthorizationGoldenTest` — the 12 `ViewTrip` cases inside the 87-case table: a member with
+a share allowed on `Basis.TripGrant`; owner and admin denied without one (role is not a
+bypass); revoked and expired reasons distinguished; another circle's share not carrying
+over; **a grant for one trip not unlocking another**; a location grant not unlocking a trip
+and a trip grant not unlocking location; a left member denied; self denied; a trip grant on
+a member resource refused as a mismatch. Plus a new pin: every sealed `Resource` kind must
+have at least one golden case, read from the interface's own permits list (no
+kotlin-reflect), so a new resource kind cannot arrive unchecked.
+
+JVM (`app`): `TripControllerTest` — 12 cases over a replayed journey: 30 fixes buy no
+routes, one reroute for a sustained deviation and none for jitter, a failed reroute keeps
+the existing route, arrival reported once with collection released, driving past does not
+complete. `TripSharePublisherTest` — 11 cases over the sharing promises: a trip with nobody
+chosen makes no call at all; starting shares with exactly the chosen circles and a progress
+report never opens a second share; choosing before departure discloses nothing; **a refused
+share is rolled back rather than reported as sharing**; unchoosing mid-trip revokes at once
+and leaves other circles sharing; **a refused revocation keeps the circle chosen and says
+so**; choosing mid-trip shares the journey already under way; arriving and cancelling both
+end the sharing; a failed progress report is said out loud without ending the sharing; a new
+trip is shared with nobody whatever the last one was shared with.
+
+Backend (Testcontainers): `RouteFlowTest` — 8 cases with a recording provider, so no quota
+is spent: planned once and the identical question answered from cache, a different question
+bought separately, validation before the provider is asked, and every provider failure mapped
+to a Cirava reason with no provider text. `TripFlowTest` — 12 cases end to end: a trip visible
+to the chosen circle and to no other; a location grant is not a trip share in either
+direction; **the response body inspected as text for `polyline`, `latitude`, `longitude`,
+`coordinate`, `waypoint` and `encoded`**, so a field carrying geometry cannot be added
+unnoticed; revoking one circle stops that circle at once and leaves the trip running for the
+others; only the traveller may revoke or report; an arrival ends the sharing rather than
+freezing a last ETA; a finished trip takes no further reports; an impossible state change
+refused rather than stored; a retried start is the same trip; a trip cannot be shared into a
+circle the traveller does not belong to; a member who leaves stops seeing it; an expired share
+closes the view by the clock alone, with the upkeep pass recording it afterwards rather than
+being what closed it. `CircleAuthorityParityTest` — the `ViewTrip` cases replayed against real
+`trips` and `trip_shares` rows through `CircleAuthority`, with the trip grant loaded by trip
+id; cases whose context cannot be expressed as rows are skipped **by shape** and the skip
+test asserts which, so a case cannot pass by being quietly excluded.
+
+`RoutesLiveTest` (tag `live`, excluded from `test`) is the only suite that calls Google for
+real.
+
 ## Compose rule and the "No compose hierarchies" failure
 
 `CiravaNavHostTest` and `CircleFlowTest` now use `createAndroidComposeRule<ComponentActivity>()`
@@ -716,6 +772,20 @@ discards the grant on every run — so that task hangs on this device no matter 
 (`android.injected.androidTest.leaveApksInstalledAfterRun` was tried and does not help:
 it only affects cleanup *after* the run, not the uninstall *before* it.)
 
+**Run the suite over Wi-Fi adb, not the cable.** This cable drops under long runs, and a drop
+mid-run looks like a pass: `am instrument` prints its first class and exits **0** with nothing
+having run (the same false green as AGP's task, below). Pair once per session and target the
+network transport, which survives a cable drop and lets the phone be unplugged entirely:
+
+```
+adb tcpip 5555 && adb connect 192.168.18.142:5555
+adb -s 192.168.18.142:5555 shell am instrument -w com.cirava.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The MIUI appops and `POST_NOTIFICATIONS` grants work over this transport too — they need *adb*,
+not USB (`infra/local/README.md` has the full topology, and why the app's own LAN traffic never
+touched the cable). Always read the printed `OK (n tests)` or the XML; never the exit code.
+
 **2. The phone must be awake and unlocked.** USB installs fail with
 `INSTALL_FAILED_USER_RESTRICTED` when the screen is off, and a 60-second screen timeout
 will darken the display mid-run. For test sessions, enable Developer options → *Stay
@@ -727,6 +797,36 @@ was killed; with it at `allow`, it passes in ~2s, repeatedly.
 **AGP 9.4 false green:** `connectedDebugAndroidTest` returned exit 0 while its runner
 logged `AndroidTestRunner failed ... INSTALL_FAILED_USER_RESTRICTED` and no test ran.
 Confirmed with the exit code captured directly, not through a pipe. Read the XML.
+
+### Resolved: "Start driving" losing the foreground was stale install state (2026-09-25)
+
+For a stretch, `DrivingFlowTest`'s two tests that actually `performClick()` on "Start driving"
+failed with `IllegalStateException: No compose hierarchies found in the app` on the first
+`waitForText` after the tap — four times running, including with a single `-e class …#test` run,
+so not suite interaction. The activity was seen to launch (`mFocusedApp=com.cirava.app/…`) and
+then vanish ~1.5 s later, leaving `com.miui.home/.launcher.Launcher` in front. No `FATAL`, no
+crash dialog, op 10021 `allow`, location and `POST_NOTIFICATIONS` both granted.
+
+**It was not the code.** An on-device A/B over four builds settled it, and disproved the obvious
+suspicion that the Navigation SDK swap was to blame:
+
+| Build | Result |
+|---|---|
+| `b9b0cae` (before the Navigation SDK migration) | OK, 6 tests |
+| `64ea2c4` (the migration itself) | OK, 6 tests |
+| `3b9bc56` (checkpoint C) | OK, 6 tests |
+| `3b9bc56` + the then-uncommitted trip-sharing sources | OK, 6 tests |
+| the working tree, freshly `installDebug`'d | OK, 6 tests |
+
+What cleared it was a clean `installDebug` / `installDebugAndroidTest` pair. The failing stretch
+followed a `connectedDebugAndroidTest` run, which **uninstalls** both packages, plus a
+`pm clear`; some MIUI per-app state does not survive that intact, and re-granting op 10021 alone
+did not restore it.
+
+**How to apply:** if Compose tests start dying mid-test on this phone after an uninstall or a
+`pm clear`, reinstall both APKs with `installDebug` + `installDebugAndroidTest` before believing
+the failure. And do not conclude "regression" from a suite that was green on a different install
+— bisect on the device; it costs one build per point and it is the only honest answer.
 
 ## Test dependency versions and API 37
 
@@ -768,3 +868,35 @@ no coordinate in the outbox or any audit table.
 **The key used was not restricted.** A plain `places:searchText` curl from a PC returned
 results, which an Android-restricted key refuses — see the probe in `infra/local/README.md`.
 Restricting it (and rotating both credentials, which had been exposed) is the open item.
+
+### Phase 14 gate — run 2026-09-25
+
+| Suite | Result |
+|---|---|
+| `shared` | 282 tests, 0 failed |
+| `app` unit | 321 tests, 0 failed |
+| `backend` (Testcontainers) | 127 tests, 0 failed |
+| Instrumented on the Xiaomi (`am instrument`, Wi-Fi transport) | **OK (126 tests)** |
+
+Live legs confirmed the same day: the LAN path proven from the phone's own browser
+(`{"status":"ok","components":{"database":"ok","redis":"ok"}}` from `192.168.18.50:8080` over
+Wi-Fi, cable irrelevant — `infra/local/README.md`); V006 applied to real Postgres; one
+controlled Brevo send returned `status=201` and Brevo's event API reported `delivered` with no
+bounce, blocked or deferred event.
+
+Defects this gate caught, all fixed before it passed:
+
+- A trip could be **started but never ended**: `startedAt` was taken from the device unchecked,
+  so a future timestamp made `ended_at >= started_at` unsatisfiable and every arrival returned
+  500 — leaving the trip live with its shares open. Now bounded (±5 min skew, 24 h age) and the
+  end is recorded as `max(now, startedAt)`.
+- Three table CHECKs had **no service-side twin**, so a malformed report surfaced as a 500
+  instead of a 400 naming the fault.
+- Manual sign-in sent no email because the backend was running with the **sink**; the launcher
+  now says so out loud (`infra/local/run-backend.sh`).
+
+Open, owner-only: rotate the three credentials exposed in chat earlier; restrict the Android key
+(package + SHA-1, APIs limited to Maps SDK for Android, Places API (New), Navigation SDK); and
+for reliable sign-in mail, verify a real sending domain in Brevo with SPF and DKIM — the
+effective `From` today is Brevo's own `brevosend.com` subdomain, not the configured address,
+because a `gmail.com` sender cannot be DMARC-aligned from Brevo.

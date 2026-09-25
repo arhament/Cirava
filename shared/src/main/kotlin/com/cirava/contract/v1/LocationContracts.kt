@@ -136,6 +136,16 @@ sealed class RealtimeServerFrame {
     @Serializable @SerialName("location") data class Location(val circleId: String, val member: MemberLocationDto) : RealtimeServerFrame()
     /** A member's visibility to this viewer changed: "Granted" (fetch the snapshot) or "Ended" (drop the marker now). */
     @Serializable @SerialName("visibility") data class Visibility(val circleId: String, val subject: String, val state: String) : RealtimeServerFrame()
+    /** A trip this viewer may see started or moved on: the whole shared view, so no follow-up fetch is needed (docs/adr/0043). */
+    @Serializable @SerialName("trip") data class Trip(val circleId: String, val trip: SharedTripDto) : RealtimeServerFrame()
+
+    /**
+     * A trip stopped being visible here, and why: "Ended" (the traveller arrived or stopped),
+     * "Revoked" (they withdrew this circle's share) or "Expired". The viewer drops it now
+     * rather than waiting for a fetch to stop returning it.
+     */
+    @Serializable @SerialName("tripEnded") data class TripEnded(val circleId: String, val tripId: String, val reason: String) : RealtimeServerFrame()
+
     @Serializable @SerialName("pong") data object Pong : RealtimeServerFrame()
     /** The server is closing this connection and says why: "Unauthorized", "SessionEnded", "TooManyConnections", "Replaced". */
     @Serializable @SerialName("closing") data class Closing(val reason: String) : RealtimeServerFrame()

@@ -13,3 +13,7 @@ local.properties
 
 # Developer-local secrets for the LAN backend (infra/local/run-backend.sh)
 infra/local/local.env
+
+# JVM crash dumps (the Kotlin compiler leaves these when the machine runs out of memory)
+hs_err_pid*.log
+replay_pid*.log

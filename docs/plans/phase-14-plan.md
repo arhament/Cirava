@@ -71,4 +71,27 @@ Tests alongside each. Checkpoint A ends with `:shared:test` green and no other m
 
 Later checkpoints: **B** backend `/v1/routes:plan` + Routes adapter + route preview UI and map overlay; **C** trip lifecycle, progress, ETA, arrival, reroute wiring to the live engine; **D** trip sharing (`Action.ViewTrip`, migration V006, realtime events, privacy); **E** device gate, suites, docs, ADR 0043.
 
+## Outcome (2026-09-25)
+
+The Navigation-SDK decision was **reversed** by the owner mid-phase: guidance is in scope, so
+the phase delivered both halves — routing on the server (because a Routes key cannot be
+Android-restricted) and Navigation SDK 7.9.0 on the device. ADR 0043 records the reasoning;
+`docs/ROADMAP.md` §14 records what was and was not built.
+
+Corrections the suites forced, worth keeping as a record of what "tested" bought:
+
+- **A trip could be started but never ended.** `TripService` accepted the device's `startedAt`
+  without checking it against the server clock, so a start in the future made `ended_at >=
+  started_at` unsatisfiable: every arrival returned 500. Now refused at the door (±5 min skew,
+  24 h age) and an end is recorded as `max(now, startedAt)`, so an ending can never fail.
+- **Three table CHECKs had no service-side twin** (an ETA without its `computedAt`, and the
+  remaining-time/-distance bounds), so a malformed report surfaced as "something went wrong on
+  our side" instead of a 400 naming the fault. Both are now pinned by
+  `a malformed report is refused as a bad request, never as a server error`.
+- **Two pins needed updating, not deleting**: `MigrationsTest` counted five migrations, and V006
+  is the sixth.
+- Two of my own test bugs, recorded because they will recur: the backend's `MutableClock` is
+  **frozen**, so an expiry test must `advance()` rather than `Thread.sleep()`; and the domain's
+  transition table has no `Started → Completed` edge, deliberately.
+
 **Deferred with reasons:** turn-by-turn / Navigation SDK (cost + scope, above); Route Matrix (no multi-origin requirement); traffic-aware live rerouting beyond the policy (needs the Routes API enabled and real traffic observation first); travel history UI, geofence automation, planner/event navigation, AI routing (§29).

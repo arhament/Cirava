@@ -47,6 +47,13 @@ enum class Action {
     /** Consent-gated like [ViewLocation]: allowed by a `DrivingShareGrant` from the target to the circle, and by nothing else (docs/adr/0025). */
     ViewDriving,
 
+    /**
+     * Consent-gated per **trip**: allowed by a `TripShareGrant` from the target to the
+     * circle for that trip, and by nothing else. A location grant does not imply it — a
+     * trip discloses a destination, which is more than a position (docs/adr/0043).
+     */
+    ViewTrip,
+
     // Messaging (docs/adr/0028). Decided on the subject's *conversation* membership before the circle
     // gate; a circle conversation additionally needs the circle and the circle membership alive. No role is read.
     ViewConversation,
@@ -87,6 +94,20 @@ sealed interface Resource {
         val subject: AccountId
     ) : Resource
 
+    /**
+     * One trip: the circle it was shared with, the person travelling, and **which** trip.
+     *
+     * The trip id is part of the resource rather than left to the caller's lookup on
+     * purpose. A per-trip grant that the rule cannot check against a trip id is only as
+     * good as every caller that fetches one, and a caller that fetched the traveller's
+     * *other* grant would silently open a journey nobody shared (docs/adr/0043).
+     */
+    data class TripResource(
+        override val circleId: CircleId,
+        val traveller: AccountId,
+        val tripId: com.cirava.app.domain.navigation.TripId
+    ) : Resource
+
     /** A conversation; [circleId] is set exactly for a circle conversation. */
     data class ConversationResource(
         val conversationId: ConversationId,
@@ -111,6 +132,8 @@ data class AuthorizationContext(
     val locationGrant: LocationShareGrant? = null,
     /** The target's driving grant for this circle, if the service found one. Consulted only by [Action.ViewDriving]. */
     val drivingGrant: DrivingShareGrant? = null,
+    /** The target's grant for the trip being asked about, if the service found one. Consulted only by [Action.ViewTrip]. */
+    val tripGrant: com.cirava.app.domain.navigation.TripShareGrant? = null,
     /** The conversation and the subject's membership of it, if the service found them. Consulted only by conversation actions. */
     val conversation: Conversation? = null,
     val conversationMembership: ConversationMembership? = null
@@ -134,6 +157,9 @@ enum class Basis {
 
     /** The target chose to let this circle see that they are driving. */
     DrivingGrant,
+
+    /** The target explicitly shared this trip with this circle. The only basis on which a trip is visible. */
+    TripGrant,
 
     /** An active member of the conversation itself (and, for a circle conversation, of its living circle). */
     ConversationMember
@@ -164,6 +190,11 @@ enum class DenialReason {
     NoDrivingGrant,
     DrivingGrantExpired,
     DrivingGrantRevoked,
+
+    // Trips (docs/adr/0043). A trip is shared per trip, so these are separate from the location reasons.
+    NoTripGrant,
+    TripGrantExpired,
+    TripGrantRevoked,
 
     // Messaging (docs/adr/0028)
     NotAConversationMember,

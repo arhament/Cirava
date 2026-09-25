@@ -41,6 +41,7 @@ fun TripSection(
     onCancel: () -> Unit,
     onClear: () -> Unit,
     onOverview: () -> Unit,
+    onToggleAudience: (com.cirava.app.domain.circle.CircleId) -> Unit,
     modifier: Modifier = Modifier,
     now: Instant = Instant.now()
 ) {
@@ -125,6 +126,35 @@ fun TripSection(
                         )
                     }
                 }
+            }
+
+            // Who may follow this trip. Nothing is selected until the person selects it, and the
+            // same control withdraws a circle mid-journey — sharing and stopping are one decision
+            // in one place, not a setting buried somewhere else (docs/adr/0043).
+            if (!trip.state.isTerminal && ui.audience.isNotEmpty()) {
+                Text(
+                    if (ui.sharing) "Following this trip" else "Let a circle follow this trip",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("trip.share.title")
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
+                    ui.audience.forEach { option ->
+                        FilterChip(
+                            selected = option.selected,
+                            onClick = { onToggleAudience(option.circleId) },
+                            label = { Text(option.name) },
+                            modifier = Modifier.testTag("trip.share.${option.circleId.value}")
+                        )
+                    }
+                }
+                Text(
+                    if (ui.sharing) "They can see where you're heading and when you'll arrive — not your route."
+                    else "Nobody can see this trip.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("trip.share.state")
+                )
             }
 
             ui.message?.let {

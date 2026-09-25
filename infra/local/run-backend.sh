@@ -26,4 +26,13 @@ case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) BIN="$BIN.bat" ;; esac
 [ -x "$BIN" ] || [ -f "$BIN" ] || { echo "backend is not installed: run ./gradlew :backend:installDist" >&2; exit 1; }
 LOG_DIR="${CIRAVA_LOG_DIR:-${TEMP:-/tmp}}"
 echo "provider=${CIRAVA_EMAIL_PROVIDER:-local} sender=${CIRAVA_EMAIL_FROM_ADDRESS:+set} key=${CIRAVA_EMAIL_API_KEY:+set} logs=$LOG_DIR/cirava-backend.log"
+# The sink is right for the device suite and silently wrong for a person signing in on the phone:
+# codes go to memory and no mail is sent, with nothing on the device to say so. Because an explicit
+# environment value beats the file, `CIRAVA_EMAIL_PROVIDER=local ...` for one suite run is easy to
+# leave behind. Say so loudly when the file asked for a real provider and this run overrode it.
+if [ "${CIRAVA_EMAIL_PROVIDER:-local}" = "local" ] && [ -f "$ENV_FILE" ] && grep -q '^CIRAVA_EMAIL_PROVIDER=brevo' "$ENV_FILE"; then
+  echo "WARNING: local.env asks for brevo, but this run uses the in-memory sink." >&2
+  echo "         No sign-in email will be sent; read codes at GET /v1/_local/mail?to=<address>." >&2
+  echo "         Start without CIRAVA_EMAIL_PROVIDER=local to send real mail." >&2
+fi
 cd "$ROOT" && exec "$BIN" > "$LOG_DIR/cirava-backend.log" 2> "$LOG_DIR/cirava-backend.err"

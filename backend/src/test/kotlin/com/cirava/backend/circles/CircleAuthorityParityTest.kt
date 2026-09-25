@@ -10,6 +10,8 @@ import com.cirava.app.domain.permission.PermissionEvaluator
 import com.cirava.app.domain.permission.Resource
 import com.cirava.backend.persistence.Db
 import com.cirava.backend.persistence.Tx
+import com.cirava.backend.trips.TripRow
+import com.cirava.backend.trips.TripStore
 import com.cirava.backend.testing.TestInfra
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterAll
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -47,7 +50,9 @@ class CircleAuthorityParityTest {
         Action.ViewCircle, Action.ViewMembers, Action.UpdateCircle, Action.DissolveCircle, Action.LeaveCircle, Action.InviteMember,
         Action.RevokeInvitation, Action.ConfirmMember, Action.RemoveMember, Action.ChangeMemberRole, Action.TransferOwnership, Action.StartDirectConversation,
         // Phase 12: the location grant is a row, so consent cases run from rows too (docs/adr/0038).
-        Action.ViewLocation
+        Action.ViewLocation,
+        // Phase 14: so is the trip share, and the trip it names (docs/adr/0043).
+        Action.ViewTrip
     )
 
     private fun applicable(c: AuthorizationGolden.Case): Boolean {
@@ -56,10 +61,15 @@ class CircleAuthorityParityTest {
         if (c.action !in circleActions) return false
         if (ctx.drivingGrant != null || ctx.conversation != null || ctx.conversationMembership != null) return false
         if (ctx.locationGrant != null && c.action != Action.ViewLocation) return false
+        // A trip share is only ever loaded for a trip resource. A case that hands one to another
+        // action would reproduce as a null here and pass without testing anything, so it is skipped
+        // by shape rather than passed for free.
+        if (ctx.tripGrant != null && c.resource !is Resource.TripResource) return false
         if (c.resource is Resource.ConversationResource || c.resource is Resource.SafetyResource) return false
         if (c.resource.circleId != circle.id) return false
         ctx.subjectMembership?.let { if (it.accountId != c.subject || it.circleId != circle.id) return false }
         val target = (c.resource as? Resource.MemberResource)?.accountId
+            ?: (c.resource as? Resource.TripResource)?.traveller
         ctx.targetMembership?.let { if (it.circleId != circle.id || (target != null && it.accountId != target)) return false }
         if (target == null && ctx.targetMembership != null) return false
         return true
@@ -69,8 +79,23 @@ class CircleAuthorityParityTest {
     private class Ids {
         private val accounts = mutableMapOf<AccountId, UUID>()
         private val circles = mutableMapOf<CircleId, UUID>()
+        private val trips = mutableMapOf<com.cirava.app.domain.navigation.TripId, UUID>()
         fun account(id: AccountId) = accounts.getOrPut(id) { UUID.randomUUID() }
         fun circle(id: CircleId) = circles.getOrPut(id) { UUID.randomUUID() }
+        fun trip(id: com.cirava.app.domain.navigation.TripId) = trips.getOrPut(id) { UUID.randomUUID() }
+    }
+
+    /** A live trip of [traveller]: enough of a row for the share to reference and the rule to name. */
+    private fun Tx.trip(id: UUID, traveller: UUID) {
+        TripStore.upsertTrip(this, TripRow(
+            id = com.cirava.app.domain.navigation.TripId(id.toString()),
+            accountId = AccountId(traveller.toString()),
+            state = com.cirava.app.domain.navigation.TripState.Active,
+            mode = com.cirava.app.domain.navigation.TravelMode.Drive,
+            destinationLabel = "somewhere",
+            startedAt = Instant.parse("2026-01-01T00:00:00Z"),
+            updatedAt = Instant.parse("2026-01-01T00:00:00Z")
+        ))
     }
 
     private fun Tx.account(id: UUID) {
@@ -91,7 +116,8 @@ class CircleAuthorityParityTest {
             val decision = db.transaction { tx ->
                 // Accounts for everyone the case mentions, then the circle as recorded, then its memberships.
                 val everyone = listOfNotNull(c.subject, circle.createdBy, c.context.subjectMembership?.accountId, c.context.targetMembership?.accountId,
-                    (c.resource as? Resource.MemberResource)?.accountId, (c.resource as? Resource.InvitationResource)?.inviter).distinct()
+                    (c.resource as? Resource.MemberResource)?.accountId, (c.resource as? Resource.TripResource)?.traveller,
+                    (c.resource as? Resource.InvitationResource)?.inviter).distinct()
                 everyone.forEach { tx.account(ids.account(it)) }
                 CircleStore.insertCircle(tx, circle.copy(id = CircleId(circleUuid.toString()), createdBy = AccountId(ids.account(circle.createdBy).toString())))
                 listOfNotNull(c.context.subjectMembership, c.context.targetMembership).distinct().forEach { m ->
@@ -108,15 +134,38 @@ class CircleAuthorityParityTest {
                         granter = AccountId(ids.account(g.granter).toString()), recipient = AccountId(ids.account(g.recipient).toString())
                     ))
                 }
+                // The trip itself, then its share in whatever circle the case put it. A share for one of
+                // the traveller's *other* trips gets that other trip's row, so the id the evaluator
+                // compares is a real distinct row and not a coincidence of the fixture.
+                (c.resource as? Resource.TripResource)?.let { r -> tx.trip(ids.trip(r.tripId), ids.account(r.traveller)) }
+                c.context.tripGrant?.let { g ->
+                    if (g.granter !in everyone) tx.account(ids.account(g.granter))
+                    val shareCircle = if (g.circleId == circle.id) circleUuid else ids.circle(g.circleId).also { other ->
+                        CircleStore.insertCircle(tx, circle.copy(id = CircleId(other.toString()), createdBy = AccountId(ids.account(circle.createdBy).toString())))
+                    }
+                    tx.trip(ids.trip(g.tripId), ids.account(g.granter))
+                    TripStore.insertShare(tx, g.copy(
+                        id = com.cirava.app.domain.navigation.TripGrantId(UUID.randomUUID().toString()),
+                        circleId = CircleId(shareCircle.toString()),
+                        tripId = com.cirava.app.domain.navigation.TripId(ids.trip(g.tripId).toString()),
+                        granter = AccountId(ids.account(g.granter).toString())
+                    ))
+                }
                 val resource: Resource = when (val r = c.resource) {
                     is Resource.CircleResource -> Resource.CircleResource(CircleId(circleUuid.toString()))
                     is Resource.MemberResource -> Resource.MemberResource(CircleId(circleUuid.toString()), AccountId(ids.account(r.accountId).toString()))
+                    is Resource.TripResource -> Resource.TripResource(
+                        CircleId(circleUuid.toString()), AccountId(ids.account(r.traveller).toString()),
+                        com.cirava.app.domain.navigation.TripId(ids.trip(r.tripId).toString())
+                    )
                     is Resource.InvitationResource -> Resource.InvitationResource(CircleId(circleUuid.toString()), InvitationId(UUID.randomUUID().toString()), AccountId(ids.account(r.inviter).toString()))
                     else -> error("filtered")
                 }
                 val subject = ids.account(c.subject)
-                val target = (resource as? Resource.MemberResource)?.let { UUID.fromString(it.accountId.value) }
-                val context = CircleAuthority.context(tx, circleUuid, subject, target, c.context.now)!!
+                val target = ((resource as? Resource.MemberResource)?.accountId ?: (resource as? Resource.TripResource)?.traveller)
+                    ?.let { UUID.fromString(it.value) }
+                val trip = (resource as? Resource.TripResource)?.let { UUID.fromString(it.tripId.value) }
+                val context = CircleAuthority.context(tx, circleUuid, subject, target, c.context.now, trip)!!
                 val served = PermissionEvaluator.evaluate(AccountId(subject.toString()), c.action, resource, context)
                 val viaAuthority = CircleAuthority.authorize(tx, subject, c.action, resource, c.context.now)
                 served to viaAuthority
@@ -138,7 +187,9 @@ class CircleAuthorityParityTest {
                 ctx.subjectMembership?.let { it.accountId != c.subject || it.circleId != ctx.circle?.id } == true ||
                 ctx.targetMembership?.let { it.circleId != ctx.circle?.id } == true ||
                 ((c.resource as? Resource.MemberResource) == null && ctx.targetMembership != null)
-            val otherPhase = (ctx.locationGrant != null && c.action != Action.ViewLocation) || ctx.drivingGrant != null || ctx.conversation != null || ctx.conversationMembership != null ||
+            val otherPhase = (ctx.locationGrant != null && c.action != Action.ViewLocation) ||
+                (ctx.tripGrant != null && c.resource !is Resource.TripResource) ||
+                ctx.drivingGrant != null || ctx.conversation != null || ctx.conversationMembership != null ||
                 c.resource is Resource.ConversationResource || c.resource is Resource.SafetyResource || c.action !in circleActions
             assertTrue(shapeOnly || otherPhase, "unexpectedly skipped: ${c.name}")
         }

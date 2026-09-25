@@ -64,8 +64,19 @@ object AuthorizationGolden {
     private fun ctx(
         subject: Membership?, target: Membership? = null, circle: Circle? = this.circle,
         locationGrant: LocationShareGrant? = null, drivingGrant: DrivingShareGrant? = null,
+        tripGrant: com.cirava.app.domain.navigation.TripShareGrant? = null,
         conversation: Conversation? = null, conversationMembership: ConversationMembership? = null
-    ) = AuthorizationContext(circle, subject, target, now, locationGrant, drivingGrant, conversation, conversationMembership)
+    ) = AuthorizationContext(
+        circle = circle,
+        subjectMembership = subject,
+        targetMembership = target,
+        now = now,
+        locationGrant = locationGrant,
+        drivingGrant = drivingGrant,
+        tripGrant = tripGrant,
+        conversation = conversation,
+        conversationMembership = conversationMembership
+    )
 
     private fun locationGrant(granter: AccountId, recipient: AccountId, state: GrantState = GrantState.Granted, expiresAt: Instant? = null, circle: CircleId = circleId) =
         LocationShareGrant(GrantId("g_${granter.value}_${recipient.value}"), granter, recipient, circle, LocationShareScope.Continuous, now.minusSeconds(600), expiresAt, state,
@@ -74,9 +85,23 @@ object AuthorizationGolden {
     private fun drivingGrant(granter: AccountId, state: DrivingGrantState = DrivingGrantState.Granted, expiresAt: Instant? = null, circle: CircleId = circleId) =
         DrivingShareGrant(DrivingGrantId("d_${granter.value}"), granter, circle, now.minusSeconds(600), expiresAt, state, revokedAt = if (state == DrivingGrantState.Revoked) now.minusSeconds(60) else null)
 
+    private fun tripGrant(
+        granter: AccountId,
+        state: com.cirava.app.domain.navigation.TripGrantState = com.cirava.app.domain.navigation.TripGrantState.Granted,
+        expiresAt: Instant? = null,
+        circle: CircleId = circleId,
+        trip: com.cirava.app.domain.navigation.TripId = tripId
+    ) = com.cirava.app.domain.navigation.TripShareGrant(
+        com.cirava.app.domain.navigation.TripGrantId("t_${granter.value}_${trip.value}"), granter, circle,
+        trip, now.minusSeconds(600), expiresAt, state,
+        revokedAt = if (state == com.cirava.app.domain.navigation.TripGrantState.Revoked) now.minusSeconds(60) else null
+    )
+
     private val circleRes = Resource.CircleResource(circleId)
     private fun memberRes(target: AccountId) = Resource.MemberResource(circleId, target)
     private fun safetyRes(subject: AccountId) = Resource.SafetyResource(circleId, subject)
+    private val tripId = com.cirava.app.domain.navigation.TripId("trip_1")
+    private fun tripRes(traveller: AccountId, trip: com.cirava.app.domain.navigation.TripId = tripId) = Resource.TripResource(circleId, traveller, trip)
     private val invitationRes = Resource.InvitationResource(circleId, InvitationId("inv_1"), admin)
 
     private val direct = Conversation(ConversationId("conv_direct"), ConversationKind.Direct, null, member, now.minusSeconds(100))
@@ -140,6 +165,21 @@ object AuthorizationGolden {
         Case("admin without a driving grant sees nothing", admin, Action.ViewDriving, memberRes(other), ctx(adminM, otherM), denied(DenialReason.NoDrivingGrant)),
         Case("revoked driving grant", member, Action.ViewDriving, memberRes(other), ctx(memberM, otherM, drivingGrant = drivingGrant(other, state = DrivingGrantState.Revoked)), denied(DenialReason.DrivingGrantRevoked)),
         Case("a location grant never unlocks driving", member, Action.ViewDriving, memberRes(other), ctx(memberM, otherM, locationGrant = locationGrant(other, member)), denied(DenialReason.NoDrivingGrant)),
+
+        // ---- trips: consent per trip, and nothing else carries over (docs/adr/0043) ----------------
+        Case("circle member views a shared trip", member, Action.ViewTrip, tripRes(other), ctx(memberM, otherM, tripGrant = tripGrant(other)), allowed(Basis.TripGrant)),
+        Case("owner without a trip grant sees no trip", owner, Action.ViewTrip, tripRes(other), ctx(ownerM, otherM), denied(DenialReason.NoTripGrant)),
+        Case("admin role never unlocks a trip", admin, Action.ViewTrip, tripRes(other), ctx(adminM, otherM), denied(DenialReason.NoTripGrant)),
+        Case("revoked trip grant", member, Action.ViewTrip, tripRes(other), ctx(memberM, otherM, tripGrant = tripGrant(other, state = com.cirava.app.domain.navigation.TripGrantState.Revoked)), denied(DenialReason.TripGrantRevoked)),
+        Case("expired trip grant", member, Action.ViewTrip, tripRes(other), ctx(memberM, otherM, tripGrant = tripGrant(other, expiresAt = now.minusSeconds(1))), denied(DenialReason.TripGrantExpired)),
+        Case("a trip grant from another circle does not carry over", member, Action.ViewTrip, tripRes(other), ctx(memberM, otherM, tripGrant = tripGrant(other, circle = CircleId("circle_other"))), denied(DenialReason.NoTripGrant)),
+        Case("a grant for one trip does not unlock another", member, Action.ViewTrip, tripRes(other), ctx(memberM, otherM, tripGrant = tripGrant(other, trip = com.cirava.app.domain.navigation.TripId("trip_2"))), denied(DenialReason.NoTripGrant)),
+        Case("a trip grant does not unlock a member resource", member, Action.ViewTrip, memberRes(other), ctx(memberM, otherM, tripGrant = tripGrant(other)), denied(DenialReason.ResourceMismatch)),
+        Case("a location grant never unlocks a trip", member, Action.ViewTrip, tripRes(other), ctx(memberM, otherM, locationGrant = locationGrant(other, member)), denied(DenialReason.NoTripGrant)),
+        Case("a driving grant never unlocks a trip", member, Action.ViewTrip, tripRes(other), ctx(memberM, otherM, drivingGrant = drivingGrant(other)), denied(DenialReason.NoTripGrant)),
+        Case("a trip grant never unlocks location", member, Action.ViewLocation, memberRes(other), ctx(memberM, otherM, tripGrant = tripGrant(other)), denied(DenialReason.NoLocationGrant)),
+        Case("a left member's trip is not visible", member, Action.ViewTrip, tripRes(other), ctx(memberM, otherM.copy(state = MembershipState.Left), tripGrant = tripGrant(other)), denied(DenialReason.TargetNotActiveMember)),
+        Case("nobody views their own trip through a grant", member, Action.ViewTrip, tripRes(member), ctx(memberM, memberM), denied(DenialReason.CannotActOnSelf)),
 
         // ---- safety: subject and audience ------------------------------------------------------------
         Case("subject starts a safety session", member, Action.StartSafetySession, safetyRes(member), ctx(memberM), allowed(Basis.SafetySubject)),

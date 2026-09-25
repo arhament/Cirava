@@ -240,12 +240,33 @@ reasons** (`docs/plans/phase-13-plan.md`): synced / circle-shared places (needs 
 grant-shaped consent, server storage, audit), geocoding / reverse geocoding, profiles and
 display names, a server-side Places proxy (escalation only), event places.
 
-### Phase 14 — Navigation + Trips / ETA
+### Phase 14 — Navigation + Trips / ETA — DONE (ADR 0043)
 
-Routes API for ETA and route shape; destination model; "X is 12 min away" from
-authorized locations; navigation session state; **decision:** Navigation SDK embed vs
-Google Maps hand-off (§1.3). Trip = origin → destination with ETA, integrates with
-Safety journeys.
+The three-way decision in §1 resolved to **(c) both**, and the reason was a measured
+fact rather than a preference: Google's Routes API supports **IP restrictions only**, so
+an Android application restriction does not apply and a routing key inside an APK is an
+unrestricted key in every user's pocket. Routing therefore became a backend capability
+(`POST /v1/routes:plan`, `CIRAVA_ROUTES_API_KEY` server-side, cached and rate-limited),
+and guidance a device one (**Navigation SDK 7.9.0**, served by the existing
+Android-restricted key). The Navigation SDK replaced `play-services-maps` in place — it
+bundles `com.google.android.gms.maps.*` itself — and Cirava's map layer was not rewritten.
+
+Delivered: the domain flow `Place → Destination → Route → Trip → progress → ETA →
+arrival`, all pure and in `shared`; route preview and a real polyline overlay on the
+existing map with a `FitRoute` camera mode; destination selection from a saved place, a
+provider place, a map point or a member; trip start/stop over the **Phase 12** engine as
+the named demand `"trip"` (no second service); live progress measured along the route; an
+ETA carrying its `EtaSource`; arrival by `ArrivalPolicy` with hysteresis; a `ReroutePolicy`
+that buys a route only for a sustained deviation past a cooldown within a budget; real
+turn-by-turn through `GoogleNavigationBoundary` with `NavigationView` and an explicit
+lifecycle; per-trip consent (`TripShareGrant`, `Action.ViewTrip`,
+`Resource.TripResource`) enforced by the shared evaluator and replayed by the backend
+against its own rows; trips and shares in V006 holding **a label, a state and an ETA and
+no geometry**; realtime `trip`/`tripEnded` over the existing hub; immediate revocation.
+
+Deliberately not built: journey history (a trip is dropped an hour after it ends),
+multi-stop trips, offline routing, and ETA sharing outside a circle. Trip *monitoring*
+with deviation escalation remains Phase 16, where it belongs with SOS.
 
 ### Phase 15 — Events + Family Planner
 

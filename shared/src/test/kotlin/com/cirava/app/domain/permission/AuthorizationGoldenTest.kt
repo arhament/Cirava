@@ -28,6 +28,22 @@ class AuthorizationGoldenTest {
         assertEquals(AuthorizationGolden.cases.size, AuthorizationGolden.cases.map { it.name }.toSet().size)
     }
 
+    /**
+     * A resource kind nobody has written a case for is a rule nobody has checked. The
+     * action pin above does not catch it: an action can be exercised on one resource shape
+     * while another shape reaches the same rule unchecked.
+     */
+    @Test
+    fun `the table names every resource kind at least once`() {
+        // The sealed interface's own permits list, read from the bytecode: no kotlin-reflect,
+        // and nothing to keep in step by hand.
+        val declared = Resource::class.java.permittedSubclasses
+        assertTrue("the sealed permits list should be present", declared.isNotEmpty())
+        val kinds = AuthorizationGolden.cases.map { it.resource.javaClass }.toSet()
+        val missing = declared.filterNot { it in kinds }.map { it.simpleName }
+        assertEquals("resource kinds without a golden case: $missing", emptyList<String>(), missing)
+    }
+
     @Test
     fun `the evaluator is a pure function of its inputs`() {
         // Same inputs, same answer, however many times and in whatever order.

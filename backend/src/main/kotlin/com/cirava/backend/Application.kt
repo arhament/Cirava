@@ -117,6 +117,12 @@ class Backend(
         cacheTtl = config.routing.cacheTtl
     )
 
+    /**
+     * Shared trips (docs/adr/0043). Holds the live view a traveller reports and the per-trip
+     * consent that lets a circle see it — never a coordinate, never a route, never a history.
+     */
+    val trips = com.cirava.backend.trips.TripService(db, clock)
+
     /** The anonymous rate-limit subject for this deployment's proxy situation. */
     val anonymousSubject: (io.ktor.server.application.ApplicationCall) -> String = { it.clientAddress(config.http.behindTls) }
     fun onClose(c: AutoCloseable) = closers.addFirst(c)

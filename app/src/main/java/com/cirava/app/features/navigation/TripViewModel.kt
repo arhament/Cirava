@@ -3,6 +3,10 @@ package com.cirava.app.features.navigation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.data.location.DeviceLocationRepository
+import com.cirava.app.domain.circle.Circle
+import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.circle.CircleLifecyclePolicy
+import com.cirava.app.domain.circle.CircleRepository
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.IdentityRepository
 import com.cirava.app.domain.identity.SessionState
@@ -20,7 +24,10 @@ import com.cirava.app.domain.navigation.Trip
 import com.cirava.app.domain.navigation.TripController
 import com.cirava.app.domain.navigation.TripEffects
 import com.cirava.app.domain.navigation.TripEvent
+import com.cirava.app.domain.navigation.TripSharePublisher
+import com.cirava.app.domain.navigation.TripSharingGateway
 import com.cirava.app.domain.navigation.TripSnapshot
+import com.cirava.app.domain.navigation.UnavailableTripSharingGateway
 import com.cirava.app.domain.navigation.UnavailableRoutePlanningGateway
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -50,6 +58,8 @@ class TripViewModel @Inject constructor(
     private val gateway: RoutePlanningGateway,
     private val navigation: NavigationBoundary,
     private val engine: DeviceLocationRepository,
+    private val sharing: TripSharingGateway,
+    private val circles: CircleRepository,
     private val clock: Clock
 ) : ViewModel(), TripHost {
 
@@ -60,6 +70,18 @@ class TripViewModel @Inject constructor(
     private val snapshots = MutableStateFlow(TripSnapshot(trip = null))
     private val messages = MutableStateFlow<String?>(null)
     private val routingAvailable = gateway !== UnavailableRoutePlanningGateway
+    private val sharingAvailable = sharing !== UnavailableTripSharingGateway
+
+    /** Who is following this trip, and everything Cirava does about it. Empty until the person chooses. */
+    private val publisher = TripSharePublisher(sharing)
+
+    /** The publisher's state, mirrored into flows so the surface recomposes when it changes. */
+    private val chosen = MutableStateFlow<Set<CircleId>>(emptySet())
+    private val shared = MutableStateFlow<Set<CircleId>>(emptySet())
+
+    private val myCircles: StateFlow<List<Circle>> = subject.filterNotNull()
+        .flatMapLatest { circles.observeCirclesFor(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** The one place that asks the engine for trip-grade collection, and gives it back. */
     private val effects = object : TripEffects {
@@ -67,10 +89,26 @@ class TripViewModel @Inject constructor(
             engine.requestMode(DEMAND, if (active) CollectionMode.ContinuousSharing else CollectionMode.Idle)
         }
 
+        /**
+         * The few events worth telling anyone about. A start opens the shares the person chose;
+         * everything after is a progress report on the same trip. An end withdraws the shares on
+         * the server, so a viewer's screen closes rather than freezing on a last ETA.
+         */
         override suspend fun publish(event: TripEvent, trip: Trip, eta: EtaSnapshot?) {
-            // Phase 14 checkpoint E gives these events recipients. Until a trip is shared
-            // there is nobody to tell, and nothing is sent.
             pending.value = event
+            if (!sharingAvailable) return
+            complain(publisher.onEvent(event, trip, eta, snapshots.value.progress))
+        }
+    }
+
+    /** Mirrors the publisher into the flows the surface reads, and words any complaint. */
+    private fun complain(complaint: TripSharePublisher.Complaint?) {
+        chosen.value = publisher.audience
+        shared.value = publisher.sharedWith
+        messages.value = when (complaint) {
+            TripSharePublisher.Complaint.ShareFailed -> GuidanceCopy.SHARING_FAILED
+            TripSharePublisher.Complaint.RevokeFailed -> GuidanceCopy.REVOKE_FAILED
+            null -> messages.value
         }
     }
 
@@ -79,8 +117,16 @@ class TripViewModel @Inject constructor(
 
     private val controller = TripController(gateway, effects, clock)
 
-    override val state: StateFlow<TripUi> = combine(snapshots, navigation.status, messages) { snapshot, guidance, message ->
-        TripUi(snapshot = snapshot, guidance = guidance, routingAvailable = routingAvailable, message = message)
+    private val audienceOptions: StateFlow<List<TripAudienceOption>> = combine(myCircles, chosen) { all, picked ->
+        all.filter { CircleLifecyclePolicy.isActive(it, clock.instant()) }
+            .map { TripAudienceOption(it.id, it.displayName, it.id in picked) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    override val state: StateFlow<TripUi> = combine(snapshots, navigation.status, messages, audienceOptions, shared) { snapshot, guidance, message, audience, live ->
+        TripUi(
+            snapshot = snapshot, guidance = guidance, routingAvailable = routingAvailable, message = message,
+            audience = if (sharingAvailable) audience else emptyList(), sharing = live.isNotEmpty()
+        )
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
@@ -149,11 +195,24 @@ class TripViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Before the trip starts this only records the choice. Once it is running, unchoosing a circle
+     * withdraws it on the server straight away — a person who stops sharing has stopped sharing,
+     * not scheduled it — and choosing one opens a share for the trip already under way.
+     */
+    override fun toggleAudience(circleId: CircleId) {
+        if (!sharingAvailable) return
+        viewModelScope.launch { complain(publisher.toggle(circleId, snapshots.value.trip)) }
+    }
+
     override fun clear() {
         viewModelScope.launch {
             navigation.stop()
             snapshots.value = controller.clear()
             routeShape = emptyList()
+            // The next trip starts from nobody: an audience is chosen per trip, never inherited.
+            publisher.reset()
+            complain(null)
         }
     }
 
@@ -167,7 +226,6 @@ class TripViewModel @Inject constructor(
     override fun onCleared() {
         // A trip that outlives its screen must not keep the engine awake.
         engine.requestMode(DEMAND, CollectionMode.Idle)
-        super.onCleared()
     }
 
     private companion object {
