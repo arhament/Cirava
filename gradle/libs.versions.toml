@@ -19,6 +19,15 @@ mapsCompose = "8.3.1"
 # Places SDK for Android (New). 5.3.0 is the latest release (Google Maven, 2026-09-20); it
 # declares kotlin-stdlib 2.3.0, which the bundled 2.2 compiler reads (docs/adr/0042).
 places = "5.3.0"
+# Navigation SDK for Android. It **replaces** the Maps SDK: Google states the two cannot be
+# used in the same app, and the artifact ships com.google.android.gms.maps itself, so
+# play-services-maps is excluded everywhere below (docs/adr/0043). 7.9.0 is the current
+# release on Google Maven (verified 2026-09-25); it declares kotlin-stdlib 2.3.0, which the
+# AGP-bundled 2.2 compiler reads, and needs targetSdk >= 36 (this app is 37).
+navigation = "7.9.0"
+# Required by the Navigation SDK: core library desugaring, and specifically the **nio flavor**
+# (its AAR metadata demands desugar_jdk_libs_nio). 2.1.5 is the latest on Google Maven.
+desugarJdkLibs = "2.1.5"
 # Backend (docs/adr/0032). Every library below is built against Kotlin <= 2.3, which the
 # 2.2.10 compiler AGP 9.4 bundles can read; a newer Kotlin toolchain is not available to this
 # build. Versions verified against Maven Central metadata on 2026-09-18.
@@ -66,6 +75,8 @@ kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 maps-compose = { group = "com.google.maps.android", name = "maps-compose", version.ref = "mapsCompose" }
 google-places = { group = "com.google.android.libraries.places", name = "places", version.ref = "places" }
+google-navigation = { group = "com.google.android.libraries.navigation", name = "navigation", version.ref = "navigation" }
+desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs_nio", version.ref = "desugarJdkLibs" }
 
 # ---- backend ----
 ktor-server-core = { group = "io.ktor", name = "ktor-server-core", version.ref = "ktor" }

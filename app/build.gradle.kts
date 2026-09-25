@@ -55,6 +55,8 @@ android {
         }
     }
     compileOptions {
+        // The Navigation SDK requires core library desugaring (its AAR metadata enforces it).
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -80,10 +82,20 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.android.compiler)
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.maps.compose)
+    // Navigation SDK for Android (docs/adr/0043). It REPLACES the Maps SDK: Google states the
+    // two cannot coexist, and this artifact ships com.google.android.gms.maps itself. Every
+    // other Google dependency therefore excludes play-services-maps, so those classes have
+    // exactly one source and Cirava's existing Compose map keeps working on top of them.
+    implementation(libs.google.navigation)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
+    implementation(libs.maps.compose) {
+        exclude(group = "com.google.android.gms", module = "play-services-maps")
+    }
     // Places SDK (New): autocomplete and details behind the domain's PlaceSearchDataSource, bound only
-    // when a Maps key is configured; the same restricted key serves both SDKs (docs/adr/0042).
-    implementation(libs.google.places)
+    // when a Maps key is configured; the same restricted key serves the Android SDKs (docs/adr/0042).
+    implementation(libs.google.places) {
+        exclude(group = "com.google.android.gms", module = "play-services-maps")
+    }
     implementation(libs.ktor.client.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.credentials)
