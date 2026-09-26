@@ -420,6 +420,43 @@ class PlannerFlowTest {
         }
     }
 
+    // ---- reminders ------------------------------------------------------------------------------------
+
+    @Test
+    fun `only the people who said they are coming are reminded, and only once`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cy = signIn(client, "cy")
+        val family = client.family(ana, ben, cy)
+        val id = UUID.randomUUID().toString()
+        // Starts in half an hour: inside the one-hour reminder window.
+        client.createGathering(ana, family, draft(id, startsIn = 1_800, invite = listOf(ben.accountId, cy.accountId)))
+        assertEquals(HttpStatusCode.OK, client.rsvp(ben, id, RsvpStates.GOING).status)
+        assertEquals(HttpStatusCode.OK, client.rsvp(cy, id, RsvpStates.DECLINED).status)
+
+        val due = runBlocking { backend.planner.sendDueReminders() }
+
+        assertEquals(1, due.size)
+        val recipients = due.single().recipients.map { it.toString() }.toSet()
+        assertTrue(recipients.contains(ana.accountId), "the host is reminded")
+        assertTrue(recipients.contains(ben.accountId), "somebody going is reminded")
+        assertFalse(recipients.contains(cy.accountId), "somebody who declined is not chased about it")
+
+        // The claim is the lock: a second sweep finds nothing, so nobody is reminded twice.
+        assertTrue(runBlocking { backend.planner.sendDueReminders() }.isEmpty())
+    }
+
+    @Test
+    fun `nothing far off or already called off is reminded`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana")
+        val family = client.family(ana)
+        val faraway = UUID.randomUUID().toString()
+        val cancelled = UUID.randomUUID().toString()
+        client.createGathering(ana, family, draft(faraway, startsIn = 86_400))
+        client.createGathering(ana, family, draft(cancelled, startsIn = 1_800))
+        assertEquals(HttpStatusCode.OK, client.delete("/v1/gatherings/$cancelled") { auth(ana) }.status)
+
+        assertTrue(runBlocking { backend.planner.sendDueReminders() }.isEmpty())
+    }
+
     // ---- helpers ------------------------------------------------------------------------------------
 
     private suspend fun HttpClient.rsvp(grant: SessionGrant, gathering: String, answer: String, shareArrival: Boolean = false): HttpResponse =

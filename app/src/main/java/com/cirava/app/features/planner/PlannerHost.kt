@@ -57,6 +57,8 @@ data class PlannerUi(
     val month: LocalDate = LocalDate.now(),
     /** Who is reading, so a screen can tell "mine" from "someone else's" without guessing. */
     val me: com.cirava.app.domain.identity.AccountId? = null,
+    /** How many changes are still waiting to reach the server. Zero when everything is saved. */
+    val pending: Int = 0,
     /** The gathering the detail screen is showing, and who is coming to it. */
     val open: GatheringView? = null,
     val openAttendees: List<AttendeeArrival> = emptyList()

@@ -222,6 +222,16 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
         backend.accounts.startMaintenance(workers, Duration.ofMinutes(5)) {
             backend.emailCodes.purgeExpired(); backend.passkeys.purgeExpiredChallenges(); backend.idempotency.purgeExpired(); backend.circles.expireDue()
             backend.locations.expireDue(); backend.locations.applyRetention()
+            // The planner's own upkeep and its reminders ride the same five-minute pass (docs/adr/0044).
+            // A reminder an hour ahead does not need a tighter cadence than that, and an extra timer
+            // would be a second scheduler for no benefit.
+            backend.planner.runUpkeep()
+            for (due in backend.planner.sendDueReminders()) {
+                backend.realtime.publishPlanner(
+                    due.circleId, due.recipients,
+                    com.cirava.contract.v1.PlannerChangeKinds.GATHERING, due.gathering.id.value
+                )
+            }
         }
     }
     monitor.subscribe(ApplicationStopped) {

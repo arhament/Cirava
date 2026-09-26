@@ -16,6 +16,7 @@ import com.cirava.app.domain.planner.BirthdayId
 import com.cirava.app.domain.planner.BirthdaySubject
 import com.cirava.app.domain.planner.Gathering
 import com.cirava.app.domain.planner.GatheringId
+import com.cirava.app.domain.planner.PendingOperation
 import com.cirava.app.domain.planner.PlannerError
 import com.cirava.app.domain.planner.PlannerGateway
 import com.cirava.app.domain.planner.PlannerOutcome
@@ -63,6 +64,7 @@ class PlannerViewModel @Inject constructor(
     private val circles: CircleRepository,
     private val gateway: PlannerGateway,
     private val cloud: com.cirava.app.data.location.cloud.LocationCloudService,
+    private val outbox: com.cirava.app.domain.planner.PlannerOutbox,
     private val clock: Clock
 ) : ViewModel(), PlannerHost {
 
@@ -133,6 +135,7 @@ class PlannerViewModel @Inject constructor(
                 list.id.value to gateway.shoppingItems(list.id).valueOr(emptyList())
             }
 
+            drain()
             content.value = content.value.copy(
                 today = TodayAssembler.assemble(
                     now = now, zone = zone, gatherings = gatherings, tasks = tasks,
@@ -193,7 +196,9 @@ class PlannerViewModel @Inject constructor(
     }
 
     override fun respond(gatheringId: GatheringId, answer: Rsvp, shareArrival: Boolean) =
-        mutate { gateway.respond(gatheringId, answer, shareArrival) }
+        mutate(PendingOperation.Respond(gatheringId, answer, shareArrival, clock.instant())) {
+            gateway.respond(gatheringId, answer, shareArrival)
+        }
 
     override fun cancelGathering(gatheringId: GatheringId) = mutate { gateway.cancelGathering(gatheringId) }
 
@@ -210,11 +215,13 @@ class PlannerViewModel @Inject constructor(
             content.value = content.value.copy(message = PlannerCopy.INVALID_TASK)
             return
         }
-        mutate { gateway.createTask(circleId, draft) }
+        mutate(PendingOperation.CreateTask(circleId, draft, now)) { gateway.createTask(circleId, draft) }
     }
 
     override fun setTaskCompleted(taskId: TaskId, completed: Boolean) =
-        mutate { gateway.setTaskCompleted(taskId, completed) }
+        mutate(PendingOperation.SetTaskCompleted(taskId, completed, clock.instant())) {
+            gateway.setTaskCompleted(taskId, completed)
+        }
 
     override fun deleteTask(taskId: TaskId) = mutate { gateway.deleteTask(taskId) }
 
@@ -247,11 +254,13 @@ class PlannerViewModel @Inject constructor(
             content.value = content.value.copy(message = PlannerCopy.INVALID_ITEM)
             return
         }
-        mutate { gateway.addShoppingItem(listId, draft) }
+        mutate(PendingOperation.AddShoppingItem(listId, draft, now)) { gateway.addShoppingItem(listId, draft) }
     }
 
     override fun setItemCompleted(itemId: ShoppingItemId, completed: Boolean) =
-        mutate { gateway.setItemCompleted(itemId, completed) }
+        mutate(PendingOperation.SetItemCompleted(itemId, completed, clock.instant())) {
+            gateway.setItemCompleted(itemId, completed)
+        }
 
     override fun addBirthday(name: String, month: Int, day: Int, year: Int?) {
         val circleId = state.value.selected ?: return
@@ -284,7 +293,7 @@ class PlannerViewModel @Inject constructor(
             content.value = content.value.copy(message = PlannerCopy.INVALID_ANNOUNCEMENT)
             return
         }
-        mutate { gateway.postAnnouncement(circleId, draft) }
+        mutate(PendingOperation.PostAnnouncement(circleId, draft, now)) { gateway.postAnnouncement(circleId, draft) }
     }
 
     /**
@@ -318,7 +327,7 @@ class PlannerViewModel @Inject constructor(
      * while it is in flight and *Saved* only once the server has answered; a refusal sets
      * [SyncState.Failed] and says why, rather than leaving the change looking accepted.
      */
-    private fun mutate(block: suspend () -> PlannerOutcome<*>) {
+    private fun mutate(queued: PendingOperation? = null, block: suspend () -> PlannerOutcome<*>) {
         if (!content.value.available) {
             content.value = content.value.copy(message = PlannerCopy.NO_BACKEND)
             return
@@ -330,14 +339,59 @@ class PlannerViewModel @Inject constructor(
                     content.value = content.value.copy(sync = SyncState.Saved)
                     refresh()
                 }
-                is PlannerOutcome.Err -> content.value = content.value.copy(
-                    // A change that could not leave the device is waiting, not lost; anything
-                    // else the server refused has genuinely failed.
-                    sync = if (outcome.error == PlannerError.NoNetwork) SyncState.WaitingToSync else SyncState.Failed,
-                    message = wording(outcome.error)
-                )
+                is PlannerOutcome.Err -> {
+                    // A change that could not leave the device is *kept*, not merely labelled: it
+                    // goes in the encrypted queue and is replayed when the phone is back. Anything
+                    // the server actually refused has failed, and queuing it would only mean
+                    // replaying that refusal later instead of saying so now.
+                    val waiting = outcome.error == PlannerError.NoNetwork && queued != null
+                    if (waiting) outbox.enqueue(queued!!)
+                    content.value = content.value.copy(
+                        sync = if (waiting) SyncState.WaitingToSync else SyncState.Failed,
+                        pending = outbox.pending().size,
+                        message = wording(outcome.error)
+                    )
+                }
             }
         }
+    }
+
+    /**
+     * Replays everything the phone kept while it was out of signal, oldest first.
+     *
+     * Safe because every queued operation carries the id the device generated for it and every
+     * server write keyed on one is idempotent: a replayed create returns the existing object and
+     * a replayed completion is the same completion. An entry that the server *refuses* is dropped
+     * rather than retried forever — a refusal will not become an acceptance, and a queue that
+     * cannot drain is a queue that never stops complaining.
+     */
+    private suspend fun drain() {
+        if (!content.value.available) return
+        val waiting = outbox.pending()
+        if (waiting.isEmpty()) return
+        content.value = content.value.copy(sync = SyncState.Saving, pending = waiting.size)
+        for (operation in waiting) {
+            val outcome = replay(operation)
+            when {
+                outcome is PlannerOutcome.Ok -> outbox.remove(operation.key)
+                outcome is PlannerOutcome.Err && outcome.error == PlannerError.NoNetwork -> {
+                    // Still offline: stop, keep the rest, and say so rather than burning the queue.
+                    content.value = content.value.copy(sync = SyncState.WaitingToSync, pending = outbox.pending().size)
+                    return
+                }
+                else -> outbox.remove(operation.key)
+            }
+        }
+        content.value = content.value.copy(sync = SyncState.Saved, pending = outbox.pending().size)
+    }
+
+    private suspend fun replay(operation: PendingOperation): PlannerOutcome<*> = when (operation) {
+        is PendingOperation.Respond -> gateway.respond(operation.gatheringId, operation.answer, operation.shareArrival)
+        is PendingOperation.CreateTask -> gateway.createTask(operation.circleId, operation.task)
+        is PendingOperation.SetTaskCompleted -> gateway.setTaskCompleted(operation.taskId, operation.completed)
+        is PendingOperation.AddShoppingItem -> gateway.addShoppingItem(operation.listId, operation.item)
+        is PendingOperation.SetItemCompleted -> gateway.setItemCompleted(operation.itemId, operation.completed)
+        is PendingOperation.PostAnnouncement -> gateway.postAnnouncement(operation.circleId, operation.announcement)
     }
 
     private fun <T> PlannerOutcome<T>.valueOr(fallback: T): T = when (this) {

@@ -124,6 +124,29 @@ object PlannerStore {
         return tx.execute(sql, *args.toTypedArray()) > 0
     }
 
+    /**
+     * Gatherings starting inside the reminder window that nobody has been reminded about, claimed
+     * atomically: the UPDATE ... RETURNING is the lock, so two instances sweeping at the same
+     * moment cannot both remind the same circle. Recurring series are excluded - reminding one
+     * occurrence needs per-occurrence state, which is deferred with its reason in ADR 0044.
+     */
+    fun claimDueReminders(tx: Tx, now: Instant, until: Instant, limit: Int = 200): List<Gathering> =
+        tx.query(
+            """
+            UPDATE gatherings SET reminder_sent_at = ?
+            WHERE id IN (
+                SELECT id FROM gatherings
+                WHERE reminder_sent_at IS NULL AND lifecycle = 'Scheduled' AND recur_freq IS NULL
+                  AND starts_at > ? AND starts_at <= ?
+                ORDER BY starts_at
+                LIMIT ?
+                FOR UPDATE SKIP LOCKED
+            )
+            RETURNING *
+            """.trimIndent(),
+            now, now, until, limit
+        ) { it.toGathering() }
+
     fun deleteGatheringsCancelledBefore(tx: Tx, before: Instant): Int =
         tx.execute("DELETE FROM gatherings WHERE cancelled_at IS NOT NULL AND cancelled_at < ?", before)
 

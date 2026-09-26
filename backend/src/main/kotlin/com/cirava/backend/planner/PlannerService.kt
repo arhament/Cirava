@@ -444,6 +444,35 @@ class PlannerService(
             PlannerOutcome.Ok(PlannerFanOut(draft, circleId, recipients(tx, circleId, actor)))
         }
 
+    /**
+     * Reminds the people coming to anything starting inside [lead].
+     *
+     * Sent from the server rather than scheduled on the phone (V008): a phone that is off, flat
+     * or out of signal when the reminder is due would simply miss it, and an exact Android alarm
+     * would mean asking for a permission Cirava has no business holding.
+     *
+     * Only people who said they intend to be there are reminded, plus the host. Telling somebody
+     * who already declined that the thing they declined is starting soon is the kind of notification
+     * that teaches people to turn notifications off.
+     */
+    suspend fun sendDueReminders(lead: Duration = REMINDER_LEAD): List<ReminderDue> = db.transaction { tx ->
+        val now = clock.instant()
+        PlannerStore.claimDueReminders(tx, now, now.plus(lead)).map { gathering ->
+            val id = UUID.fromString(gathering.id.value)
+            val attending = PlannerStore.attendees(tx, id)
+                .filter { it.rsvp.isAttending }
+                .map { UUID.fromString(it.accountId.value) }
+                .toSet()
+            ReminderDue(
+                gathering = gathering,
+                circleId = UUID.fromString(gathering.circleId.value),
+                recipients = attending + UUID.fromString(gathering.host.value)
+            )
+        }
+    }
+
+    data class ReminderDue(val gathering: Gathering, val circleId: UUID, val recipients: Set<UUID>)
+
     /** Expires shares, drops announcements whose time has passed and long-cancelled gatherings. */
     suspend fun runUpkeep(): PlannerStore.Upkeep = db.transaction { tx ->
         val now = clock.instant()
@@ -524,4 +553,13 @@ class PlannerService(
 
     private fun <T> invalid(reason: String, message: String): PlannerOutcome<T> =
         PlannerOutcome.Err(PlannerFailure.Invalid(reason, message))
+
+    companion object {
+        /**
+         * How far ahead a reminder goes out. One hour is enough to leave for most things and short
+         * enough that it is still relevant; "leave by" advice needs a route and belongs with the
+         * trip flow, not here.
+         */
+        val REMINDER_LEAD: Duration = Duration.ofHours(1)
+    }
 }
