@@ -65,6 +65,9 @@ object AuthorizationGolden {
         subject: Membership?, target: Membership? = null, circle: Circle? = this.circle,
         locationGrant: LocationShareGrant? = null, drivingGrant: DrivingShareGrant? = null,
         tripGrant: com.cirava.app.domain.navigation.TripShareGrant? = null,
+        gathering: com.cirava.app.domain.planner.Gathering? = null,
+        attendee: com.cirava.app.domain.planner.Attendee? = null,
+        gatheringGrant: com.cirava.app.domain.planner.GatheringShareGrant? = null,
         conversation: Conversation? = null, conversationMembership: ConversationMembership? = null
     ) = AuthorizationContext(
         circle = circle,
@@ -74,6 +77,9 @@ object AuthorizationGolden {
         locationGrant = locationGrant,
         drivingGrant = drivingGrant,
         tripGrant = tripGrant,
+        gathering = gathering,
+        attendee = attendee,
+        gatheringGrant = gatheringGrant,
         conversation = conversation,
         conversationMembership = conversationMembership
     )
@@ -96,6 +102,58 @@ object AuthorizationGolden {
         trip, now.minusSeconds(600), expiresAt, state,
         revokedAt = if (state == com.cirava.app.domain.navigation.TripGrantState.Revoked) now.minusSeconds(60) else null
     )
+
+    // ---- planner fixtures (docs/adr/0044) -----------------------------------------------------------
+    private val gatheringId = com.cirava.app.domain.planner.GatheringId("gathering_1")
+
+    private fun gathering(
+        host: AccountId = member,
+        visibility: com.cirava.app.domain.planner.GatheringVisibility = com.cirava.app.domain.planner.GatheringVisibility.Circle,
+        cancelled: Boolean = false,
+        id: com.cirava.app.domain.planner.GatheringId = gatheringId,
+        circle: CircleId = circleId
+    ) = com.cirava.app.domain.planner.Gathering(
+        id = id, circleId = circle, host = host, title = "Dinner",
+        window = com.cirava.app.domain.planner.TimeWindow(
+            startsAt = now.plusSeconds(3_600), endsAt = now.plusSeconds(10_800),
+            zone = java.time.ZoneOffset.UTC
+        ),
+        lifecycle = if (cancelled) com.cirava.app.domain.planner.GatheringLifecycle.Cancelled
+        else com.cirava.app.domain.planner.GatheringLifecycle.Scheduled,
+        visibility = visibility,
+        createdAt = now.minusSeconds(600), updatedAt = now.minusSeconds(600),
+        cancelledAt = if (cancelled) now.minusSeconds(60) else null
+    )
+
+    private fun invitation(
+        account: AccountId,
+        rsvp: com.cirava.app.domain.planner.Rsvp = com.cirava.app.domain.planner.Rsvp.Pending,
+        gathering: com.cirava.app.domain.planner.GatheringId = gatheringId
+    ) = com.cirava.app.domain.planner.Attendee(
+        gatheringId = gathering, accountId = account, invitedAt = now.minusSeconds(300), rsvp = rsvp,
+        respondedAt = if (rsvp == com.cirava.app.domain.planner.Rsvp.Pending) null else now.minusSeconds(120)
+    )
+
+    private fun gatheringGrant(
+        granter: AccountId,
+        state: com.cirava.app.domain.planner.GatheringGrantState = com.cirava.app.domain.planner.GatheringGrantState.Granted,
+        expiresAt: Instant? = null,
+        circle: CircleId = circleId,
+        gathering: com.cirava.app.domain.planner.GatheringId = gatheringId
+    ) = com.cirava.app.domain.planner.GatheringShareGrant(
+        com.cirava.app.domain.planner.GatheringGrantId("gg_${granter.value}_${gathering.value}"), granter, circle,
+        gathering, now.minusSeconds(600), expiresAt, state,
+        revokedAt = if (state == com.cirava.app.domain.planner.GatheringGrantState.Revoked) now.minusSeconds(60) else null
+    )
+
+    private fun gatheringRes(host: AccountId = member, gathering: com.cirava.app.domain.planner.GatheringId = gatheringId) =
+        Resource.GatheringResource(circleId, gathering, host)
+
+    private fun arrivalRes(attendee: AccountId, gathering: com.cirava.app.domain.planner.GatheringId = gatheringId) =
+        Resource.GatheringAttendeeResource(circleId, gathering, attendee)
+
+    private fun taskRes(creator: AccountId = member) =
+        Resource.TaskResource(circleId, com.cirava.app.domain.planner.TaskId("task_1"), creator)
 
     private val circleRes = Resource.CircleResource(circleId)
     private fun memberRes(target: AccountId) = Resource.MemberResource(circleId, target)
@@ -175,6 +233,56 @@ object AuthorizationGolden {
         Case("a trip grant from another circle does not carry over", member, Action.ViewTrip, tripRes(other), ctx(memberM, otherM, tripGrant = tripGrant(other, circle = CircleId("circle_other"))), denied(DenialReason.NoTripGrant)),
         Case("a grant for one trip does not unlock another", member, Action.ViewTrip, tripRes(other), ctx(memberM, otherM, tripGrant = tripGrant(other, trip = com.cirava.app.domain.navigation.TripId("trip_2"))), denied(DenialReason.NoTripGrant)),
         Case("a trip grant does not unlock a member resource", member, Action.ViewTrip, memberRes(other), ctx(memberM, otherM, tripGrant = tripGrant(other)), denied(DenialReason.ResourceMismatch)),
+        // ---- planner: the circle's plans are shared; changing them is not (docs/adr/0044) ---------
+        Case("any active member sees the planner", member, Action.ViewPlanner, circleRes, ctx(memberM), allowed(Basis.ActiveMembership)),
+        Case("any active member posts an announcement", member, Action.CreateAnnouncement, circleRes, ctx(memberM), allowed(Basis.ActiveMembership)),
+        Case("any active member reads announcements", member, Action.ViewAnnouncement, circleRes, ctx(memberM), allowed(Basis.ActiveMembership)),
+        Case("any active member manages a shopping list", member, Action.ManageShoppingList, circleRes, ctx(memberM), allowed(Basis.ActiveMembership)),
+        Case("any active member creates a gathering", member, Action.CreateGathering, circleRes, ctx(memberM), allowed(Basis.ActiveMembership)),
+        Case("a removed member sees no planner", member, Action.ViewPlanner, circleRes, ctx(membership(member, state = MembershipState.Removed)), denied(DenialReason.MembershipNotActive)),
+
+        Case("a circle gathering is visible to the circle", other, Action.ViewGathering, gatheringRes(), ctx(otherM, gathering = gathering()), allowed(Basis.ActiveMembership)),
+        Case("an invite-only gathering is hidden from the uninvited", other, Action.ViewGathering, gatheringRes(), ctx(otherM, gathering = gathering(visibility = com.cirava.app.domain.planner.GatheringVisibility.InvitedOnly)), denied(DenialReason.NotInvited)),
+        Case("an invite-only gathering is visible to its host", member, Action.ViewGathering, gatheringRes(), ctx(memberM, gathering = gathering(visibility = com.cirava.app.domain.planner.GatheringVisibility.InvitedOnly)), allowed(Basis.GatheringHost)),
+        Case("an invite-only gathering is visible to an invitee", other, Action.ViewGathering, gatheringRes(), ctx(otherM, gathering = gathering(visibility = com.cirava.app.domain.planner.GatheringVisibility.InvitedOnly), attendee = invitation(other)), allowed(Basis.GatheringAttendee)),
+
+        Case("the host edits their own gathering", member, Action.EditGathering, gatheringRes(), ctx(memberM, gathering = gathering()), allowed(Basis.GatheringHost)),
+        Case("a member cannot edit someone else's gathering", other, Action.EditGathering, gatheringRes(), ctx(otherM, gathering = gathering()), denied(DenialReason.NotTheHost)),
+        Case("an owner cannot rewrite someone else's gathering", owner, Action.EditGathering, gatheringRes(), ctx(ownerM, gathering = gathering()), denied(DenialReason.NotTheHost)),
+        Case("an owner can call off a gathering in their circle", owner, Action.CancelGathering, gatheringRes(), ctx(ownerM, gathering = gathering()), allowed(Basis.OwnerRole)),
+        Case("an admin can call off a gathering", admin, Action.CancelGathering, gatheringRes(), ctx(adminM, gathering = gathering()), allowed(Basis.AdminRole)),
+        Case("a member cannot call off someone else's gathering", other, Action.CancelGathering, gatheringRes(), ctx(otherM, gathering = gathering()), denied(DenialReason.NotTheHost)),
+        Case("a cancelled gathering cannot be edited", member, Action.EditGathering, gatheringRes(), ctx(memberM, gathering = gathering(cancelled = true)), denied(DenialReason.GatheringCancelled)),
+        Case("a cancelled gathering cannot be cancelled again", member, Action.CancelGathering, gatheringRes(), ctx(memberM, gathering = gathering(cancelled = true)), denied(DenialReason.GatheringCancelled)),
+        Case("the host manages the guest list", member, Action.ManageAttendees, gatheringRes(), ctx(memberM, gathering = gathering()), allowed(Basis.GatheringHost)),
+        Case("a guest does not manage the guest list", other, Action.ManageAttendees, gatheringRes(), ctx(otherM, gathering = gathering(), attendee = invitation(other)), denied(DenialReason.NotTheHost)),
+        Case("a gathering from another circle is a mismatch", member, Action.ViewGathering, gatheringRes(), ctx(memberM, gathering = gathering(circle = CircleId("circle_other"))), denied(DenialReason.ResourceMismatch)),
+
+        Case("an invitee answers their own invitation", other, Action.RespondToGathering, gatheringRes(), ctx(otherM, gathering = gathering(), attendee = invitation(other)), allowed(Basis.GatheringAttendee)),
+        Case("an uninvited member cannot RSVP", other, Action.RespondToGathering, gatheringRes(), ctx(otherM, gathering = gathering()), denied(DenialReason.NotInvited)),
+        Case("nobody RSVPs on another person's behalf", member, Action.RespondToGathering, gatheringRes(), ctx(memberM, gathering = gathering(), attendee = invitation(other)), denied(DenialReason.NotInvited)),
+        Case("a cancelled gathering takes no RSVP", other, Action.RespondToGathering, gatheringRes(), ctx(otherM, gathering = gathering(cancelled = true), attendee = invitation(other)), denied(DenialReason.GatheringCancelled)),
+
+        Case("an attendee who shared is visible on their way", member, Action.ViewGatheringArrival, arrivalRes(other), ctx(memberM, otherM, gatheringGrant = gatheringGrant(other)), allowed(Basis.GatheringGrant)),
+        Case("attending together does not reveal the journey", member, Action.ViewGatheringArrival, arrivalRes(other), ctx(memberM, otherM), denied(DenialReason.NoGatheringGrant)),
+        Case("an owner sees no arrival without a grant", owner, Action.ViewGatheringArrival, arrivalRes(other), ctx(ownerM, otherM), denied(DenialReason.NoGatheringGrant)),
+        Case("a revoked gathering grant", member, Action.ViewGatheringArrival, arrivalRes(other), ctx(memberM, otherM, gatheringGrant = gatheringGrant(other, state = com.cirava.app.domain.planner.GatheringGrantState.Revoked)), denied(DenialReason.GatheringGrantRevoked)),
+        Case("an expired gathering grant", member, Action.ViewGatheringArrival, arrivalRes(other), ctx(memberM, otherM, gatheringGrant = gatheringGrant(other, expiresAt = now.minusSeconds(1))), denied(DenialReason.GatheringGrantExpired)),
+        Case("a grant for one gathering does not unlock another", member, Action.ViewGatheringArrival, arrivalRes(other), ctx(memberM, otherM, gatheringGrant = gatheringGrant(other, gathering = com.cirava.app.domain.planner.GatheringId("gathering_2"))), denied(DenialReason.NoGatheringGrant)),
+        Case("a gathering grant from another circle does not carry over", member, Action.ViewGatheringArrival, arrivalRes(other), ctx(memberM, otherM, gatheringGrant = gatheringGrant(other, circle = CircleId("circle_other"))), denied(DenialReason.NoGatheringGrant)),
+        Case("a location grant never unlocks a gathering arrival", member, Action.ViewGatheringArrival, arrivalRes(other), ctx(memberM, otherM, locationGrant = locationGrant(other, member)), denied(DenialReason.NoGatheringGrant)),
+        Case("a trip grant never unlocks a gathering arrival", member, Action.ViewGatheringArrival, arrivalRes(other), ctx(memberM, otherM, tripGrant = tripGrant(other)), denied(DenialReason.NoGatheringGrant)),
+        Case("a gathering grant never unlocks location", member, Action.ViewLocation, memberRes(other), ctx(memberM, otherM, gatheringGrant = gatheringGrant(other)), denied(DenialReason.NoLocationGrant)),
+        Case("a gathering grant never unlocks a trip", member, Action.ViewTrip, tripRes(other), ctx(memberM, otherM, gatheringGrant = gatheringGrant(other)), denied(DenialReason.NoTripGrant)),
+        Case("nobody watches themselves arrive", member, Action.ViewGatheringArrival, arrivalRes(member), ctx(memberM, memberM), denied(DenialReason.CannotActOnSelf)),
+        Case("a left member's arrival is not visible", member, Action.ViewGatheringArrival, arrivalRes(other), ctx(memberM, otherM.copy(state = MembershipState.Left), gatheringGrant = gatheringGrant(other)), denied(DenialReason.TargetNotActiveMember)),
+
+        Case("anyone in the circle ticks off a task", other, Action.CompleteTask, taskRes(), ctx(otherM), allowed(Basis.ActiveMembership)),
+        Case("the creator edits their own task", member, Action.ManageTask, taskRes(member), ctx(memberM), allowed(Basis.ActiveMembership)),
+        Case("a member cannot edit someone else's task", other, Action.ManageTask, taskRes(member), ctx(otherM), denied(DenialReason.InsufficientRole)),
+        Case("an owner manages any task in their circle", owner, Action.ManageTask, taskRes(member), ctx(ownerM), allowed(Basis.OwnerRole)),
+        Case("an admin manages any task in their circle", admin, Action.ManageTask, taskRes(member), ctx(adminM), allowed(Basis.AdminRole)),
+
         Case("a location grant never unlocks a trip", member, Action.ViewTrip, tripRes(other), ctx(memberM, otherM, locationGrant = locationGrant(other, member)), denied(DenialReason.NoTripGrant)),
         Case("a driving grant never unlocks a trip", member, Action.ViewTrip, tripRes(other), ctx(memberM, otherM, drivingGrant = drivingGrant(other)), denied(DenialReason.NoTripGrant)),
         Case("a trip grant never unlocks location", member, Action.ViewLocation, memberRes(other), ctx(memberM, otherM, tripGrant = tripGrant(other)), denied(DenialReason.NoLocationGrant)),

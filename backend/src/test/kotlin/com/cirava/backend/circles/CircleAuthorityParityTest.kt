@@ -65,6 +65,10 @@ class CircleAuthorityParityTest {
         // action would reproduce as a null here and pass without testing anything, so it is skipped
         // by shape rather than passed for free.
         if (ctx.tripGrant != null && c.resource !is Resource.TripResource) return false
+        // Planner rows arrive in Phase 15 checkpoint B. Until this test writes them, a case whose
+        // context carries planner facts would reproduce as nulls here and pass without testing
+        // anything — so it is skipped by shape, and the skip test below names why.
+        if (ctx.gathering != null || ctx.attendee != null || ctx.gatheringGrant != null) return false
         if (c.resource is Resource.ConversationResource || c.resource is Resource.SafetyResource) return false
         if (c.resource.circleId != circle.id) return false
         ctx.subjectMembership?.let { if (it.accountId != c.subject || it.circleId != circle.id) return false }
@@ -189,6 +193,7 @@ class CircleAuthorityParityTest {
                 ((c.resource as? Resource.MemberResource) == null && ctx.targetMembership != null)
             val otherPhase = (ctx.locationGrant != null && c.action != Action.ViewLocation) ||
                 (ctx.tripGrant != null && c.resource !is Resource.TripResource) ||
+                ctx.gathering != null || ctx.attendee != null || ctx.gatheringGrant != null ||
                 ctx.drivingGrant != null || ctx.conversation != null || ctx.conversationMembership != null ||
                 c.resource is Resource.ConversationResource || c.resource is Resource.SafetyResource || c.action !in circleActions
             assertTrue(shapeOnly || otherPhase, "unexpectedly skipped: ${c.name}")

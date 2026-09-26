@@ -137,6 +137,104 @@ object PermissionEvaluator {
                 }
             }
 
+            // ---- planner (docs/adr/0044) -------------------------------------------------------------
+            // Membership opens the circle's plans; it does not open editing. A gathering belongs to
+            // whoever is hosting it, and a task to the circle that has to get it done.
+
+            Action.ViewPlanner,
+            Action.ViewAnnouncement,
+            Action.CreateAnnouncement,
+            Action.CreateGathering,
+            Action.ManageShoppingList -> Decision.Allowed(Basis.ActiveMembership)
+
+            /**
+             * A gathering is visible to the circle, unless it was deliberately limited to the
+             * people invited — which is what makes a surprise possible at all.
+             */
+            Action.ViewGathering -> onGathering(resource, context) { gathering, plan ->
+                when {
+                    plan.visibility == com.cirava.app.domain.planner.GatheringVisibility.Circle ->
+                        Decision.Allowed(Basis.ActiveMembership)
+                    gathering.host == subject -> Decision.Allowed(Basis.GatheringHost)
+                    context.attendee?.accountId == subject -> Decision.Allowed(Basis.GatheringAttendee)
+                    else -> Decision.Denied(DenialReason.NotInvited)
+                }
+            }
+
+            // Changing a gathering is the host's alone. An owner is not a co-host: they may end
+            // something inappropriate (below), not quietly rewrite someone else's plans.
+            Action.EditGathering,
+            Action.ManageAttendees -> onGathering(resource, context) { gathering, plan ->
+                when {
+                    plan.isCancelled -> Decision.Denied(DenialReason.GatheringCancelled)
+                    gathering.host == subject -> Decision.Allowed(Basis.GatheringHost)
+                    else -> Decision.Denied(DenialReason.NotTheHost)
+                }
+            }
+
+            /**
+             * Cancelling is the host's, and additionally the circle's management — a circle must be
+             * able to call off something posted in its name without being able to edit it.
+             */
+            Action.CancelGathering -> onGathering(resource, context) { gathering, plan ->
+                when {
+                    plan.isCancelled -> Decision.Denied(DenialReason.GatheringCancelled)
+                    gathering.host == subject -> Decision.Allowed(Basis.GatheringHost)
+                    membership.role == Role.Owner -> Decision.Allowed(Basis.OwnerRole)
+                    membership.role == Role.Admin -> Decision.Allowed(Basis.AdminRole)
+                    else -> Decision.Denied(DenialReason.NotTheHost)
+                }
+            }
+
+            /** Only the invitee answers, and only while there is something to answer. */
+            Action.RespondToGathering -> onGathering(resource, context) { _, plan ->
+                val invitation = context.attendee
+                when {
+                    plan.isCancelled -> Decision.Denied(DenialReason.GatheringCancelled)
+                    invitation == null || invitation.accountId != subject ->
+                        Decision.Denied(DenialReason.NotInvited)
+                    invitation.gatheringId != plan.id -> Decision.Denied(DenialReason.ResourceMismatch)
+                    else -> Decision.Allowed(Basis.GatheringAttendee)
+                }
+            }
+
+            /**
+             * Consent-gated exactly like a trip: the attendee's grant for *this* gathering, effective
+             * now, or nothing. Being at the same gathering is not consent to be watched approaching it.
+             */
+            Action.ViewGatheringArrival -> onGatheringAttendee(subject, resource, context) { target, ref ->
+                val grant = context.gatheringGrant
+                when {
+                    target.state != MembershipState.Active -> Decision.Denied(DenialReason.TargetNotActiveMember)
+                    grant == null || grant.granter != target.accountId || grant.circleId != context.circle!!.id ||
+                        grant.gatheringId != ref.gatheringId -> Decision.Denied(DenialReason.NoGatheringGrant)
+                    else -> when (com.cirava.app.domain.planner.GatheringGrantPolicy.evaluate(grant, context.now)) {
+                        com.cirava.app.domain.planner.GatheringGrantState.Revoked ->
+                            Decision.Denied(DenialReason.GatheringGrantRevoked)
+                        com.cirava.app.domain.planner.GatheringGrantState.Expired ->
+                            Decision.Denied(DenialReason.GatheringGrantExpired)
+                        com.cirava.app.domain.planner.GatheringGrantState.Granted ->
+                            Decision.Allowed(Basis.GatheringGrant)
+                    }
+                }
+            }
+
+            /**
+             * Anyone in the circle may tick off a circle's task — that is what a shared list is for,
+             * and a family should not need permission to take the bins out. Editing or deleting it is
+             * the creator's, or the circle's management.
+             */
+            Action.CompleteTask -> onTask(resource) { Decision.Allowed(Basis.ActiveMembership) }
+
+            Action.ManageTask -> onTask(resource) { task ->
+                when {
+                    task.creator == subject -> Decision.Allowed(Basis.ActiveMembership)
+                    membership.role == Role.Owner -> Decision.Allowed(Basis.OwnerRole)
+                    membership.role == Role.Admin -> Decision.Allowed(Basis.AdminRole)
+                    else -> Decision.Denied(DenialReason.InsufficientRole)
+                }
+            }
+
             Action.ViewDriving -> onMember(subject, resource, context) { target ->
                 val grant = context.drivingGrant
                 when {
@@ -262,6 +360,51 @@ object PermissionEvaluator {
 
     private inline fun onSafety(resource: Resource, rule: (Resource.SafetyResource) -> Decision): Decision {
         if (resource !is Resource.SafetyResource) return Decision.Denied(DenialReason.ResourceMismatch)
+        return rule(resource)
+    }
+
+    /**
+     * A gathering resource and the gathering the context carries, checked to be the same
+     * one. The resource names the gathering so the rule can verify it rather than trusting
+     * whichever row a caller happened to load (docs/adr/0044).
+     */
+    private inline fun onGathering(
+        resource: Resource,
+        context: AuthorizationContext,
+        rule: (Resource.GatheringResource, com.cirava.app.domain.planner.Gathering) -> Decision
+    ): Decision {
+        if (resource !is Resource.GatheringResource) return Decision.Denied(DenialReason.ResourceMismatch)
+        val gathering = context.gathering ?: return Decision.Denied(DenialReason.TargetNotFound)
+        if (gathering.id != resource.gatheringId || gathering.circleId != resource.circleId ||
+            gathering.host != resource.host
+        ) {
+            return Decision.Denied(DenialReason.ResourceMismatch)
+        }
+        return rule(resource, gathering)
+    }
+
+    /**
+     * One attendee's progress to one gathering: the attendee's membership is checked to be
+     * the same person in the same circle before consent is consulted, exactly as [onTrip]
+     * does for a traveller.
+     */
+    private inline fun onGatheringAttendee(
+        subject: AccountId,
+        resource: Resource,
+        context: AuthorizationContext,
+        rule: (target: com.cirava.app.domain.circle.Membership, Resource.GatheringAttendeeResource) -> Decision
+    ): Decision {
+        if (resource !is Resource.GatheringAttendeeResource) return Decision.Denied(DenialReason.ResourceMismatch)
+        if (resource.attendee == subject) return Decision.Denied(DenialReason.CannotActOnSelf)
+        val target = context.targetMembership ?: return Decision.Denied(DenialReason.TargetNotFound)
+        if (target.accountId != resource.attendee || target.circleId != resource.circleId) {
+            return Decision.Denied(DenialReason.ResourceMismatch)
+        }
+        return rule(target, resource)
+    }
+
+    private inline fun onTask(resource: Resource, rule: (Resource.TaskResource) -> Decision): Decision {
+        if (resource !is Resource.TaskResource) return Decision.Denied(DenialReason.ResourceMismatch)
         return rule(resource)
     }
 

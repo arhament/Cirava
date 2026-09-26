@@ -54,6 +54,28 @@ enum class Action {
      */
     ViewTrip,
 
+    // Planner (docs/adr/0044). Circle-owned, and membership is deliberately not edit access:
+    // seeing and creating belong to the circle, changing a gathering belongs to its host.
+    ViewPlanner,
+    ViewGathering,
+    CreateGathering,
+    EditGathering,
+    CancelGathering,
+    /** The invitee's own answer. Nobody RSVPs on anyone else's behalf. */
+    RespondToGathering,
+    ManageAttendees,
+    /**
+     * Consent-gated per **gathering**: whether this viewer may see an attendee on their way
+     * to it. Attending is not agreeing to be followed there, so neither a location grant
+     * nor a trip grant unlocks this one (docs/adr/0044).
+     */
+    ViewGatheringArrival,
+    ManageTask,
+    CompleteTask,
+    ManageShoppingList,
+    ViewAnnouncement,
+    CreateAnnouncement,
+
     // Messaging (docs/adr/0028). Decided on the subject's *conversation* membership before the circle
     // gate; a circle conversation additionally needs the circle and the circle membership alive. No role is read.
     ViewConversation,
@@ -108,6 +130,33 @@ sealed interface Resource {
         val tripId: com.cirava.app.domain.navigation.TripId
     ) : Resource
 
+    /**
+     * One gathering: the circle it belongs to, which gathering, and who is hosting it.
+     *
+     * The host travels with the resource because "may I edit this?" is answered by who
+     * owns it, and a rule that had to trust the caller to have looked the host up would be
+     * only as strong as every caller (the lesson of `TripResource`, docs/adr/0043).
+     */
+    data class GatheringResource(
+        override val circleId: CircleId,
+        val gatheringId: com.cirava.app.domain.planner.GatheringId,
+        val host: AccountId
+    ) : Resource
+
+    /** One attendee's progress to one gathering — the resource `ViewGatheringArrival` decides on. */
+    data class GatheringAttendeeResource(
+        override val circleId: CircleId,
+        val gatheringId: com.cirava.app.domain.planner.GatheringId,
+        val attendee: AccountId
+    ) : Resource
+
+    /** One task; [creator] is carried for the same reason a gathering carries its host. */
+    data class TaskResource(
+        override val circleId: CircleId,
+        val taskId: com.cirava.app.domain.planner.TaskId,
+        val creator: AccountId
+    ) : Resource
+
     /** A conversation; [circleId] is set exactly for a circle conversation. */
     data class ConversationResource(
         val conversationId: ConversationId,
@@ -134,6 +183,12 @@ data class AuthorizationContext(
     val drivingGrant: DrivingShareGrant? = null,
     /** The target's grant for the trip being asked about, if the service found one. Consulted only by [Action.ViewTrip]. */
     val tripGrant: com.cirava.app.domain.navigation.TripShareGrant? = null,
+    /** The gathering being acted on, for its host, visibility and whether it is still on. Planner actions only. */
+    val gathering: com.cirava.app.domain.planner.Gathering? = null,
+    /** The **subject's own** invitation to that gathering, if they have one. Absence means not invited. */
+    val attendee: com.cirava.app.domain.planner.Attendee? = null,
+    /** The attendee's grant for the gathering being asked about. Consulted only by [Action.ViewGatheringArrival]. */
+    val gatheringGrant: com.cirava.app.domain.planner.GatheringShareGrant? = null,
     /** The conversation and the subject's membership of it, if the service found them. Consulted only by conversation actions. */
     val conversation: Conversation? = null,
     val conversationMembership: ConversationMembership? = null
@@ -160,6 +215,15 @@ enum class Basis {
 
     /** The target explicitly shared this trip with this circle. The only basis on which a trip is visible. */
     TripGrant,
+
+    /** It is the subject's own gathering to run. */
+    GatheringHost,
+
+    /** The subject was invited to this gathering. */
+    GatheringAttendee,
+
+    /** The attendee chose to let this circle see them on their way to this gathering. */
+    GatheringGrant,
 
     /** An active member of the conversation itself (and, for a circle conversation, of its living circle). */
     ConversationMember
@@ -195,6 +259,21 @@ enum class DenialReason {
     NoTripGrant,
     TripGrantExpired,
     TripGrantRevoked,
+
+    // Planner (docs/adr/0044).
+    /** Only the person hosting a gathering may change it. */
+    NotTheHost,
+
+    /** This gathering was only shared with the people invited to it. */
+    NotInvited,
+
+    /** It was called off; there is nothing left to answer or change. */
+    GatheringCancelled,
+
+    /** The attendee has not shared this gathering with this circle — their choice, and a complete answer. */
+    NoGatheringGrant,
+    GatheringGrantExpired,
+    GatheringGrantRevoked,
 
     // Messaging (docs/adr/0028)
     NotAConversationMember,
