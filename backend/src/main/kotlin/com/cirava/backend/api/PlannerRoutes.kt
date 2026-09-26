@@ -408,7 +408,8 @@ private fun GatheringView.toDto(): GatheringDto {
         lifecycle = g.lifecycle.name, visibility = g.visibility.name,
         createdAt = g.createdAt, updatedAt = g.updatedAt, cancelledAt = g.cancelledAt,
         myRsvp = myRsvp?.name,
-        rsvp = RsvpSummaryDto(summary.going, summary.maybe, summary.declined, summary.pending)
+        rsvp = RsvpSummaryDto(summary.going, summary.maybe, summary.declined, summary.pending),
+        sharingArrival = sharingArrival
     )
 }
 

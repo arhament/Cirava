@@ -9,14 +9,22 @@ import java.time.Instant
 /**
  * Where a destination came from. Only sources with a real producer exist: a place the
  * person saved, a suggestion they picked from provider search, a point they chose on the
- * map, or a circle member whose location they are authorised to see. An event location
- * arrives with the planner phase.
+ * map, a circle member whose location they are authorised to see, or a gathering the
+ * family has planned.
  */
 enum class DestinationSource {
     SavedPlace,
     ProviderPlace,
     MapPoint,
-    Member
+    Member,
+
+    /**
+     * A gathering's venue (docs/adr/0044). A source of its own rather than a flag, because
+     * this is the one destination the *server* needs to recognise: a trip to a gathering is
+     * what lets the people who were invited see that somebody is on their way, and nothing
+     * else may stand in for that consent.
+     */
+    Event
 }
 
 /**
@@ -41,7 +49,13 @@ data class NavigationDestination(
     /** The member whose position this is, for [DestinationSource.Member]. */
     val member: AccountId? = null,
     /** When a member's position was captured. Null for a fixed destination. */
-    val snapshotAt: Instant? = null
+    val snapshotAt: Instant? = null,
+    /**
+     * The gathering this destination is the venue of, for [DestinationSource.Event]. Held as
+     * the raw id rather than a `GatheringId` for the same reason [placeId] is: the trip domain
+     * does not depend on the planner, the planner depends on it.
+     */
+    val gatheringId: String? = null
 ) {
     init {
         require(label.isNotBlank()) { "a destination must have something to call it" }
@@ -51,6 +65,9 @@ data class NavigationDestination(
         }
         require((source == DestinationSource.Member) == (member != null)) { "a member destination names its member, and only that source does" }
         require(snapshotAt == null || source == DestinationSource.Member) { "only a member's position is a snapshot" }
+        require((source == DestinationSource.Event) == (gatheringId != null)) {
+            "an event destination names its gathering, and only that source does"
+        }
     }
 
     /** True when this destination is a member position old enough that the person should be told. */

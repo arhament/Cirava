@@ -19,6 +19,8 @@ import com.cirava.backend.circles.CircleAuthority
 import com.cirava.backend.circles.CircleStore
 import com.cirava.backend.persistence.Db
 import com.cirava.backend.persistence.Tx
+import com.cirava.backend.planner.PlannerStore
+import com.cirava.contract.v1.PlannerReasons
 import com.cirava.contract.v1.SharedTripDto
 import com.cirava.contract.v1.StartTripRequest
 import com.cirava.contract.v1.TripLimits
@@ -93,6 +95,25 @@ class TripService(
             return@transaction invalid("Malformed", "That trip started too long ago to begin now.")
         }
 
+        // A trip to a gathering (docs/adr/0044). The traveller declares the link; the server
+        // checks they are actually part of that gathering, because a trip claiming to be to an
+        // event its traveller was never invited to is not a fact about anything. A gathering
+        // they cannot see reads as absent, exactly as the planner reports it, so this call
+        // cannot be used to find out whether an invite-only gathering exists.
+        //
+        // Deliberately no check that the gathering is still on: if it were called off between
+        // planning and starting, refusing the *trip* would leave someone unable to set off at
+        // all, which is a worse answer than a journey to an event that is no longer happening.
+        val gatheringId = request.gatheringId?.let { raw ->
+            val id = uuid(raw) ?: return@transaction invalid("Malformed", "A gathering id is a UUID.")
+            val gathering = PlannerStore.getGathering(tx, id)
+                ?: return@transaction TripOutcome.Err(TripFailure.Denied(PlannerReasons.GATHERING_NOT_FOUND))
+            val host = gathering.host.value == actor.toString()
+            val invited = PlannerStore.attendee(tx, id, actor) != null
+            if (!host && !invited) return@transaction TripOutcome.Err(TripFailure.Denied(PlannerReasons.GATHERING_NOT_FOUND))
+            id
+        }
+
         val existing = TripStore.getTrip(tx, tripId, forUpdate = true)
         if (existing != null && existing.accountId.value != actor.toString()) return@transaction TripOutcome.Err(TripFailure.NotTheTraveller)
         if (existing != null && existing.endedAt != null) return@transaction TripOutcome.Err(TripFailure.AlreadyEnded)
@@ -101,7 +122,7 @@ class TripService(
             id = TripId(tripId.toString()), accountId = AccountId(actor.toString()), state = TripState.Started,
             mode = mode, destinationLabel = label, startedAt = request.startedAt, updatedAt = now
         )
-        TripStore.upsertTrip(tx, row.copy(updatedAt = now))
+        TripStore.upsertTrip(tx, row.copy(updatedAt = now, gatheringId = gatheringId ?: row.gatheringId))
 
         // A share is only created where the traveller is actually an active member; a circle they
         // have left is not theirs to share into.

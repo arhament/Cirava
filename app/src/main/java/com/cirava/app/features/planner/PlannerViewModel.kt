@@ -150,6 +150,11 @@ class PlannerViewModel @Inject constructor(
                 loading = false
             )
             loadMonth(circleId, content.value.month)
+            // A gathering open on screen is re-read too. The writes that trigger a refresh are
+            // exactly the ones that change what it says — an answer, a sharing choice — and
+            // leaving it on the version fetched before the write would show the person the
+            // opposite of what they just did.
+            content.value.open?.let { openGathering(it.gathering.id) }
         }
     }
 

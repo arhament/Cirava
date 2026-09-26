@@ -2,6 +2,7 @@ package com.cirava.backend.trips
 
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.navigation.EtaSnapshot
 import com.cirava.app.domain.navigation.EtaSource
 import com.cirava.app.domain.navigation.TravelMode
 import com.cirava.app.domain.navigation.TripGrantId
@@ -13,6 +14,7 @@ import com.cirava.backend.persistence.Tx
 import com.cirava.backend.persistence.instant
 import com.cirava.backend.persistence.instantOrNull
 import java.sql.ResultSet
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -36,8 +38,35 @@ data class TripRow(
     val etaComputedAt: Instant? = null,
     val remainingSeconds: Int? = null,
     val remainingMeters: Int? = null,
-    val progressFraction: Float? = null
+    val progressFraction: Float? = null,
+    /**
+     * The gathering this trip is to, when the traveller said it was one (docs/adr/0044, V009).
+     * Read by the planner to answer "is this attendee on their way"; never put on the wire.
+     */
+    val gatheringId: UUID? = null
 ) {
+    /**
+     * This row's ETA as the domain's own type, or null when there is none.
+     *
+     * The three ETA columns are all-or-nothing by table CHECK, so a snapshot either exists
+     * whole or does not exist — which is the point of [com.cirava.app.domain.navigation.EtaSnapshot]:
+     * an arrival time always travels with the moment it was worked out, so a reader can be told
+     * its age instead of being shown a stale number as though it were current.
+     */
+    fun etaSnapshot(): EtaSnapshot? {
+        val arrivalAt = etaAt ?: return null
+        val computedAt = etaComputedAt ?: return null
+        val source = etaSource ?: return null
+        val remaining = remainingSeconds?.let { Duration.ofSeconds(it.toLong()) }
+            ?: Duration.between(computedAt, arrivalAt)
+        return EtaSnapshot(
+            arrivalAt = arrivalAt,
+            computedAt = computedAt,
+            source = source,
+            remaining = if (remaining.isNegative) Duration.ZERO else remaining
+        )
+    }
+
     /** The label is the only free text here, so it is the only thing worth keeping out of a log line. */
     override fun toString(): String =
         "TripRow(id=${id.value}, state=$state, mode=$mode, eta=${etaAt != null})"
@@ -59,19 +88,24 @@ object TripStore {
         tx.execute(
             """
             INSERT INTO trips (id, account_id, state, travel_mode, destination_label, started_at, updated_at, ended_at,
-                               eta_at, eta_source, eta_computed_at, remaining_seconds, remaining_meters, progress_fraction)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               eta_at, eta_source, eta_computed_at, remaining_seconds, remaining_meters, progress_fraction,
+                               gathering_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 state = excluded.state, travel_mode = excluded.travel_mode, destination_label = excluded.destination_label,
                 updated_at = excluded.updated_at, ended_at = excluded.ended_at, eta_at = excluded.eta_at,
                 eta_source = excluded.eta_source, eta_computed_at = excluded.eta_computed_at,
                 remaining_seconds = excluded.remaining_seconds, remaining_meters = excluded.remaining_meters,
-                progress_fraction = excluded.progress_fraction
+                progress_fraction = excluded.progress_fraction,
+                -- Only ever set, never cleared: a progress report carries no gathering, and a
+                -- trip that stopped saying which event it was for would vanish from that
+                -- gathering's screen halfway through the journey.
+                gathering_id = coalesce(excluded.gathering_id, trips.gathering_id)
             WHERE trips.updated_at <= excluded.updated_at
             """.trimIndent(),
             UUID.fromString(t.id.value), UUID.fromString(t.accountId.value), t.state, t.mode, t.destinationLabel,
             t.startedAt, t.updatedAt, t.endedAt, t.etaAt, t.etaSource, t.etaComputedAt,
-            t.remainingSeconds, t.remainingMeters, t.progressFraction
+            t.remainingSeconds, t.remainingMeters, t.progressFraction, t.gatheringId
         )
     }
 
@@ -82,6 +116,34 @@ object TripStore {
         return tx.query(
             "SELECT * FROM trips WHERE account_id = ANY(?) AND ended_at IS NULL ORDER BY started_at DESC", array
         ) { it.toTrip() }
+    }
+
+    /**
+     * The trips these people declared were to this gathering — one each, and the one that
+     * answers the question (docs/adr/0044).
+     *
+     * Ended trips are included, because "arrived" is a finished trip and dropping them would
+     * turn arrival back into "hasn't set off". Where somebody has more than one, a live trip
+     * wins: they may have given up on a first attempt and started again, and what the
+     * gathering should say is what is happening now, not what happened earlier.
+     *
+     * The caller has already decided who may be seen; this query narrows, it never decides.
+     */
+    fun tripsToGathering(tx: Tx, gatheringId: UUID, accountIds: Collection<UUID>): Map<UUID, TripRow> {
+        if (accountIds.isEmpty()) return emptyMap()
+        val array = tx.connection.createArrayOf("uuid", accountIds.toTypedArray())
+        val rows = tx.query(
+            """
+            SELECT * FROM trips
+            WHERE gathering_id = ? AND account_id = ANY(?)
+            ORDER BY (ended_at IS NULL) DESC, started_at DESC
+            """.trimIndent(),
+            gatheringId, array
+        ) { it.toTrip() }
+        // The ordering above put the one that answers first, so the first per account wins.
+        val out = LinkedHashMap<UUID, TripRow>()
+        for (row in rows) out.putIfAbsent(UUID.fromString(row.accountId.value), row)
+        return out
     }
 
     /**
@@ -161,7 +223,8 @@ object TripStore {
         etaComputedAt = instantOrNull("eta_computed_at"),
         remainingSeconds = getInt("remaining_seconds").takeUnless { wasNull() },
         remainingMeters = getInt("remaining_meters").takeUnless { wasNull() },
-        progressFraction = getFloat("progress_fraction").takeUnless { wasNull() }
+        progressFraction = getFloat("progress_fraction").takeUnless { wasNull() },
+        gatheringId = getObject("gathering_id", UUID::class.java)
     )
 
     private fun ResultSet.toShare() = TripShareGrant(

@@ -400,7 +400,8 @@ class BackendPlannerGateway(
             ),
             myRsvp = myRsvp?.let { runCatching { Rsvp.valueOf(it) }.getOrNull() },
             summary = RsvpSummary(rsvp.going, rsvp.maybe, rsvp.declined, rsvp.pending),
-            occurrences = occurrences.sorted()
+            occurrences = occurrences.sorted(),
+            sharingArrival = sharingArrival
         )
     }.getOrNull()
 

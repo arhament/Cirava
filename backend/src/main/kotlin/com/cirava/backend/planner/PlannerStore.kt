@@ -196,6 +196,27 @@ object PlannerStore {
             gatheringId, granter
         ) { it.toShare() }
 
+    /**
+     * One person's arrival shares across many gatherings, for a calendar read that would
+     * otherwise ask the same question once per row. The latest per gathering, since that is
+     * the one [com.cirava.app.domain.planner.GatheringGrantPolicy] has an opinion about.
+     */
+    fun sharesOf(tx: Tx, gatheringIds: Collection<UUID>, granter: UUID): Map<UUID, GatheringShareGrant> {
+        if (gatheringIds.isEmpty()) return emptyMap()
+        val array = tx.connection.createArrayOf("uuid", gatheringIds.toTypedArray())
+        val rows = tx.query(
+            """
+            SELECT * FROM gathering_shares
+            WHERE gathering_id = ANY(?) AND granter = ?
+            ORDER BY created_at DESC, id DESC
+            """.trimIndent(),
+            array, granter
+        ) { it.toShare() }
+        val out = HashMap<UUID, GatheringShareGrant>()
+        for (row in rows) out.putIfAbsent(UUID.fromString(row.gatheringId.value), row)
+        return out
+    }
+
     fun insertShare(tx: Tx, g: GatheringShareGrant) {
         tx.execute(
             "INSERT INTO gathering_shares (id, gathering_id, circle_id, granter, created_at, expires_at, state, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

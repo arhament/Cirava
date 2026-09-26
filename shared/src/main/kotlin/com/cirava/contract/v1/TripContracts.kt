@@ -48,7 +48,18 @@ data class StartTripRequest(
     /** The circles to share this one trip with. Each becomes a revocable, optionally expiring share. */
     val shareWith: List<String> = emptyList(),
     /** When the shares end by themselves. Null means they last until the trip does. */
-    @Serializable(InstantIso::class) val shareUntil: Instant? = null
+    @Serializable(InstantIso::class) val shareUntil: Instant? = null,
+    /**
+     * The gathering this trip is to, when it is to one (docs/adr/0044). This is what lets the
+     * gathering screen say "on their way" for the people who said they were coming, and it is
+     * deliberately the *traveller's* own declaration: nothing is inferred from a coordinate or
+     * a matching label, because a trip that happens to end near a venue is not a trip to it.
+     *
+     * It travels in this direction only. It is absent from [SharedTripDto], so a circle that
+     * can see the trip does not thereby learn which gathering it is for — the invitation list
+     * of an invite-only gathering is not the trip's audience.
+     */
+    val gatheringId: String? = null
 )
 
 /**

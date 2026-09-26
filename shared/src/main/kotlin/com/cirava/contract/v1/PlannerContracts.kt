@@ -60,7 +60,15 @@ data class GatheringDto(
      */
     val myRsvp: String? = null,
     /** Counts only. Who answered what is a separate, authorized read. */
-    val rsvp: RsvpSummaryDto = RsvpSummaryDto()
+    val rsvp: RsvpSummaryDto = RsvpSummaryDto(),
+    /**
+     * Whether the **reader** is currently letting the circle see them on the way to this one
+     * (docs/adr/0044). Their own grant and nobody else's, evaluated against the clock.
+     *
+     * Sent so the switch can open in the position the person actually left it in, and so the
+     * app links a trip to this gathering only where that choice was made.
+     */
+    val sharingArrival: Boolean = false
 )
 
 @Serializable

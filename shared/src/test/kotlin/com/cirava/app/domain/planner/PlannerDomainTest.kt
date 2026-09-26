@@ -3,8 +3,10 @@ package com.cirava.app.domain.planner
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.Coordinate
+import com.cirava.app.domain.navigation.DestinationSource
 import com.cirava.app.domain.navigation.EtaSource
 import com.cirava.app.domain.navigation.EtaSnapshot
+import com.cirava.app.domain.navigation.NavigationDestination
 import com.cirava.app.domain.navigation.TripState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -370,5 +372,72 @@ class PlannerDomainTest {
     fun `an announcement's words never reach a log`() {
         val a = Announcement(AnnouncementId("a1"), circle, host, "University is closed tomorrow", postedAt = now)
         assertFalse(a.toString().contains("University"))
+    }
+
+    // ---- event to place to navigation (docs/adr/0044) -----------------------------------------------
+
+    private val hall = Venue(
+        label = "Gulberg community hall",
+        coordinate = Coordinate(31.5204, 74.3587),
+        address = "12 Main Boulevard, Gulberg",
+        source = VenueSource.SavedPlace
+    )
+
+    @Test
+    fun `a gathering with a venue becomes a destination the trip flow understands`() {
+        val destination = GatheringNavigation.destinationOf(gathering().copy(venue = hall), linkToGathering = true)!!
+
+        assertEquals(hall.coordinate, destination.coordinate)
+        assertEquals(DestinationSource.Event, destination.source)
+        assertEquals("the trip knows which gathering it is to", gatheringId.value, destination.gatheringId)
+    }
+
+    @Test
+    fun `the destination is named after the venue, never after the gathering`() {
+        val surprise = gathering().copy(title = "Surprise party for Dad", venue = hall)
+
+        val destination = GatheringNavigation.destinationOf(surprise, linkToGathering = true)!!
+
+        // A destination label is shown to whoever the *trip* is shared with, who are not
+        // necessarily the people who were invited. The title must not travel that far.
+        assertEquals(hall.label, destination.label)
+        assertFalse(destination.label.contains("Surprise"))
+        assertFalse(destination.toString().contains("Surprise"))
+    }
+
+    @Test
+    fun `without the sharing choice the journey carries no gathering at all`() {
+        val destination = GatheringNavigation.destinationOf(gathering().copy(venue = hall), linkToGathering = false)!!
+
+        assertNull("nothing links this trip to the gathering, so nobody there is told of it", destination.gatheringId)
+        assertEquals("and the venue keeps its own provenance", DestinationSource.SavedPlace, destination.source)
+    }
+
+    @Test
+    fun `there is nowhere to go when there is no venue, and nowhere to go once it is called off`() {
+        assertNull("Cirava will not invent a coordinate", GatheringNavigation.destinationOf(gathering(), linkToGathering = true))
+        assertNull(
+            "a gathering that was called off is not a place to drive to",
+            GatheringNavigation.destinationOf(gathering(cancelled = true).copy(venue = hall), linkToGathering = true)
+        )
+    }
+
+    @Test
+    fun `a venue longer than a destination allows is shortened, not refused`() {
+        val long = hall.copy(label = "H".repeat(Venue.MAX_LABEL_LENGTH), address = "A".repeat(Venue.MAX_ADDRESS_LENGTH))
+
+        val destination = GatheringNavigation.destinationOf(gathering().copy(venue = long), linkToGathering = true)!!
+
+        assertEquals(NavigationDestination.MAX_LABEL_LENGTH, destination.label.length)
+        assertEquals(NavigationDestination.MAX_ADDRESS_LENGTH, destination.address!!.length)
+    }
+
+    @Test
+    fun `a venue with a blank address gives a destination with none`() {
+        val destination = GatheringNavigation.destinationOf(
+            gathering().copy(venue = hall.copy(address = "   ")), linkToGathering = true
+        )!!
+
+        assertNull(destination.address)
     }
 }

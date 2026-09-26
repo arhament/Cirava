@@ -27,6 +27,7 @@ import com.cirava.backend.circles.CircleAuthority
 import com.cirava.backend.circles.CircleStore
 import com.cirava.backend.persistence.Db
 import com.cirava.backend.persistence.Tx
+import com.cirava.backend.trips.TripStore
 import com.cirava.contract.v1.PlannerLimits
 import com.cirava.contract.v1.PlannerReasons
 import java.time.Clock
@@ -56,7 +57,16 @@ data class GatheringView(
     val gathering: Gathering,
     val myRsvp: Rsvp?,
     val summary: RsvpSummary,
-    val occurrences: List<Instant> = emptyList()
+    val occurrences: List<Instant> = emptyList(),
+    /**
+     * Whether *this reader* currently lets the circle see them on the way to it — their own
+     * grant, evaluated against the clock rather than read off the row (docs/adr/0044).
+     *
+     * It is here because a switch that always opens in the "off" position while the grant is
+     * live is a lie the app tells about the person's own choice, and because a trip is only
+     * linked to a gathering where that choice was actually made.
+     */
+    val sharingArrival: Boolean = false
 )
 
 /**
@@ -93,7 +103,9 @@ class PlannerService(
         val ids = rows.map { UUID.fromString(it.id.value) }
         val attendees = PlannerStore.attendeesOf(tx, ids)
         val exceptions = PlannerStore.exceptionsOf(tx, ids)
+        val shares = PlannerStore.sharesOf(tx, ids, actor)
         val me = AccountId(actor.toString())
+        val now = clock.instant()
 
         val views = rows.mapNotNull { g ->
             val gid = UUID.fromString(g.id.value)
@@ -104,7 +116,8 @@ class PlannerService(
                 gathering = g,
                 myRsvp = mine?.rsvp,
                 summary = RsvpSummary.of(attendees[gid].orEmpty()),
-                occurrences = RecurrenceSchedule.expand(g.window, g.recurrence, exceptions[gid].orEmpty(), from, to)
+                occurrences = RecurrenceSchedule.expand(g.window, g.recurrence, exceptions[gid].orEmpty(), from, to),
+                sharingArrival = shares[gid]?.let { GatheringGrantPolicy.isEffective(it, now) } == true
             )
         }
         PlannerOutcome.Ok(views)
@@ -121,7 +134,15 @@ class PlannerService(
             return@read PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.GATHERING_NOT_FOUND))
         }
         val all = PlannerStore.attendees(tx, gatheringId)
-        PlannerOutcome.Ok(GatheringView(g, mine?.rsvp ?: all.firstOrNull { it.accountId == me }?.rsvp, RsvpSummary.of(all)))
+        val share = PlannerStore.findShare(tx, gatheringId, actor)
+        PlannerOutcome.Ok(
+            GatheringView(
+                gathering = g,
+                myRsvp = mine?.rsvp ?: all.firstOrNull { it.accountId == me }?.rsvp,
+                summary = RsvpSummary.of(all),
+                sharingArrival = share?.let { GatheringGrantPolicy.isEffective(it, clock.instant()) } == true
+            )
+        )
     }
 
     /**
@@ -130,6 +151,11 @@ class PlannerService(
      * Arrival is asked of `ViewGatheringArrival` per attendee. Sharing a gathering is a separate
      * decision from attending it, so an attendee without a grant reads as `NotSharing`, which is
      * a complete answer rather than a gap.
+     *
+     * The progress itself comes from the trip the traveller said was to this gathering
+     * (docs/adr/0044): the ordinary Phase 14 trip, with its ordinary states and its own ETA.
+     * Nothing here plans, matches or infers a journey — a trip that merely ends near the venue
+     * is not a trip to it, and Cirava will not say it is.
      */
     suspend fun attendees(actor: UUID, gatheringId: UUID): PlannerOutcome<List<com.cirava.app.domain.planner.AttendeeArrival>> = db.read { tx ->
         val g = PlannerStore.getGathering(tx, gatheringId)
@@ -138,14 +164,33 @@ class PlannerService(
         if (!canSee(tx, actor, g, mine)) {
             return@read PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.GATHERING_NOT_FOUND))
         }
+        val now = clock.instant()
         val circleId = UUID.fromString(g.circleId.value)
-        val lines = PlannerStore.attendees(tx, gatheringId).map { a ->
+        val all = PlannerStore.attendees(tx, gatheringId)
+
+        // Authorization first, then the query: the trips of people whose progress this reader may
+        // not see are never read at all, rather than read and then filtered out by a caller who
+        // might one day forget to.
+        val visible = all.map { UUID.fromString(it.accountId.value) }.filterTo(HashSet()) { who ->
+            // Your own progress is always yours. Reading "not sharing" on your own line while
+            // sharing is the kind of small lie that teaches people the whole screen is guesswork.
+            who == actor || allowsArrival(tx, actor, who, circleId, g.id)
+        }
+        val trips = TripStore.tripsToGathering(tx, gatheringId, visible)
+
+        val lines = all.map { a ->
             val who = UUID.fromString(a.accountId.value)
-            val authorized = who != actor && allowsArrival(tx, actor, who, circleId, g.id)
-            // Checkpoint F joins this to the trip that is actually running; until then the honest
-            // answer for an authorized viewer is that no trip has been started.
+            val trip = trips[who]
+            val eta = trip?.etaSnapshot()
             com.cirava.app.domain.planner.ArrivalVisibility.resolve(
-                accountId = a.accountId, rsvp = a.rsvp, authorized = authorized, tripState = null
+                accountId = a.accountId,
+                rsvp = a.rsvp,
+                authorized = who in visible,
+                tripState = trip?.state,
+                eta = eta,
+                // An ETA worked out a long time ago looks exactly like one worked out now. Past
+                // the shared freshness bound it is a gap in knowledge, and reads as one.
+                etaFreshEnough = eta != null && eta.isPresentable(now)
             )
         }
         PlannerOutcome.Ok(lines)

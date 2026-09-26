@@ -222,4 +222,65 @@ class TripSharePublisherTest {
         publisher.onEvent(TripEvent.Started, trip(TripState.Started), eta, null)
         assertEquals("an audience is chosen per trip, never inherited", startsBefore, gateway.starts.size)
     }
+
+    // ---- a trip to a gathering (docs/adr/0044) --------------------------------------------------
+
+    private val eventDestination = NavigationDestination(
+        label = "The community hall", coordinate = Coordinate(31.5500, 74.3500),
+        source = DestinationSource.Event, gatheringId = "gathering_1"
+    )
+
+    private fun eventTrip(state: TripState = TripState.Active) = trip(state).copy(destination = eventDestination)
+
+    @Test
+    fun `a trip to a gathering is reported although no circle was chosen`() = runTest {
+        val gateway = Recording()
+        val publisher = TripSharePublisher(gateway)
+
+        assertNull(publisher.onEvent(TripEvent.Started, eventTrip(TripState.Started), eta, null))
+        assertEquals("the server must hold the trip, or agreeing to be seen means nothing", 1, gateway.starts.size)
+
+        assertNull(publisher.onEvent(TripEvent.EtaUpdated, eventTrip(), eta, null))
+        assertEquals("and progress has to follow it, or the ETA freezes at the start", 1, gateway.reports)
+    }
+
+    @Test
+    fun `being seen at a gathering is not being followed by a circle`() = runTest {
+        val gateway = Recording()
+        val publisher = TripSharePublisher(gateway)
+        publisher.onEvent(TripEvent.Started, eventTrip(TripState.Started), eta, null)
+
+        assertEquals("no circle was chosen, so no circle share is opened", listOf(emptyList<CircleId>()), gateway.starts.map { it.second })
+        assertTrue(publisher.sharedWith.isEmpty())
+        assertFalse("the trip surface must not claim a circle is following this", publisher.isSharing)
+    }
+
+    @Test
+    fun `a gathering trip that has finished stops reporting`() = runTest {
+        val gateway = Recording()
+        val publisher = TripSharePublisher(gateway)
+        publisher.onEvent(TripEvent.Started, eventTrip(TripState.Started), eta, null)
+        publisher.onEvent(TripEvent.Completed, eventTrip(TripState.Completed), eta, null)
+        val reportsAtArrival = gateway.reports
+
+        publisher.onEvent(TripEvent.EtaUpdated, eventTrip(), eta, null)
+        assertEquals("a finished journey has nothing further to say", reportsAtArrival, gateway.reports)
+    }
+
+    @Test
+    fun `a journey to the same venue without the choice sends nothing`() = runTest {
+        val gateway = Recording()
+        val publisher = TripSharePublisher(gateway)
+        // The same hall, but the person did not turn sharing on, so the destination carries no
+        // gathering: this is an ordinary trip to a place and nobody is told about it.
+        val unlinked = eventTrip(TripState.Started).copy(
+            destination = NavigationDestination(
+                label = "The community hall", coordinate = Coordinate(31.5500, 74.3500),
+                source = DestinationSource.SavedPlace
+            )
+        )
+
+        assertNull(publisher.onEvent(TripEvent.Started, unlinked, eta, null))
+        assertTrue("no consent and no audience means no call at all", gateway.starts.isEmpty())
+    }
 }

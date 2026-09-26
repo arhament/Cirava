@@ -1,6 +1,7 @@
 package com.cirava.app.features.planner
 
 import com.cirava.app.domain.planner.ArrivalState
+import com.cirava.app.domain.planner.AttendeeArrival
 import com.cirava.app.domain.planner.GatheringPhase
 import com.cirava.app.domain.planner.Rsvp
 import com.cirava.app.domain.planner.RsvpSummary
@@ -109,6 +110,19 @@ object PlannerCopy {
         ArrivalState.Arrived -> "Arrived"
         ArrivalState.NotSharing -> "Not sharing their journey"
         ArrivalState.Unavailable -> "No recent update"
+    }
+
+    /**
+     * One attendee's journey, with the arrival time where there is one (docs/adr/0044).
+     *
+     * The time is only ever attached to [ArrivalState.EnRoute], and the domain guarantees
+     * that is the only state carrying one — so this reads the ETA rather than deciding
+     * whether there ought to be one. "About" is not hedging: an ETA is an estimate, and a
+     * product that prints a precise minute invites a family to treat it as a promise.
+     */
+    fun arrivalLine(line: AttendeeArrival, zone: ZoneId): String {
+        val eta = line.eta ?: return arrival(line.state)
+        return arrival(line.state) + " · about " + timeOf(eta.arrivalAt, zone)
     }
 
     fun sync(state: SyncState): String? = when (state) {

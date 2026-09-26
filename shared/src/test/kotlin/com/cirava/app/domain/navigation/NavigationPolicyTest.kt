@@ -349,6 +349,21 @@ class NavigationPolicyTest {
         assertThrows(IllegalArgumentException::class.java) { NavigationDestination("  ", a, DestinationSource.MapPoint) }
     }
 
+    @Test
+    fun `an event destination names its gathering, and only an event destination may`() {
+        val event = NavigationDestination("The hall", a, DestinationSource.Event, gatheringId = "gathering_1")
+        assertEquals("gathering_1", event.gatheringId)
+
+        // The link is what makes a gathering's attendees able to see somebody on their way, so
+        // it must not exist without the source that means it, or be missing from one that does.
+        assertThrows(IllegalArgumentException::class.java) {
+            NavigationDestination("The hall", a, DestinationSource.Event)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            NavigationDestination("The hall", a, DestinationSource.SavedPlace, gatheringId = "gathering_1")
+        }
+    }
+
     // ---- route plans ----------------------------------------------------------------
 
     @Test

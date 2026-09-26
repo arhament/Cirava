@@ -2,14 +2,20 @@ package com.cirava.app.features.planner
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.location.Coordinate
+import com.cirava.app.domain.navigation.EtaSnapshot
+import com.cirava.app.domain.navigation.EtaSource
 import com.cirava.app.domain.planner.Announcement
 import com.cirava.app.domain.planner.AnnouncementId
+import com.cirava.app.domain.planner.ArrivalState
+import com.cirava.app.domain.planner.AttendeeArrival
 import com.cirava.app.domain.planner.Birthday
 import com.cirava.app.domain.planner.BirthdayId
 import com.cirava.app.domain.planner.BirthdaySubject
@@ -26,11 +32,14 @@ import com.cirava.app.domain.planner.Task
 import com.cirava.app.domain.planner.TaskId
 import com.cirava.app.domain.planner.TimeWindow
 import com.cirava.app.domain.planner.TodayAssembler
+import com.cirava.app.domain.planner.Venue
+import com.cirava.app.domain.planner.VenueSource
 import com.cirava.app.ui.theme.CiravaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.MonthDay
@@ -273,6 +282,93 @@ class PlannerSurfacesTest {
         }
 
         composeTestRule.onNodeWithTag("planner.unavailable").assertIsDisplayed()
+    }
+
+    // ---- event to place to navigation (docs/adr/0044) ----------------------------------------------
+
+    private val hall = Venue(
+        label = "Gulberg community hall", coordinate = Coordinate(31.5204, 74.3587),
+        address = "12 Main Boulevard", source = VenueSource.SavedPlace
+    )
+
+    @Test
+    fun theVenueIsHandedToTheTripFlowAndNothingIsStartedByTheScreen() {
+        val view = GatheringView(gathering().copy(venue = hall), myRsvp = Rsvp.Going, summary = RsvpSummary(going = 1))
+        var handedOver = 0
+        composeTestRule.setContent {
+            CiravaTheme {
+                GatheringDetailScreen(
+                    view = view, attendees = emptyList(), readerZone = zone, now = now,
+                    canEdit = false, onRespond = { _, _ -> }, onNavigate = { handedOver++ },
+                    onCancel = {}, onBack = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("gathering.venue").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gathering.navigate").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("one handoff, and the journey is not begun by this screen", 1, handedOver)
+    }
+
+    @Test
+    fun thereIsNoNavigateButtonWhenThereIsNoWayToGetThere() {
+        // A gathering with no venue, or one called off: the action does not exist, so the button
+        // is absent rather than present and dead.
+        val view = GatheringView(gathering(), myRsvp = Rsvp.Going, summary = RsvpSummary(going = 1))
+        composeTestRule.setContent {
+            CiravaTheme {
+                GatheringDetailScreen(
+                    view = view, attendees = emptyList(), readerZone = zone, now = now,
+                    canEdit = false, onRespond = { _, _ -> }, onNavigate = null, onCancel = {}, onBack = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("gathering.navigate").assertDoesNotExist()
+    }
+
+    @Test
+    fun theSharingSwitchOpensWhereThePersonLeftIt() {
+        val sharing = GatheringView(
+            gathering().copy(venue = hall), myRsvp = Rsvp.Going,
+            summary = RsvpSummary(going = 1), sharingArrival = true
+        )
+        composeTestRule.setContent {
+            CiravaTheme {
+                GatheringDetailScreen(
+                    view = sharing, attendees = emptyList(), readerZone = zone, now = now,
+                    canEdit = false, onRespond = { _, _ -> }, onNavigate = {}, onCancel = {}, onBack = {}
+                )
+            }
+        }
+
+        // Claiming "off" while the grant is live would be the app misreporting their own choice.
+        composeTestRule.onNodeWithTag("gathering.share").assertIsOn()
+    }
+
+    @Test
+    fun someoneOnTheirWayIsShownWhenTheyExpectToArrive() {
+        val view = GatheringView(gathering().copy(venue = hall), myRsvp = Rsvp.Going, summary = RsvpSummary(going = 2))
+        val line = AttendeeArrival(
+            accountId = other, rsvp = Rsvp.Going, state = ArrivalState.EnRoute,
+            eta = EtaSnapshot(
+                arrivalAt = now.plusSeconds(900), computedAt = now,
+                source = EtaSource.LiveRoute, remaining = Duration.ofMinutes(15)
+            )
+        )
+        composeTestRule.setContent {
+            CiravaTheme {
+                GatheringDetailScreen(
+                    view = view, attendees = listOf(line), readerZone = zone, now = now,
+                    canEdit = false, onRespond = { _, _ -> }, onNavigate = {}, onCancel = {}, onBack = {}
+                )
+            }
+        }
+
+        // The time itself is formatted for the device locale, so the claim pinned here is the
+        // wording: on the way, and "about", because an ETA is an estimate and not a promise.
+        composeTestRule.onNodeWithText("On the way · about", substring = true).assertIsDisplayed()
     }
 
     private fun task(id: String, title: String, dueAt: Instant? = null) = Task(

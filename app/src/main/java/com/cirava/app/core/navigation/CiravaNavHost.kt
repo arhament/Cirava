@@ -478,7 +478,18 @@ fun CiravaNavHost(
                             onRespond = { answer, share ->
                                 ui.open?.let { planner.respond(it.gathering.id, answer, share) }
                             },
-                            onNavigate = { },
+                            // Event → place → navigation, and nothing more than a handoff
+                            // (docs/adr/0044). The venue becomes the destination the trip flow
+                            // already understands; the route, the alternatives, the start and
+                            // the guidance are Phase 14's, untouched. The person still presses
+                            // Start themselves on the map — the planner does not set anybody off.
+                            //
+                            // The gathering link only travels where the consent did: with the
+                            // sharing switch off, this is an ordinary trip to a place, and
+                            // nobody at the gathering is told anything about it.
+                            onNavigate = plannerNavigation(trip, ui.open, ui.open?.sharingArrival == true) {
+                                navController.navigate(CiravaDestinations.Main.MAP)
+                            },
                             onCancel = { ui.open?.let { planner.cancelGathering(it.gathering.id) } },
                             onBack = { planner.closeGathering(); navController.popBackStack() }
                         )
@@ -749,5 +760,32 @@ private fun safetyStatusLine(state: SafetyOverviewState, now: Instant): String? 
         content.audienceOpenAlerts.isNotEmpty() -> "Safety: someone in your circles needs attention"
         content.activeSession != null -> "Safety: check-in running · ${SafetyCopy.remaining(content.activeSession, now).lowercase()}"
         else -> null
+    }
+}
+
+/**
+ * The gathering screen's Navigate action, or null when there is nothing honest for it to do
+ * (docs/adr/0044).
+ *
+ * Null on a build with no trip flow at all, for a gathering with no venue, and for one that
+ * has been called off — a button that is present and does nothing is worse than no button.
+ *
+ * What it does when it exists is the whole of the handoff: turn the venue into the
+ * destination Phase 14 already understands, hand it to the trip flow to plan, and show the
+ * person the trip surface. It does **not** start the journey. Setting off is a decision, and
+ * the planner does not make it on anybody's behalf.
+ */
+private fun plannerNavigation(
+    trip: com.cirava.app.features.navigation.TripHost?,
+    view: com.cirava.app.domain.planner.GatheringView?,
+    sharingArrival: Boolean,
+    onShowTrip: () -> Unit
+): (() -> Unit)? {
+    if (trip == null || view == null) return null
+    val destination = com.cirava.app.domain.planner.GatheringNavigation
+        .destinationOf(view.gathering, linkToGathering = sharingArrival) ?: return null
+    return {
+        trip.plan(destination)
+        onShowTrip()
     }
 }

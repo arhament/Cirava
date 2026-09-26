@@ -51,7 +51,12 @@ fun GatheringDetailScreen(
     now: Instant,
     canEdit: Boolean,
     onRespond: (Rsvp, Boolean) -> Unit,
-    onNavigate: () -> Unit,
+    /**
+     * Hands the venue to the trip flow. Null when there is no way to get there honestly — no
+     * backend to plan a route with, or a gathering that has been called off — and the button
+     * is then absent rather than present and dead (docs/adr/0044).
+     */
+    onNavigate: (() -> Unit)?,
     onCancel: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -68,8 +73,9 @@ fun GatheringDetailScreen(
     }
 
     val gathering = view.gathering
-    // Sharing the journey is a choice of its own, and starts off.
-    var shareArrival by remember(gathering.id) { mutableStateOf(false) }
+    // Sharing the journey is a choice of its own, and the switch opens where the person left
+    // it — not always off, which would be the app misreporting their own decision back to them.
+    var shareArrival by remember(gathering.id, view.sharingArrival) { mutableStateOf(view.sharingArrival) }
 
     Column(
         modifier
@@ -110,7 +116,9 @@ fun GatheringDetailScreen(
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     // Hands the venue to the existing trip flow; this screen plans no route itself.
-                    Button(onClick = onNavigate, modifier = Modifier.testTag("gathering.navigate")) { Text("Navigate") }
+                    if (onNavigate != null) {
+                        Button(onClick = onNavigate, modifier = Modifier.testTag("gathering.navigate")) { Text("Navigate") }
+                    }
                 }
             }
         }
@@ -168,7 +176,11 @@ fun GatheringDetailScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(PlannerCopy.rsvp(line.rsvp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(PlannerCopy.arrival(line.state), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    PlannerCopy.arrivalLine(line, readerZone),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 

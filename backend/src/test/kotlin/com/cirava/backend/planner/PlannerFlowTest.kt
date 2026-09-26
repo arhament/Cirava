@@ -29,10 +29,13 @@ import com.cirava.contract.v1.SessionGrant
 import com.cirava.contract.v1.ShoppingItemDto
 import com.cirava.contract.v1.ShoppingItemsResponse
 import com.cirava.contract.v1.ShoppingListDto
+import com.cirava.contract.v1.StartTripRequest
 import com.cirava.contract.v1.TaskResponse
 import com.cirava.contract.v1.TasksResponse
+import com.cirava.contract.v1.TripEtaSources
 import com.cirava.contract.v1.UpdateGatheringRequest
 import com.cirava.contract.v1.UpdateShoppingItemRequest
+import com.cirava.contract.v1.UpdateTripRequest
 import com.cirava.contract.v1.VenueDto
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
@@ -484,5 +487,171 @@ class PlannerFlowTest {
         }
         assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
         return r.parse(ShoppingItemDto.serializer())
+    }
+
+    // ---- event to place to navigation, and arrival (docs/adr/0044) ---------------------------------
+
+    private val hall = VenueDto("Gulberg community hall", 31.5204, 74.3587, "12 Main Boulevard", "SavedPlace")
+
+    private suspend fun HttpClient.startTrip(
+        grant: SessionGrant, tripId: String, gathering: String?, label: String = "Gulberg community hall"
+    ): HttpResponse = post("/v1/trips") {
+        auth(grant); contentType(ContentType.Application.Json)
+        setBody(json.encodeToString(StartTripRequest.serializer(), StartTripRequest(
+            tripId = tripId, destinationLabel = label, startedAt = clock.instant(), gatheringId = gathering
+        )))
+    }
+
+    private suspend fun HttpClient.progress(
+        grant: SessionGrant, tripId: String, state: String,
+        etaAt: Instant? = clock.instant().plusSeconds(900),
+        computedAt: Instant? = clock.instant()
+    ): HttpResponse = post("/v1/trips/$tripId/progress") {
+        auth(grant); contentType(ContentType.Application.Json)
+        setBody(json.encodeToString(UpdateTripRequest.serializer(), UpdateTripRequest(
+            state = state, updatedAt = clock.instant(), etaAt = etaAt,
+            etaSource = if (etaAt == null) null else TripEtaSources.LIVE_ROUTE,
+            etaComputedAt = computedAt, remainingSeconds = 600, progressFraction = 0.4f
+        )))
+    }
+
+    private suspend fun HttpClient.arrivalOf(grant: SessionGrant, gathering: String, who: String) =
+        get("/v1/gatherings/$gathering/attendees") { auth(grant) }
+            .parse(AttendeesResponse.serializer()).attendees.single { it.accountId == who }
+
+    /** Ben is invited, says yes, agrees to be seen on the way, and sets off. */
+    private suspend fun HttpClient.benIsOnHisWay(ben: SessionGrant, gathering: String): String {
+        assertEquals(HttpStatusCode.OK, rsvp(ben, gathering, RsvpStates.GOING, shareArrival = true).status)
+        val tripId = UUID.randomUUID().toString()
+        assertEquals(HttpStatusCode.Created, startTrip(ben, tripId, gathering).status)
+        assertEquals(HttpStatusCode.OK, progress(ben, tripId, "Active").status)
+        return tripId
+    }
+
+    @Test
+    fun `somebody on their way to a gathering is shown as on their way, with when they expect to arrive`() =
+        TestInfra.app(backend) {
+            val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+            val family = client.family(ana, ben)
+            val id = UUID.randomUUID().toString()
+            client.createGathering(ana, family, draft(id, invite = listOf(ben.accountId), venue = hall))
+
+            client.benIsOnHisWay(ben, id)
+
+            val line = client.arrivalOf(ana, id, ben.accountId)
+            assertEquals("EnRoute", line.arrival, "the host can see him coming, because he said she could")
+            assertNotNull(line.etaAt, "and an ETA, which is the whole point of telling her")
+        }
+
+    @Test
+    fun `a journey that is not to the gathering says nothing about the gathering`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val id = UUID.randomUUID().toString()
+        client.createGathering(ana, family, draft(id, invite = listOf(ben.accountId), venue = hall))
+        assertEquals(HttpStatusCode.OK, client.rsvp(ben, id, RsvpStates.GOING, shareArrival = true).status)
+
+        // The same venue by name, but no gathering was declared: Cirava does not match journeys
+        // to events by where they happen to end.
+        val tripId = UUID.randomUUID().toString()
+        assertEquals(HttpStatusCode.Created, client.startTrip(ben, tripId, gathering = null).status)
+        assertEquals(HttpStatusCode.OK, client.progress(ben, tripId, "Active").status)
+
+        assertEquals("NotStarted", client.arrivalOf(ana, id, ben.accountId).arrival)
+    }
+
+    @Test
+    fun `a trip cannot claim to be to a gathering its traveller is no part of`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cara = signIn(client, "cara")
+        val family = client.family(ana, ben, cara)
+        val id = UUID.randomUUID().toString()
+        // Ben is invited; Cara can see it because the circle can, but it is not hers to join.
+        client.createGathering(ana, family, draft(id, invite = listOf(ben.accountId), venue = hall))
+
+        val attempt = client.startTrip(cara, UUID.randomUUID().toString(), gathering = id)
+        assertEquals(HttpStatusCode.Forbidden, attempt.status, attempt.bodyAsText())
+
+        // And a gathering that does not exist is refused the same way, so this call cannot be
+        // used to find out whether one does.
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.startTrip(ben, UUID.randomUUID().toString(), gathering = UUID.randomUUID().toString()).status
+        )
+    }
+
+    @Test
+    fun `an ETA nobody has refreshed is a gap in knowledge, not a prediction`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val id = UUID.randomUUID().toString()
+        client.createGathering(ana, family, draft(id, startsIn = 14_400, invite = listOf(ben.accountId), venue = hall))
+        val tripId = client.benIsOnHisWay(ben, id)
+
+        // His phone comes back after half an hour with the arrival time it worked out before it
+        // went quiet. The trip is still live, and the honest answer is that there is no recent
+        // update — not a time he stopped heading for thirty minutes ago.
+        val old = clock.instant().minusSeconds(31 * 60)
+        assertEquals(
+            HttpStatusCode.OK,
+            client.progress(ben, tripId, "Active", etaAt = old.plusSeconds(900), computedAt = old).status
+        )
+
+        val line = client.arrivalOf(ana, id, ben.accountId)
+        assertEquals("Unavailable", line.arrival)
+        assertNull(line.etaAt, "a stale arrival time is not shown at all")
+    }
+
+    @Test
+    fun `arriving is arriving, and giving up is not`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val arrive = UUID.randomUUID().toString()
+        client.createGathering(ana, family, draft(arrive, invite = listOf(ben.accountId), venue = hall))
+        val tripId = client.benIsOnHisWay(ben, arrive)
+
+        assertEquals(HttpStatusCode.OK, client.progress(ben, tripId, "Completed", etaAt = null, computedAt = null).status)
+        assertEquals("Arrived", client.arrivalOf(ana, arrive, ben.accountId).arrival)
+
+        // A journey he gave up on is not an arrival and not a refusal to share: he has simply not
+        // set off in any way Cirava can stand behind, and it says that rather than guessing why.
+        val gaveUp = UUID.randomUUID().toString()
+        client.createGathering(ana, family, draft(gaveUp, invite = listOf(ben.accountId), venue = hall))
+        val second = client.benIsOnHisWay(ben, gaveUp)
+        assertEquals(HttpStatusCode.OK, client.progress(ben, second, "Cancelled", etaAt = null, computedAt = null).status)
+        assertEquals("NotStarted", client.arrivalOf(ana, gaveUp, ben.accountId).arrival)
+    }
+
+    @Test
+    fun `your own line tells you the truth about your own journey`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val id = UUID.randomUUID().toString()
+        client.createGathering(ana, family, draft(id, invite = listOf(ben.accountId), venue = hall))
+        client.benIsOnHisWay(ben, id)
+
+        // Reading "not sharing" on his own line while sharing would teach him that the whole
+        // screen is guesswork.
+        assertEquals("EnRoute", client.arrivalOf(ben, id, ben.accountId).arrival)
+    }
+
+    @Test
+    fun `the sharing switch is told what the person actually chose`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val id = UUID.randomUUID().toString()
+        client.createGathering(ana, family, draft(id, invite = listOf(ben.accountId), venue = hall))
+
+        suspend fun sharingAsSeenBy(grant: SessionGrant): Boolean =
+            client.get("/v1/gatherings/$id") { auth(grant) }
+                .parse(GatheringResponse.serializer()).gathering.sharingArrival
+
+        assertFalse(sharingAsSeenBy(ben), "nothing is shared until somebody says so")
+        client.rsvp(ben, id, RsvpStates.GOING, shareArrival = true)
+        assertTrue(sharingAsSeenBy(ben))
+        assertFalse(sharingAsSeenBy(ana), "and it is his answer, not everybody's")
+
+        client.rsvp(ben, id, RsvpStates.GOING, shareArrival = false)
+        assertFalse(sharingAsSeenBy(ben), "turning it off turns it off")
+        assertEquals("NotSharing", client.arrivalOf(ana, id, ben.accountId).arrival)
     }
 }

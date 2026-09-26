@@ -13,7 +13,15 @@ data class GatheringView(
     /** This reader's own answer. **Null means they were not invited**, which is not [Rsvp.Pending]. */
     val myRsvp: Rsvp?,
     val summary: RsvpSummary,
-    val occurrences: List<Instant> = emptyList()
+    val occurrences: List<Instant> = emptyList(),
+    /**
+     * Whether this reader currently lets the circle see them on the way to it (docs/adr/0044).
+     *
+     * Two things depend on it: the switch opens in the position they left it in rather than
+     * always claiming "off", and a trip to this gathering is linked to it only where this is
+     * true — the consent is what makes the link worth having.
+     */
+    val sharingArrival: Boolean = false
 )
 
 /** Why a planner call could not be completed. Each is something a person can be told. */

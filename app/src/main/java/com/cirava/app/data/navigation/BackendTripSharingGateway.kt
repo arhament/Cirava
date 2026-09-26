@@ -65,7 +65,10 @@ class BackendTripSharingGateway(
             destinationLabel = trip.destination.label,
             startedAt = trip.startedAt ?: trip.plannedAt,
             shareWith = shareWith.map { it.value },
-            shareUntil = shareUntil
+            shareUntil = shareUntil,
+            // The destination already knows whether it is a gathering's venue, so the link needs
+            // no separate plumbing through the trip flow (docs/adr/0044).
+            gatheringId = trip.destination.gatheringId
         )
         return unit { access ->
             client.post(url("/v1/trips")) {
