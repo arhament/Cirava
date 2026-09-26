@@ -41,9 +41,23 @@ class MessagingAuthorizationTest {
     private fun convMembership(c: Conversation, account: AccountId, state: ConversationMembershipState = ConversationMembershipState.Active) =
         ConversationMembership(c.id, account, state, now.minusSeconds(60), if (state.isTerminal) now.minusSeconds(1) else null)
 
+    /**
+     * The resource an action is decided on. Since Phase 16 an action *on a message* names the
+     * message and its sender so the rule can check ownership itself (docs/adr/0045); whole-
+     * conversation actions still name the conversation. Here the sender is the subject, so every
+     * case below keeps asking what it asked before: what a participant may do to their **own**
+     * message. The not-the-sender cases live in the golden table.
+     */
+    private fun resourceFor(action: Action, c: Conversation, subject: AccountId): Resource =
+        if (action == Action.EditOwnMessage || action == Action.DeleteOwnMessage || action == Action.ReactToMessage) {
+            Resource.MessageResource(c.id, c.circleId, MessageId("msg_1"), subject)
+        } else {
+            Resource.ConversationResource(c.id, c.circleId)
+        }
+
     private fun decide(action: Action, c: Conversation, circle: Circle?, circleMembership: Membership?, conversationMembership: ConversationMembership?, subject: AccountId = me) =
         PermissionEvaluator.evaluate(
-            subject, action, Resource.ConversationResource(c.id, c.circleId),
+            subject, action, resourceFor(action, c, subject),
             AuthorizationContext(circle = circle, subjectMembership = circleMembership, now = now, conversation = c, conversationMembership = conversationMembership)
         )
 

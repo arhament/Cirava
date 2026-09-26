@@ -366,12 +366,10 @@ class MessagingService @Inject constructor(
             is MessagePolicy.Result.Valid -> v.body
             else -> return MessagingOutcome.Err(MessagingError.InvalidBody(v))
         }
-        val conversation = when (val ctx = ownMessageContext(me, id, Action.EditOwnMessage)) {
+        val (conversation, message) = when (val ctx = messageContext(me, id, messageId, Action.EditOwnMessage)) {
             is MessagingOutcome.Ok -> ctx.value
             is MessagingOutcome.Err -> return ctx
         }
-        val message = repository.getConversation(id)?.message(messageId) ?: return MessagingOutcome.Err(MessagingError.MessageNotFound)
-        if (message.senderId != me) return MessagingOutcome.Err(MessagingError.Denied(DenialReason.NotTheSender))
         if (message.isDeleted) return MessagingOutcome.Err(MessagingError.MessageNotFound)
         val edited = message.copy(body = body, revision = message.revision + 1, editedAt = now)
         val op = PendingOperation.Edit(newOperationId(), messageId, now, edited.revision, body)
@@ -384,12 +382,10 @@ class MessagingService @Inject constructor(
     /** Own message: a tombstone here at once, a request in the outbox for everyone else (docs/adr/0030). */
     suspend fun deleteForEveryone(me: AccountId, id: ConversationId, messageId: MessageId): MessagingOutcome<Message> = mutex.withLock {
         val now = clock.instant()
-        val conversation = when (val ctx = ownMessageContext(me, id, Action.DeleteOwnMessage)) {
+        val (conversation, message) = when (val ctx = messageContext(me, id, messageId, Action.DeleteOwnMessage)) {
             is MessagingOutcome.Ok -> ctx.value
             is MessagingOutcome.Err -> return ctx
         }
-        val message = repository.getConversation(id)?.message(messageId) ?: return MessagingOutcome.Err(MessagingError.MessageNotFound)
-        if (message.senderId != me) return MessagingOutcome.Err(MessagingError.Denied(DenialReason.NotTheSender))
         if (message.isDeleted) return MessagingOutcome.Ok(message)
         val deleted = message.copy(state = MessageState.DeletedBySender(now), body = "", reactions = emptyList())
         val op = PendingOperation.DeleteForEveryone(newOperationId(), messageId, now)
@@ -418,14 +414,10 @@ class MessagingService @Inject constructor(
     /** One reaction per person per message; null withdraws it. Only on a message this person may see. */
     suspend fun react(me: AccountId, id: ConversationId, messageId: MessageId, emoji: String?): MessagingOutcome<Message> = mutex.withLock {
         val now = clock.instant()
-        val index = boundIndex(me) ?: return MessagingOutcome.Err(notReady(me))
-        val c = index.conversation(id) ?: return MessagingOutcome.Err(MessagingError.ConversationNotFound)
-        val reconciled = reconcileLocked(index, c, now)
-        val conversation = reconciled.conversation(id)!!
-        val decision = authorizeLocked(me, Action.ReactToMessage, conversation, reconciled)
-        if (decision is Decision.Denied) return MessagingOutcome.Err(MessagingError.Denied(decision.reason))
-        val record = repository.getConversation(id) ?: return MessagingOutcome.Err(MessagingError.MessageNotFound)
-        val message = visibleLocked(me, reconciled, record).firstOrNull { it.id == messageId } ?: return MessagingOutcome.Err(MessagingError.MessageNotFound)
+        val (conversation, message) = when (val ctx = messageContext(me, id, messageId, Action.ReactToMessage)) {
+            is MessagingOutcome.Ok -> ctx.value
+            is MessagingOutcome.Err -> return ctx
+        }
         if (message.isDeleted) return MessagingOutcome.Err(MessagingError.MessageNotFound)
         val reactions = message.reactions.filterNot { it.accountId == me } + listOfNotNull(emoji?.let { Reaction(me, it, now) })
         val reacted = message.copy(reactions = reactions)
@@ -438,15 +430,31 @@ class MessagingService @Inject constructor(
         MessagingOutcome.Ok(reacted)
     }
 
-    /** The reconciled conversation once [action] is allowed for [me] on it, or the reason it is not. */
-    private suspend fun ownMessageContext(me: AccountId, id: ConversationId, action: Action): MessagingOutcome<Conversation> {
+    /**
+     * The reconciled conversation and the message, once [action] is allowed for [me] on **that
+     * message**, or the reason it is not.
+     *
+     * The message is read first and handed to the evaluator, so "is this mine?" is answered by the
+     * rule on the stored sender rather than by a check after the fact here (docs/adr/0045). This
+     * service no longer compares `senderId` to `me` anywhere: one place decides.
+     */
+    private suspend fun messageContext(
+        me: AccountId,
+        id: ConversationId,
+        messageId: MessageId,
+        action: Action
+    ): MessagingOutcome<Pair<Conversation, Message>> {
         val index = boundIndex(me) ?: return MessagingOutcome.Err(notReady(me))
         val c = index.conversation(id) ?: return MessagingOutcome.Err(MessagingError.ConversationNotFound)
         val reconciled = reconcileLocked(index, c, clock.instant())
         val conversation = reconciled.conversation(id)!!
-        val decision = authorizeLocked(me, action, conversation, reconciled)
+        val record = repository.getConversation(id) ?: return MessagingOutcome.Err(MessagingError.MessageNotFound)
+        // Only a message this person may see at all: a hidden or out-of-interval one is absent, not forbidden.
+        val message = visibleLocked(me, reconciled, record).firstOrNull { it.id == messageId }
+            ?: return MessagingOutcome.Err(MessagingError.MessageNotFound)
+        val decision = authorizeMessageLocked(me, action, conversation, reconciled, message)
         if (decision is Decision.Denied) return MessagingOutcome.Err(MessagingError.Denied(decision.reason))
-        return MessagingOutcome.Ok(conversation)
+        return MessagingOutcome.Ok(conversation to message)
     }
 
     private suspend fun offerFollowUpLocked(me: AccountId, conversation: Conversation, op: PendingOperation) {
@@ -674,7 +682,22 @@ class MessagingService @Inject constructor(
 
     // ---- helpers -------------------------------------------------------------------------------
 
-    private suspend fun authorizeLocked(me: AccountId, action: Action, conversation: Conversation, index: MessagingIndex): Decision {
+    private suspend fun authorizeLocked(me: AccountId, action: Action, conversation: Conversation, index: MessagingIndex): Decision =
+        authorizeLocked(me, action, conversation, index, Resource.ConversationResource(conversation.id, conversation.circleId))
+
+    /**
+     * An action on one message, decided on a resource that names the message and **who sent it**,
+     * so ownership is the rule's answer rather than this service's (docs/adr/0045). The message is
+     * therefore loaded before the question is asked, which is the right order: the facts the rule
+     * needs come from storage, not from the caller's intent.
+     */
+    private suspend fun authorizeMessageLocked(me: AccountId, action: Action, conversation: Conversation, index: MessagingIndex, message: Message): Decision =
+        authorizeLocked(
+            me, action, conversation, index,
+            Resource.MessageResource(conversation.id, conversation.circleId, message.id, message.senderId)
+        )
+
+    private suspend fun authorizeLocked(me: AccountId, action: Action, conversation: Conversation, index: MessagingIndex, resource: Resource): Decision {
         val now = clock.instant()
         val circle = conversation.circleId?.let { circles.getCircle(it) }
         val circleMembership = conversation.circleId?.let { circles.getMembership(it, me) }
@@ -682,7 +705,7 @@ class MessagingService @Inject constructor(
             circle = circle, subjectMembership = circleMembership, now = now,
             conversation = conversation, conversationMembership = index.membership(conversation.id, me)
         )
-        return PermissionEvaluator.evaluate(me, action, Resource.ConversationResource(conversation.id, conversation.circleId), context)
+        return PermissionEvaluator.evaluate(me, action, resource, context)
     }
 
     private suspend fun summaryLocked(me: AccountId, index: MessagingIndex, conversation: Conversation, now: Instant): ConversationSummary? {

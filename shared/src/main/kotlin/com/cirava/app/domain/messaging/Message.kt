@@ -59,6 +59,59 @@ sealed interface DeliveryState {
     val isSettled: Boolean get() = this is Sent || this is Delivered
 }
 
+/**
+ * What a delivery state may become (docs/adr/0045).
+ *
+ * Written for Phase 16, because once a server, a realtime frame, a push wake-up and a replayed
+ * queue can all touch the same message, "how did this say *Sent*?" stops being answerable by
+ * reading one function. The table makes the answer structural:
+ *
+ *  - **Nothing reaches [DeliveryState.Sent] except from a state that has not been sent yet.**
+ *    A late or duplicated acknowledgement cannot re-send an already-sent message, and no
+ *    failure of a later operation can un-send one.
+ *  - **[DeliveryState.Delivered] is reachable only from [DeliveryState.Sent].** A recipient
+ *    cannot have received what the server never accepted, so an out-of-order
+ *    `DeliveredToOthers` for an unsent message is refused rather than believed.
+ *  - **Neither settled state goes backwards.** Not to `Failed`, not to `AwaitingRemote`, not to
+ *    `LocalPending`. A message the family has seen does not become unsent.
+ *  - A retry leaves `Failed` through `LocalPending`, which is the only way back into the send
+ *    path and keeps "this is being tried again" distinguishable from "this failed".
+ *
+ * Re-applying the same kind of state is allowed, because a retried acknowledgement and a
+ * replayed queue entry are both ordinary and must be no-ops rather than errors.
+ */
+object DeliveryTransitions {
+
+    /** The five states as bare kinds, so a table can be written over them. */
+    enum class Kind { LocalPending, AwaitingRemote, Sent, Delivered, Failed }
+
+    fun kindOf(state: DeliveryState): Kind = when (state) {
+        DeliveryState.LocalPending -> Kind.LocalPending
+        DeliveryState.AwaitingRemote -> Kind.AwaitingRemote
+        is DeliveryState.Sent -> Kind.Sent
+        is DeliveryState.Delivered -> Kind.Delivered
+        is DeliveryState.Failed -> Kind.Failed
+    }
+
+    private val allowed: Map<Kind, Set<Kind>> = mapOf(
+        Kind.LocalPending to setOf(Kind.AwaitingRemote, Kind.Sent, Kind.Failed),
+        Kind.AwaitingRemote to setOf(Kind.Sent, Kind.Failed),
+        // A retry goes back through LocalPending; it never jumps straight to Sent without a send.
+        Kind.Failed to setOf(Kind.LocalPending, Kind.AwaitingRemote),
+        Kind.Sent to setOf(Kind.Delivered),
+        Kind.Delivered to emptySet()
+    )
+
+    fun canTransition(from: DeliveryState, to: DeliveryState): Boolean {
+        val a = kindOf(from)
+        val b = kindOf(to)
+        return a == b || b in allowed.getValue(a)
+    }
+
+    /** [to] when the move is allowed, otherwise [from] unchanged. What a reconciler should use. */
+    fun advance(from: DeliveryState, to: DeliveryState): DeliveryState = if (canTransition(from, to)) to else from
+}
+
 /** One person's reaction to a message. Others' reactions only ever arrive from the backend. */
 data class Reaction(
     val accountId: AccountId,

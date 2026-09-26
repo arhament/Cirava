@@ -289,13 +289,25 @@ object PermissionEvaluator {
      * own-record check on top of this.
      */
     private fun conversationRule(subject: AccountId, action: Action, resource: Resource, context: AuthorizationContext): Decision? {
-        val conversationAction = action == Action.ViewConversation || action == Action.SendMessage || action == Action.LeaveConversation ||
-            action == Action.EditOwnMessage || action == Action.DeleteOwnMessage || action == Action.ReactToMessage
-        // A circle action on a conversation resource, or a conversation action elsewhere, is a mismatch, never a circle answer.
+        // Two shapes, deliberately not one. Whole-conversation actions are decided on the
+        // conversation; anything done *to a message* names the message and its sender, so the rule
+        // can check ownership itself instead of trusting whoever called it (docs/adr/0045).
+        val conversationAction = action == Action.ViewConversation || action == Action.SendMessage || action == Action.LeaveConversation
+        val messageAction = action == Action.EditOwnMessage || action == Action.DeleteOwnMessage || action == Action.ReactToMessage
+        // A circle action on a messaging resource, or a messaging action elsewhere, is a mismatch, never a circle answer.
         if (resource is Resource.ConversationResource && !conversationAction) return Decision.Denied(DenialReason.ResourceMismatch)
-        if (!conversationAction || resource !is Resource.ConversationResource) return null
+        if (resource is Resource.MessageResource && !messageAction) return Decision.Denied(DenialReason.ResourceMismatch)
+        if (conversationAction && resource !is Resource.ConversationResource) return null
+        if (messageAction && resource !is Resource.MessageResource) return null
+        if (!conversationAction && !messageAction) return null
+
+        val conversationId = when (resource) {
+            is Resource.ConversationResource -> resource.conversationId
+            is Resource.MessageResource -> resource.conversationId
+            else -> return null
+        }
         val conversation = context.conversation ?: return Decision.Denied(DenialReason.ResourceMismatch)
-        if (conversation.id != resource.conversationId || conversation.circleId != resource.circleId) return Decision.Denied(DenialReason.ResourceMismatch)
+        if (conversation.id != conversationId || conversation.circleId != resource.circleId) return Decision.Denied(DenialReason.ResourceMismatch)
         val membership = context.conversationMembership ?: return Decision.Denied(DenialReason.NotAConversationMember)
         if (membership.conversationId != conversation.id || membership.accountId != subject) return Decision.Denied(DenialReason.ResourceMismatch)
         if (membership.state.isTerminal) return Decision.Denied(DenialReason.ConversationMembershipEnded)
@@ -308,6 +320,14 @@ object PermissionEvaluator {
             val circleMembership = context.subjectMembership ?: return Decision.Denied(DenialReason.NotAMember)
             if (circleMembership.accountId != subject || circleMembership.circleId != conversation.circleId) return Decision.Denied(DenialReason.ResourceMismatch)
             if (circleMembership.state != MembershipState.Active) return Decision.Denied(DenialReason.MembershipNotActive)
+        }
+        // Editing and deleting are the sender's alone. Reacting deliberately is not: reacting to
+        // somebody else's message is the whole point of a reaction, so membership is enough.
+        if (resource is Resource.MessageResource &&
+            (action == Action.EditOwnMessage || action == Action.DeleteOwnMessage) &&
+            resource.sender != subject
+        ) {
+            return Decision.Denied(DenialReason.NotTheSender)
         }
         return Decision.Allowed(Basis.ConversationMember)
     }

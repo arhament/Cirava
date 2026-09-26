@@ -192,4 +192,61 @@ class MessagingModelTest {
         assertEquals(50, MessagingRetentionPolicy.InitialDefaults.maxDrafts)
         assertEquals(0, MessagingRetentionPolicy.InitialDefaults.terminalRetainMessages)
     }
+
+    // ---- delivery transitions (docs/adr/0045) --------------------------------------------------
+
+    private val sent = DeliveryState.Sent(now)
+    private val delivered = DeliveryState.Delivered(now)
+    private fun failed(reason: FailureReason = FailureReason.Unavailable) = DeliveryState.Failed(reason, now)
+
+    @Test
+    fun `a message reaches Sent only from a state that has not been sent`() {
+        assertTrue(DeliveryTransitions.canTransition(DeliveryState.LocalPending, sent))
+        assertTrue(DeliveryTransitions.canTransition(DeliveryState.AwaitingRemote, sent))
+        // A failure goes back through LocalPending; it never jumps to Sent without a send.
+        assertFalse(DeliveryTransitions.canTransition(failed(), sent))
+        assertTrue(DeliveryTransitions.canTransition(failed(), DeliveryState.LocalPending))
+    }
+
+    @Test
+    fun `Delivered is reachable only from Sent, because nobody receives what was never accepted`() {
+        assertTrue(DeliveryTransitions.canTransition(sent, delivered))
+        assertFalse(DeliveryTransitions.canTransition(DeliveryState.LocalPending, delivered))
+        assertFalse(DeliveryTransitions.canTransition(DeliveryState.AwaitingRemote, delivered))
+        assertFalse(DeliveryTransitions.canTransition(failed(), delivered))
+    }
+
+    @Test
+    fun `neither settled state ever goes backwards`() {
+        for (back in listOf(DeliveryState.LocalPending, DeliveryState.AwaitingRemote, failed())) {
+            assertFalse("Sent -> $back", DeliveryTransitions.canTransition(sent, back))
+            assertFalse("Delivered -> $back", DeliveryTransitions.canTransition(delivered, back))
+        }
+        // And a message the family has already seen does not become merely sent again.
+        assertFalse(DeliveryTransitions.canTransition(delivered, sent))
+    }
+
+    @Test
+    fun `re-applying the same kind of state is a no-op rather than an error`() {
+        // A retried acknowledgement and a replayed queue entry are both ordinary.
+        assertTrue(DeliveryTransitions.canTransition(sent, DeliveryState.Sent(now.plusSeconds(5))))
+        assertTrue(DeliveryTransitions.canTransition(delivered, DeliveryState.Delivered(now.plusSeconds(5))))
+        assertTrue(DeliveryTransitions.canTransition(failed(FailureReason.NoRemote), failed(FailureReason.RateLimited)))
+    }
+
+    @Test
+    fun `advance keeps what it had when the move is refused`() {
+        assertEquals(delivered, DeliveryTransitions.advance(sent, delivered))
+        // An out-of-order DeliveredToOthers for a message the server never accepted changes nothing.
+        assertEquals(DeliveryState.AwaitingRemote, DeliveryTransitions.advance(DeliveryState.AwaitingRemote, delivered))
+        assertEquals(sent, DeliveryTransitions.advance(sent, failed()))
+    }
+
+    @Test
+    fun `every state has a row, so a new one cannot arrive unconsidered`() {
+        val kinds = listOf(
+            DeliveryState.LocalPending, DeliveryState.AwaitingRemote, sent, delivered, failed()
+        ).map { DeliveryTransitions.kindOf(it) }.toSet()
+        assertEquals(DeliveryTransitions.Kind.entries.toSet(), kinds)
+    }
 }

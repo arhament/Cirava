@@ -167,6 +167,10 @@ object AuthorizationGolden {
     private fun convM(c: Conversation, account: AccountId, state: ConversationMembershipState = ConversationMembershipState.Active) =
         ConversationMembership(c.id, account, state, now.minusSeconds(90), if (state.isTerminal) now.minusSeconds(1) else null)
 
+    /** One message in a conversation, named with the sender the rule itself checks (docs/adr/0045). */
+    private fun msgRes(c: Conversation, sender: AccountId, id: String = "msg_1") =
+        Resource.MessageResource(c.id, c.circleId, com.cirava.app.domain.messaging.MessageId(id), sender)
+
     private fun allowed(basis: Basis) = Decision.Allowed(basis)
     private fun denied(reason: DenialReason) = Decision.Denied(reason)
 
@@ -304,10 +308,22 @@ object AuthorizationGolden {
         // ---- conversations -------------------------------------------------------------------------------
         Case("direct participant views", member, Action.ViewConversation, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
         Case("direct participant sends", member, Action.SendMessage, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
-        Case("direct participant edits (the sender check is the service's own-record rule)", member, Action.EditOwnMessage, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
-        Case("direct participant deletes", member, Action.DeleteOwnMessage, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
-        Case("direct participant reacts", member, Action.ReactToMessage, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
-        Case("reacting in a closed conversation", member, Action.ReactToMessage, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct.copy(lifecycle = ConversationLifecycle.Closed(now)), conversationMembership = convM(direct, member)), denied(DenialReason.ConversationClosed)),
+        // Editing and deleting are the sender's, and the *rule* now says so: the message names who
+        // sent it, so an authorised caller that looked up the wrong message is refused rather than
+        // trusted (docs/adr/0045).
+        Case("the sender edits their own message", member, Action.EditOwnMessage, msgRes(direct, member), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
+        Case("a participant cannot edit somebody else's message", member, Action.EditOwnMessage, msgRes(direct, other), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), denied(DenialReason.NotTheSender)),
+        Case("the sender deletes their own message for everyone", member, Action.DeleteOwnMessage, msgRes(direct, member), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
+        Case("a participant cannot delete somebody else's message for everyone", member, Action.DeleteOwnMessage, msgRes(direct, other), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), denied(DenialReason.NotTheSender)),
+        // Reacting to somebody else's message is the point of a reaction, so ownership is not required.
+        Case("a participant reacts to their own message", member, Action.ReactToMessage, msgRes(direct, member), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
+        Case("a participant reacts to somebody else's message", member, Action.ReactToMessage, msgRes(direct, other), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), allowed(Basis.ConversationMember)),
+        Case("reacting in a closed conversation", member, Action.ReactToMessage, msgRes(direct, other), ctx(null, circle = null, conversation = direct.copy(lifecycle = ConversationLifecycle.Closed(now)), conversationMembership = convM(direct, member)), denied(DenialReason.ConversationClosed)),
+        Case("a non-member cannot edit even their own message", other, Action.EditOwnMessage, msgRes(direct, other), ctx(null, circle = null, conversation = direct, conversationMembership = null), denied(DenialReason.NotAConversationMember)),
+        Case("a message action on a conversation resource is a mismatch", member, Action.EditOwnMessage, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), denied(DenialReason.ResourceMismatch)),
+        Case("a conversation action on a message resource is a mismatch", member, Action.ViewConversation, msgRes(direct, member), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member)), denied(DenialReason.ResourceMismatch)),
+        Case("a circle action on a message resource is a mismatch", owner, Action.ViewCircle, msgRes(circleConv, owner), ctx(ownerM, conversation = circleConv, conversationMembership = convM(circleConv, owner)), denied(DenialReason.ResourceMismatch)),
+        Case("editing in a circle conversation after removal from the circle", member, Action.EditOwnMessage, msgRes(circleConv, member), ctx(membership(member, state = MembershipState.Removed), conversation = circleConv, conversationMembership = convM(circleConv, member)), denied(DenialReason.MembershipNotActive)),
         Case("circle owner is not in a direct conversation", owner, Action.ViewConversation, Resource.ConversationResource(direct.id, null), ctx(ownerM, conversation = direct, conversationMembership = null), denied(DenialReason.NotAConversationMember)),
         Case("ended conversation membership", member, Action.ViewConversation, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct, conversationMembership = convM(direct, member, ConversationMembershipState.Removed)), denied(DenialReason.ConversationMembershipEnded)),
         Case("closed conversation can be left, not read", member, Action.ViewConversation, Resource.ConversationResource(direct.id, null), ctx(null, circle = null, conversation = direct.copy(lifecycle = ConversationLifecycle.Closed(now)), conversationMembership = convM(direct, member)), denied(DenialReason.ConversationClosed)),

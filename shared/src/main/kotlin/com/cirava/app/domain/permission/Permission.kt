@@ -162,6 +162,26 @@ sealed interface Resource {
         val conversationId: ConversationId,
         override val circleId: CircleId?
     ) : Resource
+
+    /**
+     * One message: the conversation it is in, that conversation's circle (null for a direct
+     * one), which message, and **who sent it**.
+     *
+     * The sender travels with the resource for the third time in this codebase, for the reason
+     * [TripResource] and [GatheringResource] already give: "may I change this?" is answered by
+     * who owns it, and a rule that cannot see the owner is only as strong as every caller.
+     *
+     * Until Phase 16 this one *was* every caller: the evaluator allowed `EditOwnMessage` on the
+     * conversation alone and `MessagingService` checked `senderId != me` afterwards. That is safe
+     * with one caller on one device and unsafe the moment a server accepts the same action from
+     * anywhere. Now the rule refuses it (docs/adr/0045).
+     */
+    data class MessageResource(
+        val conversationId: ConversationId,
+        override val circleId: CircleId?,
+        val messageId: com.cirava.app.domain.messaging.MessageId,
+        val sender: AccountId
+    ) : Resource
 }
 
 /**
