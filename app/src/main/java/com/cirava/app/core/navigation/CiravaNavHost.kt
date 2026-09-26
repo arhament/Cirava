@@ -724,6 +724,8 @@ private fun routeFor(target: NotificationTarget): String = when (target) {
     is NotificationTarget.OpenSafetyAlert -> CiravaDestinations.Main.safetyAlert(target.alertId.value)
     NotificationTarget.OpenDriving -> CiravaDestinations.Main.DRIVING
     is NotificationTarget.OpenConversation -> CiravaDestinations.Main.conversation(target.conversationId.value)
+    NotificationTarget.OpenPlanner -> CiravaDestinations.Main.PLANNER
+    is NotificationTarget.OpenGathering -> CiravaDestinations.Main.gathering(target.gatheringId.value)
 }
 
 /** One calm line about unread messages; none when there are none. */

@@ -155,7 +155,7 @@ class NotificationContractsTest {
             quiet = QuietPeriod(enabled = true, days = setOf(DayOfWeek.MONDAY, DayOfWeek.SUNDAY), start = LocalTime.of(21, 30), end = LocalTime.of(6, 45))
         )
         assertEquals(p, NotificationPreferencesCodec.decode(NotificationPreferencesCodec.encode(p)))
-        assertTrue(NotificationPreferencesCodec.encode(p).startsWith("v4|"))
+        assertTrue(NotificationPreferencesCodec.encode(p).startsWith("v5|"))
         // Older records still decode, with the switches they lack at their defaults.
         val quietMonday = QuietPeriod(true, setOf(DayOfWeek.MONDAY), LocalTime.of(22, 0), LocalTime.of(7, 0))
         assertEquals(
@@ -171,16 +171,26 @@ class NotificationContractsTest {
             NotificationPreferences(circleEnabled = false, locationEnabled = true, safetyEnabled = false, drivingEnabled = false, messagingEnabled = true, quiet = quietMonday),
             NotificationPreferencesCodec.decode("v3|false|true|false|false|true|1|22:00|07:00")
         )
-        // A v3 record with a v4 field count, or a v4 record with a v3 field count, is malformed: defaults, never a shifted read.
+        // A v4 record (no planner switch) keeps every switch it had; planner defaults on. Somebody
+        // who turned driving notifications off must not get them back because an unrelated switch
+        // was added in a later version.
+        assertEquals(
+            NotificationPreferences(
+                circleEnabled = false, locationEnabled = true, safetyEnabled = false,
+                drivingEnabled = false, messagingEnabled = false, plannerEnabled = true, quiet = quietMonday
+            ),
+            NotificationPreferencesCodec.decode("v4|false|true|false|false|false|true|1|22:00|07:00")
+        )
+        // A record whose version and field count disagree is malformed: defaults, never a shifted read.
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v3|false|true|true|1|22:00|07:00"))
-        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v4|false|true|false|false|true|1|22:00|07:00"))
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v5|false|true|false|false|true|1|22:00|07:00"))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode(null))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v0|true|true|false|1|22:00|07:00"))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v1|maybe|true|false|1|22:00|07:00"))
-        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v4|true|true|true|true|true|true|9|22:00|07:00"))
-        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v4|true|true|true|true|true|true|1|22:00|22:00"))
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v5|true|true|true|true|true|true|true|9|22:00|07:00"))
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v5|true|true|true|true|true|true|true|1|22:00|22:00"))
         // A future version this build does not know decodes to the defaults rather than a guess.
-        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v5|true|true|true|true|true|true|true|1|22:00|07:00"))
+        assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("v6|true|true|true|true|true|true|true|true|1|22:00|07:00"))
         assertEquals(NotificationPreferences.Default, NotificationPreferencesCodec.decode("garbage"))
     }
 }

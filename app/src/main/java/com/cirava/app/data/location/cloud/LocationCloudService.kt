@@ -114,6 +114,14 @@ class LocationCloudService(
 
     private val realtimeState = MutableStateFlow<RealtimeState>(RealtimeState.Disconnected)
     val realtime: StateFlow<RealtimeState> = realtimeState.asStateFlow()
+
+    /**
+     * Planner changes seen on the **same** socket (docs/adr/0044). Cirava has one realtime stack;
+     * the planner rides it rather than opening a second connection, which is the difference between
+     * a feature and a battery complaint. The signal carries a kind and an id, never the object.
+     */
+    private val plannerChangeFlow = kotlinx.coroutines.flow.MutableSharedFlow<com.cirava.app.domain.planner.PlannerChange>(extraBufferCapacity = 64)
+    val plannerChanges: kotlinx.coroutines.flow.Flow<com.cirava.app.domain.planner.PlannerChange> = plannerChangeFlow
     private var realtimeMode: String = RealtimeModes.POLL
     val mode: String get() = realtimeMode
 
@@ -289,6 +297,9 @@ class LocationCloudService(
                         is RealtimeServerFrame.Location -> remote.applyEvent(f)
                         is RealtimeServerFrame.Visibility -> { remote.applyVisibility(f); if (f.state == "Granted") snapshot(api, CircleId(f.circleId)) }
                         is RealtimeServerFrame.Subscribed -> { val held = remote.state.value[CircleId(f.circleId)]?.version; if (held != f.version) snapshot(api, CircleId(f.circleId)) }
+                        is RealtimeServerFrame.Planner -> plannerChangeFlow.tryEmit(
+                            com.cirava.app.domain.planner.PlannerChange(CircleId(f.circleId), f.kind, f.id)
+                        )
                         else -> Unit
                     }
                 }

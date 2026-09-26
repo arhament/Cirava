@@ -133,6 +133,8 @@ object NotificationPolicy {
         EventCategory.Safety -> "safety:${event.circleId!!.value}"
         EventCategory.Security -> null
         EventCategory.Messaging -> conversationOf(event)?.let { "conversation:${it.value}" }
+        // Planner updates fold together per circle, so a busy evening of RSVPs is one line, not six.
+        EventCategory.Planner -> event.circleId?.let { "planner:${it.value}" }
     }
 
     fun conversationOf(event: CiravaEvent): ConversationId? = when (val kind = event.kind) {

@@ -22,7 +22,17 @@ enum class EventCategory {
     Driving,
 
     /** A conversation (docs/adr/0030). Names its circle only when the conversation has one. */
-    Messaging
+    Messaging,
+
+    /**
+     * The family planner (docs/adr/0044): gatherings, tasks and announcements.
+     *
+     * **One category, not four.** The preference codec, the channels and the quiet-hours policy
+     * all key off this enum, so four near-identical planner categories would multiply a person's
+     * settings for no benefit they asked for. Which kind of planner thing happened lives in
+     * [EventKind], where it already belongs.
+     */
+    Planner
 }
 
 /**
@@ -86,6 +96,21 @@ sealed interface EventKind {
 
     val isMessaging: Boolean
         get() = this is MessageReceived || this is ConversationStarted
+
+    // Planner (docs/adr/0044): identifiers only — never a title, a venue, or an announcement's words.
+    data class GatheringInvited(val gatheringId: com.cirava.app.domain.planner.GatheringId) : EventKind
+    data class GatheringChanged(val gatheringId: com.cirava.app.domain.planner.GatheringId) : EventKind
+    data class GatheringCancelled(val gatheringId: com.cirava.app.domain.planner.GatheringId) : EventKind
+
+    /** The reminder before a gathering; the only planner event that is scheduled rather than caused. */
+    data class GatheringStartingSoon(val gatheringId: com.cirava.app.domain.planner.GatheringId) : EventKind
+
+    data class TaskAssigned(val taskId: com.cirava.app.domain.planner.TaskId) : EventKind
+    data object AnnouncementPosted : EventKind
+
+    val isPlanner: Boolean
+        get() = this is GatheringInvited || this is GatheringChanged || this is GatheringCancelled ||
+            this is GatheringStartingSoon || this is TaskAssigned || this is AnnouncementPosted
 }
 
 enum class SessionEndReason {

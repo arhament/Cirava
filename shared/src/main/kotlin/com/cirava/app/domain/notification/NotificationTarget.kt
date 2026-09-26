@@ -22,6 +22,15 @@ sealed interface NotificationTarget {
 
     /** Re-authorized as `ViewConversation` on the current membership at tap time (docs/adr/0028). */
     data class OpenConversation(val conversationId: ConversationId) : NotificationTarget
+
+    /** The planner's front door (docs/adr/0044). */
+    data object OpenPlanner : NotificationTarget
+
+    /**
+     * One gathering, re-authorized as `ViewGathering` at tap time. An invite-only gathering
+     * somebody was later removed from is not opened by a notification they still have.
+     */
+    data class OpenGathering(val gatheringId: com.cirava.app.domain.planner.GatheringId) : NotificationTarget
 }
 
 /**
@@ -41,6 +50,8 @@ object NotificationTargetCodec {
         NotificationTarget.OpenDriving -> "driving" to null
         is NotificationTarget.OpenSafetyAlert -> "safety-alert" to target.alertId.value
         is NotificationTarget.OpenConversation -> "conversation" to target.conversationId.value
+        NotificationTarget.OpenPlanner -> "planner" to null
+        is NotificationTarget.OpenGathering -> "gathering" to target.gatheringId.value
     }
 
     fun decode(type: String?, id: String?): NotificationTarget? = when (type) {
@@ -52,6 +63,10 @@ object NotificationTargetCodec {
         "driving" -> NotificationTarget.OpenDriving
         "safety-alert" -> id?.takeIf { it.isNotBlank() }?.let { NotificationTarget.OpenSafetyAlert(SafetyAlertId(it)) }
         "conversation" -> id?.takeIf { it.isNotBlank() }?.let { NotificationTarget.OpenConversation(ConversationId(it)) }
+        "planner" -> NotificationTarget.OpenPlanner
+        "gathering" -> id?.takeIf { it.isNotBlank() }?.let {
+            NotificationTarget.OpenGathering(com.cirava.app.domain.planner.GatheringId(it))
+        }
         else -> null
     }
 }

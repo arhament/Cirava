@@ -77,6 +77,15 @@ object NotificationTemplates {
             // Messaging (docs/adr/0030): the fact and the place, never the body, never the sender.
             is EventKind.MessageReceived -> "New message" to (if (event.circleId != null) "In $circle." else "In a private conversation.")
             is EventKind.ConversationStarted -> "Someone started a conversation with you" to (if (event.circleId != null) "In $circle." else "A private conversation.")
+
+            // Planner (docs/adr/0044). The identifier travels in the target; no title, venue or
+            // wording is ever in a notification, because a lock screen is not an authorized surface.
+            is EventKind.GatheringInvited -> "You're invited to something" to "A gathering in $circle."
+            is EventKind.GatheringChanged -> "A gathering changed" to "Something you're invited to in $circle was updated."
+            is EventKind.GatheringCancelled -> "A gathering was called off" to "Something in $circle is no longer happening."
+            is EventKind.GatheringStartingSoon -> "Starting soon" to "A gathering in $circle is about to start."
+            is EventKind.TaskAssigned -> "A task for you" to "Someone in $circle asked you to do something."
+            EventKind.AnnouncementPosted -> "A note for $circle" to "Someone posted an announcement."
         }
         return Notification(
             event = event,
@@ -107,6 +116,15 @@ object NotificationTemplates {
             is EventKind.ConversationStarted -> NotificationTarget.OpenConversation(kind.conversationId)
             else -> NotificationTarget.OpenNotificationSettings
         }
+        // The gathering's own id where there is one, so a tap re-authorizes ViewGathering on
+        // *that* gathering rather than dropping the person on a list.
+        EventCategory.Planner -> when (val kind = event.kind) {
+            is EventKind.GatheringInvited -> NotificationTarget.OpenGathering(kind.gatheringId)
+            is EventKind.GatheringChanged -> NotificationTarget.OpenGathering(kind.gatheringId)
+            is EventKind.GatheringCancelled -> NotificationTarget.OpenGathering(kind.gatheringId)
+            is EventKind.GatheringStartingSoon -> NotificationTarget.OpenGathering(kind.gatheringId)
+            else -> NotificationTarget.OpenPlanner
+        }
         EventCategory.Safety -> when (val kind = event.kind) {
             is EventKind.CheckInMissed -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             is EventKind.HelpRequested -> NotificationTarget.OpenSafetyAlert(kind.alertId)
@@ -124,6 +142,8 @@ object NotificationTemplates {
             if (priority >= EventPriority.Important) "A safety alert needs your attention" else "Safety activity in one of your circles"
         EventCategory.Driving -> "Driving activity in one of your circles"
         EventCategory.Messaging -> "New Cirava message"
+        // The lock screen learns that the plans changed, and nothing about what they are.
+        EventCategory.Planner -> "An update to your circle's plans"
     }
 
     fun groupSummary(count: Int, circleName: String?): String =

@@ -39,6 +39,13 @@ class NotificationTargetResolver @Inject constructor(
                 // Session, ownership, membership, circle liveness and the interval: the service's one decision.
                 if (messaging.authorizeView(session.accountId, target.conversationId).isAllowed) TargetResolution.Navigate(target) else TargetResolution.Unavailable
             }
+            // A gathering is authorized by the **server**, on the fetch the detail screen makes:
+            // `ViewGathering` needs the gathering's own row (its host and visibility), which only
+            // the server has. Repeating that judgement here from a stale local copy could disagree
+            // with it, and the disagreement would always favour showing too much — so this
+            // navigates, and a gathering the person may not see comes back absent (docs/adr/0044).
+            is NotificationTarget.OpenGathering -> TargetResolution.Navigate(target)
+            NotificationTarget.OpenPlanner,
             NotificationTarget.OpenLocationSharing,
             NotificationTarget.OpenSession,
             NotificationTarget.OpenNotificationSettings,

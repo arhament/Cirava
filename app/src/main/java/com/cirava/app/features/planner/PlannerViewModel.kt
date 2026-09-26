@@ -62,6 +62,7 @@ class PlannerViewModel @Inject constructor(
     identity: IdentityRepository,
     private val circles: CircleRepository,
     private val gateway: PlannerGateway,
+    private val cloud: com.cirava.app.data.location.cloud.LocationCloudService,
     private val clock: Clock
 ) : ViewModel(), PlannerHost {
 
@@ -86,6 +87,14 @@ class PlannerViewModel @Inject constructor(
     private val zone: ZoneId get() = clock.zone
 
     init {
+        // Somebody else changed something in this circle: go and look, through the ordinary
+        // authorized read. The frame carries an id and a kind, never the object, so this is a
+        // prompt to fetch rather than data to trust (docs/adr/0044).
+        viewModelScope.launch {
+            cloud.plannerChanges.collect { change ->
+                if (change.circleId == state.value.selected) refresh()
+            }
+        }
         // The first circle that arrives is the one shown, so the screen is never empty while a
         // perfectly good circle exists.
         viewModelScope.launch {
