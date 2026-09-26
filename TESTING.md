@@ -956,26 +956,50 @@ Restricting it (and rotating both credentials, which had been exposed) is the op
 | `shared` | 339 tests, 0 failed |
 | `app` unit | 349 tests, 0 failed |
 | `backend` (Testcontainers) | 153 tests, 0 failed |
-| `app` instrumented (compilation) | `compileDebugAndroidTestKotlin` OK |
-| Instrumented on the Xiaomi | **NOT RUN — no device attached** |
+| Instrumented on the Xiaomi (`am instrument`, **wireless** adb) | **OK — 143 tests, 0 failed** |
+| `PlannerSurfacesTest` alone | OK — 17 tests, 0 failed |
 
-**The device leg of this gate has not been run.** `adb devices` lists nothing: the phone is on
-Wi-Fi with USB unplugged, and wireless debugging is not paired on this machine. Wi-Fi is the
-*app → backend* transport (`infra/local/README.md`) and is unrelated to `adb`; installing and
-instrumenting still needs either the cable or a paired wireless-debugging session. The
-seventeen `PlannerSurfacesTest` cases compile and four of them are new to checkpoint F, but
-nothing in this gate should be read as device-verified.
+126 at the Phase 14 gate plus the 17 planner cases is 143, which is the whole suite and not a
+subset of it.
 
-To run it, with the cable attached and the screen awake (MIUI refuses installs while asleep):
+**The cable was not needed.** The phone had already been put into `adb tcpip 5555` mode in an
+earlier session, so `adb connect 192.168.18.142:5555` reached it with USB unplugged — `adb devices`
+being empty means *no transport is connected*, not that none is possible. Try `adb connect` before
+concluding a device gate cannot run.
 
 ```bash
+adb connect 192.168.18.142:5555
 GRADLE_USER_HOME=E:/GradleHome ./gradlew :app:installDebug :app:installDebugAndroidTest
-adb shell am instrument -w -e class com.cirava.app.features.planner.PlannerSurfacesTest \
-  com.cirava.app.test/androidx.test.runner.AndroidJUnitRunner
+adb -s 192.168.18.142:5555 shell appops set com.cirava.app 10021 allow
+adb -s 192.168.18.142:5555 shell appops set com.cirava.app.test 10021 allow
+adb -s 192.168.18.142:5555 shell am instrument -w com.cirava.app.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Use `am instrument`, not `connectedDebugAndroidTest` — see "MIUI / HyperOS devices" above for
-why that task hangs on this phone.
+Use `am instrument`, not `connectedDebugAndroidTest` — see "MIUI / HyperOS devices" above for why
+that task hangs on this phone.
+
+**Two things about reading the result, both seen in this gate.**
+
+The first whole-class run after installing printed the class header and then produced nothing for
+ten minutes, with the launcher in front and the app process alive — the hang described above. A
+single-test run immediately afterwards passed in 2.4 s, and the same whole class then passed 17/17.
+One warm-up run is not a diagnosis, so no mechanism is claimed here; what is worth knowing is that
+**a first run producing no result is not evidence of a broken test.** Re-run before believing it.
+
+`am instrument`'s own stdout was **truncated** in the full-suite run: it printed dots as far as
+`TripSharingSurfaceTest`, stopped, and exited 0 with no `Time:` and no `OK (n tests)` line — while
+the run itself continued to completion. The USB cable was reconnected mid-run, adding a second
+transport, which is the likely cause. The authoritative result was in logcat:
+
+```bash
+adb -s 192.168.18.142:5555 logcat -d | grep -E "TestRunner: (run finished|failed:)"
+```
+
+This is the same false green the AGP task produces, from a different cause, and the same rule
+answers both: **read `run finished: n tests, m failed` from logcat or the XML, never the exit code
+and never the absence of dots.** Note that logcat's buffer on this phone is flooded by sensor
+spam and rotates within a minute or two, so clear it with `logcat -c` before the run and read it
+promptly afterwards.
 
 Defects and gaps this gate caught, all fixed before it passed:
 
@@ -998,6 +1022,29 @@ Defects and gaps this gate caught, all fixed before it passed:
   different question — as a side effect of a shared context builder, and cost five queries per
   attendee. It now reads the rows the rule actually uses, once.
 - Three unindexed queries the audit found, two of which run on a timer (V010).
+
+**Three real emails were sent during this gate, and should not have been.** The full instrumented
+suite was started while the local backend was running with `CIRAVA_EMAIL_PROVIDER=brevo` from
+`local.env`. `CircleBackendDeviceTest` and `BackendIdentityDeviceTest` sign in for real, so three
+live sends went out (`email.brevo status=201` at 20:31:32, :34 and :35 in
+`$TEMP/cirava-backend.log`) before those tests failed for the reason they always fail on a real
+provider: there is no `/v1/_local/mail` to read the code back from. **The failure arrives after
+the send**, which is the wrong order, and the launcher's start-up warning had already said what
+the provider was.
+
+The repair is a guard rather than a resolution to be careful: `RequireMailSink.orFail` runs in the
+`@Before` of all four sign-in device tests (`CircleBackendDeviceTest`,
+`BackendIdentityDeviceTest`, `LocationCloudDeviceTest`, `PushDeviceTest`) and fails the suite
+**before** the first sign-in unless `/v1/_local/mail` answers. That route is registered only when
+the provider is the in-memory sink (`AuthRoutes.kt`), so its presence is an exact answer and not a
+heuristic.
+
+Verified in one direction only, and worth stating as such: the **pass-through** was executed —
+the three guarded tests run green against the sink (`OK (3 tests)`). The **failing** direction was
+not executed, because reproducing it means running a real-mail backend and trusting the untested
+guard to stop the send. It rests on a code read (the route's registration condition) plus two
+observed 404 envelopes from that backend. Whoever next runs against a real provider will exercise
+it for real; until then, treat it as reasoned, not demonstrated.
 
 Carried forward, stated rather than implied: reminders for **recurring** gatherings are not
 sent (they need per-occurrence state, and V008's index excludes series explicitly); messaging

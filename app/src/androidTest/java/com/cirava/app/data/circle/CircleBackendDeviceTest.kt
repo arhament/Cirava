@@ -103,6 +103,8 @@ class CircleBackendDeviceTest {
     @Before
     fun requireBackend() {
         assumeTrue("CIRAVA_BACKEND_BASE_URL is not configured on this build", baseUrl.isNotEmpty())
+        // Before anything signs in: a backend on a real provider would actually send the code.
+        com.cirava.app.testing.RequireMailSink.orFail(http, baseUrl)
     }
 
     @Test
