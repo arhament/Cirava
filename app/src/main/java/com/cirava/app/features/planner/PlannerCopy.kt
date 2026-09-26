@@ -32,6 +32,10 @@ object PlannerCopy {
     const val UNAVAILABLE = "Cirava couldn't reach the service. Nothing was changed."
     const val INVALID_GATHERING = "A gathering needs a name and a time that ends after it starts."
     const val INVALID_TASK = "A task needs a name."
+    const val INVALID_LIST = "A list needs a name."
+    const val INVALID_ITEM = "An item needs a name."
+    const val INVALID_BIRTHDAY = "A birthday needs a name and a real date."
+    const val INVALID_ANNOUNCEMENT = "An announcement needs something to say."
 
     const val EMPTY_TODAY_TITLE = "Nothing planned today"
     const val EMPTY_TODAY_BODY = "Gatherings, tasks and reminders for your circle show up here."

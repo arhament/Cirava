@@ -9,12 +9,21 @@ import com.cirava.app.domain.circle.CircleRepository
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.IdentityRepository
 import com.cirava.app.domain.identity.SessionState
+import com.cirava.app.domain.planner.Announcement
+import com.cirava.app.domain.planner.AnnouncementId
+import com.cirava.app.domain.planner.Birthday
+import com.cirava.app.domain.planner.BirthdayId
+import com.cirava.app.domain.planner.BirthdaySubject
 import com.cirava.app.domain.planner.Gathering
 import com.cirava.app.domain.planner.GatheringId
 import com.cirava.app.domain.planner.PlannerError
 import com.cirava.app.domain.planner.PlannerGateway
 import com.cirava.app.domain.planner.PlannerOutcome
 import com.cirava.app.domain.planner.Rsvp
+import com.cirava.app.domain.planner.ShoppingItem
+import com.cirava.app.domain.planner.ShoppingItemId
+import com.cirava.app.domain.planner.ShoppingList
+import com.cirava.app.domain.planner.ShoppingListId
 import com.cirava.app.domain.planner.Task
 import com.cirava.app.domain.planner.TaskId
 import com.cirava.app.domain.planner.TimeWindow
@@ -34,6 +43,7 @@ import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.MonthDay
 import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
@@ -70,7 +80,7 @@ class PlannerViewModel @Inject constructor(
         val options = all
             .filter { CircleLifecyclePolicy.isActive(it, clock.instant()) }
             .map { PlannerCircle(it.id, it.displayName) }
-        ui.copy(circles = options, selected = picked ?: options.firstOrNull()?.circleId)
+        ui.copy(circles = options, selected = picked ?: options.firstOrNull()?.circleId, me = subject.value)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlannerUi(available = gateway !== UnavailablePlannerGateway))
 
     private val zone: ZoneId get() = clock.zone
@@ -196,6 +206,99 @@ class PlannerViewModel @Inject constructor(
 
     override fun setTaskCompleted(taskId: TaskId, completed: Boolean) =
         mutate { gateway.setTaskCompleted(taskId, completed) }
+
+    override fun deleteTask(taskId: TaskId) = mutate { gateway.deleteTask(taskId) }
+
+    override fun createShoppingList(title: String) {
+        val circleId = state.value.selected ?: return
+        val me = subject.value ?: return
+        val now = clock.instant()
+        val draft = runCatching {
+            ShoppingList(
+                id = ShoppingListId(UUID.randomUUID().toString()), circleId = circleId, creator = me,
+                title = title.trim(), createdAt = now, updatedAt = now
+            )
+        }.getOrNull() ?: run {
+            content.value = content.value.copy(message = PlannerCopy.INVALID_LIST)
+            return
+        }
+        mutate { gateway.createShoppingList(circleId, draft) }
+    }
+
+    override fun addShoppingItem(listId: ShoppingListId, name: String, quantity: String?) {
+        val me = subject.value ?: return
+        val now = clock.instant()
+        val draft = runCatching {
+            ShoppingItem(
+                id = ShoppingItemId(UUID.randomUUID().toString()), listId = listId, name = name.trim(),
+                quantity = quantity?.trim()?.takeIf { it.isNotEmpty() },
+                addedBy = me, createdAt = now, updatedAt = now
+            )
+        }.getOrNull() ?: run {
+            content.value = content.value.copy(message = PlannerCopy.INVALID_ITEM)
+            return
+        }
+        mutate { gateway.addShoppingItem(listId, draft) }
+    }
+
+    override fun setItemCompleted(itemId: ShoppingItemId, completed: Boolean) =
+        mutate { gateway.setItemCompleted(itemId, completed) }
+
+    override fun addBirthday(name: String, month: Int, day: Int, year: Int?) {
+        val circleId = state.value.selected ?: return
+        val me = subject.value ?: return
+        val now = clock.instant()
+        val draft = runCatching {
+            Birthday(
+                id = BirthdayId(UUID.randomUUID().toString()), circleId = circleId,
+                subject = BirthdaySubject.Person(name.trim()),
+                day = MonthDay.of(month, day), year = year,
+                addedBy = me, createdAt = now, updatedAt = now
+            )
+        }.getOrNull() ?: run {
+            content.value = content.value.copy(message = PlannerCopy.INVALID_BIRTHDAY)
+            return
+        }
+        mutate { gateway.addBirthday(circleId, draft) }
+    }
+
+    override fun postAnnouncement(body: String, expiresAt: Instant?) {
+        val circleId = state.value.selected ?: return
+        val me = subject.value ?: return
+        val now = clock.instant()
+        val draft = runCatching {
+            Announcement(
+                id = AnnouncementId(UUID.randomUUID().toString()), circleId = circleId, author = me,
+                body = body.trim(), postedAt = now, expiresAt = expiresAt
+            )
+        }.getOrNull() ?: run {
+            content.value = content.value.copy(message = PlannerCopy.INVALID_ANNOUNCEMENT)
+            return
+        }
+        mutate { gateway.postAnnouncement(circleId, draft) }
+    }
+
+    /**
+     * Loads one gathering and who is coming. The attendee read is separate and separately
+     * authorized: seeing that something is on does not entitle anyone to the guest list.
+     */
+    override fun openGathering(gatheringId: GatheringId) {
+        if (!content.value.available) return
+        viewModelScope.launch {
+            when (val outcome = gateway.gathering(gatheringId)) {
+                is PlannerOutcome.Ok -> {
+                    val attendees = gateway.attendees(gatheringId).valueOr(emptyList())
+                    content.value = content.value.copy(open = outcome.value, openAttendees = attendees)
+                }
+                is PlannerOutcome.Err ->
+                    content.value = content.value.copy(open = null, openAttendees = emptyList(), message = wording(outcome.error))
+            }
+        }
+    }
+
+    override fun closeGathering() {
+        content.value = content.value.copy(open = null, openAttendees = emptyList())
+    }
 
     override fun clearMessage() {
         content.value = content.value.copy(message = null)

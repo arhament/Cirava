@@ -1,0 +1,134 @@
+package com.cirava.app.features.planner
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.cirava.app.core.design.CiravaSpacing
+import com.cirava.app.core.design.component.EmptyState
+import com.cirava.app.domain.planner.Birthday
+import com.cirava.app.domain.planner.BirthdaySubject
+import java.time.LocalDate
+
+/**
+ * The circle's birthdays (docs/adr/0044).
+ *
+ * Typed in, never imported. Cirava does not ask for the contacts permission to hold a
+ * handful of dates somebody could enter in thirty seconds — reading an entire address
+ * book to save that typing is exactly the trade this product refuses.
+ */
+@Composable
+fun BirthdaysScreen(
+    ui: PlannerUi,
+    today: LocalDate,
+    onAdd: (name: String, month: Int, day: Int, year: Int?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var name by remember { mutableStateOf("") }
+    var day by remember { mutableStateOf("") }
+    var month by remember { mutableStateOf("") }
+    var year by remember { mutableStateOf("") }
+
+    Column(modifier.fillMaxSize().testTag("planner.birthdays")) {
+        Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Whose birthday?") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("birthday.name")
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
+                OutlinedTextField(
+                    value = day, onValueChange = { day = it.filter(Char::isDigit).take(2) },
+                    label = { Text("Day") }, singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("birthday.day")
+                )
+                OutlinedTextField(
+                    value = month, onValueChange = { month = it.filter(Char::isDigit).take(2) },
+                    label = { Text("Month") }, singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("birthday.month")
+                )
+                OutlinedTextField(
+                    // Optional, because knowing someone's birthday does not require knowing their age.
+                    value = year, onValueChange = { year = it.filter(Char::isDigit).take(4) },
+                    label = { Text("Year (optional)") }, singleLine = true,
+                    modifier = Modifier.weight(1.2f).testTag("birthday.year")
+                )
+            }
+            Button(
+                onClick = {
+                    val d = day.toIntOrNull()
+                    val m = month.toIntOrNull()
+                    if (name.isNotBlank() && d != null && m != null) {
+                        onAdd(name, m, d, year.toIntOrNull())
+                        name = ""; day = ""; month = ""; year = ""
+                    }
+                },
+                modifier = Modifier.testTag("birthday.add")
+            ) { Text("Add birthday") }
+        }
+
+        if (ui.birthdays.isEmpty()) {
+            EmptyState(
+                title = "No birthdays yet",
+                description = "Add the ones your circle wants reminding about. Cirava never reads your contacts.",
+                modifier = Modifier.testTag("birthdays.empty")
+            )
+            return@Column
+        }
+
+        // Ordered by what is next, which is the only ordering anyone wants here.
+        val upcoming = ui.birthdays.sortedBy { it.nextOccurrence(today) }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = CiravaSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
+        ) {
+            items(upcoming, key = { it.id.value }) { BirthdayLine(it, today) }
+        }
+    }
+}
+
+@Composable
+private fun BirthdayLine(birthday: Birthday, today: LocalDate) {
+    val who = when (val s = birthday.subject) {
+        is BirthdaySubject.Person -> s.name
+        is BirthdaySubject.Member -> "Someone in your circle"
+    }
+    val next = birthday.nextOccurrence(today)
+    val age = birthday.turningAgeOn(today)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = CiravaSpacing.xs).testTag("birthday.${birthday.id.value}"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(who, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                PlannerCopy.dayOf(next) + (age?.let { " · turning $it" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (next == today) {
+            Text("Today", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}

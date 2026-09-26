@@ -409,7 +409,7 @@ fun CiravaNavHost(
                         com.cirava.app.features.planner.TodayScreen(
                             ui = ui,
                             readerZone = java.time.ZoneId.systemDefault(),
-                            onOpenGathering = { },
+                            onOpenGathering = { navController.navigate(CiravaDestinations.Main.gathering(it)) },
                             onToggleTask = { planner.setTaskCompleted(it.id, it.state != com.cirava.app.domain.planner.TaskState.Completed) },
                             onOpenCalendar = { navController.navigate(CiravaDestinations.Main.PLANNER_CALENDAR) }
                         )
@@ -420,7 +420,67 @@ fun CiravaNavHost(
                             ui = ui,
                             readerZone = java.time.ZoneId.systemDefault(),
                             onMonth = { planner.showMonth(it) },
-                            onOpenGathering = { }
+                            onOpenGathering = { navController.navigate(CiravaDestinations.Main.gathering(it)) }
+                        )
+                    }
+                    composable(CiravaDestinations.Main.PLANNER_TASKS) {
+                        val ui = planner.state.collectAsStateWithLifecycle().value
+                        com.cirava.app.features.planner.TasksScreen(
+                            ui = ui,
+                            now = java.time.Instant.now(),
+                            readerZone = java.time.ZoneId.systemDefault(),
+                            onCreate = { planner.createTask(it, null) },
+                            onToggle = { planner.setTaskCompleted(it.id, it.state != com.cirava.app.domain.planner.TaskState.Completed) },
+                            onDelete = { planner.deleteTask(it) }
+                        )
+                    }
+                    composable(CiravaDestinations.Main.PLANNER_SHOPPING) {
+                        val ui = planner.state.collectAsStateWithLifecycle().value
+                        com.cirava.app.features.planner.ShoppingScreen(
+                            ui = ui,
+                            onCreateList = { planner.createShoppingList(it) },
+                            onAddItem = { listId, name -> planner.addShoppingItem(listId, name, null) },
+                            onToggleItem = { itemId, completed -> planner.setItemCompleted(itemId, completed) }
+                        )
+                    }
+                    composable(CiravaDestinations.Main.PLANNER_BIRTHDAYS) {
+                        val ui = planner.state.collectAsStateWithLifecycle().value
+                        com.cirava.app.features.planner.BirthdaysScreen(
+                            ui = ui,
+                            today = java.time.LocalDate.now(),
+                            onAdd = { name, month, day, year -> planner.addBirthday(name, month, day, year) }
+                        )
+                    }
+                    composable(CiravaDestinations.Main.PLANNER_ANNOUNCEMENTS) {
+                        val ui = planner.state.collectAsStateWithLifecycle().value
+                        com.cirava.app.features.planner.AnnouncementsScreen(
+                            ui = ui,
+                            now = java.time.Instant.now(),
+                            readerZone = java.time.ZoneId.systemDefault(),
+                            onPost = { body, expiresAt -> planner.postAnnouncement(body, expiresAt) }
+                        )
+                    }
+                    composable(
+                        CiravaDestinations.Main.GATHERING,
+                        arguments = listOf(navArgument(CiravaDestinations.Main.GATHERING_ID_ARG) { type = NavType.StringType })
+                    ) { entry ->
+                        val id = entry.arguments?.getString(CiravaDestinations.Main.GATHERING_ID_ARG).orEmpty()
+                        val ui = planner.state.collectAsStateWithLifecycle().value
+                        LaunchedEffect(id) {
+                            if (id.isNotBlank()) planner.openGathering(com.cirava.app.domain.planner.GatheringId(id))
+                        }
+                        com.cirava.app.features.planner.GatheringDetailScreen(
+                            view = ui.open,
+                            attendees = ui.openAttendees,
+                            readerZone = java.time.ZoneId.systemDefault(),
+                            now = java.time.Instant.now(),
+                            canEdit = ui.open != null && ui.me != null && ui.open.gathering.host == ui.me,
+                            onRespond = { answer, share ->
+                                ui.open?.let { planner.respond(it.gathering.id, answer, share) }
+                            },
+                            onNavigate = { },
+                            onCancel = { ui.open?.let { planner.cancelGathering(it.gathering.id) } },
+                            onBack = { planner.closeGathering(); navController.popBackStack() }
                         )
                     }
                 }

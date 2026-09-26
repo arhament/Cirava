@@ -1,0 +1,172 @@
+package com.cirava.app.features.planner
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
+import com.cirava.app.core.design.CiravaSpacing
+import com.cirava.app.core.design.component.EmptyState
+import com.cirava.app.domain.planner.ShoppingItem
+import com.cirava.app.domain.planner.ShoppingItemId
+import com.cirava.app.domain.planner.ShoppingListId
+
+/**
+ * The circle's shopping (docs/adr/0044).
+ *
+ * The one interaction that matters — add a thing, tick a thing — is always one tap, never
+ * behind a menu. Completed items stay in place, struck through, rather than vanishing: in
+ * a shop you want to see what has been got as much as what has not, and a line that
+ * disappears the instant somebody else ticks it is disorienting.
+ *
+ * Items are grouped by category when the circle uses them, and left in one list when it
+ * does not, so the feature costs nothing to those who never categorise anything.
+ */
+@Composable
+fun ShoppingScreen(
+    ui: PlannerUi,
+    onCreateList: (String) -> Unit,
+    onAddItem: (ShoppingListId, String) -> Unit,
+    onToggleItem: (ShoppingItemId, Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var selected by remember(ui.lists) { mutableStateOf(ui.lists.firstOrNull()?.id) }
+    var draft by remember { mutableStateOf("") }
+
+    Column(modifier.fillMaxSize().testTag("planner.shopping")) {
+        PlannerCopy.sync(ui.sync)?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = CiravaSpacing.md).testTag("shopping.sync")
+            )
+        }
+
+        if (ui.lists.isEmpty()) {
+            var listName by remember { mutableStateOf("") }
+            Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
+                EmptyState(
+                    title = "No lists yet",
+                    description = "A list can be anything the circle shops for — the weekly shop, the chemist, things to pack.",
+                    modifier = Modifier.testTag("shopping.empty")
+                )
+                OutlinedTextField(
+                    value = listName,
+                    onValueChange = { listName = it },
+                    label = { Text("Name a list") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (listName.isNotBlank()) { onCreateList(listName); listName = "" }
+                    }),
+                    modifier = Modifier.fillMaxWidth().testTag("shopping.newlist")
+                )
+            }
+            return@Column
+        }
+
+        if (ui.lists.size > 1) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.md, vertical = CiravaSpacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
+            ) {
+                ui.lists.forEach { list ->
+                    FilterChip(
+                        selected = list.id == selected,
+                        onClick = { selected = list.id },
+                        label = { Text(list.title) },
+                        modifier = Modifier.testTag("shopping.list.${list.id.value}")
+                    )
+                }
+            }
+        }
+
+        val listId = selected ?: return@Column
+        val items = ui.items[listId.value].orEmpty()
+
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            label = { Text("Add an item") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                if (draft.isNotBlank()) { onAddItem(listId, draft); draft = "" }
+            }),
+            modifier = Modifier.fillMaxWidth().padding(CiravaSpacing.md).testTag("shopping.input")
+        )
+
+        val grouped = items.groupBy { it.category?.takeIf { c -> c.isNotBlank() } }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = CiravaSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
+        ) {
+            grouped.forEach { (category, lines) ->
+                if (category != null) {
+                    item(key = "category-$category") {
+                        Text(
+                            category,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = CiravaSpacing.sm)
+                        )
+                    }
+                }
+                items(lines, key = { it.id.value }) { ItemLine(it, onToggleItem) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemLine(item: ShoppingItem, onToggle: (ShoppingItemId, Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = CiravaSpacing.xs).testTag("item.${item.id.value}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
+    ) {
+        Checkbox(
+            checked = item.isCompleted,
+            onCheckedChange = { onToggle(item.id, it) },
+            modifier = Modifier
+                .semantics { contentDescription = if (item.isCompleted) "Got it" else "Still to get" }
+                .testTag("item.check.${item.id.value}")
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.name,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (item.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                // Struck through as well as dimmed, so "got it" does not rely on colour.
+                textDecoration = if (item.isCompleted) TextDecoration.LineThrough else null
+            )
+            item.quantity?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}

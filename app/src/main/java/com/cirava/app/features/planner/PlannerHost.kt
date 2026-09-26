@@ -6,8 +6,11 @@ import com.cirava.app.domain.planner.Birthday
 import com.cirava.app.domain.planner.GatheringId
 import com.cirava.app.domain.planner.GatheringView
 import com.cirava.app.domain.planner.Rsvp
+import com.cirava.app.domain.planner.AttendeeArrival
 import com.cirava.app.domain.planner.ShoppingItem
+import com.cirava.app.domain.planner.ShoppingItemId
 import com.cirava.app.domain.planner.ShoppingList
+import com.cirava.app.domain.planner.ShoppingListId
 import com.cirava.app.domain.planner.Task
 import com.cirava.app.domain.planner.TaskId
 import com.cirava.app.domain.planner.TodayView
@@ -51,7 +54,12 @@ data class PlannerUi(
     /** False on a build with no backend: the planner is shared, so it needs one. */
     val available: Boolean = true,
     /** The month the calendar is showing. */
-    val month: LocalDate = LocalDate.now()
+    val month: LocalDate = LocalDate.now(),
+    /** Who is reading, so a screen can tell "mine" from "someone else's" without guessing. */
+    val me: com.cirava.app.domain.identity.AccountId? = null,
+    /** The gathering the detail screen is showing, and who is coming to it. */
+    val open: GatheringView? = null,
+    val openAttendees: List<AttendeeArrival> = emptyList()
 )
 
 /**
@@ -84,6 +92,18 @@ interface PlannerHost {
 
     fun createTask(title: String, dueAt: Instant?)
     fun setTaskCompleted(taskId: TaskId, completed: Boolean)
+    fun deleteTask(taskId: TaskId)
+
+    fun createShoppingList(title: String)
+    fun addShoppingItem(listId: ShoppingListId, name: String, quantity: String?)
+    fun setItemCompleted(itemId: ShoppingItemId, completed: Boolean)
+
+    fun addBirthday(name: String, month: Int, day: Int, year: Int?)
+    fun postAnnouncement(body: String, expiresAt: Instant?)
+
+    /** Opens one gathering, with its attendees, for the detail screen. */
+    fun openGathering(gatheringId: GatheringId)
+    fun closeGathering()
 
     fun clearMessage()
 }

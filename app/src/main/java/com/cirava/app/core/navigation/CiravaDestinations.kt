@@ -41,6 +41,13 @@ object CiravaDestinations {
         /** The family planner (docs/adr/0044). Today is its front door; the calendar is the month. */
         const val PLANNER = "main/planner"
         const val PLANNER_CALENDAR = "main/planner/calendar"
+        const val PLANNER_TASKS = "main/planner/tasks"
+        const val PLANNER_SHOPPING = "main/planner/shopping"
+        const val PLANNER_BIRTHDAYS = "main/planner/birthdays"
+        const val PLANNER_ANNOUNCEMENTS = "main/planner/announcements"
+        const val GATHERING_ID_ARG = "gatheringId"
+        const val GATHERING = "main/planner/gatherings/{$GATHERING_ID_ARG}"
+        fun gathering(id: String) = "main/planner/gatherings/$id"
 
         const val SAFETY = "main/safety"
         const val SAFETY_NEW = "main/safety/new"
