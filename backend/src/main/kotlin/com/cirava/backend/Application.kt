@@ -123,6 +123,12 @@ class Backend(
      */
     val trips = com.cirava.backend.trips.TripService(db, clock)
 
+    /**
+     * The family planner (docs/adr/0044): gatherings and who was invited, tasks, shopping,
+     * birthdays and announcements, all circle-owned and all read through bounded windows.
+     */
+    val planner = com.cirava.backend.planner.PlannerService(db, clock)
+
     /** The anonymous rate-limit subject for this deployment's proxy situation. */
     val anonymousSubject: (io.ktor.server.application.ApplicationCall) -> String = { it.clientAddress(config.http.behindTls) }
     fun onClose(c: AutoCloseable) = closers.addFirst(c)

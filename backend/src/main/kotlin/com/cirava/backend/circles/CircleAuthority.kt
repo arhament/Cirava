@@ -20,7 +20,15 @@ import java.util.UUID
  */
 object CircleAuthority {
 
-    fun context(tx: Tx, circleId: UUID, subject: UUID, target: UUID?, now: Instant, trip: UUID? = null): AuthorizationContext? {
+    fun context(
+        tx: Tx,
+        circleId: UUID,
+        subject: UUID,
+        target: UUID?,
+        now: Instant,
+        trip: UUID? = null,
+        gathering: UUID? = null
+    ): AuthorizationContext? {
         val circle = CircleStore.getCircle(tx, circleId) ?: return null
         return AuthorizationContext(
             circle = circle,
@@ -33,7 +41,15 @@ object CircleAuthority {
             // Consent for ViewTrip: this circle's share of *this* trip (docs/adr/0043). Fetched by trip
             // id, and the evaluator checks the id again against the resource, so a wrong lookup here is
             // a denial rather than someone else's journey.
-            tripGrant = trip?.let { com.cirava.backend.trips.TripStore.findShare(tx, it, circleId) }
+            tripGrant = trip?.let { com.cirava.backend.trips.TripStore.findShare(tx, it, circleId) },
+            // The planner's facts (docs/adr/0044): the gathering being acted on, the *subject's own*
+            // invitation to it — absence of which means they were not invited — and, where the
+            // question is about somebody else arriving, that person's share of this gathering.
+            gathering = gathering?.let { com.cirava.backend.planner.PlannerStore.getGathering(tx, it) },
+            attendee = gathering?.let { com.cirava.backend.planner.PlannerStore.attendee(tx, it, subject) },
+            gatheringGrant = gathering?.let { g ->
+                target?.let { com.cirava.backend.planner.PlannerStore.findShare(tx, g, it) }
+            }
         )
     }
 
@@ -44,10 +60,17 @@ object CircleAuthority {
         val target = when (resource) {
             is Resource.MemberResource -> resource.accountId.value
             is Resource.TripResource -> resource.traveller.value
+            is Resource.GatheringAttendeeResource -> resource.attendee.value
             else -> null
         }?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         val trip = (resource as? Resource.TripResource)?.let { runCatching { UUID.fromString(it.tripId.value) }.getOrNull() }
-        val context = context(tx, circleId, subject, target, now, trip) ?: return CircleOutcome.Err(CircleError.CircleNotFound)
+        val gathering = when (resource) {
+            is Resource.GatheringResource -> resource.gatheringId.value
+            is Resource.GatheringAttendeeResource -> resource.gatheringId.value
+            else -> null
+        }?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        val context = context(tx, circleId, subject, target, now, trip, gathering)
+            ?: return CircleOutcome.Err(CircleError.CircleNotFound)
         return when (val decision = PermissionEvaluator.evaluate(AccountId(subject.toString()), action, resource, context)) {
             is Decision.Allowed -> CircleOutcome.Ok(context)
             is Decision.Denied -> CircleOutcome.Err(CircleError.Denied(decision.reason))

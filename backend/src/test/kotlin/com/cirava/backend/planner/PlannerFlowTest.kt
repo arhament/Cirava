@@ -1,0 +1,451 @@
+package com.cirava.backend.planner
+
+import com.cirava.backend.Backend
+import com.cirava.backend.notifications.LocalSinkEmailProvider
+import com.cirava.backend.testing.IdentityClient
+import com.cirava.backend.testing.IdentityClient.auth
+import com.cirava.backend.testing.IdentityClient.parse
+import com.cirava.backend.testing.MutableClock
+import com.cirava.backend.testing.TestInfra
+import com.cirava.contract.v1.AnnouncementsResponse
+import com.cirava.contract.v1.AttendeesResponse
+import com.cirava.contract.v1.CalendarResponse
+import com.cirava.contract.v1.CircleMutationResponse
+import com.cirava.contract.v1.CreateAnnouncementRequest
+import com.cirava.contract.v1.CreateCircleRequest
+import com.cirava.contract.v1.CreateGatheringRequest
+import com.cirava.contract.v1.CreateInvitationRequest
+import com.cirava.contract.v1.CreateInvitationResponse
+import com.cirava.contract.v1.CreateShoppingItemRequest
+import com.cirava.contract.v1.CreateShoppingListRequest
+import com.cirava.contract.v1.CreateTaskRequest
+import com.cirava.contract.v1.GatheringResponse
+import com.cirava.contract.v1.GatheringVisibilities
+import com.cirava.contract.v1.InvitationTokenRequest
+import com.cirava.contract.v1.RecurrenceDto
+import com.cirava.contract.v1.RespondToGatheringRequest
+import com.cirava.contract.v1.RsvpStates
+import com.cirava.contract.v1.SessionGrant
+import com.cirava.contract.v1.ShoppingItemDto
+import com.cirava.contract.v1.ShoppingItemsResponse
+import com.cirava.contract.v1.ShoppingListDto
+import com.cirava.contract.v1.TaskResponse
+import com.cirava.contract.v1.TasksResponse
+import com.cirava.contract.v1.UpdateGatheringRequest
+import com.cirava.contract.v1.UpdateShoppingItemRequest
+import com.cirava.contract.v1.VenueDto
+import io.ktor.client.HttpClient
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.KSerializer
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * The planner end to end (docs/adr/0044).
+ *
+ * What these check is the product's promises rather than CRUD: that a circle's plans are the
+ * circle's, that changing one is the host's, that an invite-only gathering is genuinely
+ * invisible, that two people tapping the same checkbox is one completion, and that a stale
+ * edit is refused instead of quietly overwriting somebody.
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class PlannerFlowTest {
+
+    private val sink = LocalSinkEmailProvider()
+    private val clock = MutableClock()
+    private val backend: Backend = TestInfra.backend(clock, email = sink)
+    private val json = IdentityClient.json
+
+    @BeforeEach
+    fun clean() { runBlocking { TestInfra.clear(backend.db) }; TestInfra.clearRedis(); sink.clear() }
+
+    @AfterAll
+    fun close() = backend.close()
+
+    private fun HttpRequestBuilder.idempotent() = header("Idempotency-Key", UUID.randomUUID().toString())
+
+    private suspend fun <T> HttpClient.mutate(path: String, grant: SessionGrant, serializer: KSerializer<T>? = null, body: T? = null): HttpResponse =
+        post(path) { auth(grant); idempotent(); contentType(ContentType.Application.Json); setBody(if (serializer != null && body != null) json.encodeToString(serializer, body) else "{}") }
+
+    private suspend fun signIn(client: HttpClient, name: String) =
+        IdentityClient.signIn(client, sink, "$name@example.com", IdentityClient.device("device-plan-$name-1", name)).session
+
+    private suspend fun HttpClient.family(owner: SessionGrant, vararg others: SessionGrant): String {
+        val circle = mutate("/v1/circles", owner, CreateCircleRequest.serializer(), CreateCircleRequest("Family", "Permanent"))
+            .parse(CircleMutationResponse.serializer()).view.circle.circleId
+        for (other in others) {
+            val inv = mutate("/v1/circles/$circle/invitations", owner, CreateInvitationRequest.serializer(), CreateInvitationRequest(other.accountId))
+                .parse(CreateInvitationResponse.serializer())
+            assertEquals(HttpStatusCode.OK, mutate("/v1/invitations/accept", other, InvitationTokenRequest.serializer(), InvitationTokenRequest(inv.token)).status)
+        }
+        return circle
+    }
+
+    private fun draft(
+        id: String,
+        title: String = "Dinner",
+        startsIn: Long = 3_600,
+        invite: List<String> = emptyList(),
+        visibility: String = GatheringVisibilities.CIRCLE,
+        venue: VenueDto? = null,
+        recurrence: RecurrenceDto? = null
+    ) = CreateGatheringRequest(
+        gatheringId = id, title = title, startsAt = clock.instant().plusSeconds(startsIn),
+        endsAt = clock.instant().plusSeconds(startsIn + 7_200), zone = "Europe/London",
+        venue = venue, recurrence = recurrence, visibility = visibility, invite = invite
+    )
+
+    private suspend fun HttpClient.createGathering(grant: SessionGrant, circle: String, body: CreateGatheringRequest): HttpResponse =
+        post("/v1/circles/$circle/gatherings") {
+            auth(grant); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(CreateGatheringRequest.serializer(), body))
+        }
+
+    private suspend fun HttpClient.calendar(grant: SessionGrant, circle: String, days: Long = 7): CalendarResponse {
+        val from = clock.instant().minusSeconds(3_600)
+        val to = clock.instant().plus(Duration.ofDays(days))
+        val r = get("/v1/circles/$circle/calendar?from=$from&to=$to") { auth(grant) }
+        assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        return r.parse(CalendarResponse.serializer())
+    }
+
+    // ---- gatherings ---------------------------------------------------------------------------------
+
+    @Test
+    fun `a gathering is the circle's to see and the host's to change`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val id = UUID.randomUUID().toString()
+
+        assertEquals(HttpStatusCode.Created, client.createGathering(ana, family, draft(id)).status)
+        assertEquals(listOf(id), client.calendar(ben, family).gatherings.map { it.gatheringId })
+
+        // Ben can see it and cannot rewrite it.
+        val theirs = client.post("/v1/gatherings/$id") {
+            auth(ben); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(UpdateGatheringRequest.serializer(), UpdateGatheringRequest(title = "Hijacked")))
+        }
+        assertEquals(HttpStatusCode.Forbidden, theirs.status, theirs.bodyAsText())
+
+        val mine = client.post("/v1/gatherings/$id") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(UpdateGatheringRequest.serializer(), UpdateGatheringRequest(title = "Late dinner")))
+        }
+        assertEquals(HttpStatusCode.OK, mine.status, mine.bodyAsText())
+        assertEquals("Late dinner", mine.parse(GatheringResponse.serializer()).gathering.title)
+    }
+
+    @Test
+    fun `an invite-only gathering is invisible to the uninvited, which is what makes a surprise possible`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cy = signIn(client, "cy")
+        val family = client.family(ana, ben, cy)
+        val id = UUID.randomUUID().toString()
+
+        assertEquals(
+            HttpStatusCode.Created,
+            client.createGathering(ana, family, draft(id, title = "Surprise party", visibility = GatheringVisibilities.INVITED_ONLY, invite = listOf(ben.accountId))).status
+        )
+
+        assertEquals(listOf(id), client.calendar(ben, family).gatherings.map { it.gatheringId }, "the invitee sees it")
+        assertTrue(client.calendar(cy, family).gatherings.isEmpty(), "the guest of honour does not")
+        // And fetching it directly reports absence rather than "forbidden", which would itself disclose it.
+        assertEquals(HttpStatusCode.NotFound, client.get("/v1/gatherings/$id") { auth(cy) }.status)
+    }
+
+    @Test
+    fun `only an invitee answers, and the answer is theirs alone`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cy = signIn(client, "cy")
+        val family = client.family(ana, ben, cy)
+        val id = UUID.randomUUID().toString()
+        client.createGathering(ana, family, draft(id, invite = listOf(ben.accountId)))
+
+        val uninvited = client.rsvp(cy, id, RsvpStates.GOING)
+        assertEquals(HttpStatusCode.Forbidden, uninvited.status, uninvited.bodyAsText())
+
+        assertEquals(HttpStatusCode.OK, client.rsvp(ben, id, RsvpStates.GOING).status)
+        val seen = client.calendar(ben, family).gatherings.single()
+        assertEquals(RsvpStates.GOING, seen.myRsvp)
+        assertEquals(1, seen.rsvp.going)
+    }
+
+    @Test
+    fun `not invited and not yet answered are different answers`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cy = signIn(client, "cy")
+        val family = client.family(ana, ben, cy)
+        val id = UUID.randomUUID().toString()
+        client.createGathering(ana, family, draft(id, invite = listOf(ben.accountId)))
+
+        assertEquals(RsvpStates.PENDING, client.calendar(ben, family).gatherings.single().myRsvp, "invited, silent")
+        assertNull(client.calendar(cy, family).gatherings.single().myRsvp, "never asked")
+    }
+
+    @Test
+    fun `a cancelled gathering takes no answer and no edit`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val id = UUID.randomUUID().toString()
+        client.createGathering(ana, family, draft(id, invite = listOf(ben.accountId)))
+
+        assertEquals(HttpStatusCode.OK, client.delete("/v1/gatherings/$id") { auth(ana) }.status)
+        assertEquals(HttpStatusCode.Forbidden, client.rsvp(ben, id, RsvpStates.GOING).status)
+        val edit = client.post("/v1/gatherings/$id") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(UpdateGatheringRequest.serializer(), UpdateGatheringRequest(title = "Back on")))
+        }
+        assertEquals(HttpStatusCode.Forbidden, edit.status, edit.bodyAsText())
+    }
+
+    @Test
+    fun `a stale edit is refused rather than overwriting somebody else's change`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana")
+        val family = client.family(ana)
+        val id = UUID.randomUUID().toString()
+        client.createGathering(ana, family, draft(id))
+        val original = client.get("/v1/gatherings/$id") { auth(ana) }.parse(GatheringResponse.serializer()).gathering
+
+        // One editor saves. The clock moves between the two saves, as it would between two people.
+        clock.advance(5)
+        assertEquals(HttpStatusCode.OK, client.post("/v1/gatherings/$id") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(UpdateGatheringRequest.serializer(), UpdateGatheringRequest(title = "First")))
+        }.status)
+
+        // The other saves against the version they opened.
+        val stale = client.post("/v1/gatherings/$id") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(UpdateGatheringRequest.serializer(), UpdateGatheringRequest(title = "Second", ifUnchangedSince = original.updatedAt)))
+        }
+        assertEquals(HttpStatusCode.Conflict, stale.status, stale.bodyAsText())
+        assertEquals("First", client.get("/v1/gatherings/$id") { auth(ana) }.parse(GatheringResponse.serializer()).gathering.title)
+    }
+
+    @Test
+    fun `a retried create is the same gathering, not a second one`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana")
+        val family = client.family(ana)
+        val id = UUID.randomUUID().toString()
+
+        assertEquals(HttpStatusCode.Created, client.createGathering(ana, family, draft(id)).status)
+        assertEquals(HttpStatusCode.Created, client.createGathering(ana, family, draft(id)).status)
+        assertEquals(1, client.calendar(ana, family).gatherings.size)
+    }
+
+    @Test
+    fun `a recurring gathering is one row and many occurrences`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana")
+        val family = client.family(ana)
+        val id = UUID.randomUUID().toString()
+
+        assertEquals(
+            HttpStatusCode.Created,
+            client.createGathering(ana, family, draft(id, recurrence = RecurrenceDto(freq = "Daily", interval = 1))).status
+        )
+
+        val calendar = client.calendar(ana, family, days = 5)
+        assertEquals(1, calendar.gatherings.size, "one stored gathering")
+        assertTrue(calendar.occurrences.size >= 4, "expanded to several occurrences: ${calendar.occurrences.size}")
+        assertTrue(calendar.occurrences.all { it.gatheringId == id })
+    }
+
+    @Test
+    fun `a calendar needs a window, and refuses an unbounded one`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana")
+        val family = client.family(ana)
+
+        assertEquals(HttpStatusCode.BadRequest, client.get("/v1/circles/$family/calendar") { auth(ana) }.status)
+        val from = clock.instant()
+        val tooWide = from.plus(Duration.ofDays(400))
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.get("/v1/circles/$family/calendar?from=$from&to=$tooWide") { auth(ana) }.status
+        )
+    }
+
+    @Test
+    fun `attending is not being followed there`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val id = UUID.randomUUID().toString()
+        client.createGathering(ana, family, draft(id, invite = listOf(ben.accountId)))
+
+        // Going, but not sharing the journey.
+        assertEquals(HttpStatusCode.OK, client.rsvp(ben, id, RsvpStates.GOING, shareArrival = false).status)
+        val lines = client.get("/v1/gatherings/$id/attendees") { auth(ana) }.parse(AttendeesResponse.serializer())
+        val benLine = lines.attendees.single { it.accountId == ben.accountId }
+        assertEquals("NotSharing", benLine.arrival, "an attendee who did not share reads as NotSharing")
+        assertNull(benLine.etaAt)
+    }
+
+    @Test
+    fun `a member who is not in the circle cannot be invited`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val stranger = signIn(client, "stranger")
+        val family = client.family(ana)
+
+        val attempt = client.createGathering(ana, family, draft(UUID.randomUUID().toString(), invite = listOf(stranger.accountId)))
+        assertEquals(HttpStatusCode.Forbidden, attempt.status, attempt.bodyAsText())
+    }
+
+    @Test
+    fun `a planner read is refused to someone outside the circle`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val stranger = signIn(client, "stranger")
+        val family = client.family(ana)
+        val from = clock.instant()
+        val to = from.plus(Duration.ofDays(7))
+
+        val r = client.get("/v1/circles/$family/calendar?from=$from&to=$to") { auth(stranger) }
+        assertTrue(r.status == HttpStatusCode.Forbidden || r.status == HttpStatusCode.NotFound, "expected a refusal, got ${r.status}")
+    }
+
+    // ---- tasks and shopping --------------------------------------------------------------------------
+
+    @Test
+    fun `anyone in the circle ticks a task off, and twice is once`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val taskId = UUID.randomUUID().toString()
+
+        assertEquals(HttpStatusCode.Created, client.post("/v1/circles/$family/tasks") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(CreateTaskRequest.serializer(), CreateTaskRequest(taskId, "Take the bins out")))
+        }.status)
+
+        val first = client.post("/v1/tasks/$taskId/complete") { auth(ben) }
+        assertEquals(HttpStatusCode.OK, first.status, first.bodyAsText())
+        val done = first.parse(TaskResponse.serializer()).task
+        assertEquals("Completed", done.state)
+        assertEquals(ben.accountId, done.completedBy)
+
+        // Ana taps the same checkbox a moment later: the completion stands as Ben's.
+        val second = client.post("/v1/tasks/$taskId/complete") { auth(ana) }
+        assertEquals(HttpStatusCode.OK, second.status)
+        assertEquals(ben.accountId, second.parse(TaskResponse.serializer()).task.completedBy)
+
+        assertTrue(client.tasks(ana, family).tasks.isEmpty(), "a completed task leaves the open list")
+    }
+
+    @Test
+    fun `only the creator or the circle's management changes a task`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val taskId = UUID.randomUUID().toString()
+        client.post("/v1/circles/$family/tasks") {
+            auth(ben); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(CreateTaskRequest.serializer(), CreateTaskRequest(taskId, "Ben's errand")))
+        }
+
+        // Ana owns the circle, so she may manage it; a plain member would not.
+        assertEquals(HttpStatusCode.NoContent, client.delete("/v1/tasks/$taskId") { auth(ana) }.status)
+    }
+
+    @Test
+    fun `a shopping item ticks off once, however many people tap it`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val listId = UUID.randomUUID().toString()
+        val itemId = UUID.randomUUID().toString()
+
+        assertEquals(HttpStatusCode.Created, client.post("/v1/circles/$family/shopping") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(CreateShoppingListRequest.serializer(), CreateShoppingListRequest(listId, "Groceries")))
+        }.status)
+        assertEquals(HttpStatusCode.Created, client.post("/v1/shopping/$listId/items") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(CreateShoppingItemRequest.serializer(), CreateShoppingItemRequest(itemId, "Milk", quantity = "2")))
+        }.status)
+
+        val ticked = client.tick(ben, itemId, true)
+        assertEquals(ben.accountId, ticked.completedBy)
+        // Two people in the same shop must not cancel each other out.
+        assertEquals(ben.accountId, client.tick(ana, itemId, true).completedBy)
+        // Unticking is the one genuine reversal.
+        assertNull(client.tick(ana, itemId, false).completedAt)
+    }
+
+    @Test
+    fun `an announcement is the circle's, and expires without anything having to run`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+
+        assertEquals(HttpStatusCode.Created, client.post("/v1/circles/$family/announcements") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(CreateAnnouncementRequest.serializer(), CreateAnnouncementRequest(
+                UUID.randomUUID().toString(), "Dinner is at 7", expiresAt = clock.instant().plusSeconds(60)
+            )))
+        }.status)
+
+        assertEquals(1, client.announcements(ben, family).announcements.size)
+        clock.advance(61)
+        assertTrue(client.announcements(ben, family).announcements.isEmpty(), "an expired announcement simply stops appearing")
+    }
+
+    @Test
+    fun `nothing in a planner response carries a route or a position`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana")
+        val family = client.family(ana)
+        val id = UUID.randomUUID().toString()
+        client.createGathering(
+            ana, family,
+            draft(id, venue = VenueDto("The clinic", 31.5204, 74.3587, "12 Example Street", "MapPoint"))
+        )
+
+        val from = clock.instant().minusSeconds(60)
+        val to = clock.instant().plus(Duration.ofDays(2))
+        val body = client.get("/v1/circles/$family/calendar?from=$from&to=$to") { auth(ana) }.bodyAsText()
+
+        // A venue is the address on an invitation and is expected here; a route is not, and never is.
+        assertTrue(body.contains("The clinic"), "the venue the host chose is part of the invitation")
+        for (forbidden in listOf("polyline", "encodedPolyline", "waypoint", "routeShape", "accuracy", "bearing")) {
+            assertFalse(body.contains(forbidden, ignoreCase = true), "a planner response must not carry $forbidden")
+        }
+    }
+
+    // ---- helpers ------------------------------------------------------------------------------------
+
+    private suspend fun HttpClient.rsvp(grant: SessionGrant, gathering: String, answer: String, shareArrival: Boolean = false): HttpResponse =
+        post("/v1/gatherings/$gathering/rsvp") {
+            auth(grant); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(RespondToGatheringRequest.serializer(), RespondToGatheringRequest(answer, shareArrival)))
+        }
+
+    private suspend fun HttpClient.tasks(grant: SessionGrant, circle: String): TasksResponse {
+        val r = get("/v1/circles/$circle/tasks") { auth(grant) }
+        assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        return r.parse(TasksResponse.serializer())
+    }
+
+    private suspend fun HttpClient.announcements(grant: SessionGrant, circle: String): AnnouncementsResponse {
+        val r = get("/v1/circles/$circle/announcements") { auth(grant) }
+        assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        return r.parse(AnnouncementsResponse.serializer())
+    }
+
+    private suspend fun HttpClient.tick(grant: SessionGrant, itemId: String, completed: Boolean): ShoppingItemDto {
+        val r = post("/v1/shopping-items/$itemId") {
+            auth(grant); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(UpdateShoppingItemRequest.serializer(), UpdateShoppingItemRequest(completed = completed)))
+        }
+        assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        return r.parse(ShoppingItemDto.serializer())
+    }
+}

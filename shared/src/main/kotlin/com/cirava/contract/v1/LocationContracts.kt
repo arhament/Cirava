@@ -146,6 +146,17 @@ sealed class RealtimeServerFrame {
      */
     @Serializable @SerialName("tripEnded") data class TripEnded(val circleId: String, val tripId: String, val reason: String) : RealtimeServerFrame()
 
+    /**
+     * Something in the circle's planner changed (docs/adr/0044). The frame names *what* changed and
+     * carries its id, not its content: a viewer fetches the object through the authorized read, so a
+     * frame can never become a way around a permission. [kind] is one of [PlannerChangeKinds].
+     */
+    @Serializable @SerialName("planner") data class Planner(
+        val circleId: String,
+        val kind: String,
+        val id: String
+    ) : RealtimeServerFrame()
+
     @Serializable @SerialName("pong") data object Pong : RealtimeServerFrame()
     /** The server is closing this connection and says why: "Unauthorized", "SessionEnded", "TooManyConnections", "Replaced". */
     @Serializable @SerialName("closing") data class Closing(val reason: String) : RealtimeServerFrame()

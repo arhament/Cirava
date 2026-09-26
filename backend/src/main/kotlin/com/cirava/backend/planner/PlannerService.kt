@@ -1,0 +1,527 @@
+package com.cirava.backend.planner
+
+import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.circle.MembershipState
+import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.permission.Action
+import com.cirava.app.domain.permission.Decision
+import com.cirava.app.domain.permission.PermissionEvaluator
+import com.cirava.app.domain.permission.Resource
+import com.cirava.app.domain.planner.Announcement
+import com.cirava.app.domain.planner.AnnouncementId
+import com.cirava.app.domain.planner.ArrivalState
+import com.cirava.app.domain.planner.Attendee
+import com.cirava.app.domain.planner.Gathering
+import com.cirava.app.domain.planner.GatheringGrantId
+import com.cirava.app.domain.planner.GatheringGrantPolicy
+import com.cirava.app.domain.planner.GatheringId
+import com.cirava.app.domain.planner.GatheringLifecycle
+import com.cirava.app.domain.planner.GatheringShareGrant
+import com.cirava.app.domain.planner.RecurrenceSchedule
+import com.cirava.app.domain.planner.Rsvp
+import com.cirava.app.domain.planner.RsvpSummary
+import com.cirava.app.domain.planner.Task
+import com.cirava.app.domain.planner.TaskId
+import com.cirava.app.domain.planner.TaskState
+import com.cirava.backend.circles.CircleAuthority
+import com.cirava.backend.circles.CircleStore
+import com.cirava.backend.persistence.Db
+import com.cirava.backend.persistence.Tx
+import com.cirava.contract.v1.PlannerLimits
+import com.cirava.contract.v1.PlannerReasons
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+/** Why a planner call was refused, in the service's own vocabulary; the route maps these to the wire. */
+sealed interface PlannerFailure {
+    data class Invalid(val reason: String, val message: String) : PlannerFailure
+    data class NotFound(val reason: String) : PlannerFailure
+    data class Denied(val reason: String) : PlannerFailure
+    /** Somebody else changed the row since this editor read it. */
+    data object Stale : PlannerFailure
+}
+
+sealed interface PlannerOutcome<out T> {
+    data class Ok<T>(val value: T) : PlannerOutcome<T>
+    data class Err(val failure: PlannerFailure) : PlannerOutcome<Nothing>
+}
+
+/** A write's result, plus who should hear about it now. */
+data class PlannerFanOut<T>(val value: T, val circleId: UUID, val recipients: Set<UUID>)
+
+/** One gathering as a reader is allowed to see it. */
+data class GatheringView(
+    val gathering: Gathering,
+    val myRsvp: Rsvp?,
+    val summary: RsvpSummary,
+    val occurrences: List<Instant> = emptyList()
+)
+
+/**
+ * The planner on the server (docs/adr/0044).
+ *
+ * Every decision that could be "may they?" goes through `PermissionEvaluator` over rows, the
+ * same evaluator the app runs. There is no second rule set here and no `if (role == …)`
+ * anywhere in this file: where a rule looks like a role check it is because the evaluator
+ * returned `Basis.OwnerRole`, not because this service decided.
+ */
+class PlannerService(
+    private val db: Db,
+    private val clock: Clock,
+    private val cancelledRetention: Duration = Duration.ofDays(PlannerLimits.CANCELLED_RETENTION_DAYS)
+) {
+
+    // ---- reads ------------------------------------------------------------------------------------
+
+    /**
+     * The circle's calendar for a window.
+     *
+     * The window is required and bounded: a planner that will happily return three years of
+     * history is the query that gets slow first, and the one that costs the most to serve.
+     */
+    suspend fun calendar(actor: UUID, circleId: UUID, from: Instant, to: Instant): PlannerOutcome<List<GatheringView>> = db.read { tx ->
+        if (to.isBefore(from)) return@read invalid("Malformed", "A calendar window ends after it begins.")
+        if (Duration.between(from, to).toDays() > PlannerLimits.MAX_CALENDAR_DAYS) {
+            return@read invalid("Malformed", "A calendar window is at most ${PlannerLimits.MAX_CALENDAR_DAYS} days.")
+        }
+        val gate = authorize(tx, actor, Action.ViewPlanner, Resource.CircleResource(CircleId(circleId.toString())))
+        if (gate != null) return@read PlannerOutcome.Err(gate)
+
+        val rows = PlannerStore.gatheringsInWindow(tx, circleId, from, to)
+        val ids = rows.map { UUID.fromString(it.id.value) }
+        val attendees = PlannerStore.attendeesOf(tx, ids)
+        val exceptions = PlannerStore.exceptionsOf(tx, ids)
+        val me = AccountId(actor.toString())
+
+        val views = rows.mapNotNull { g ->
+            val gid = UUID.fromString(g.id.value)
+            val mine = attendees[gid]?.firstOrNull { it.accountId == me }
+            // The same visibility rule the evaluator applies, asked of it rather than repeated.
+            if (!canSee(tx, actor, g, mine)) return@mapNotNull null
+            GatheringView(
+                gathering = g,
+                myRsvp = mine?.rsvp,
+                summary = RsvpSummary.of(attendees[gid].orEmpty()),
+                occurrences = RecurrenceSchedule.expand(g.window, g.recurrence, exceptions[gid].orEmpty(), from, to)
+            )
+        }
+        PlannerOutcome.Ok(views)
+    }
+
+    suspend fun gathering(actor: UUID, gatheringId: UUID): PlannerOutcome<GatheringView> = db.read { tx ->
+        val g = PlannerStore.getGathering(tx, gatheringId)
+            ?: return@read PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.GATHERING_NOT_FOUND))
+        val me = AccountId(actor.toString())
+        val mine = PlannerStore.attendee(tx, gatheringId, actor)
+        if (!canSee(tx, actor, g, mine)) {
+            // A gathering somebody may not see is reported as absent, not as forbidden: "you are not
+            // allowed to see this" still tells them it exists, which is what InvitedOnly exists to avoid.
+            return@read PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.GATHERING_NOT_FOUND))
+        }
+        val all = PlannerStore.attendees(tx, gatheringId)
+        PlannerOutcome.Ok(GatheringView(g, mine?.rsvp ?: all.firstOrNull { it.accountId == me }?.rsvp, RsvpSummary.of(all)))
+    }
+
+    /**
+     * Who is coming, and — only where the evaluator allows it — whether they are on their way.
+     *
+     * Arrival is asked of `ViewGatheringArrival` per attendee. Sharing a gathering is a separate
+     * decision from attending it, so an attendee without a grant reads as `NotSharing`, which is
+     * a complete answer rather than a gap.
+     */
+    suspend fun attendees(actor: UUID, gatheringId: UUID): PlannerOutcome<List<com.cirava.app.domain.planner.AttendeeArrival>> = db.read { tx ->
+        val g = PlannerStore.getGathering(tx, gatheringId)
+            ?: return@read PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.GATHERING_NOT_FOUND))
+        val mine = PlannerStore.attendee(tx, gatheringId, actor)
+        if (!canSee(tx, actor, g, mine)) {
+            return@read PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.GATHERING_NOT_FOUND))
+        }
+        val circleId = UUID.fromString(g.circleId.value)
+        val lines = PlannerStore.attendees(tx, gatheringId).map { a ->
+            val who = UUID.fromString(a.accountId.value)
+            val authorized = who != actor && allowsArrival(tx, actor, who, circleId, g.id)
+            // Checkpoint F joins this to the trip that is actually running; until then the honest
+            // answer for an authorized viewer is that no trip has been started.
+            com.cirava.app.domain.planner.ArrivalVisibility.resolve(
+                accountId = a.accountId, rsvp = a.rsvp, authorized = authorized, tripState = null
+            )
+        }
+        PlannerOutcome.Ok(lines)
+    }
+
+    // ---- gathering writes -------------------------------------------------------------------------
+
+    /** Creates a gathering and invites the chosen members. Idempotent on the device's own id. */
+    suspend fun createGathering(
+        actor: UUID,
+        circleId: UUID,
+        draft: Gathering,
+        invite: List<UUID>
+    ): PlannerOutcome<PlannerFanOut<GatheringView>> = db.transaction { tx ->
+        val now = clock.instant()
+        if (invite.size > PlannerLimits.MAX_INVITES_PER_CALL) {
+            return@transaction invalid("Malformed", "At most ${PlannerLimits.MAX_INVITES_PER_CALL} people per call.")
+        }
+        val gate = authorize(tx, actor, Action.CreateGathering, Resource.CircleResource(CircleId(circleId.toString())))
+        if (gate != null) return@transaction PlannerOutcome.Err(gate)
+
+        val id = UUID.fromString(draft.id.value)
+        val existing = PlannerStore.getGathering(tx, id, forUpdate = true)
+        if (existing != null) {
+            // A retry, not a second gathering. Someone else's id is a conflict, not a takeover.
+            if (existing.host.value != actor.toString()) {
+                return@transaction PlannerOutcome.Err(PlannerFailure.Denied(PlannerReasons.NOT_THE_HOST))
+            }
+            return@transaction PlannerOutcome.Ok(fanOut(tx, existing, circleId))
+        }
+        PlannerStore.insertGathering(tx, draft)
+        for (account in invite.distinct()) {
+            val membership = CircleStore.getMembership(tx, circleId, account)
+            if (membership == null || membership.state != MembershipState.Active) {
+                return@transaction PlannerOutcome.Err(PlannerFailure.Denied(PlannerReasons.NOT_A_MEMBER))
+            }
+            if (account == actor) continue // hosting is not an RSVP
+            PlannerStore.invite(tx, Attendee(draft.id, AccountId(account.toString()), invitedAt = now))
+        }
+        PlannerOutcome.Ok(fanOut(tx, PlannerStore.getGathering(tx, id)!!, circleId))
+    }
+
+    /**
+     * Edits a gathering. The write carries the version the editor last saw; if the row has moved
+     * on, the write is refused rather than overwriting whatever the other person did.
+     */
+    suspend fun updateGathering(
+        actor: UUID,
+        gatheringId: UUID,
+        ifUnchangedSince: Instant?,
+        edit: (Gathering) -> Gathering
+    ): PlannerOutcome<PlannerFanOut<GatheringView>> = db.transaction { tx ->
+        val now = clock.instant()
+        val g = PlannerStore.getGathering(tx, gatheringId, forUpdate = true)
+            ?: return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.GATHERING_NOT_FOUND))
+        val circleId = UUID.fromString(g.circleId.value)
+        val gate = authorize(tx, actor, Action.EditGathering, gatheringResource(g), gathering = g)
+        if (gate != null) return@transaction PlannerOutcome.Err(gate)
+
+        val updated = runCatching { edit(g).copy(updatedAt = now) }.getOrElse {
+            return@transaction invalid("Malformed", it.message ?: "That change is not valid.")
+        }
+        if (!PlannerStore.updateGathering(tx, updated, ifUnchangedSince)) {
+            return@transaction PlannerOutcome.Err(PlannerFailure.Stale)
+        }
+        PlannerOutcome.Ok(fanOut(tx, PlannerStore.getGathering(tx, gatheringId)!!, circleId))
+    }
+
+    /** Calls a gathering off. The host may, and so may the circle's owner or admin — the evaluator decides. */
+    suspend fun cancelGathering(actor: UUID, gatheringId: UUID): PlannerOutcome<PlannerFanOut<GatheringView>> = db.transaction { tx ->
+        val now = clock.instant()
+        val g = PlannerStore.getGathering(tx, gatheringId, forUpdate = true)
+            ?: return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.GATHERING_NOT_FOUND))
+        val circleId = UUID.fromString(g.circleId.value)
+        val gate = authorize(tx, actor, Action.CancelGathering, gatheringResource(g), gathering = g)
+        if (gate != null) return@transaction PlannerOutcome.Err(gate)
+
+        val cancelled = g.copy(lifecycle = GatheringLifecycle.Cancelled, cancelledAt = now, updatedAt = now)
+        PlannerStore.updateGathering(tx, cancelled, expectedUpdatedAt = null)
+        // Sharing ends with the occasion: nobody keeps being visible on their way to something
+        // that is not happening.
+        PlannerStore.attendees(tx, gatheringId).forEach {
+            PlannerStore.revokeShare(tx, gatheringId, UUID.fromString(it.accountId.value), now)
+        }
+        PlannerOutcome.Ok(fanOut(tx, PlannerStore.getGathering(tx, gatheringId)!!, circleId))
+    }
+
+    /**
+     * An invitee's answer, and their separate choice about being seen on the way.
+     *
+     * The two are stored independently on purpose: declining while still sharing, or coming
+     * without sharing, are both things people legitimately want.
+     */
+    suspend fun respond(
+        actor: UUID,
+        gatheringId: UUID,
+        answer: Rsvp,
+        shareArrival: Boolean
+    ): PlannerOutcome<PlannerFanOut<GatheringView>> = db.transaction { tx ->
+        val now = clock.instant()
+        if (answer == Rsvp.Pending) return@transaction invalid("Malformed", "Answering is not the same as being asked again.")
+        val g = PlannerStore.getGathering(tx, gatheringId, forUpdate = true)
+            ?: return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.GATHERING_NOT_FOUND))
+        val circleId = UUID.fromString(g.circleId.value)
+        val mine = PlannerStore.attendee(tx, gatheringId, actor)
+        val gate = authorize(tx, actor, Action.RespondToGathering, gatheringResource(g), gathering = g, attendee = mine)
+        if (gate != null) return@transaction PlannerOutcome.Err(gate)
+
+        PlannerStore.respond(tx, mine!!.respond(answer, now))
+        if (shareArrival) {
+            if (PlannerStore.findShare(tx, gatheringId, actor)?.state != com.cirava.app.domain.planner.GatheringGrantState.Granted) {
+                PlannerStore.insertShare(
+                    tx,
+                    GatheringShareGrant(
+                        id = GatheringGrantId(UUID.randomUUID().toString()),
+                        granter = AccountId(actor.toString()),
+                        circleId = g.circleId,
+                        gatheringId = g.id,
+                        createdAt = now,
+                        // Sharing ends with the occasion, not with the person forgetting about it.
+                        expiresAt = GatheringGrantPolicy.defaultExpiry(g.window)
+                    )
+                )
+            }
+        } else {
+            PlannerStore.revokeShare(tx, gatheringId, actor, now)
+        }
+        PlannerOutcome.Ok(fanOut(tx, g, circleId))
+    }
+
+    suspend fun invite(actor: UUID, gatheringId: UUID, accounts: List<UUID>): PlannerOutcome<PlannerFanOut<GatheringView>> = db.transaction { tx ->
+        val now = clock.instant()
+        val g = PlannerStore.getGathering(tx, gatheringId, forUpdate = true)
+            ?: return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.GATHERING_NOT_FOUND))
+        val circleId = UUID.fromString(g.circleId.value)
+        val gate = authorize(tx, actor, Action.ManageAttendees, gatheringResource(g), gathering = g)
+        if (gate != null) return@transaction PlannerOutcome.Err(gate)
+
+        for (account in accounts.distinct().take(PlannerLimits.MAX_INVITES_PER_CALL)) {
+            val membership = CircleStore.getMembership(tx, circleId, account)
+            if (membership == null || membership.state != MembershipState.Active) {
+                return@transaction PlannerOutcome.Err(PlannerFailure.Denied(PlannerReasons.NOT_A_MEMBER))
+            }
+            if (account == actor) continue
+            PlannerStore.invite(tx, Attendee(g.id, AccountId(account.toString()), invitedAt = now))
+        }
+        PlannerOutcome.Ok(fanOut(tx, g, circleId))
+    }
+
+    // ---- tasks ------------------------------------------------------------------------------------
+
+    suspend fun tasks(actor: UUID, circleId: UUID): PlannerOutcome<List<Task>> = db.read { tx ->
+        val gate = authorize(tx, actor, Action.ViewPlanner, Resource.CircleResource(CircleId(circleId.toString())))
+        if (gate != null) return@read PlannerOutcome.Err(gate)
+        PlannerOutcome.Ok(PlannerStore.openTasks(tx, circleId))
+    }
+
+    suspend fun createTask(actor: UUID, circleId: UUID, draft: Task): PlannerOutcome<PlannerFanOut<Task>> = db.transaction { tx ->
+        val gate = authorize(tx, actor, Action.ViewPlanner, Resource.CircleResource(CircleId(circleId.toString())))
+        if (gate != null) return@transaction PlannerOutcome.Err(gate)
+        val id = UUID.fromString(draft.id.value)
+        PlannerStore.getTask(tx, id)?.let { return@transaction PlannerOutcome.Ok(taskFanOut(tx, it, circleId)) }
+        PlannerStore.insertTask(tx, draft)
+        PlannerOutcome.Ok(taskFanOut(tx, PlannerStore.getTask(tx, id)!!, circleId))
+    }
+
+    /**
+     * Ticks a task off. Idempotent: two people in a family tapping the same checkbox is ordinary,
+     * and the second tap must not re-attribute or undo the first.
+     */
+    suspend fun completeTask(actor: UUID, taskId: UUID, completed: Boolean): PlannerOutcome<PlannerFanOut<Task>> = db.transaction { tx ->
+        val now = clock.instant()
+        val task = PlannerStore.getTask(tx, taskId, forUpdate = true)
+            ?: return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.TASK_NOT_FOUND))
+        val circleId = UUID.fromString(task.circleId.value)
+        val gate = authorize(tx, actor, Action.CompleteTask, taskResource(task))
+        if (gate != null) return@transaction PlannerOutcome.Err(gate)
+
+        val next = if (completed) task.complete(AccountId(actor.toString()), now) else task.reopen(now)
+        if (next !== task) PlannerStore.updateTask(tx, next, expectedUpdatedAt = null)
+        PlannerOutcome.Ok(taskFanOut(tx, PlannerStore.getTask(tx, taskId)!!, circleId))
+    }
+
+    suspend fun updateTask(
+        actor: UUID,
+        taskId: UUID,
+        ifUnchangedSince: Instant?,
+        edit: (Task) -> Task
+    ): PlannerOutcome<PlannerFanOut<Task>> = db.transaction { tx ->
+        val now = clock.instant()
+        val task = PlannerStore.getTask(tx, taskId, forUpdate = true)
+            ?: return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.TASK_NOT_FOUND))
+        val circleId = UUID.fromString(task.circleId.value)
+        val gate = authorize(tx, actor, Action.ManageTask, taskResource(task))
+        if (gate != null) return@transaction PlannerOutcome.Err(gate)
+
+        val updated = runCatching { edit(task).copy(updatedAt = now) }.getOrElse {
+            return@transaction invalid("Malformed", it.message ?: "That change is not valid.")
+        }
+        if (!PlannerStore.updateTask(tx, updated, ifUnchangedSince)) {
+            return@transaction PlannerOutcome.Err(PlannerFailure.Stale)
+        }
+        PlannerOutcome.Ok(taskFanOut(tx, PlannerStore.getTask(tx, taskId)!!, circleId))
+    }
+
+    suspend fun deleteTask(actor: UUID, taskId: UUID): PlannerOutcome<PlannerFanOut<TaskId>> = db.transaction { tx ->
+        val task = PlannerStore.getTask(tx, taskId, forUpdate = true)
+            ?: return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.TASK_NOT_FOUND))
+        val circleId = UUID.fromString(task.circleId.value)
+        val gate = authorize(tx, actor, Action.ManageTask, taskResource(task))
+        if (gate != null) return@transaction PlannerOutcome.Err(gate)
+        PlannerStore.deleteTask(tx, taskId)
+        PlannerOutcome.Ok(PlannerFanOut(task.id, circleId, recipients(tx, circleId, actor)))
+    }
+
+    // ---- shopping, birthdays, announcements ---------------------------------------------------------
+
+    suspend fun lists(actor: UUID, circleId: UUID): PlannerOutcome<List<com.cirava.app.domain.planner.ShoppingList>> = db.read { tx ->
+        val gate = authorize(tx, actor, Action.ManageShoppingList, Resource.CircleResource(CircleId(circleId.toString())))
+        if (gate != null) return@read PlannerOutcome.Err(gate)
+        PlannerOutcome.Ok(PlannerStore.lists(tx, circleId))
+    }
+
+    suspend fun createList(actor: UUID, circleId: UUID, draft: com.cirava.app.domain.planner.ShoppingList): PlannerOutcome<PlannerFanOut<com.cirava.app.domain.planner.ShoppingList>> =
+        db.transaction { tx ->
+            val gate = authorize(tx, actor, Action.ManageShoppingList, Resource.CircleResource(CircleId(circleId.toString())))
+            if (gate != null) return@transaction PlannerOutcome.Err(gate)
+            PlannerStore.insertList(tx, draft)
+            PlannerOutcome.Ok(PlannerFanOut(PlannerStore.getList(tx, UUID.fromString(draft.id.value))!!, circleId, recipients(tx, circleId, actor)))
+        }
+
+    suspend fun items(actor: UUID, listId: UUID): PlannerOutcome<List<com.cirava.app.domain.planner.ShoppingItem>> = db.read { tx ->
+        val list = PlannerStore.getList(tx, listId)
+            ?: return@read PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.LIST_NOT_FOUND))
+        val gate = authorize(tx, actor, Action.ManageShoppingList, Resource.CircleResource(list.circleId))
+        if (gate != null) return@read PlannerOutcome.Err(gate)
+        PlannerOutcome.Ok(PlannerStore.items(tx, listId))
+    }
+
+    suspend fun addItem(actor: UUID, listId: UUID, draft: com.cirava.app.domain.planner.ShoppingItem): PlannerOutcome<PlannerFanOut<com.cirava.app.domain.planner.ShoppingItem>> =
+        db.transaction { tx ->
+            val list = PlannerStore.getList(tx, listId)
+                ?: return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.LIST_NOT_FOUND))
+            val circleId = UUID.fromString(list.circleId.value)
+            val gate = authorize(tx, actor, Action.ManageShoppingList, Resource.CircleResource(list.circleId))
+            if (gate != null) return@transaction PlannerOutcome.Err(gate)
+            val id = UUID.fromString(draft.id.value)
+            PlannerStore.getItem(tx, id)?.let { return@transaction PlannerOutcome.Ok(PlannerFanOut(it, circleId, recipients(tx, circleId, actor))) }
+            PlannerStore.insertItem(tx, draft)
+            PlannerOutcome.Ok(PlannerFanOut(PlannerStore.getItem(tx, id)!!, circleId, recipients(tx, circleId, actor)))
+        }
+
+    /** Ticks an item off, idempotently, for the same reason tasks are: two people in one shop. */
+    suspend fun setItemCompleted(actor: UUID, itemId: UUID, completed: Boolean): PlannerOutcome<PlannerFanOut<com.cirava.app.domain.planner.ShoppingItem>> =
+        db.transaction { tx ->
+            val now = clock.instant()
+            val item = PlannerStore.getItem(tx, itemId, forUpdate = true)
+                ?: return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.ITEM_NOT_FOUND))
+            val list = PlannerStore.getList(tx, UUID.fromString(item.listId.value))
+                ?: return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.LIST_NOT_FOUND))
+            val circleId = UUID.fromString(list.circleId.value)
+            val gate = authorize(tx, actor, Action.ManageShoppingList, Resource.CircleResource(list.circleId))
+            if (gate != null) return@transaction PlannerOutcome.Err(gate)
+
+            val next = if (completed) item.complete(AccountId(actor.toString()), now) else item.uncomplete(now)
+            if (next !== item) PlannerStore.updateItem(tx, next)
+            PlannerOutcome.Ok(PlannerFanOut(PlannerStore.getItem(tx, itemId)!!, circleId, recipients(tx, circleId, actor)))
+        }
+
+    suspend fun birthdays(actor: UUID, circleId: UUID): PlannerOutcome<List<com.cirava.app.domain.planner.Birthday>> = db.read { tx ->
+        val gate = authorize(tx, actor, Action.ViewPlanner, Resource.CircleResource(CircleId(circleId.toString())))
+        if (gate != null) return@read PlannerOutcome.Err(gate)
+        PlannerOutcome.Ok(PlannerStore.birthdays(tx, circleId))
+    }
+
+    suspend fun addBirthday(actor: UUID, circleId: UUID, draft: com.cirava.app.domain.planner.Birthday): PlannerOutcome<PlannerFanOut<com.cirava.app.domain.planner.Birthday>> =
+        db.transaction { tx ->
+            val gate = authorize(tx, actor, Action.ViewPlanner, Resource.CircleResource(CircleId(circleId.toString())))
+            if (gate != null) return@transaction PlannerOutcome.Err(gate)
+            PlannerStore.insertBirthday(tx, draft)
+            PlannerOutcome.Ok(PlannerFanOut(draft, circleId, recipients(tx, circleId, actor)))
+        }
+
+    suspend fun announcements(actor: UUID, circleId: UUID): PlannerOutcome<List<Announcement>> = db.read { tx ->
+        val gate = authorize(tx, actor, Action.ViewAnnouncement, Resource.CircleResource(CircleId(circleId.toString())))
+        if (gate != null) return@read PlannerOutcome.Err(gate)
+        PlannerOutcome.Ok(PlannerStore.announcements(tx, circleId, clock.instant()))
+    }
+
+    suspend fun postAnnouncement(actor: UUID, circleId: UUID, draft: Announcement): PlannerOutcome<PlannerFanOut<Announcement>> =
+        db.transaction { tx ->
+            val gate = authorize(tx, actor, Action.CreateAnnouncement, Resource.CircleResource(CircleId(circleId.toString())))
+            if (gate != null) return@transaction PlannerOutcome.Err(gate)
+            val id = UUID.fromString(draft.id.value)
+            PlannerStore.insertAnnouncement(tx, draft)
+            PlannerOutcome.Ok(PlannerFanOut(draft, circleId, recipients(tx, circleId, actor)))
+        }
+
+    /** Expires shares, drops announcements whose time has passed and long-cancelled gatherings. */
+    suspend fun runUpkeep(): PlannerStore.Upkeep = db.transaction { tx ->
+        val now = clock.instant()
+        PlannerStore.runUpkeep(tx, now, now.minus(cancelledRetention))
+    }
+
+    /** A member who leaves keeps nothing attached to them; their assignments return to the circle. */
+    suspend fun onMemberLeft(circleId: UUID, accountId: UUID): Int = db.transaction { tx ->
+        PlannerStore.unassignMember(tx, circleId, accountId)
+    }
+
+    // ---- plumbing ----------------------------------------------------------------------------------
+
+    private fun gatheringResource(g: Gathering) = Resource.GatheringResource(g.circleId, g.id, g.host)
+
+    private fun taskResource(t: Task) = Resource.TaskResource(t.circleId, t.id, t.creator)
+
+    /**
+     * The one place a planner decision is made, and it is made by the evaluator over rows. A
+     * refusal comes back as the evaluator's own reason so the wire can name it.
+     */
+    private fun authorize(
+        tx: Tx,
+        actor: UUID,
+        action: Action,
+        resource: Resource,
+        gathering: Gathering? = null,
+        attendee: Attendee? = null,
+        grant: GatheringShareGrant? = null
+    ): PlannerFailure? {
+        val circleId = resource.circleId?.let { runCatching { UUID.fromString(it.value) }.getOrNull() }
+            ?: return PlannerFailure.NotFound(PlannerReasons.GATHERING_NOT_FOUND)
+        val target = (resource as? Resource.GatheringAttendeeResource)?.let { UUID.fromString(it.attendee.value) }
+        val base = CircleAuthority.context(tx, circleId, actor, target, clock.instant())
+            ?: return PlannerFailure.NotFound(PlannerReasons.NOT_A_MEMBER)
+        val context = base.copy(gathering = gathering, attendee = attendee, gatheringGrant = grant)
+        return when (val decision = PermissionEvaluator.evaluate(AccountId(actor.toString()), action, resource, context)) {
+            is Decision.Allowed -> null
+            is Decision.Denied -> PlannerFailure.Denied(decision.reason.name)
+        }
+    }
+
+    private fun canSee(tx: Tx, actor: UUID, g: Gathering, mine: Attendee?): Boolean =
+        authorize(tx, actor, Action.ViewGathering, gatheringResource(g), gathering = g, attendee = mine) == null
+
+    private fun allowsArrival(tx: Tx, viewer: UUID, attendee: UUID, circleId: UUID, gatheringId: GatheringId): Boolean {
+        val grant = PlannerStore.findShare(tx, UUID.fromString(gatheringId.value), attendee)
+        val resource = Resource.GatheringAttendeeResource(
+            CircleId(circleId.toString()), gatheringId, AccountId(attendee.toString())
+        )
+        return authorize(tx, viewer, Action.ViewGatheringArrival, resource, grant = grant) == null
+    }
+
+    /** The circle's other active members: who a change is worth telling. */
+    private fun recipients(tx: Tx, circleId: UUID, actor: UUID): Set<UUID> =
+        CircleStore.memberships(tx, circleId)
+            .filter { it.state == MembershipState.Active }
+            .map { UUID.fromString(it.accountId.value) }
+            .filter { it != actor }
+            .toSet()
+
+    private fun fanOut(tx: Tx, g: Gathering, circleId: UUID): PlannerFanOut<GatheringView> {
+        val all = PlannerStore.attendees(tx, UUID.fromString(g.id.value))
+        return PlannerFanOut(
+            GatheringView(g, null, RsvpSummary.of(all)),
+            circleId,
+            // An invite-only gathering is told only to the people it concerns.
+            if (g.visibility == com.cirava.app.domain.planner.GatheringVisibility.Circle) {
+                recipients(tx, circleId, UUID.fromString(g.host.value))
+            } else {
+                all.map { UUID.fromString(it.accountId.value) }.toSet()
+            }
+        )
+    }
+
+    private fun taskFanOut(tx: Tx, t: Task, circleId: UUID) =
+        PlannerFanOut(t, circleId, recipients(tx, circleId, UUID.fromString(t.creator.value)))
+
+    private fun <T> invalid(reason: String, message: String): PlannerOutcome<T> =
+        PlannerOutcome.Err(PlannerFailure.Invalid(reason, message))
+}

@@ -10,6 +10,7 @@ import com.cirava.app.domain.permission.PermissionEvaluator
 import com.cirava.app.domain.permission.Resource
 import com.cirava.backend.persistence.Db
 import com.cirava.backend.persistence.Tx
+import com.cirava.backend.planner.PlannerStore
 import com.cirava.backend.trips.TripRow
 import com.cirava.backend.trips.TripStore
 import com.cirava.backend.testing.TestInfra
@@ -52,7 +53,13 @@ class CircleAuthorityParityTest {
         // Phase 12: the location grant is a row, so consent cases run from rows too (docs/adr/0038).
         Action.ViewLocation,
         // Phase 14: so is the trip share, and the trip it names (docs/adr/0043).
-        Action.ViewTrip
+        Action.ViewTrip,
+        // Phase 15: the planner is circle-owned, so every one of its rules runs from rows too
+        // (docs/adr/0044).
+        Action.ViewPlanner, Action.ViewGathering, Action.CreateGathering, Action.EditGathering,
+        Action.CancelGathering, Action.RespondToGathering, Action.ManageAttendees,
+        Action.ViewGatheringArrival, Action.ManageTask, Action.CompleteTask,
+        Action.ManageShoppingList, Action.ViewAnnouncement, Action.CreateAnnouncement
     )
 
     private fun applicable(c: AuthorizationGolden.Case): Boolean {
@@ -65,15 +72,20 @@ class CircleAuthorityParityTest {
         // action would reproduce as a null here and pass without testing anything, so it is skipped
         // by shape rather than passed for free.
         if (ctx.tripGrant != null && c.resource !is Resource.TripResource) return false
-        // Planner rows arrive in Phase 15 checkpoint B. Until this test writes them, a case whose
-        // context carries planner facts would reproduce as nulls here and pass without testing
-        // anything — so it is skipped by shape, and the skip test below names why.
-        if (ctx.gathering != null || ctx.attendee != null || ctx.gatheringGrant != null) return false
+        // A planner fact only reproduces from rows when the resource names the object it belongs to.
+        // A gathering handed to a case about something else would come back null and pass for the
+        // wrong reason, so it is skipped by shape and the skip test below names why.
+        val plannerResource = c.resource is Resource.GatheringResource || c.resource is Resource.GatheringAttendeeResource
+        if ((ctx.gathering != null || ctx.attendee != null || ctx.gatheringGrant != null) && !plannerResource) return false
+        // An attendee row belongs to the subject; a case that hands in somebody else's invitation is
+        // testing the evaluator's input hygiene, which a row lookup cannot reproduce.
+        ctx.attendee?.let { if (it.accountId != c.subject) return false }
         if (c.resource is Resource.ConversationResource || c.resource is Resource.SafetyResource) return false
         if (c.resource.circleId != circle.id) return false
         ctx.subjectMembership?.let { if (it.accountId != c.subject || it.circleId != circle.id) return false }
         val target = (c.resource as? Resource.MemberResource)?.accountId
             ?: (c.resource as? Resource.TripResource)?.traveller
+            ?: (c.resource as? Resource.GatheringAttendeeResource)?.attendee
         ctx.targetMembership?.let { if (it.circleId != circle.id || (target != null && it.accountId != target)) return false }
         if (target == null && ctx.targetMembership != null) return false
         return true
@@ -87,6 +99,10 @@ class CircleAuthorityParityTest {
         fun account(id: AccountId) = accounts.getOrPut(id) { UUID.randomUUID() }
         fun circle(id: CircleId) = circles.getOrPut(id) { UUID.randomUUID() }
         fun trip(id: com.cirava.app.domain.navigation.TripId) = trips.getOrPut(id) { UUID.randomUUID() }
+        private val gatherings = mutableMapOf<com.cirava.app.domain.planner.GatheringId, UUID>()
+        private val tasks = mutableMapOf<com.cirava.app.domain.planner.TaskId, UUID>()
+        fun gathering(id: com.cirava.app.domain.planner.GatheringId) = gatherings.getOrPut(id) { UUID.randomUUID() }
+        fun task(id: com.cirava.app.domain.planner.TaskId) = tasks.getOrPut(id) { UUID.randomUUID() }
     }
 
     /** A live trip of [traveller]: enough of a row for the share to reference and the rule to name. */
@@ -100,6 +116,71 @@ class CircleAuthorityParityTest {
             startedAt = Instant.parse("2026-01-01T00:00:00Z"),
             updatedAt = Instant.parse("2026-01-01T00:00:00Z")
         ))
+    }
+
+    /** The gathering a case is about, keeping whatever the case recorded about it. */
+    private fun Tx.gathering(
+        id: UUID,
+        circleUuid: UUID,
+        host: UUID,
+        plan: com.cirava.app.domain.planner.Gathering?,
+        planCircle: UUID?
+    ) {
+        PlannerStore.insertGathering(
+            this,
+            com.cirava.app.domain.planner.Gathering(
+                id = com.cirava.app.domain.planner.GatheringId(id.toString()),
+                circleId = CircleId((planCircle ?: circleUuid).toString()),
+                host = AccountId(host.toString()),
+                title = plan?.title ?: "Dinner",
+                window = plan?.window ?: com.cirava.app.domain.planner.TimeWindow(
+                    startsAt = Instant.parse("2026-01-01T18:00:00Z"),
+                    endsAt = Instant.parse("2026-01-01T20:00:00Z"),
+                    zone = java.time.ZoneOffset.UTC
+                ),
+                lifecycle = plan?.lifecycle ?: com.cirava.app.domain.planner.GatheringLifecycle.Scheduled,
+                visibility = plan?.visibility ?: com.cirava.app.domain.planner.GatheringVisibility.Circle,
+                createdAt = plan?.createdAt ?: Instant.parse("2026-01-01T00:00:00Z"),
+                updatedAt = plan?.updatedAt ?: Instant.parse("2026-01-01T00:00:00Z"),
+                cancelledAt = plan?.cancelledAt
+            )
+        )
+    }
+
+    private fun Tx.invite(gathering: UUID, account: UUID, a: com.cirava.app.domain.planner.Attendee) {
+        PlannerStore.invite(
+            this,
+            a.copy(
+                gatheringId = com.cirava.app.domain.planner.GatheringId(gathering.toString()),
+                accountId = AccountId(account.toString())
+            )
+        )
+    }
+
+    private fun Tx.share(gathering: UUID, circleUuid: UUID, granter: UUID, g: com.cirava.app.domain.planner.GatheringShareGrant) {
+        PlannerStore.insertShare(
+            this,
+            g.copy(
+                id = com.cirava.app.domain.planner.GatheringGrantId(UUID.randomUUID().toString()),
+                gatheringId = com.cirava.app.domain.planner.GatheringId(gathering.toString()),
+                circleId = CircleId(circleUuid.toString()),
+                granter = AccountId(granter.toString())
+            )
+        )
+    }
+
+    private fun Tx.task(id: UUID, circleUuid: UUID, creator: UUID) {
+        PlannerStore.insertTask(
+            this,
+            com.cirava.app.domain.planner.Task(
+                id = com.cirava.app.domain.planner.TaskId(id.toString()),
+                circleId = CircleId(circleUuid.toString()),
+                creator = AccountId(creator.toString()),
+                title = "Take the bins out",
+                createdAt = Instant.parse("2026-01-01T00:00:00Z"),
+                updatedAt = Instant.parse("2026-01-01T00:00:00Z")
+            )
+        )
     }
 
     private fun Tx.account(id: UUID) {
@@ -155,8 +236,67 @@ class CircleAuthorityParityTest {
                         granter = AccountId(ids.account(g.granter).toString())
                     ))
                 }
+                // The gathering the case is about, its host, the subject's own invitation and the
+                // attendee's share — each a real row, so the evaluator compares real ids.
+                val gatheringUuid = when (val r = c.resource) {
+                    is Resource.GatheringResource -> ids.gathering(r.gatheringId)
+                    is Resource.GatheringAttendeeResource -> ids.gathering(r.gatheringId)
+                    else -> null
+                }
+                if (gatheringUuid != null) {
+                    val plan = c.context.gathering
+                    val hostAccount = (c.resource as? Resource.GatheringResource)?.host ?: plan?.host ?: c.subject
+                    if (hostAccount !in everyone) tx.account(ids.account(hostAccount))
+                    tx.gathering(
+                        gatheringUuid, circleUuid, ids.account(hostAccount), plan,
+                        // A gathering the case put in another circle keeps that circle, so the
+                        // mismatch the evaluator is meant to catch survives the round trip.
+                        planCircle = plan?.circleId?.takeIf { it != circle.id }?.let { other ->
+                            ids.circle(other).also {
+                                CircleStore.insertCircle(tx, circle.copy(id = CircleId(it.toString()), createdBy = AccountId(ids.account(circle.createdBy).toString())))
+                            }
+                        }
+                    )
+                    c.context.attendee?.let { a ->
+                        if (a.accountId !in everyone) tx.account(ids.account(a.accountId))
+                        tx.invite(gatheringUuid, ids.account(a.accountId), a)
+                    }
+                    c.context.gatheringGrant?.let { g ->
+                        if (g.granter !in everyone) tx.account(ids.account(g.granter))
+                        val shareCircle = if (g.circleId == circle.id) circleUuid else ids.circle(g.circleId).also { other ->
+                            CircleStore.insertCircle(tx, circle.copy(id = CircleId(other.toString()), createdBy = AccountId(ids.account(circle.createdBy).toString())))
+                        }
+                        // A share for one of the granter's *other* gatherings gets that other
+                        // gathering's row, so the id the rule compares is genuinely different.
+                        val shareGathering = ids.gathering(g.gatheringId)
+                        if (shareGathering != gatheringUuid) {
+                            tx.gathering(shareGathering, circleUuid, ids.account(g.granter), null, null)
+                        }
+                        tx.share(shareGathering, shareCircle, ids.account(g.granter), g)
+                    }
+                }
+                (c.resource as? Resource.TaskResource)?.let { r ->
+                    if (r.creator !in everyone) tx.account(ids.account(r.creator))
+                    tx.task(ids.task(r.taskId), circleUuid, ids.account(r.creator))
+                }
+
                 val resource: Resource = when (val r = c.resource) {
                     is Resource.CircleResource -> Resource.CircleResource(CircleId(circleUuid.toString()))
+                    is Resource.GatheringResource -> Resource.GatheringResource(
+                        CircleId(circleUuid.toString()),
+                        com.cirava.app.domain.planner.GatheringId(ids.gathering(r.gatheringId).toString()),
+                        AccountId(ids.account(r.host).toString())
+                    )
+                    is Resource.GatheringAttendeeResource -> Resource.GatheringAttendeeResource(
+                        CircleId(circleUuid.toString()),
+                        com.cirava.app.domain.planner.GatheringId(ids.gathering(r.gatheringId).toString()),
+                        AccountId(ids.account(r.attendee).toString())
+                    )
+                    is Resource.TaskResource -> Resource.TaskResource(
+                        CircleId(circleUuid.toString()),
+                        com.cirava.app.domain.planner.TaskId(ids.task(r.taskId).toString()),
+                        AccountId(ids.account(r.creator).toString())
+                    )
                     is Resource.MemberResource -> Resource.MemberResource(CircleId(circleUuid.toString()), AccountId(ids.account(r.accountId).toString()))
                     is Resource.TripResource -> Resource.TripResource(
                         CircleId(circleUuid.toString()), AccountId(ids.account(r.traveller).toString()),
@@ -166,10 +306,16 @@ class CircleAuthorityParityTest {
                     else -> error("filtered")
                 }
                 val subject = ids.account(c.subject)
-                val target = ((resource as? Resource.MemberResource)?.accountId ?: (resource as? Resource.TripResource)?.traveller)
+                val target = ((resource as? Resource.MemberResource)?.accountId ?: (resource as? Resource.TripResource)?.traveller
+                    ?: (resource as? Resource.GatheringAttendeeResource)?.attendee)
                     ?.let { UUID.fromString(it.value) }
                 val trip = (resource as? Resource.TripResource)?.let { UUID.fromString(it.tripId.value) }
-                val context = CircleAuthority.context(tx, circleUuid, subject, target, c.context.now, trip)!!
+                val plannerId = when (val r = resource) {
+                    is Resource.GatheringResource -> UUID.fromString(r.gatheringId.value)
+                    is Resource.GatheringAttendeeResource -> UUID.fromString(r.gatheringId.value)
+                    else -> null
+                }
+                val context = CircleAuthority.context(tx, circleUuid, subject, target, c.context.now, trip, plannerId)!!
                 val served = PermissionEvaluator.evaluate(AccountId(subject.toString()), c.action, resource, context)
                 val viaAuthority = CircleAuthority.authorize(tx, subject, c.action, resource, c.context.now)
                 served to viaAuthority

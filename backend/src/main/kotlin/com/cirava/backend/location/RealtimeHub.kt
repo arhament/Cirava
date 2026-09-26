@@ -146,6 +146,18 @@ class RealtimeHub(
         bridge("tripEnded", recipientsByCircle, bodyJson = null, subject = tripId.toString(), state = reason)
     }
 
+    /**
+     * Something in a circle's planner changed (docs/adr/0044). Deliberately only a kind and an id:
+     * the recipient fetches the object through the authorized read, so a frame can never disclose
+     * what a permission would have refused — and an invite-only gathering reaches only the people
+     * the caller listed.
+     */
+    fun publishPlanner(circleId: UUID, recipients: Set<UUID>, kind: String, id: String) {
+        if (recipients.isEmpty()) return
+        deliverLocal(recipients, circleId, RealtimeServerFrame.Planner(circleId.toString(), kind, id))
+        bridge("planner", mapOf(circleId to recipients), bodyJson = null, subject = id, state = kind)
+    }
+
     /** Membership ended or a session was revoked: drop subscriptions and connections at once. */
     fun dropSubscriptions(account: UUID, circleId: UUID) {
         byAccount[account]?.mapNotNull { connections[it] }?.forEach { it.subscriptions -= circleId }
@@ -198,6 +210,13 @@ class RealtimeHub(
                 val tripId = o["subject"]?.jsonPrimitive?.content ?: return
                 val reason = o["state"]?.jsonPrimitive?.content ?: return
                 recipientsByCircle.forEach { (circleId, rs) -> deliverLocal(rs, circleId, RealtimeServerFrame.TripEnded(circleId.toString(), tripId, reason)) }
+            }
+            "planner" -> {
+                val id = o["subject"]?.jsonPrimitive?.content ?: return
+                val kind = o["state"]?.jsonPrimitive?.content ?: return
+                recipientsByCircle.forEach { (circleId, rs) ->
+                    deliverLocal(rs, circleId, RealtimeServerFrame.Planner(circleId.toString(), kind, id))
+                }
             }
             "drop" -> recipientsByCircle.forEach { (circleId, rs) -> rs.forEach { a -> byAccount[a]?.mapNotNull { connections[it] }?.forEach { it.subscriptions -= circleId } } }
         }

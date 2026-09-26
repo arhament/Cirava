@@ -25,6 +25,7 @@ fun Route.v1Routes(backend: Backend) {
         locationRoutes(backend)
         routeRoutes(backend)
         tripRoutes(backend)
+        plannerRoutes(backend)
     }
 }
 
