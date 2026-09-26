@@ -1,0 +1,248 @@
+package com.cirava.app.features.planner
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.cirava.app.domain.circle.Circle
+import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.circle.CircleLifecyclePolicy
+import com.cirava.app.domain.circle.CircleRepository
+import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.identity.IdentityRepository
+import com.cirava.app.domain.identity.SessionState
+import com.cirava.app.domain.planner.Gathering
+import com.cirava.app.domain.planner.GatheringId
+import com.cirava.app.domain.planner.PlannerError
+import com.cirava.app.domain.planner.PlannerGateway
+import com.cirava.app.domain.planner.PlannerOutcome
+import com.cirava.app.domain.planner.Rsvp
+import com.cirava.app.domain.planner.Task
+import com.cirava.app.domain.planner.TaskId
+import com.cirava.app.domain.planner.TimeWindow
+import com.cirava.app.domain.planner.TodayAssembler
+import com.cirava.app.domain.planner.UnavailablePlannerGateway
+import com.cirava.app.domain.planner.Venue
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.UUID
+import javax.inject.Inject
+
+/**
+ * Drives the planner (docs/adr/0044).
+ *
+ * Two habits are deliberate. **Every read is windowed** — Today asks for today and
+ * tomorrow, the calendar asks for the month on screen — so opening the app never costs a
+ * circle's whole history. And **nothing claims to be saved until the server says so**: a
+ * change moves through [SyncState.Saving] and only reaches [SyncState.Saved] on a reply,
+ * because a tick that silently failed is worse than one that visibly did.
+ */
+@HiltViewModel
+class PlannerViewModel @Inject constructor(
+    identity: IdentityRepository,
+    private val circles: CircleRepository,
+    private val gateway: PlannerGateway,
+    private val clock: Clock
+) : ViewModel(), PlannerHost {
+
+    private val subject: StateFlow<AccountId?> = identity.sessionState
+        .map { (it as? SessionState.Authenticated)?.session?.accountId }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val myCircles: StateFlow<List<Circle>> = subject.filterNotNull()
+        .flatMapLatest { circles.observeCirclesFor(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val chosen = MutableStateFlow<CircleId?>(null)
+    private val content = MutableStateFlow(PlannerUi(available = gateway !== UnavailablePlannerGateway))
+
+    override val state: StateFlow<PlannerUi> = combine(content, myCircles, chosen) { ui, all, picked ->
+        val options = all
+            .filter { CircleLifecyclePolicy.isActive(it, clock.instant()) }
+            .map { PlannerCircle(it.id, it.displayName) }
+        ui.copy(circles = options, selected = picked ?: options.firstOrNull()?.circleId)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlannerUi(available = gateway !== UnavailablePlannerGateway))
+
+    private val zone: ZoneId get() = clock.zone
+
+    init {
+        // The first circle that arrives is the one shown, so the screen is never empty while a
+        // perfectly good circle exists.
+        viewModelScope.launch {
+            myCircles.collect { all ->
+                if (chosen.value == null && all.isNotEmpty()) {
+                    chosen.value = all.first().id
+                    refresh()
+                }
+            }
+        }
+    }
+
+    override fun selectCircle(circleId: CircleId) {
+        if (chosen.value == circleId) return
+        chosen.value = circleId
+        refresh()
+    }
+
+    override fun refresh() {
+        val circleId = state.value.selected ?: chosen.value ?: return
+        if (!content.value.available) return
+        content.value = content.value.copy(loading = true)
+        viewModelScope.launch {
+            // Today needs today and tomorrow; the calendar needs the month on screen. Neither
+            // asks for more, which is what keeps this cheap as a circle accumulates history.
+            val now = clock.instant()
+            val dayFrom = now.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant()
+            val dayTo = dayFrom.plusSeconds(2 * DAY_SECONDS)
+
+            val gatherings = gateway.calendar(circleId, dayFrom, dayTo).valueOr(emptyList())
+            val tasks = gateway.tasks(circleId).valueOr(emptyList())
+            val birthdays = gateway.birthdays(circleId).valueOr(emptyList())
+            val announcements = gateway.announcements(circleId).valueOr(emptyList())
+            val lists = gateway.shoppingLists(circleId).valueOr(emptyList())
+            val items = lists.associate { list ->
+                list.id.value to gateway.shoppingItems(list.id).valueOr(emptyList())
+            }
+
+            content.value = content.value.copy(
+                today = TodayAssembler.assemble(
+                    now = now, zone = zone, gatherings = gatherings, tasks = tasks,
+                    birthdays = birthdays, announcements = announcements,
+                    shoppingItems = items.values.flatten()
+                ),
+                tasks = tasks,
+                lists = lists,
+                items = items,
+                birthdays = birthdays,
+                announcements = announcements,
+                loading = false
+            )
+            loadMonth(circleId, content.value.month)
+        }
+    }
+
+    override fun showMonth(month: LocalDate) {
+        content.value = content.value.copy(month = month.withDayOfMonth(1))
+        val circleId = state.value.selected ?: return
+        viewModelScope.launch { loadMonth(circleId, content.value.month) }
+    }
+
+    private suspend fun loadMonth(circleId: CircleId, month: LocalDate) {
+        val first = month.withDayOfMonth(1).atStartOfDay(zone).toInstant()
+        val last = month.withDayOfMonth(1).plusMonths(1).atStartOfDay(zone).toInstant()
+        when (val outcome = gateway.calendar(circleId, first, last)) {
+            is PlannerOutcome.Ok -> content.value = content.value.copy(calendar = outcome.value, sync = SyncState.Saved)
+            is PlannerOutcome.Err -> content.value = content.value.copy(message = wording(outcome.error))
+        }
+    }
+
+    // ---- writes ------------------------------------------------------------------------------------
+
+    override fun createGathering(
+        title: String,
+        startsAt: Instant,
+        endsAt: Instant?,
+        allDay: Boolean,
+        venue: Venue?,
+        invite: List<String>
+    ) {
+        val circleId = state.value.selected ?: return
+        val me = subject.value ?: return
+        val now = clock.instant()
+        val draft = runCatching {
+            Gathering(
+                id = GatheringId(UUID.randomUUID().toString()), circleId = circleId, host = me,
+                title = title.trim(),
+                window = TimeWindow(startsAt, endsAt, zone, allDay),
+                venue = venue, createdAt = now, updatedAt = now
+            )
+        }.getOrNull() ?: run {
+            content.value = content.value.copy(message = PlannerCopy.INVALID_GATHERING)
+            return
+        }
+        mutate { gateway.createGathering(circleId, draft, invite.map { AccountId(it) }) }
+    }
+
+    override fun respond(gatheringId: GatheringId, answer: Rsvp, shareArrival: Boolean) =
+        mutate { gateway.respond(gatheringId, answer, shareArrival) }
+
+    override fun cancelGathering(gatheringId: GatheringId) = mutate { gateway.cancelGathering(gatheringId) }
+
+    override fun createTask(title: String, dueAt: Instant?) {
+        val circleId = state.value.selected ?: return
+        val me = subject.value ?: return
+        val now = clock.instant()
+        val draft = runCatching {
+            Task(
+                id = TaskId(UUID.randomUUID().toString()), circleId = circleId, creator = me,
+                title = title.trim(), dueAt = dueAt, createdAt = now, updatedAt = now
+            )
+        }.getOrNull() ?: run {
+            content.value = content.value.copy(message = PlannerCopy.INVALID_TASK)
+            return
+        }
+        mutate { gateway.createTask(circleId, draft) }
+    }
+
+    override fun setTaskCompleted(taskId: TaskId, completed: Boolean) =
+        mutate { gateway.setTaskCompleted(taskId, completed) }
+
+    override fun clearMessage() {
+        content.value = content.value.copy(message = null)
+    }
+
+    /**
+     * Runs a write and reports honestly what happened to it. The screen is told *Saving*
+     * while it is in flight and *Saved* only once the server has answered; a refusal sets
+     * [SyncState.Failed] and says why, rather than leaving the change looking accepted.
+     */
+    private fun mutate(block: suspend () -> PlannerOutcome<*>) {
+        if (!content.value.available) {
+            content.value = content.value.copy(message = PlannerCopy.NO_BACKEND)
+            return
+        }
+        content.value = content.value.copy(sync = SyncState.Saving)
+        viewModelScope.launch {
+            when (val outcome = block()) {
+                is PlannerOutcome.Ok -> {
+                    content.value = content.value.copy(sync = SyncState.Saved)
+                    refresh()
+                }
+                is PlannerOutcome.Err -> content.value = content.value.copy(
+                    // A change that could not leave the device is waiting, not lost; anything
+                    // else the server refused has genuinely failed.
+                    sync = if (outcome.error == PlannerError.NoNetwork) SyncState.WaitingToSync else SyncState.Failed,
+                    message = wording(outcome.error)
+                )
+            }
+        }
+    }
+
+    private fun <T> PlannerOutcome<T>.valueOr(fallback: T): T = when (this) {
+        is PlannerOutcome.Ok -> value
+        is PlannerOutcome.Err -> fallback
+    }
+
+    private fun wording(error: PlannerError): String = when (error) {
+        PlannerError.NoNetwork -> PlannerCopy.OFFLINE
+        PlannerError.NotAuthorized -> PlannerCopy.NOT_ALLOWED
+        PlannerError.NotFound -> PlannerCopy.GONE
+        PlannerError.Conflict -> PlannerCopy.CONFLICT
+        PlannerError.Rejected -> PlannerCopy.REJECTED
+        PlannerError.Unavailable -> PlannerCopy.UNAVAILABLE
+    }
+
+    private companion object {
+        const val DAY_SECONDS = 24L * 60 * 60
+    }
+}

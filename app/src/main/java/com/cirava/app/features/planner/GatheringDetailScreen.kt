@@ -1,0 +1,181 @@
+package com.cirava.app.features.planner
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.cirava.app.core.design.CiravaElevation
+import com.cirava.app.core.design.CiravaSpacing
+import com.cirava.app.core.design.component.EmptyState
+import com.cirava.app.domain.planner.AttendeeArrival
+import com.cirava.app.domain.planner.GatheringPhase
+import com.cirava.app.domain.planner.GatheringView
+import com.cirava.app.domain.planner.Rsvp
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * One gathering: when, where, who is coming, and the two decisions this person can make
+ * about it (docs/adr/0044).
+ *
+ * The two decisions are kept visibly separate, because they are separate: answering the
+ * invitation, and choosing whether the circle may see you on your way. A single control
+ * would quietly turn "I'll be there" into "follow me there", which is the opposite of what
+ * this product is for.
+ */
+@Composable
+fun GatheringDetailScreen(
+    view: GatheringView?,
+    attendees: List<AttendeeArrival>,
+    readerZone: ZoneId,
+    now: Instant,
+    canEdit: Boolean,
+    onRespond: (Rsvp, Boolean) -> Unit,
+    onNavigate: () -> Unit,
+    onCancel: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (view == null) {
+        EmptyState(
+            title = "That gathering isn't here",
+            description = "It may have been called off, or you may not have been invited to it.",
+            actionLabel = "Back",
+            onAction = onBack,
+            modifier = modifier.testTag("gathering.absent")
+        )
+        return
+    }
+
+    val gathering = view.gathering
+    // Sharing the journey is a choice of its own, and starts off.
+    var shareArrival by remember(gathering.id) { mutableStateOf(false) }
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(CiravaSpacing.md)
+            .testTag("gathering.detail"),
+        verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
+    ) {
+        Text(gathering.title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("gathering.title"))
+
+        Text(
+            PlannerCopy.phase(gathering.phaseAt(now)),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("gathering.phase")
+        )
+
+        Text(
+            PlannerCopy.dateAndTimeOf(gathering.window.startsAt, gathering.window.zone) + " · " + PlannerCopy.whenIs(gathering.window),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.testTag("gathering.when")
+        )
+        PlannerCopy.zoneNote(gathering.window, readerZone)?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("gathering.zone"))
+        }
+
+        gathering.notes?.takeIf { it.isNotBlank() }?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        gathering.venue?.let { venue ->
+            Surface(tonalElevation = CiravaElevation.raised, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
+                    Text(venue.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("gathering.venue"))
+                    venue.address?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    // Hands the venue to the existing trip flow; this screen plans no route itself.
+                    Button(onClick = onNavigate, modifier = Modifier.testTag("gathering.navigate")) { Text("Navigate") }
+                }
+            }
+        }
+
+        HorizontalDivider()
+
+        if (view.myRsvp == null) {
+            // Never asked is not the same as not answered, and the screen says which.
+            Text(
+                "You're not invited to this one — you can see it because it's your circle's.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("gathering.notinvited")
+            )
+        } else if (!gathering.isCancelled) {
+            Text("Are you going?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
+                for (answer in listOf(Rsvp.Going, Rsvp.Maybe, Rsvp.Declined)) {
+                    FilterChip(
+                        selected = view.myRsvp == answer,
+                        onClick = { onRespond(answer, shareArrival) },
+                        label = { Text(PlannerCopy.rsvp(answer)) },
+                        modifier = Modifier.testTag("gathering.rsvp.${answer.name}")
+                    )
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = CiravaSpacing.xs),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Let them see you on the way", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "Only for this gathering, and only until it ends.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = shareArrival,
+                    onCheckedChange = { shareArrival = it; view.myRsvp?.let { answer -> if (answer != Rsvp.Pending) onRespond(answer, it) } },
+                    modifier = Modifier.testTag("gathering.share")
+                )
+            }
+        }
+
+        HorizontalDivider()
+
+        Text(PlannerCopy.summary(view.summary), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("gathering.summary"))
+
+        attendees.forEach { line ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = CiravaSpacing.xs).testTag("gathering.attendee.${line.accountId.value}"),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(PlannerCopy.rsvp(line.rsvp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(PlannerCopy.arrival(line.state), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        if (canEdit && !gathering.isCancelled) {
+            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().testTag("gathering.cancel")) {
+                Text("Call this off")
+            }
+        }
+    }
+}

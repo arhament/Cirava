@@ -1,0 +1,276 @@
+package com.cirava.app.features.planner
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.cirava.app.core.design.CiravaElevation
+import com.cirava.app.core.design.CiravaSpacing
+import com.cirava.app.core.design.component.EmptyState
+import com.cirava.app.domain.planner.Announcement
+import com.cirava.app.domain.planner.Birthday
+import com.cirava.app.domain.planner.BirthdaySubject
+import com.cirava.app.domain.planner.Task
+import com.cirava.app.domain.planner.TodayGathering
+import com.cirava.app.domain.planner.TodayView
+import java.time.ZoneId
+
+/**
+ * Today: the answer to "what is happening today?" in one screen (docs/adr/0044).
+ *
+ * Sections are short and in the order a family actually needs them — what is happening now,
+ * then what is still to come, then what is overdue. Nothing here shows a full object; each
+ * line is a way in to the thing itself.
+ */
+@Composable
+fun TodayScreen(
+    ui: PlannerUi,
+    readerZone: ZoneId,
+    onOpenGathering: (String) -> Unit,
+    onToggleTask: (Task) -> Unit,
+    onOpenCalendar: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (!ui.available) {
+        EmptyState(
+            title = "Planner isn't available",
+            description = PlannerCopy.NO_BACKEND,
+            modifier = modifier.testTag("planner.unavailable")
+        )
+        return
+    }
+    if (ui.circles.isEmpty()) {
+        EmptyState(
+            title = PlannerCopy.NO_CIRCLE_TITLE,
+            description = PlannerCopy.NO_CIRCLE_BODY,
+            modifier = modifier.testTag("planner.nocircle")
+        )
+        return
+    }
+
+    val today = ui.today
+    Column(modifier = modifier.fillMaxSize()) {
+        if (ui.loading) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("planner.loading"))
+        }
+        PlannerCopy.sync(ui.sync)?.let {
+            // Said out loud, never implied: a change still in the app's hands does not look saved.
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = CiravaSpacing.md).testTag("planner.sync")
+            )
+        }
+        ui.message?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = CiravaSpacing.md, vertical = CiravaSpacing.xs).testTag("planner.message")
+            )
+        }
+
+        if (ui.circles.size > 1) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.md, vertical = CiravaSpacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
+            ) {
+                ui.circles.forEach { circle ->
+                    FilterChip(
+                        selected = circle.circleId == ui.selected,
+                        onClick = { },
+                        label = { Text(circle.name) },
+                        modifier = Modifier.testTag("planner.circle.${circle.circleId.value}")
+                    )
+                }
+            }
+        }
+
+        if (today == null || today.isEmpty) {
+            EmptyState(
+                title = PlannerCopy.EMPTY_TODAY_TITLE,
+                description = PlannerCopy.EMPTY_TODAY_BODY,
+                actionLabel = "Open the calendar",
+                onAction = onOpenCalendar,
+                modifier = Modifier.testTag("planner.today.empty")
+            )
+            return@Column
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().testTag("planner.today"),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(CiravaSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
+        ) {
+            item {
+                Text(
+                    PlannerCopy.dayOf(today.date),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("planner.today.date")
+                )
+            }
+
+            section("Happening now", today.happeningNow, readerZone, onOpenGathering, "planner.now")
+            section("Later today", today.laterToday, readerZone, onOpenGathering, "planner.later")
+            section("Tomorrow", today.tomorrow, readerZone, onOpenGathering, "planner.tomorrow")
+
+            if (today.overdue.isNotEmpty()) {
+                item { SectionHeading("Overdue", "planner.overdue") }
+                items(today.overdue, key = { it.id.value }) { TaskRow(it, onToggleTask, overdue = true) }
+            }
+            if (today.dueToday.isNotEmpty()) {
+                item { SectionHeading("Due today", "planner.due") }
+                items(today.dueToday, key = { it.id.value }) { TaskRow(it, onToggleTask, overdue = false) }
+            }
+            if (today.birthdays.isNotEmpty()) {
+                item { SectionHeading("Birthdays", "planner.birthdays") }
+                items(today.birthdays, key = { it.id.value }) { BirthdayRow(it) }
+            }
+            if (today.announcements.isNotEmpty()) {
+                item { SectionHeading("Announcements", "planner.announcements") }
+                items(today.announcements, key = { it.id.value }) { AnnouncementRow(it) }
+            }
+            if (today.unfinishedShopping > 0) {
+                item {
+                    AssistChip(
+                        onClick = { },
+                        label = { Text(PlannerCopy.shopping(today.unfinishedShopping)) },
+                        modifier = Modifier.testTag("planner.shopping")
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.section(
+    heading: String,
+    lines: List<TodayGathering>,
+    readerZone: ZoneId,
+    onOpen: (String) -> Unit,
+    tag: String
+) {
+    if (lines.isEmpty()) return
+    item { SectionHeading(heading, tag) }
+    items(lines, key = { it.gathering.id.value + it.startsAt }) { GatheringRow(it, readerZone, onOpen) }
+}
+
+@Composable
+private fun SectionHeading(text: String, tag: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = CiravaSpacing.sm).testTag(tag)
+    )
+}
+
+@Composable
+private fun GatheringRow(line: TodayGathering, readerZone: ZoneId, onOpen: (String) -> Unit) {
+    Surface(
+        tonalElevation = CiravaElevation.raised,
+        shape = MaterialTheme.shapes.medium,
+        onClick = { onOpen(line.gathering.id.value) },
+        modifier = Modifier.fillMaxWidth().testTag("planner.gathering.${line.gathering.id.value}")
+    ) {
+        Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
+            Text(line.gathering.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                PlannerCopy.whenIs(line.gathering.window, line.startsAt),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            // A gathering arranged in another zone says so, rather than looking like a mistake.
+            PlannerCopy.zoneNote(line.gathering.window, readerZone)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            line.gathering.venue?.let {
+                Text(it.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(
+                PlannerCopy.rsvp(line.myRsvp) + " · " + PlannerCopy.summary(line.summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun TaskRow(task: Task, onToggle: (Task) -> Unit, overdue: Boolean) {
+    Surface(
+        tonalElevation = CiravaElevation.raised,
+        shape = MaterialTheme.shapes.medium,
+        onClick = { onToggle(task) },
+        modifier = Modifier.fillMaxWidth().testTag("planner.task.${task.id.value}")
+    ) {
+        Row(
+            Modifier.padding(CiravaSpacing.md).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(task.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                if (overdue) {
+                    // Stated in words as well as colour, so it is not carried by colour alone.
+                    Text(
+                        "Overdue",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics { contentDescription = "Overdue" }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BirthdayRow(birthday: Birthday) {
+    val who = when (val s = birthday.subject) {
+        is BirthdaySubject.Person -> s.name
+        is BirthdaySubject.Member -> "Someone in your circle"
+    }
+    Text(
+        who,
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(vertical = CiravaSpacing.xs).testTag("planner.birthday.${birthday.id.value}")
+    )
+}
+
+@Composable
+private fun AnnouncementRow(announcement: Announcement) {
+    Surface(
+        tonalElevation = CiravaElevation.raised,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().testTag("planner.announcement.${announcement.id.value}")
+    ) {
+        Text(
+            announcement.body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(CiravaSpacing.md)
+        )
+    }
+}

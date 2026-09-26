@@ -1,0 +1,89 @@
+package com.cirava.app.features.planner
+
+import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.planner.Announcement
+import com.cirava.app.domain.planner.Birthday
+import com.cirava.app.domain.planner.GatheringId
+import com.cirava.app.domain.planner.GatheringView
+import com.cirava.app.domain.planner.Rsvp
+import com.cirava.app.domain.planner.ShoppingItem
+import com.cirava.app.domain.planner.ShoppingList
+import com.cirava.app.domain.planner.Task
+import com.cirava.app.domain.planner.TaskId
+import com.cirava.app.domain.planner.TodayView
+import com.cirava.app.domain.planner.Venue
+import kotlinx.coroutines.flow.StateFlow
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * How far a change has actually got.
+ *
+ * These exist so the screen never implies more than is true. A tick that is still in the
+ * app's hands says so; one the server refused says that too. "Saved" is only ever shown
+ * after the server said it was.
+ */
+enum class SyncState {
+    Saved,
+    Saving,
+    WaitingToSync,
+    Failed
+}
+
+/** One circle the person can plan in. */
+data class PlannerCircle(val circleId: CircleId, val name: String)
+
+/** What the planner surfaces render. */
+data class PlannerUi(
+    val circles: List<PlannerCircle> = emptyList(),
+    val selected: CircleId? = null,
+    val today: TodayView? = null,
+    val calendar: List<GatheringView> = emptyList(),
+    val tasks: List<Task> = emptyList(),
+    val lists: List<ShoppingList> = emptyList(),
+    val items: Map<String, List<ShoppingItem>> = emptyMap(),
+    val birthdays: List<Birthday> = emptyList(),
+    val announcements: List<Announcement> = emptyList(),
+    val loading: Boolean = false,
+    val sync: SyncState = SyncState.Saved,
+    /** Set when something could not be done, in words a person can act on. */
+    val message: String? = null,
+    /** False on a build with no backend: the planner is shared, so it needs one. */
+    val available: Boolean = true,
+    /** The month the calendar is showing. */
+    val month: LocalDate = LocalDate.now()
+)
+
+/**
+ * What the planner screens need from whoever drives them. `PlannerViewModel` is the
+ * production implementation; screens depend only on this, so they can be rendered from a
+ * fixture in a test.
+ */
+interface PlannerHost {
+    val state: StateFlow<PlannerUi>
+
+    fun selectCircle(circleId: CircleId)
+
+    /** Loads Today and the current month. Both are windowed reads, never "everything". */
+    fun refresh()
+
+    fun showMonth(month: LocalDate)
+
+    fun createGathering(
+        title: String,
+        startsAt: Instant,
+        endsAt: Instant?,
+        allDay: Boolean,
+        venue: Venue?,
+        invite: List<String>
+    )
+
+    fun respond(gatheringId: GatheringId, answer: Rsvp, shareArrival: Boolean)
+
+    fun cancelGathering(gatheringId: GatheringId)
+
+    fun createTask(title: String, dueAt: Instant?)
+    fun setTaskCompleted(taskId: TaskId, completed: Boolean)
+
+    fun clearMessage()
+}

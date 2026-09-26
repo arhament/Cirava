@@ -419,19 +419,21 @@ private fun Task.toDto() = TaskDto(
     gatheringId = gatheringId?.value, createdAt = createdAt, updatedAt = updatedAt
 )
 
-private fun ShoppingList.toDto() = ShoppingListDto(id.value, circleId.value, title, archived, updatedAt)
+private fun ShoppingList.toDto() = ShoppingListDto(id.value, circleId.value, creator.value, title, archived, createdAt, updatedAt)
 
 private fun ShoppingItem.toDto() = ShoppingItemDto(
     itemId = id.value, listId = listId.value, name = name, quantity = quantity, notes = notes, category = category,
     assignKind = assignment.kindName(), assignee = (assignment as? Assignment.Member)?.accountId?.value,
-    completedBy = completedBy?.value, completedAt = completedAt, updatedAt = updatedAt
+    completedBy = completedBy?.value, completedAt = completedAt,
+    addedBy = addedBy.value, createdAt = createdAt, updatedAt = updatedAt
 )
 
 private fun Birthday.toDto() = BirthdayDto(
     birthdayId = id.value, circleId = circleId.value,
     subjectAccount = (subject as? BirthdaySubject.Member)?.accountId?.value,
     subjectName = (subject as? BirthdaySubject.Person)?.name,
-    month = day.monthValue, day = day.dayOfMonth, year = year, note = note, remind = remind
+    month = day.monthValue, day = day.dayOfMonth, year = year, note = note, remind = remind,
+    addedBy = addedBy.value
 )
 
 private fun Announcement.toDto() = AnnouncementDto(id.value, circleId.value, author.value, body, postedAt, expiresAt)

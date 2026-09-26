@@ -213,8 +213,10 @@ data class TasksResponse(
 data class ShoppingListDto(
     val listId: String,
     val circleId: String,
+    val creator: String,
     val title: String,
     val archived: Boolean = false,
+    @Serializable(InstantIso::class) val createdAt: Instant,
     @Serializable(InstantIso::class) val updatedAt: Instant
 )
 
@@ -230,6 +232,8 @@ data class ShoppingItemDto(
     val assignee: String? = null,
     val completedBy: String? = null,
     @Serializable(InstantIso::class) val completedAt: Instant? = null,
+    val addedBy: String,
+    @Serializable(InstantIso::class) val createdAt: Instant,
     @Serializable(InstantIso::class) val updatedAt: Instant
 )
 
@@ -285,7 +289,8 @@ data class BirthdayDto(
     val day: Int,
     val year: Int? = null,
     val note: String? = null,
-    val remind: Boolean = true
+    val remind: Boolean = true,
+    val addedBy: String
 )
 
 @Serializable

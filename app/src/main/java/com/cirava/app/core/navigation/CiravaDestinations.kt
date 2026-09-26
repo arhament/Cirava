@@ -38,6 +38,10 @@ object CiravaDestinations {
         /** Turn-by-turn guidance for the trip in progress (docs/adr/0043). */
         const val NAVIGATION = "main/navigation"
 
+        /** The family planner (docs/adr/0044). Today is its front door; the calendar is the month. */
+        const val PLANNER = "main/planner"
+        const val PLANNER_CALENDAR = "main/planner/calendar"
+
         const val SAFETY = "main/safety"
         const val SAFETY_NEW = "main/safety/new"
         const val SAFETY_SETTINGS = "main/safety/settings"

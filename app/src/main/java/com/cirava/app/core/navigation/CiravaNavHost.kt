@@ -118,6 +118,8 @@ fun CiravaNavHost(
     placeSearch: com.cirava.app.features.place.search.PlaceSearchHost? = null,
     /** Trips and turn-by-turn (Phase 14). Null on a stack without them; the route and its entry points then do not exist. */
     trip: com.cirava.app.features.navigation.TripHost? = null,
+    /** The family planner (Phase 15). Null on a stack without it; its routes then do not exist. */
+    planner: com.cirava.app.features.planner.PlannerHost? = null,
     auth: AuthActions = AuthActions(),
     codeFailure: AuthFailure? = null,
     navController: NavHostController = rememberNavController(),
@@ -396,6 +398,29 @@ fun CiravaNavHost(
                         com.cirava.app.features.navigation.NavigationScreen(
                             host = trip,
                             onBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+
+                if (planner != null) {
+                    composable(CiravaDestinations.Main.PLANNER) {
+                        val ui = planner.state.collectAsStateWithLifecycle().value
+                        LaunchedEffect(Unit) { planner.refresh() }
+                        com.cirava.app.features.planner.TodayScreen(
+                            ui = ui,
+                            readerZone = java.time.ZoneId.systemDefault(),
+                            onOpenGathering = { },
+                            onToggleTask = { planner.setTaskCompleted(it.id, it.state != com.cirava.app.domain.planner.TaskState.Completed) },
+                            onOpenCalendar = { navController.navigate(CiravaDestinations.Main.PLANNER_CALENDAR) }
+                        )
+                    }
+                    composable(CiravaDestinations.Main.PLANNER_CALENDAR) {
+                        val ui = planner.state.collectAsStateWithLifecycle().value
+                        com.cirava.app.features.planner.CalendarScreen(
+                            ui = ui,
+                            readerZone = java.time.ZoneId.systemDefault(),
+                            onMonth = { planner.showMonth(it) },
+                            onOpenGathering = { }
                         )
                     }
                 }
