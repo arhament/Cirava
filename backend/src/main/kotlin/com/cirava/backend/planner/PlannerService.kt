@@ -4,6 +4,7 @@ import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.circle.MembershipState
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.permission.Action
+import com.cirava.app.domain.permission.AuthorizationContext
 import com.cirava.app.domain.permission.Decision
 import com.cirava.app.domain.permission.PermissionEvaluator
 import com.cirava.app.domain.permission.Resource
@@ -168,13 +169,41 @@ class PlannerService(
         val circleId = UUID.fromString(g.circleId.value)
         val all = PlannerStore.attendees(tx, gatheringId)
 
+        // Everything the decisions below need, read once rather than once per attendee. Asking the
+        // evaluator about ten people used to cost fifty queries, and four of every five fetched
+        // something `ViewGatheringArrival` never consults — including each attendee's *location*
+        // grant, which is a different consent about a different question and has no business being
+        // read to answer this one.
+        //
+        // The evaluator is still asked per attendee, on that attendee's own rows, and still checks
+        // the gathering id on the grant it is handed. This batches the lookups; it decides nothing.
+        val circle = CircleStore.getCircle(tx, circleId)
+            ?: return@read PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.NOT_A_MEMBER))
+        val memberships = CircleStore.memberships(tx, circleId).associateBy { it.accountId.value }
+        val grants = PlannerStore.sharesIn(tx, gatheringId)
+
         // Authorization first, then the query: the trips of people whose progress this reader may
         // not see are never read at all, rather than read and then filtered out by a caller who
         // might one day forget to.
         val visible = all.map { UUID.fromString(it.accountId.value) }.filterTo(HashSet()) { who ->
             // Your own progress is always yours. Reading "not sharing" on your own line while
             // sharing is the kind of small lie that teaches people the whole screen is guesswork.
-            who == actor || allowsArrival(tx, actor, who, circleId, g.id)
+            who == actor || allowsArrival(
+                viewer = actor,
+                attendee = who,
+                circleId = circleId,
+                gathering = g,
+                // Exactly the facts the rule reads, and nothing else. `gathering` and `attendee`
+                // are left absent because `ViewGatheringArrival` does not consult them: handing
+                // an evaluator facts it has no use for is how a rule quietly starts using one.
+                context = AuthorizationContext(
+                    circle = circle,
+                    subjectMembership = memberships[actor.toString()],
+                    targetMembership = memberships[who.toString()],
+                    now = now,
+                    gatheringGrant = grants[who]
+                )
+            )
         }
         val trips = TripStore.tripsToGathering(tx, gatheringId, visible)
 
@@ -563,12 +592,27 @@ class PlannerService(
     private fun canSee(tx: Tx, actor: UUID, g: Gathering, mine: Attendee?): Boolean =
         authorize(tx, actor, Action.ViewGathering, gatheringResource(g), gathering = g, attendee = mine) == null
 
-    private fun allowsArrival(tx: Tx, viewer: UUID, attendee: UUID, circleId: UUID, gatheringId: GatheringId): Boolean {
-        val grant = PlannerStore.findShare(tx, UUID.fromString(gatheringId.value), attendee)
+    /**
+     * May this viewer see this attendee on their way to this gathering?
+     *
+     * Takes the context rather than fetching one, so the caller can read the rows once for a whole
+     * attendee list. The decision is still the evaluator's, still made per attendee, and still
+     * made on that attendee's own grant row.
+     */
+    private fun allowsArrival(
+        viewer: UUID,
+        attendee: UUID,
+        circleId: UUID,
+        gathering: Gathering,
+        context: AuthorizationContext
+    ): Boolean {
         val resource = Resource.GatheringAttendeeResource(
-            CircleId(circleId.toString()), gatheringId, AccountId(attendee.toString())
+            CircleId(circleId.toString()), gathering.id, AccountId(attendee.toString())
         )
-        return authorize(tx, viewer, Action.ViewGatheringArrival, resource, grant = grant) == null
+        val decision = PermissionEvaluator.evaluate(
+            AccountId(viewer.toString()), Action.ViewGatheringArrival, resource, context
+        )
+        return decision is Decision.Allowed
     }
 
     /** The circle's other active members: who a change is worth telling. */

@@ -126,6 +126,10 @@ com.cirava.app
 │   │                     StoredDrivingCodec, AndroidDeviceInteractionSource (the only screen receiver)
 │   ├── messaging/      ← created — KeystoreMessagingRepository (index + one encrypted record per
 │   │                     conversation, deterministic recovery, retention, owner isolation), StoredMessagingCodec
+│   ├── planner/        ← created — BackendPlannerGateway (the planner's one boundary),
+│   │                     KeystorePlannerOutbox (encrypted offline queue), StoredOutboxCodec
+│   ├── navigation/     ← created — BackendRoutePlanningGateway, BackendTripSharingGateway,
+│   │                     GoogleNavigationBoundary (the ONLY file importing the Navigation SDK)
 │   ├── onboarding/     ← created — OnboardingStateStore (non-sensitive flag)
 │   ├── local/          ← not yet created — Room, if/when a feature needs it
 │   └── remote/         ← not yet created — API clients, when a backend exists
@@ -169,6 +173,16 @@ com.cirava.app
 │       │                 PlaceRepository, PlaceService, PlaceOutcome (ADR 0015)
 │       └── search/     ← created — provider-neutral search contract, error model,
 │                         PlaceSearchCoordinator (cost policy); Google adapter in data/place/search (ADR 0014, 0042)
+│   ├── navigation/     ← created — NavigationDestination, RoutePlan, Trip(+State, Transitions),
+│   │                     TripProgress, Eta/EtaSnapshot, ArrivalPolicy, ReroutePolicy,
+│   │                     TripShareGrant(+Policy), TripController, TripSharePublisher,
+│   │                     NavigationBoundary, TripSharingGateway (ADR 0043)
+│   └── planner/        ← created — Gathering(+TimeWindow, Venue, Visibility, Lifecycle, Phase),
+│                         Recurrence(+Exception, Schedule), Attendee/Rsvp/RsvpSummary,
+│                         GatheringShareGrant(+Policy), ArrivalVisibility/AttendeeArrival,
+│                         GatheringNavigation (the event → trip handoff), Task, Shopping,
+│                         Birthday, Announcement, PendingOperation/PlannerOutbox,
+│                         PlannerGateway, TodayAssembler (ADR 0044)
 ├── di/                 ← created — Hilt modules (IdentityModule, CircleModule, LocationModule, MapModule, NotificationModule, SafetyModule, DrivingModule)
 └── features/
     ├── onboarding/     ← created — OnboardingScreen
@@ -189,6 +203,11 @@ com.cirava.app
     ├── driving/        ← created — DrivingViewModel (DrivingHost), home / settings screens, DrivingCopy
     ├── messaging/      ← created — MessagingViewModel (MessagingHost), conversations / detail / new /
     │                     conversation settings / messaging settings screens, MessagingCopy
+    ├── navigation/     ← created — TripViewModel (TripHost), NavigationScreen (hosts NavigationView),
+    │                     TripSection (the trip surface on the map), GuidanceCopy
+    ├── planner/        ← created — PlannerViewModel (PlannerHost), TodayAssembler (pure),
+    │                     Today / calendar / gathering detail / tasks / shopping / birthdays /
+    │                     announcements screens, PlannerCopy
     └── profile/        ← not yet created
 ```
 
@@ -488,6 +507,64 @@ RoutePlanSet(primary, alternatives) ─▶ Trip (replaceable route, stable id an
 - **Revocation is immediate**, and a failure to share is never reported as sharing:
   `TripSharePublisher` rolls back a refused share or revocation and says so. Nothing is
   shared by default, and an audience is chosen per trip, never inherited.
+
+## Events and the family planner (Phase 15)
+
+```
+Gathering (one row + a typed Recurrence, expanded on read; V007)
+   │
+   ├─ RecurrenceSchedule.expand(window) ─▶ occurrences        ← never materialised as rows
+   │        └─ RecurrenceException                            ← "just that one Tuesday"
+   │
+   ├─ Attendee / Rsvp ──────────── answering the invitation   ┐ two decisions,
+   └─ GatheringShareGrant ───────── being seen on the way      ┘ two controls, never merged
+            │
+            ▼
+   PermissionEvaluator ViewGatheringArrival on Resource.GatheringAttendeeResource
+            │
+            ▼
+   ArrivalVisibility.resolve(authorized, tripState, eta, etaFreshEnough)
+            └─▶ NotStarted | EnRoute | Arrived | NotSharing | Unavailable      (never "late")
+
+Venue ─▶ GatheringNavigation.destinationOf(gathering, linkToGathering = <the consent>)
+            └─▶ NavigationDestination(source = Event, gatheringId) ─▶ the Phase 14 trip flow
+                     └─▶ StartTripRequest.gatheringId ─▶ trips.gathering_id (V009, one way only)
+                              └─▶ TripStore.tripsToGathering ─▶ the arrival line above
+
+Tasks · Shopping · Birthdays · Announcements ─▶ one EventCategory.Planner, one preference
+PlannerOutbox (encrypted, collapsing, bounded) ─▶ replayed on the device's own ids
+Reminders ─▶ the existing 5-minute maintenance pass (FOR UPDATE SKIP LOCKED + reminder_sent_at, V008)
+Realtime ─▶ RealtimeServerFrame.Planner(circleId, kind, id) on the Phase 12 hub — ids, never content
+```
+
+- **The gathering is Cirava's own object**, not a projection of a third-party calendar. Google
+  Calendar integration is deliberately not a dependency; a family must be able to plan with no
+  third party involved (ADR 0044).
+- **One row, one rule, expanded on read.** Monthly occurrences are computed from the seed and
+  never chained, because chaining makes a 31st clamp to the 28th and stay there.
+- **Attending is not being followed there.** `Rsvp` and `GatheringShareGrant` are separate, and
+  the grant is per *gathering* — the fourth grant of the same shape as 0012, 0025 and 0043, and
+  none of them substitutes for another.
+- **Five arrival states, because the distinctions are the product.** `NotSharing` (a choice) is
+  not `Unavailable` (a gap) is not `NotStarted` (ordinary). Nothing computes or shows "late".
+- **Event → place → navigation is a handoff.** The planner computes no route, owns no trip and
+  starts no journey; the venue becomes a `NavigationDestination` and Phase 14 takes over
+  unchanged. The destination is named after the *venue*, never the gathering title, because a
+  trip's label is shown to the trip's audience.
+- **The gathering link exists only where the consent does**, and travels one way: it is absent
+  from `SharedTripDto`, so a circle watching a trip never learns which gathering it is for.
+- **A trip to a gathering is reported with no circle audience — and only then.** Otherwise an
+  unwatched journey is not uploaded at all. Even then no `trip_shares` row is created; the
+  gathering's grant decides who may look.
+- **Reminders are the server's**, on the pass that already exists. No `SCHEDULE_EXACT_ALARM`, no
+  second scheduler, and a flat phone does not silently miss one.
+- **One evaluator, thirteen new actions, replayed against real rows** by
+  `CircleAuthorityParityTest`, so the app's rules and the server's cannot diverge silently.
+- **Offline changes are kept encrypted and replayed by id.** Every operation carries the id the
+  device generated and every keyed server write is idempotent, so a draining queue cannot make
+  two dinners. Editing is deliberately not queueable.
+- **Birthdays are typed in.** Cirava does not ask for the Contacts permission to learn four
+  dates a year.
 
 ## State management
 

@@ -646,6 +646,85 @@ test asserts which, so a case cannot pass by being quietly excluded.
 `RoutesLiveTest` (tag `live`, excluded from `test`) is the only suite that calls Google for
 real.
 
+## Events and family planner tests (Phase 15)
+
+Full reasoning in `docs/adr/0044`. What these suites check is the product's promises rather
+than CRUD: that a circle's plans are the circle's, that attending is not being followed, that
+a gap in knowledge never reads as a decision somebody made, and that nothing anywhere produces
+the sentence "X is late".
+
+JVM (`shared`): `PlannerDomainTest` — the phase derived from the clock (and a cancelled
+gathering never "happening"); `RsvpSummary` counting; `GatheringGrantPolicy` expiry computed
+against `now` rather than read off the row; the five arrival states, including **`NotSharing`
+distinct from `Unavailable` distinct from `NotStarted`**, a stale ETA reading as a gap, and a
+terminal-but-not-completed trip not reading as an arrival; announcement expiry; and no free
+text in any `toString`. Plus the checkpoint F additions: a gathering with a venue becoming a
+destination the trip flow understands; **the destination named after the venue and never after
+the title** (asserted against a gathering called "Surprise party for Dad"); no gathering id
+without the sharing choice, with the venue keeping its own provenance; nothing to navigate to
+with no venue or once called off; a venue label longer than a destination allows shortened
+rather than refused; a blank venue address giving a destination with none.
+
+`RecurrenceTest` — expansion inside a window, weekly-by-weekday, `until`/`count` ends,
+exceptions applied per occurrence, and **monthly dates computed from the seed**: the case that
+pins Jan 31 → Feb 28 → **Mar 31**, because chaining `plusMonths` clamps to the 28th and then
+stays there forever.
+
+`NavigationPolicyTest` — the destination invariants, now including: an event destination names
+its gathering, and only an event destination may. Neither half can exist without the other,
+because the link is the mechanism by which a gathering's attendees are told anything at all.
+
+`AuthorizationGoldenTest` — the planner cases inside the golden table: a gathering's host,
+an invited attendee, circle-wide versus invite-only visibility, and the
+`ViewGatheringArrival` cases gated on a `GatheringShareGrant` with revoked and expired
+distinguished, a grant for one gathering not opening another, and no other grant type
+standing in.
+
+JVM (`app`): `TodayAssemblerTest` — what "today" is allowed to contain and the per-section
+cap, so a busy Saturday cannot produce an unbounded screen. `StoredOutboxCodecTest` — 11 cases
+on the queue's file format: every kind round-tripping, optional fields absent, an empty queue,
+and **rejected whole** on truncation, trailing bytes, an unknown version and an unknown kind,
+because half a queue is half of somebody's intent. Plus the key semantics: the same intent
+twice collapses, a different gathering does not, and a task's creation and its completion are
+not the same intent.
+
+`TripSharePublisherTest` — the four checkpoint F additions on top of the Phase 14 eleven: a
+trip to a gathering is reported although no circle was chosen, and its progress follows;
+**being seen at a gathering is not being followed by a circle** (no share is opened and the
+surface does not claim one); a finished gathering trip stops reporting; and a journey to the
+same venue *without* the sharing choice sends nothing at all.
+
+Backend (Testcontainers), `PlannerFlowTest` — the planner end to end, including: a circle's
+plans are refused to somebody outside it; an invite-only gathering is genuinely invisible
+(absent, not forbidden); only the host may edit or call one off; a stale edit is refused rather
+than overwriting somebody; two people ticking the same item is one completion; a recurring
+gathering is one row and many occurrences; a calendar window is required and bounded.
+Checkpoint F added seven: somebody on their way is shown as on their way **with** an ETA; a
+journey that is not to the gathering says nothing about it; a trip cannot claim to be to a
+gathering its traveller is no part of, and one that does not exist is refused the same way so
+the call cannot be used to discover one; an ETA nobody has refreshed reads as a gap and is not
+shown as a prediction; arriving is arriving and giving up is not; **your own line tells you the
+truth about your own journey**; and the sharing switch is told what the person actually chose,
+his answer and not everybody's.
+
+`CircleAuthorityParityTest` — all thirteen planner actions replayed against real `gatherings`,
+`gathering_attendees` and `gathering_shares` rows through `CircleAuthority`, with the arrival
+grant loaded by gathering id. The action-coverage assertion has already earned its place: it
+failed the build when the harness did not know `GatheringAttendeeResource` names a target,
+which had silently excluded every `ViewGatheringArrival` case.
+
+`MigrationsTest` pins the migration list, so adding V009 or V010 is a deliberate edit to the
+pin rather than something that slides in.
+
+Device (`PlannerSurfacesTest`, 17 cases): a change still in flight says so; "not invited" never
+reads as "hasn't answered"; a completed item is struck through rather than only dimmed;
+answering and sharing are two controls and answering "going" does not turn sharing on. Plus
+checkpoint F: the venue is handed to the trip flow and **nothing is started by the screen**;
+there is no Navigate button when there is no way to get there; the sharing switch opens where
+the person left it; and somebody on their way is shown when they expect to arrive — asserted on
+the wording ("On the way · about …") rather than the formatted time, which is the device's
+locale to decide.
+
 ## Compose rule and the "No compose hierarchies" failure
 
 `CiravaNavHostTest` and `CircleFlowTest` now use `createAndroidComposeRule<ComponentActivity>()`
@@ -868,6 +947,62 @@ no coordinate in the outbox or any audit table.
 **The key used was not restricted.** A plain `places:searchText` curl from a PC returned
 results, which an Android-restricted key refuses — see the probe in `infra/local/README.md`.
 Restricting it (and rotating both credentials, which had been exposed) is the open item.
+
+
+### Phase 15 gate — run 2026-09-26
+
+| Suite | Result |
+|---|---|
+| `shared` | 339 tests, 0 failed |
+| `app` unit | 349 tests, 0 failed |
+| `backend` (Testcontainers) | 153 tests, 0 failed |
+| `app` instrumented (compilation) | `compileDebugAndroidTestKotlin` OK |
+| Instrumented on the Xiaomi | **NOT RUN — no device attached** |
+
+**The device leg of this gate has not been run.** `adb devices` lists nothing: the phone is on
+Wi-Fi with USB unplugged, and wireless debugging is not paired on this machine. Wi-Fi is the
+*app → backend* transport (`infra/local/README.md`) and is unrelated to `adb`; installing and
+instrumenting still needs either the cable or a paired wireless-debugging session. The
+seventeen `PlannerSurfacesTest` cases compile and four of them are new to checkpoint F, but
+nothing in this gate should be read as device-verified.
+
+To run it, with the cable attached and the screen awake (MIUI refuses installs while asleep):
+
+```bash
+GRADLE_USER_HOME=E:/GradleHome ./gradlew :app:installDebug :app:installDebugAndroidTest
+adb shell am instrument -w -e class com.cirava.app.features.planner.PlannerSurfacesTest \
+  com.cirava.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Use `am instrument`, not `connectedDebugAndroidTest` — see "MIUI / HyperOS devices" above for
+why that task hangs on this phone.
+
+Defects and gaps this gate caught, all fixed before it passed:
+
+- **A monthly series on the 31st walked backwards permanently.** Chaining `plusMonths` clamps
+  January 31 to February 28 and then inherits the 28th forever, so a rule about month ends
+  silently became a rule about the 28th. Occurrences are now computed from the seed.
+- **A daily recurrence wrote an empty weekday array**, violating the "weekdays only on weekly"
+  CHECK, so every recurring create returned 500. It writes null now.
+- **The parity harness did not know `GatheringAttendeeResource` names a target**, which silently
+  excluded every `ViewGatheringArrival` case. The action-coverage assertion failed the build,
+  which is exactly what it is for.
+- **Three fabrications in the app's gateway** — `creator` and `addedBy` invented from
+  `circleId`, and a `canEdit` that was `… || true`. The DTOs carry the real fields now and the
+  detail route knows who is reading it.
+- **A vacuous `require(… || true)`** in `Gathering`'s init: validation that could not fail.
+- The sharing switch **always opened "off" while the grant was live**, and an attendee reading
+  their own line saw **"not sharing their journey" while sharing**. Both were the app
+  misreporting the person's own choice back to them.
+- The attendee list fetched **each attendee's location grant** — a different consent about a
+  different question — as a side effect of a shared context builder, and cost five queries per
+  attendee. It now reads the rows the rule actually uses, once.
+- Three unindexed queries the audit found, two of which run on a timer (V010).
+
+Carried forward, stated rather than implied: reminders for **recurring** gatherings are not
+sent (they need per-occurrence state, and V008's index excludes series explicitly); messaging
+sync is still unbound and moves to Phase 16 (`docs/ROADMAP.md`); and the owner-only items from
+the Phase 14 gate below remain open.
 
 ### Phase 14 gate — run 2026-09-25
 

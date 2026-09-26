@@ -217,6 +217,23 @@ object PlannerStore {
         return out
     }
 
+    /**
+     * Everybody's arrival share for one gathering, keyed by who granted it — the read behind the
+     * attendee list, so that deciding about ten people is not ten round trips.
+     *
+     * The latest per person only. The evaluator still sees a real row per attendee and still
+     * checks the gathering id on it: this batches the *lookup*, it does not batch the decision.
+     */
+    fun sharesIn(tx: Tx, gatheringId: UUID): Map<UUID, GatheringShareGrant> {
+        val rows = tx.query(
+            "SELECT * FROM gathering_shares WHERE gathering_id = ? ORDER BY created_at DESC, id DESC",
+            gatheringId
+        ) { it.toShare() }
+        val out = HashMap<UUID, GatheringShareGrant>()
+        for (row in rows) out.putIfAbsent(UUID.fromString(row.granter.value), row)
+        return out
+    }
+
     fun insertShare(tx: Tx, g: GatheringShareGrant) {
         tx.execute(
             "INSERT INTO gathering_shares (id, gathering_id, circle_id, granter, created_at, expires_at, state, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

@@ -161,66 +161,104 @@ it once. Most real sharing needs are episodic, and the product should match that
 
 ---
 
-## Gatherings (Phase 8)
+## Gatherings and the family planner (built in Phase 15 — ADR 0044)
 
-A first-class product entity, not a variant of a Place or a chat message. Gatherings
-exist because coordinating "come to this address, here's the pin, tell me when you
-arrive" currently requires a messaging app plus a maps app plus guesswork — and because
-it turns the *always-on* sharing model into *sharing exactly during this occasion*.
+A first-class product entity, not a variant of a Place or a chat message. Gatherings exist
+because coordinating "come to this address, here's the pin, tell me when you arrive" currently
+requires a messaging app plus a maps app plus guesswork — and because it turns the *always-on*
+sharing model into *sharing exactly during this occasion*.
+
+This section describes what was built. Where it differs from the original Phase 8 design sketch,
+the differences are listed at the end with their reasons; the repository is the source of truth.
 
 ### Lifecycle
 
-`Draft → Invited → Active → Concluded → Expired`
-
-Expiry is intrinsic, not a cleanup job: a gathering that has ended has no sharing
-authority, and its temporary circle dissolves with it.
+Stored lifecycle is `Scheduled | Cancelled`, and the *phase* a person sees —
+`Upcoming | Happening | Finished | Cancelled` — is **derived from the clock** rather than stored.
+A stored phase is a field that goes stale the moment nothing updates it; a derived one cannot
+disagree with the calendar. A cancelled gathering is never "happening", whatever the time says.
 
 ### Entity concepts
 
-- **Venue** — a saved Place *or* an ad-hoc map pin with a label. Ad-hoc venues do not
-  pollute the user's saved Places.
-- **Time window** — start and end. Drives the arrival geofence lifetime and the sharing
-  expiry, so nothing outlives the event.
-- **Attendees** — invitees with an **RSVP** (Going / Maybe / Can't) and a per-attendee
-  sharing choice. Attendance and location sharing are separate decisions: coming to a
-  wedding does not mean broadcasting your route to it.
-- **Host policy** — whether arrivals are announced to the group. If announcements are on,
-  attendees can see that they are on. An arrival the arriving person cannot see being
-  shared would fail gate 3.
-- **ETA** — opt-in, live while en route, auto-stopping at arrival or event end.
-- **Arrival** — detected by a geofence registered only for accepted attendees, only
-  within the time window plus a buffer.
-- **Temporary sharing grant** — scoped to this gathering, auto-expiring with it.
+- **Venue** — a saved place, a provider suggestion or a map pin, with the label the host chose.
+  The source is recorded, and an ad-hoc venue does not pollute the user's saved places.
+- **Time window** — a start, an optional end, and **the zone it was scheduled in**, kept so a
+  reader in another zone is told rather than silently shown a different time. An open-ended
+  gathering gets a three-hour grace before it counts as finished.
+- **Recurrence** — a typed rule on one row (daily, weekly with weekdays, monthly, yearly; an
+  interval; `until` or `count`), expanded on read, with exceptions for "just that one Tuesday".
+- **Visibility** — the whole circle's, or invited-only. An invite-only gathering a person may
+  not see is reported as **absent**, not as forbidden: "you are not allowed to see this" still
+  tells them it exists.
+- **Attendees** — invitees with an **RSVP** (Going / Maybe / Can't) and a **separate** choice
+  about being seen on the way. Answering and being followed are two decisions with two controls.
+- **Arrival share** — `GatheringShareGrant`: one person, one circle, **one gathering**,
+  revocable, and expiring with the occasion by default (its end plus half an hour). Being at the
+  same gathering is not consent to be watched approaching it, and a grant for one gathering
+  opens no other.
+- **Arrival** — five states, kept distinct because the distinctions are the product:
+  *not set off yet*, *on the way* (with an ETA), *arrived*, *not sharing their journey* (a
+  choice, and a complete answer), and *no recent update* (a gap in knowledge, not a decision).
 
 ### Flow
 
-1. **Create** — host picks a type (dinner, wedding, function, trip, custom), sets the
-   venue, time window and guest list, and adds a note.
-2. **Invite** — invitees receive **one** notification with inline RSVP. Not a stream.
-3. **Gathering screen** — venue on the map, a **Navigate** action, who's coming, and
-   opted-in ETAs.
-4. **Navigate** — hands off to the user's own navigation app via a platform intent.
-   Cirava does not rebuild turn-by-turn navigation; competing with mature navigation
-   would fail gate 12.
-5. **"On my way"** — one tap shares live ETA with attendees until arrival or event end.
-6. **Arrive** — the attendee is told they've arrived and who else is there. The host is
-   told only under the host policy above.
-7. **Conclude** — sharing stops, the temporary circle dissolves, the gathering becomes
-   history.
+1. **Create** — the host sets a title, a time window, an optional venue, a guest list, and
+   whether the gathering is the circle's or invite-only.
+2. **Invite** — invitees get **one** notification carrying an identifier and no content: no
+   title, no venue, no coordinate appears in a notification.
+3. **Gathering screen** — when it is, where it is, who is coming, and — only for the people who
+   agreed to it — whether they are on their way and roughly when.
+4. **Navigate** — hands the venue to Cirava's own trip flow (Phase 14): a real route, a real
+   ETA, and real turn-by-turn. The screen plans nothing itself and **starts nothing** — the
+   person presses Start on the trip surface.
+5. **"Let them see you on the way"** — a switch of its own, off until turned on, expiring with
+   the occasion. Only with it on is the journey linked to the gathering at all.
+6. **Arrive** — the trip completing at the venue is what "arrived" means. Nobody is told
+   anything by a gathering that the arriving person did not agree to.
+7. **Called off** — a cancelled gathering stops being somewhere to navigate to, its shares end,
+   and the row is dropped after its retention window.
+
+### The rest of the planner
+
+Tasks (a title, an optional assignment, three states), shopping lists, birthdays and
+announcements. Deliberately small, and deliberately one notification category with one
+preference rather than four switches for one idea.
+
+Birthdays are **typed in by hand**. Cirava does not ask for the Contacts permission to learn
+four dates a year; reading somebody's entire address book for that is not a trade a family
+should be offered.
+
+Announcements expire, because a notice board nobody prunes is a notice board nobody reads. They
+are distinct from chat and do not create a second messaging system.
+
+### Cirava does not compute "late"
+
+There is no lateness field, no lateness threshold and no lateness notification anywhere in the
+product. A person whose whereabouts are unknown is not thereby failing, and software that nags
+a family on incomplete data teaches them to distrust everything else it says.
 
 ### Why this fits the pillars
 
-Arrival detection is an OS-managed geofence rather than continuous GPS, so the feature
-is close to free on battery — the clearest demonstration of the battery-intelligence
-pillar. And every share it creates is bounded by an event that ends.
+Every share the feature creates is bounded by an occasion that ends — the clearest case of
+"sharing exactly during this occasion" rather than always-on. And it added no new provider, no
+new credential, no second scheduler and no second location collector: the journey to a gathering
+is the same trip machinery as any other journey, under the same consent discipline.
 
-### Known constraints
+### Where this differs from the original Phase 8 sketch, and why
 
-- Android limits geofences to roughly 100 per app, so a geofence budget manager must
-  prioritise active gatherings alongside core Places.
-- Inviting people who do not use Cirava requires a scoped, expiring, revocable link.
-  That needs a security design review before implementation, and is deliberately
-  sequenced after Phase 11.
+- **Arrival is not a geofence.** It is the state of the trip the traveller *declared* was to
+  this gathering. A geofence would have been cheaper on battery but would also have meant
+  detecting arrivals at a venue for people who never agreed to be detected, and inferring a
+  journey Cirava was not told about. Geofence-based arrival remains sequenced for Phase 16
+  alongside check-ins, where background location has its own ADR.
+- **Navigation is Cirava's own, not a handoff to another app.** Phase 14 built real routing and
+  real guidance, so there is nothing to hand off to and no duplication in using it.
+- **There is no host "announce arrivals" policy.** Each attendee's own grant decides who sees
+  them, which is a stronger rule than a host-level switch and needs no second mechanism.
+- **No temporary circle is created per gathering.** The gathering's own grant is the bounded
+  thing; a whole circle per occasion would be more machinery for the same guarantee.
+- **Inviting people who do not use Cirava is still not built.** It needs a scoped, expiring,
+  revocable link and a security review, as the original sketch said.
 
 ---
 

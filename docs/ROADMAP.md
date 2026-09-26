@@ -1,7 +1,7 @@
 # Cirava — Master Product & Production Architecture Roadmap
 
-**Status:** ADOPTED 2026-09-18 — decisions D1–D6 taken (§6); Phase 11 in progress
-**Date:** 2026-09-18
+**Status:** ADOPTED 2026-09-18 — decisions D1–D6 taken (§6); Phases 11–15 done, Phase 16 next
+**Date:** 2026-09-18 (status line updated 2026-09-26)
 **Supersedes:** the 12-phase list in `PRODUCT.md` (rows 11–13 there are replaced by §5)
 
 ---
@@ -26,6 +26,10 @@ drawn and deliberately left empty.**
 | Safety (Phase 8) | Check-in/journey sessions, missed-check-in and help alerts, safety channel, deadlines evaluated (no alarms) | `SafetySyncGateway` |
 | Driving (Phase 9) | User-started sessions, explainable evidence policy, permission-free interaction counts, circle-scoped share grants, summary-only retention | `DrivingSyncGateway` |
 | Messaging (Phase 10) | Circle + direct conversations on the evaluator, join-forward history, encrypted per-conversation store, offline-first sends that honestly wait, reactions/edit/delete/receipts/drafts/labels | `MessagingSyncGateway`, `RemoteMessagingDelivery` |
+
+> §1 is the inventory **as adopted on 2026-09-18** and is kept as the historical baseline the
+> plan was made against. For what exists now, read the per-phase sections below: Phases 11–15
+> are marked DONE with what each delivered and what it deliberately did not.
 
 Cross-cutting facts that matter for what comes next:
 
@@ -268,18 +272,50 @@ Deliberately not built: journey history (a trip is dropped an hour after it ends
 multi-stop trips, offline routing, and ETA sharing outside a circle. Trip *monitoring*
 with deviation escalation remains Phase 16, where it belongs with SOS.
 
-### Phase 15 — Events + Family Planner
+### Phase 15 — Events + Family Planner — DONE (ADR 0044)
 
-Event, EventParticipant, EventPlace, Invitation, RSVP, Reminder, ArrivalState,
-EventSeries (recurrence); Planner: calendar, tasks, shopping, reminders, birthdays,
-schedules (user-created first), announcements (distinct from chat). Messaging sync
-lands here too (binding `MessagingSyncGateway`/`RemoteMessagingDelivery`), because
-events and conversations share the fan-out path. Arrival is a *state with confidence*
-(detected → dwell → arrived), never an instant claim.
+Built on Cirava's own objects rather than a third-party calendar, and deliberately so: a
+family whose plans live in Cirava must be able to use it with no other account involved.
+Importing from Google Calendar stays possible later precisely because the gathering is not a
+projection of somebody else's row.
+
+Delivered: `Gathering` with a `TimeWindow` that keeps the zone it was scheduled in, an optional
+`Venue`, circle-wide or invite-only visibility, and a derived `GatheringPhase`; recurrence as
+**one row and a typed rule expanded on read**, with per-occurrence exceptions and monthly dates
+computed from the seed so a 31st does not clamp to the 28th and stay there; `Rsvp` and the
+arrival share as two separate decisions with two separate controls; `GatheringShareGrant` —
+one person, one circle, **one gathering**, revocable, expiring with the occasion — as the
+fourth grant of the same shape as 0012, 0025 and 0043; five arrival states where `NotSharing`
+(a choice), `Unavailable` (a gap) and `NotStarted` (ordinary) stay distinct; the event → place →
+navigation handoff into the **Phase 14** trip flow with no second trip, no second destination
+model and no route computed in the planner; arrival joined to the trip the traveller *declared*
+was to that gathering (`trips.gathering_id`, V009), never matched by coordinate or label;
+server-sent reminders on the existing five-minute maintenance pass with a claim marker so two
+instances cannot remind anybody twice (V008); tasks, shopping lists, hand-typed birthdays and
+expiring announcements; one `EventCategory.Planner` with one preference; realtime planner
+frames carrying **ids and a kind, never content**, over the Phase 12 hub; an encrypted,
+collapsing, bounded offline queue replayed against the device's own ids; and thirteen new
+actions through the one `PermissionEvaluator`, replayed by the backend against real rows.
+
+Deliberately not built, each for a reason: **lateness** in any form — no field, no threshold,
+no notification, because there is no honest version of it on incomplete data; Google Calendar
+account integration as a dependency; Contacts access for birthdays; materialised occurrence
+rows; device alarms for reminders; and reminders for recurring gatherings, which need
+per-occurrence state and are excluded by V008's index rather than pretended at.
+
+**Carried forward, not done:** messaging sync. This phase's original scope included binding
+`MessagingSyncGateway` / `RemoteMessagingDelivery` on the grounds that events and conversations
+share a fan-out path. They do, but the planner's own fan-out was built on the existing outbox
+and hub without needing it, and messaging sync needs its own server-side conversation and
+message storage — a phase's worth of work, not a checkpoint's. `MessagingModule` still binds
+both as empty optionals and every send still reads "Waiting to send" (ADR 0030). It moves to
+Phase 16, where the safety gateway is bound alongside it.
 
 ### Phase 16 — Safety 2.0: SOS, trip monitoring, emergency contacts
 
-Bind `SafetySyncGateway`; remote SOS with continued location updates, delivery and
+Bind `SafetySyncGateway` and, carried over from Phase 15, `MessagingSyncGateway` /
+`RemoteMessagingDelivery` with the server-side conversation and message storage they need;
+remote SOS with continued location updates, delivery and
 acknowledgement, cancellation; trip monitoring with destination/ETA/deviation and
 escalation; emergency-contact model (people who may not be Cirava users: SMS/call
 handoff, never a claim of emergency services); geofence-based arrival for check-ins

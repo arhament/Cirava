@@ -16,6 +16,7 @@ import com.cirava.app.domain.planner.BirthdayId
 import com.cirava.app.domain.planner.BirthdaySubject
 import com.cirava.app.domain.planner.Gathering
 import com.cirava.app.domain.planner.GatheringId
+import com.cirava.app.domain.planner.GatheringView
 import com.cirava.app.domain.planner.PendingOperation
 import com.cirava.app.domain.planner.PlannerError
 import com.cirava.app.domain.planner.PlannerGateway
@@ -32,6 +33,8 @@ import com.cirava.app.domain.planner.TodayAssembler
 import com.cirava.app.domain.planner.UnavailablePlannerGateway
 import com.cirava.app.domain.planner.Venue
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -126,13 +129,31 @@ class PlannerViewModel @Inject constructor(
             val dayFrom = now.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant()
             val dayTo = dayFrom.plusSeconds(2 * DAY_SECONDS)
 
-            val gatherings = gateway.calendar(circleId, dayFrom, dayTo).valueOr(emptyList())
-            val tasks = gateway.tasks(circleId).valueOr(emptyList())
-            val birthdays = gateway.birthdays(circleId).valueOr(emptyList())
-            val announcements = gateway.announcements(circleId).valueOr(emptyList())
-            val lists = gateway.shoppingLists(circleId).valueOr(emptyList())
-            val items = lists.associate { list ->
-                list.id.value to gateway.shoppingItems(list.id).valueOr(emptyList())
+            // Five independent questions, asked at once rather than one after another. Answering
+            // them in series cost a round trip each, which on a phone is the difference between
+            // a screen that appears and a screen that arrives in pieces.
+            val gatherings: List<GatheringView>
+            val tasks: List<Task>
+            val birthdays: List<Birthday>
+            val announcements: List<Announcement>
+            val lists: List<ShoppingList>
+            coroutineScope {
+                val calendarAt = async { gateway.calendar(circleId, dayFrom, dayTo).valueOr(emptyList()) }
+                val tasksAt = async { gateway.tasks(circleId).valueOr(emptyList()) }
+                val birthdaysAt = async { gateway.birthdays(circleId).valueOr(emptyList()) }
+                val announcementsAt = async { gateway.announcements(circleId).valueOr(emptyList()) }
+                val listsAt = async { gateway.shoppingLists(circleId).valueOr(emptyList()) }
+                gatherings = calendarAt.await()
+                tasks = tasksAt.await()
+                birthdays = birthdaysAt.await()
+                announcements = announcementsAt.await()
+                lists = listsAt.await()
+            }
+            // The items depend on knowing the lists, so they are a second round — still one round
+            // rather than one per list.
+            val items = coroutineScope {
+                lists.map { list -> list.id.value to async { gateway.shoppingItems(list.id).valueOr(emptyList()) } }
+                    .associate { (id, pending) -> id to pending.await() }
             }
 
             drain()

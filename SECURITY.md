@@ -336,6 +336,44 @@ traveller's per-journey consent**; **a grant for one journey cannot open another
 trip cannot become a route or a history**; **the routing credential cannot leak from an
 APK, because it is never in one**.
 
+## Events, the shared calendar and the family planner
+
+Full reasoning in `docs/adr/0044`.
+
+| Aspect | Status | Notes |
+|---|---|---|
+| External providers | NONE ADDED | Phase 15 introduced no provider and no credential. Google Calendar integration is deliberately not a dependency: a family's plans live in Cirava's own tables, so the feature works with no third-party account at all |
+| Who may see a gathering | IMPLEMENTED, tested | `Action.ViewPlanner` / `ViewGathering` through the one `PermissionEvaluator`, on rows. An invite-only gathering a reader may not see is reported as **absent**, not forbidden — a 403 still discloses that it exists, which is the thing invite-only is for |
+| Who may see an attendee arriving | IMPLEMENTED, tested | `Action.ViewGatheringArrival`, consent-gated on a `GatheringShareGrant` from that attendee, for *that circle*, for **that gathering**, effective now, both active members of an active circle. Role is never read; host, owner and admin have no bypass. `Resource.GatheringAttendeeResource` carries the gathering id and the rule compares it to the grant's, so a caller that fetches the wrong grant produces a refusal rather than somebody else's journey |
+| Answering is not being followed | IMPLEMENTED, tested | `Rsvp` and the arrival grant are separate decisions with separate controls, and RSVPing "going" creates no grant. A single control that did both would be exactly the dark pattern this product exists to refuse |
+| A grant expires with the occasion | IMPLEMENTED, tested | Default expiry is the gathering's end plus a 30-minute arrival grace, evaluated against the clock on every read by `GatheringGrantPolicy` — so expiry needs no sweeper and a grant that has run out stops working at the next read, not at the next cleanup job. A sweep marks rows for tidiness only |
+| No grant substitutes for another | IMPLEMENTED, tested | A `LocationShareGrant`, a `DrivingShareGrant` and a `TripShareGrant` each open nothing here, and this grant opens none of them. Willingness to be seen approaching Friday's dinner is not willingness to be tracked to next month's appointment |
+| Your own line is yours | IMPLEMENTED, tested | A person always sees the truth about their own journey on their own attendee line. Reading "not sharing their journey" while sharing is a small lie that teaches people the whole screen is guesswork |
+| Trip ↔ gathering link | IMPLEMENTED, tested | One nullable `trips.gathering_id` (V009), set from the **traveller's own declaration**. Cirava never matches a journey to an event by coordinate proximity or by label, because a trip that happens to end near a venue is not a trip to it. The server checks the traveller is host or attendee of the gathering they named, and refuses one they cannot see the same way it refuses one that does not exist, so the call cannot be used to discover an invite-only gathering |
+| The link travels one way | IMPLEMENTED | `SharedTripDto` has no gathering field. A circle that may watch a trip does not thereby learn which gathering it is for: the invitation list of an invite-only gathering and the audience of a trip are different sets of people |
+| The link exists only where consent does | IMPLEMENTED, tested | `DestinationSource.Event` and the gathering id are set only when the traveller turned on "let them see you on the way". With it off the journey is an ordinary trip to a place and nothing is uploaded with which anyone could be told about it |
+| Uploading a journey nobody may see | NOT DONE, deliberately | A trip with no chosen circle makes no network call, with one exception: a trip to a gathering the traveller agreed to be seen on, because reporting it is what makes that agreement mean anything. Even then **no `trip_shares` row is created** — the gathering's grant alone decides who may look |
+| The destination label | IMPLEMENTED, tested | Taken from the **venue**, never the gathering's title. A destination label is the one part of a trip shown to the trip's viewers, who are not necessarily the people who were invited; "Mum's 60th" must not travel that far |
+| Lateness | NOT BUILT, by design | No field, no threshold, no notification, anywhere. There is no honest version of "late" on incomplete data, and a dishonest one costs the trust the product is built on |
+| Arrival honesty | IMPLEMENTED, tested | `NotSharing` (a choice), `Unavailable` (a gap) and `NotStarted` (ordinary) stay distinct, and an ETA past the shared freshness bound reads as a gap rather than being shown as a prediction. `ArrivalVisibility` takes the evaluator's answer as a parameter rather than deciding it, so there is no second opinion here to drift from the first |
+| Reminders | IMPLEMENTED | Sent by the **server** on the existing five-minute maintenance pass. No `SCHEDULE_EXACT_ALARM` — a permission Google restricts to apps whose core function is alarms, which Cirava's is not — and no second scheduler. Rows are claimed with `FOR UPDATE SKIP LOCKED` behind a `reminder_sent_at` marker, so a sweep that runs twice cannot remind anybody twice. Only people who said they were coming, plus the host: telling someone who declined that the thing they declined is starting soon is how people learn to turn notifications off |
+| Notification content | IMPLEMENTED | An identifier and a kind. **No gathering title, no venue, no coordinate and no announcement text** reaches a notification or a push payload |
+| Realtime content | IMPLEMENTED | `RealtimeServerFrame.Planner(circleId, kind, id)` — an id and a kind on the existing Phase 12 hub. Emitted from the transactional outbox **after** the durable write commits; Redis is a transport and never a source of truth |
+| Offline changes | IMPLEMENTED, tested | Kept in `KeystorePlannerOutbox`: the same AES-256-GCM, associated-data-bound, atomic, fail-closed format as the rest of the app's local state, because the queue holds the same data the planner does. Bounded oldest-out-first, collapsing by intent, and rejected **whole** on truncation, trailing bytes, an unknown version or an unknown kind — half a queue is half of somebody's intent |
+| Replay safety | IMPLEMENTED, tested | Every queued operation carries the id the device generated and every server write keyed on one is idempotent, so a queue draining after a tunnel cannot produce two dinners or un-tick a task. Editing a gathering is deliberately not queueable: an edit built on a stale read is what the version check exists to refuse |
+| Contacts | NOT REQUESTED | Birthdays are typed in. Reading a person's entire address book to learn four dates a year is not a trade any family should be asked to make |
+| Retention | IMPLEMENTED | A cancelled gathering is dropped after its window; announcements expire; a finished trip still goes an hour after it ends, cascading to its shares. No arrival is kept as history, so no location history can be assembled from gatherings |
+| Logging | IMPLEMENTED | Identifiers, states and reason codes only. Every planner type holding free text — `Gathering`, `Venue`, `Task`, `ShoppingList`, `ShoppingItem`, `Birthday`, `Announcement`, `Attendee`, `AttendeeArrival` — overrides `toString` to omit it, and `Venue` omits its coordinate |
+| Reading only what a decision needs | IMPLEMENTED | The attendee list builds its authorization context from the rows the rule actually reads. It previously fetched each attendee's **location** grant as a side effect of a shared context builder — a different consent about a different question — and no longer does |
+| Parity | IMPLEMENTED, tested | All thirteen new planner actions are replayed by `CircleAuthorityParityTest` against real database rows, so the app's rules and the server's cannot diverge without the build failing. The action-coverage assertion has already caught one resource shape the harness did not know named a target |
+
+Abuse considerations addressed structurally: **being at a gathering does not let anybody watch
+you approach it**; **a grant for one gathering opens no other**; **a trip cannot be attributed to
+a gathering by inference**; **a trip's audience cannot learn which gathering it is for**;
+**nothing in the product can generate the sentence "X is late"**; **no notification or realtime
+frame carries a family's plans**; **no planner feature asks for a new permission or a new
+credential**.
+
 ## Messaging
 
 Full reasoning in `docs/adr/0027` – `0030`.
