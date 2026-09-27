@@ -35,4 +35,14 @@ object PushKeys {
     const val TARGET_ID = "targetId"
     /** `targetType` for anything about a circle: the phone refreshes its circles. */
     const val TARGET_CIRCLE = "circle"
+
+    /**
+     * `targetType` for a conversation: the phone syncs that conversation and shows a notification if
+     * it is warranted (docs/adr/0045).
+     *
+     * The id is all that travels. A push payload never carries a message body — a notification is
+     * composed on the device from what it then reads, authorised, so a payload that leaked to a log,
+     * a crash report or a platform service discloses that something happened and not what.
+     */
+    const val TARGET_CONVERSATION = "conversation"
 }

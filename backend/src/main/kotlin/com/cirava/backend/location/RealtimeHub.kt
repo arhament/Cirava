@@ -158,6 +158,43 @@ class RealtimeHub(
         bridge("planner", mapOf(circleId to recipients), bodyJson = null, subject = id, state = kind)
     }
 
+    /**
+     * Something in a conversation changed (docs/adr/0045).
+     *
+     * **Delivered by account, not by subscription**, which is the one place messaging could not reuse
+     * the existing path. Every other frame is addressed to a circle a connection has asked to follow;
+     * a direct conversation has no circle to ask about, so there is nothing to subscribe to. The hub
+     * already keeps a connection index per account for exactly this kind of lookup, so the recipients
+     * the caller worked out from conversation membership are woken directly.
+     *
+     * That is safe because the frame carries only a kind, a sequence and an id: the phone then reads
+     * the conversation through the authorized endpoint, which is where membership is checked again.
+     * A frame is a nudge, never a disclosure — so not having a subscription to filter on costs
+     * nothing, and removes a whole class of "did this device remember to subscribe" bugs.
+     */
+    fun publishMessaging(conversationId: UUID, recipients: Set<UUID>, kind: String, sequence: Long, id: String) {
+        if (recipients.isEmpty()) return
+        deliverToAccounts(recipients, RealtimeServerFrame.Messaging(conversationId.toString(), kind, sequence, id))
+        bridge("messaging", mapOf(conversationId to recipients), bodyJson = null, subject = "$sequence:$id", state = kind)
+    }
+
+    /**
+     * Every connection of every listed account, with no subscription to satisfy. Local instance only.
+     *
+     * Used where the *server* decided the recipients from durable membership rather than from what a
+     * client asked to follow — see [publishMessaging] for why that is the right shape for a
+     * conversation and the wrong one for a circle.
+     */
+    private fun deliverToAccounts(recipients: Set<UUID>, frame: RealtimeServerFrame) {
+        for (account in recipients) {
+            val ids = byAccount[account] ?: continue
+            for (id in ids) {
+                val c = connections[id] ?: continue
+                if (c.outbound.trySend(frame).isSuccess) delivered.add(1) else dropped.add(1)
+            }
+        }
+    }
+
     /** Membership ended or a session was revoked: drop subscriptions and connections at once. */
     fun dropSubscriptions(account: UUID, circleId: UUID) {
         byAccount[account]?.mapNotNull { connections[it] }?.forEach { it.subscriptions -= circleId }
@@ -216,6 +253,17 @@ class RealtimeHub(
                 val kind = o["state"]?.jsonPrimitive?.content ?: return
                 recipientsByCircle.forEach { (circleId, rs) ->
                     deliverLocal(rs, circleId, RealtimeServerFrame.Planner(circleId.toString(), kind, id))
+                }
+            }
+            "messaging" -> {
+                // The key in `targets` is a conversation here rather than a circle, and delivery is
+                // by account, matching `publishMessaging` on the instance that sent it.
+                val subject = o["subject"]?.jsonPrimitive?.content ?: return
+                val kind = o["state"]?.jsonPrimitive?.content ?: return
+                val sequence = subject.substringBefore(':').toLongOrNull() ?: return
+                val id = subject.substringAfter(':')
+                recipientsByCircle.forEach { (conversationId, rs) ->
+                    deliverToAccounts(rs, RealtimeServerFrame.Messaging(conversationId.toString(), kind, sequence, id))
                 }
             }
             "drop" -> recipientsByCircle.forEach { (circleId, rs) -> rs.forEach { a -> byAccount[a]?.mapNotNull { connections[it] }?.forEach { it.subscriptions -= circleId } } }

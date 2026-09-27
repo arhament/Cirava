@@ -71,6 +71,7 @@ fun Route.messagingRoutes(backend: Backend) {
     val sessions = backend.sessions
     val limiter = backend.rateLimiter
     val messaging = backend.messaging
+    val hub = backend.realtime
 
     // Reasoned from ordinary use rather than picked: a busy family thread is a few messages a
     // minute, and a device catching up after a day reads pages rather than writing them.
@@ -156,6 +157,10 @@ fun Route.messagingRoutes(backend: Backend) {
                     ).unwrap()
                     // A retry is answered 200 with the message that already exists; only a message
                     // that was actually created is a 201.
+                    // A realtime frame is a nudge and not the delivery: it carries the kind, the
+                    // sequence and the id, and the phone then reads the message through the
+                    // authorized endpoint. A duplicate wakes nobody - they already have it.
+                    hub.publishMessaging(id, result.recipients, MessagingChangeKinds.MESSAGE, result.value.message.sequence, result.value.message.clientMessageId.toString())
                     val status = if (result.value.duplicate) HttpStatusCode.OK else HttpStatusCode.Created
                     call.respond(
                         status,
@@ -172,7 +177,8 @@ fun Route.messagingRoutes(backend: Backend) {
                     val request = decode(MarkReadRequest.serializer(), call.receiveText())
                     val upTo = uuid(request.upToMessageId)
                         ?: throw ApiException(ErrorCode.ValidationFailed, "A message id is a UUID.", reason = MessagingReasons.MALFORMED)
-                    messaging.markRead(actor.accountId, id, upTo, request.share).unwrap()
+                    val read = messaging.markRead(actor.accountId, id, upTo, request.share).unwrap()
+                    hub.publishMessaging(id, read.recipients, MessagingChangeKinds.READ, 0, request.upToMessageId)
                     call.respond(HttpStatusCode.NoContent)
                 }
 
@@ -181,14 +187,17 @@ fun Route.messagingRoutes(backend: Backend) {
                     val actor = call.actor
                     val id = conversationParam(call)
                     val request = decode(AcknowledgeRequest.serializer(), call.receiveText())
-                    messaging.acknowledge(actor.accountId, id, request.messageIds.mapNotNull { uuid(it) }).unwrap()
+                    val acked = messaging.acknowledge(actor.accountId, id, request.messageIds.mapNotNull { uuid(it) }).unwrap()
+                    // Only the senders, because only they have anything to learn from it.
+                    hub.publishMessaging(id, acked.recipients, MessagingChangeKinds.ACKNOWLEDGEMENT, 0, id.toString())
                     call.respond(HttpStatusCode.NoContent)
                 }
 
                 /** Leaving is the person's own act, and works in a closed conversation too. */
                 delete("/membership") {
                     val actor = call.actor
-                    messaging.leave(actor.accountId, conversationParam(call)).unwrap()
+                    val left = messaging.leave(actor.accountId, conversationParam(call)).unwrap()
+                    hub.publishMessaging(left.conversationId, left.recipients, MessagingChangeKinds.MEMBERSHIP, 0, actor.accountId.toString())
                     call.respond(HttpStatusCode.NoContent)
                 }
 
@@ -197,14 +206,18 @@ fun Route.messagingRoutes(backend: Backend) {
                         val actor = call.actor
                         val id = conversationParam(call)
                         val request = decode(EditMessageRequest.serializer(), call.receiveText())
-                        val result = messaging.edit(actor.accountId, id, messageParam(call), request.ifRevision, request.body).unwrap()
+                        val messageId = messageParam(call)
+                        val result = messaging.edit(actor.accountId, id, messageId, request.ifRevision, request.body).unwrap()
+                        hub.publishMessaging(id, result.recipients, MessagingChangeKinds.EDIT, result.value.sequence, messageId.toString())
                         call.respond(MessageResponse(result.value.toDto(emptyList(), acknowledged = false), false, backend.clock.instant()))
                     }
 
                     delete {
                         val actor = call.actor
                         val id = conversationParam(call)
-                        val result = messaging.deleteForEveryone(actor.accountId, id, messageParam(call)).unwrap()
+                        val messageId = messageParam(call)
+                        val result = messaging.deleteForEveryone(actor.accountId, id, messageId).unwrap()
+                        hub.publishMessaging(id, result.recipients, MessagingChangeKinds.DELETION, result.value.sequence, messageId.toString())
                         call.respond(MessageResponse(result.value.toDto(emptyList(), acknowledged = false), false, backend.clock.instant()))
                     }
 
@@ -212,7 +225,9 @@ fun Route.messagingRoutes(backend: Backend) {
                         val actor = call.actor
                         val id = conversationParam(call)
                         val request = decode(ReactRequest.serializer(), call.receiveText())
-                        messaging.react(actor.accountId, id, messageParam(call), request.emoji).unwrap()
+                        val messageId = messageParam(call)
+                        val reacted = messaging.react(actor.accountId, id, messageId, request.emoji).unwrap()
+                        hub.publishMessaging(id, reacted.recipients, MessagingChangeKinds.REACTION, reacted.value.sequence, messageId.toString())
                         call.respond(HttpStatusCode.NoContent)
                     }
                 }

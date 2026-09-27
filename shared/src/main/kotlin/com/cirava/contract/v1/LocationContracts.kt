@@ -157,6 +157,22 @@ sealed class RealtimeServerFrame {
         val id: String
     ) : RealtimeServerFrame()
 
+    /**
+     * Something in a conversation changed (docs/adr/0045). Keyed by **conversation**, not by circle,
+     * because a direct conversation has no circle — and deliberately carrying no body.
+     *
+     * [sequence] is the position the server assigned, so a device can tell at a glance whether this
+     * is news or something it already has, and [id] names the object. The words themselves are
+     * fetched through the authorized read, which is what keeps a frame from ever becoming a way past
+     * a permission. [kind] is one of [MessagingChangeKinds].
+     */
+    @Serializable @SerialName("messaging") data class Messaging(
+        val conversationId: String,
+        val kind: String,
+        val sequence: Long,
+        val id: String
+    ) : RealtimeServerFrame()
+
     @Serializable @SerialName("pong") data object Pong : RealtimeServerFrame()
     /** The server is closing this connection and says why: "Unauthorized", "SessionEnded", "TooManyConnections", "Replaced". */
     @Serializable @SerialName("closing") data class Closing(val reason: String) : RealtimeServerFrame()

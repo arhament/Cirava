@@ -2,6 +2,7 @@ package com.cirava.backend.push
 
 import com.cirava.backend.events.OutboxEvent
 import com.cirava.backend.events.OutboxSink
+import com.cirava.backend.messaging.ConversationStore
 import com.cirava.backend.persistence.Db
 import com.cirava.contract.v1.PushKeys
 import io.opentelemetry.api.OpenTelemetry
@@ -47,6 +48,17 @@ class PushFanOut(
     suspend fun plan(event: OutboxEvent): Plan? {
         val payload = runCatching { json.parseToJsonElement(event.payload).jsonObject }.getOrNull() ?: return null
         fun id(key: String): UUID? = payload[key]?.jsonPrimitive?.content?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        // A conversation is not a circle, and cannot be turned into one: a direct conversation has no
+        // circle at all, so its recipients come from conversation membership rather than from a
+        // circle's (docs/adr/0045). The sender is excluded — a phone does not need waking about what
+        // it just sent.
+        if (event.aggregateType == "Conversation") {
+            val conversationId = runCatching { UUID.fromString(event.aggregateId) }.getOrNull() ?: return null
+            val sender = id("senderId")
+            val accounts = db.read { tx -> ConversationStore.activeMemberIds(tx, conversationId) } - setOfNotNull(sender)
+            if (accounts.isEmpty()) return null
+            return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_CONVERSATION, conversationId.toString()), accounts)
+        }
         val circleId = when (event.aggregateType) {
             "Circle" -> runCatching { UUID.fromString(event.aggregateId) }.getOrNull()
             "Invitation" -> id("circleId")

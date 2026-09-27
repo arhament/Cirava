@@ -18,6 +18,7 @@ import com.cirava.app.domain.permission.PermissionEvaluator
 import com.cirava.app.domain.permission.Resource
 import com.cirava.backend.circles.CircleAuthority
 import com.cirava.backend.circles.CircleStore
+import com.cirava.backend.events.OutboxWriter
 import com.cirava.backend.persistence.Db
 import com.cirava.backend.persistence.Tx
 import com.cirava.backend.api.isUniqueViolation
@@ -96,6 +97,7 @@ data class SyncPage(
  */
 class MessagingService(
     private val db: Db,
+    private val outbox: OutboxWriter,
     private val clock: Clock,
     private val policy: MessagePolicy = MessagePolicy.InitialDefaults
 ) {
@@ -309,6 +311,17 @@ class MessagingService(
         )
         ConversationStore.insertMessage(tx, row)
         ConversationStore.appendChange(tx, ChangeRow(conversationId, sequence, MessagingChangeKinds.MESSAGE, messageId = row.id, accountId = actor, at = now))
+        // The durable event that wakes a phone which is not holding a socket open, written in the
+        // same transaction as the message so an event that exists describes something that happened.
+        //
+        // **Only a new message.** An edit, a reaction, a read position and an acknowledgement all
+        // reach a connected device over realtime and a disconnected one on its next sync; waking a
+        // phone for a thumbs-up is how people learn to turn a product off. The payload carries ids
+        // and a sequence and no words at all.
+        outbox.append(
+            tx, AGGREGATE, conversationId.toString(), "MessageSent",
+            """{"conversationId":"$conversationId","messageId":"${row.id}","sequence":$sequence,"senderId":"$actor"}"""
+        )
         MessagingOutcome.Ok(MessagingFanOut(SendResult(row, duplicate = false), conversationId, recipients(tx, conversationId, actor)))
     }
 
@@ -554,6 +567,9 @@ class MessagingService(
     }
 
     private companion object {
+        /** The outbox aggregate type, which `PushFanOut` matches on to find who to wake. */
+        const val AGGREGATE = "Conversation"
+
         /**
          * Denials that mean the conversation is not this person's to know about, as opposed to
          * refusals about what they may do inside one they can see.

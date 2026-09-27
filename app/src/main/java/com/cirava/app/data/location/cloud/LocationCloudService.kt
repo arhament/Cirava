@@ -122,6 +122,15 @@ class LocationCloudService(
      */
     private val plannerChangeFlow = kotlinx.coroutines.flow.MutableSharedFlow<com.cirava.app.domain.planner.PlannerChange>(extraBufferCapacity = 64)
     val plannerChanges: kotlinx.coroutines.flow.Flow<com.cirava.app.domain.planner.PlannerChange> = plannerChangeFlow
+
+    /**
+     * Conversation changes on the **same** socket (docs/adr/0045). The third feature to ride it, for
+     * the same reason as the second: Cirava has one realtime stack, and a second connection would be
+     * a battery complaint rather than a feature. The signal carries a kind, a sequence and an id —
+     * never a message body, which is read afterwards through the authorized endpoint.
+     */
+    private val messagingChangeFlow = kotlinx.coroutines.flow.MutableSharedFlow<com.cirava.app.domain.messaging.MessagingChange>(extraBufferCapacity = 128)
+    val messagingChanges: kotlinx.coroutines.flow.Flow<com.cirava.app.domain.messaging.MessagingChange> = messagingChangeFlow
     private var realtimeMode: String = RealtimeModes.POLL
     val mode: String get() = realtimeMode
 
@@ -139,7 +148,27 @@ class LocationCloudService(
         scope.launch { visibilityLoop(api) }
         // A wake-up about a circle: grants may have changed on the server (given to me, ended, expired) — re-read them,
         // and re-read that circle's picture so a viewer sees a new share without waiting for the poll.
-        scope.launch { wakeUps.collect { w -> refreshVisibility(api); if (w.targetType == com.cirava.contract.v1.PushKeys.TARGET_CIRCLE && identity.sessionState.value is SessionState.Authenticated) snapshot(api, CircleId(w.targetId)) } }
+        scope.launch {
+            wakeUps.collect { w ->
+                refreshVisibility(api)
+                val signedIn = identity.sessionState.value is SessionState.Authenticated
+                if (w.targetType == com.cirava.contract.v1.PushKeys.TARGET_CIRCLE && signedIn) snapshot(api, CircleId(w.targetId))
+                // A conversation wake-up becomes the same nudge a realtime frame produces, so the
+                // phone has one path in whether it was connected or asleep (docs/adr/0045). The
+                // sequence is unknown here — a push carries no content — and 0 simply means "read
+                // from wherever you had reached", which is what the stored cursor answers.
+                if (w.targetType == com.cirava.contract.v1.PushKeys.TARGET_CONVERSATION && signedIn) {
+                    messagingChangeFlow.tryEmit(
+                        com.cirava.app.domain.messaging.MessagingChange(
+                            com.cirava.app.domain.messaging.ConversationId(w.targetId),
+                            com.cirava.contract.v1.MessagingChangeKinds.MESSAGE,
+                            sequence = 0,
+                            id = w.targetId
+                        )
+                    )
+                }
+            }
+        }
     }
 
     // ---- who I share with (server truth) ---------------------------------------------------------------------------
@@ -299,6 +328,9 @@ class LocationCloudService(
                         is RealtimeServerFrame.Subscribed -> { val held = remote.state.value[CircleId(f.circleId)]?.version; if (held != f.version) snapshot(api, CircleId(f.circleId)) }
                         is RealtimeServerFrame.Planner -> plannerChangeFlow.tryEmit(
                             com.cirava.app.domain.planner.PlannerChange(CircleId(f.circleId), f.kind, f.id)
+                        )
+                        is RealtimeServerFrame.Messaging -> messagingChangeFlow.tryEmit(
+                            com.cirava.app.domain.messaging.MessagingChange(com.cirava.app.domain.messaging.ConversationId(f.conversationId), f.kind, f.sequence, f.id)
                         )
                         else -> Unit
                     }

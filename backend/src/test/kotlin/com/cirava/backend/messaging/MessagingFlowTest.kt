@@ -20,6 +20,7 @@ import com.cirava.contract.v1.MarkReadRequest
 import com.cirava.contract.v1.MessageResponse
 import com.cirava.contract.v1.MessagesPage
 import com.cirava.contract.v1.ReactRequest
+import com.cirava.contract.v1.RealtimeServerFrame
 import com.cirava.contract.v1.SendMessageRequest
 import com.cirava.contract.v1.SessionGrant
 import io.ktor.client.HttpClient
@@ -540,5 +541,141 @@ class MessagingFlowTest {
         val page = client.historyOf(ana, conversation, limit = 100_000)
         assertEquals(3, page.messages.size)
         assertTrue(client.syncOf(ana, conversation, limit = 100_000).messages.isNotEmpty())
+    }
+
+    // ---- realtime and wake-ups (docs/adr/0045) ---------------------------------------------------
+
+    /** The outbox rows a conversation produced: the durable record that a wake-up is owed. */
+    private suspend fun wakeUpsFor(conversation: String): List<Pair<String, String>> = backend.db.read { tx ->
+        tx.query(
+            "SELECT event_type, payload FROM outbox_events WHERE aggregate_type = 'Conversation' AND aggregate_id = ?",
+            conversation
+        ) { rs -> rs.getString("event_type") to rs.getString("payload") }
+    }
+
+    private fun openSocket(grant: SessionGrant) = backend.realtime.open(
+        com.cirava.backend.sessions.Actor(UUID.fromString(grant.accountId), UUID.randomUUID(), "device-msg"),
+        clock.instant()
+    )
+
+    @Test
+    fun `a message reaches the other phone without it asking, and carries no words`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val conversation = client.circleConversation(ana, family)
+
+        val bens = openSocket(ben)
+        client.send(ana, conversation, "dinner at seven")
+        val frames = generateSequence { bens.outbound.tryReceive().getOrNull() }.toList()
+        backend.realtime.close(bens)
+
+        val messaging = frames.filterIsInstance<RealtimeServerFrame.Messaging>()
+        assertEquals(1, messaging.size, "one nudge for one message")
+        val frame = messaging.single()
+        assertEquals(conversation, frame.conversationId)
+        assertEquals("message", frame.kind)
+        assertTrue(frame.sequence > 0, "the frame carries a position: ${frame.sequence}")
+        // What Ben may read is decided when he reads it, not by what a socket pushed. Asserted as
+        // text, so a field carrying a body could not be added without this failing.
+        assertFalse(frame.toString().contains("dinner"), "no body in a frame: $frame")
+    }
+
+    @Test
+    fun `a phone is not woken about what it just sent`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val conversation = client.circleConversation(ana, family)
+
+        val hers = openSocket(ana)
+        client.send(ana, conversation, "hello")
+        val frames = generateSequence { hers.outbound.tryReceive().getOrNull() }.toList()
+        backend.realtime.close(hers)
+
+        assertTrue(frames.filterIsInstance<RealtimeServerFrame.Messaging>().isEmpty(), "no frame for one's own message")
+    }
+
+    @Test
+    fun `a direct conversation reaches the other person, with no circle to subscribe to`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        client.family(ana, ben)
+        val direct = client.post("/v1/conversations/direct/${ben.accountId}") { auth(ana); idempotent() }
+            .parse(com.cirava.backend.api.ConversationResponseBody.serializer()).conversation.conversationId
+
+        // This is the case the existing realtime path could not express: delivery everywhere else is
+        // addressed to a circle a connection subscribed to, and a direct conversation has none.
+        val bens = openSocket(ben)
+        client.send(ana, direct, "just between us")
+        val frames = generateSequence { bens.outbound.tryReceive().getOrNull() }.toList()
+        backend.realtime.close(bens)
+
+        assertEquals(1, frames.filterIsInstance<RealtimeServerFrame.Messaging>().size)
+        assertEquals(direct, frames.filterIsInstance<RealtimeServerFrame.Messaging>().single().conversationId)
+    }
+
+    @Test
+    fun `a message owes a wake-up, and it names the conversation without quoting it`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val conversation = client.circleConversation(ana, family)
+
+        client.send(ana, conversation, "the surprise is a puppy")
+
+        val events = wakeUpsFor(conversation)
+        assertEquals(1, events.size, "one durable event for one message")
+        assertEquals("MessageSent", events.single().first)
+        val payload = events.single().second
+        // Ids and a sequence, never the words. An outbox row must not become a second copy of the
+        // conversation, which is also why it is safe for one to sit there until it dispatches.
+        assertFalse(payload.contains("puppy"), "no body in the outbox: $payload")
+        assertTrue(payload.contains("\"sequence\""))
+        assertTrue(payload.contains(conversation))
+    }
+
+    @Test
+    fun `only a new message wakes a phone, not a reaction and not a read`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val conversation = client.circleConversation(ana, family)
+        val clientId = UUID.randomUUID().toString()
+        client.send(ana, conversation, "seven")
+        val afterSend = wakeUpsFor(conversation).size
+
+        client.post("/v1/conversations/$conversation/messages/$clientId/reactions") {
+            auth(ben); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(ReactRequest.serializer(), ReactRequest(UUID.randomUUID().toString(), "👍")))
+        }
+        client.post("/v1/conversations/$conversation/read") {
+            auth(ben); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(MarkReadRequest.serializer(), MarkReadRequest(UUID.randomUUID().toString(), clientId, true)))
+        }
+
+        // Both reach a connected device over realtime and a disconnected one on its next sync.
+        // Waking a phone for a thumbs-up is how people learn to turn notifications off.
+        assertEquals(afterSend, wakeUpsFor(conversation).size, "nothing else woke anybody")
+    }
+
+    @Test
+    fun `an edit and a reaction still reach a connected phone at once`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val conversation = client.circleConversation(ana, family)
+        val clientId = UUID.randomUUID().toString()
+        client.send(ana, conversation, "seven", clientId)
+
+        val bens = openSocket(ben)
+        client.post("/v1/conversations/$conversation/messages/$clientId") {
+            auth(ana); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(EditMessageRequest.serializer(), EditMessageRequest(UUID.randomUUID().toString(), "eight", 0)))
+        }
+        client.post("/v1/conversations/$conversation/messages/$clientId/reactions") {
+            auth(ana); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(ReactRequest.serializer(), ReactRequest(UUID.randomUUID().toString(), "👍")))
+        }
+        val kinds = generateSequence { bens.outbound.tryReceive().getOrNull() }
+            .filterIsInstance<RealtimeServerFrame.Messaging>().map { it.kind }.toList()
+        backend.realtime.close(bens)
+
+        assertTrue(kinds.contains("edit"), "an edit arrives: $kinds")
+        assertTrue(kinds.contains("reaction"), "and a reaction: $kinds")
     }
 }
