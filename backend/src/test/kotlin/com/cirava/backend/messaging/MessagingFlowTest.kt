@@ -18,6 +18,8 @@ import com.cirava.contract.v1.EditMessageRequest
 import com.cirava.contract.v1.InvitationTokenRequest
 import com.cirava.contract.v1.MarkReadRequest
 import com.cirava.contract.v1.MessageResponse
+import com.cirava.contract.v1.MessagingChangeKinds
+import com.cirava.contract.v1.MessagingLimits
 import com.cirava.contract.v1.MessagesPage
 import com.cirava.contract.v1.ReactRequest
 import com.cirava.contract.v1.RealtimeServerFrame
@@ -46,6 +48,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -677,5 +680,352 @@ class MessagingFlowTest {
 
         assertTrue(kinds.contains("edit"), "an edit arrives: $kinds")
         assertTrue(kinds.contains("reaction"), "and a reaction: $kinds")
+    }
+
+    // ---- reconnect and catch-up (docs/adr/0045) ----------------------------------------------------
+
+    @Test
+    fun `a phone that missed everything catches up by the cursor, with nothing lost and nothing twice`() =
+        TestInfra.app(backend) {
+            val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+            val family = client.family(ana, ben)
+            val conversation = client.circleConversation(ana, family)
+
+            // Ben is up to date, then goes away. Everything happens while he is gone.
+            client.send(ana, conversation, "one")
+            val cursor = client.syncOf(ben, conversation).nextCursor!!.toLong()
+            val clientIds = (2..6).map { n ->
+                val id = UUID.randomUUID().toString()
+                client.send(ana, conversation, "line $n", id)
+                id
+            }
+
+            // He comes back and asks from where he had reached. Realtime is an optimisation; this is
+            // the path that has to be complete.
+            val caught = client.syncOf(ben, conversation, after = cursor)
+            assertEquals(clientIds, caught.messages.map { it.messageId }, "everything he missed, in order")
+            assertTrue(caught.messages.map { it.sequence }.zipWithNext().all { (a, b) -> a < b })
+
+            // Asking again from the new cursor returns nothing: a catch-up is not a replay.
+            val again = client.syncOf(ben, conversation, after = caught.nextCursor!!.toLong())
+            assertTrue(again.messages.isEmpty(), "nothing twice")
+            assertFalse(again.hasMore)
+        }
+
+    @Test
+    fun `a cursor page is bounded, and hasMore says so honestly`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val conversation = client.circleConversation(ana, family)
+        repeat(5) { client.send(ana, conversation, "line $it") }
+
+        val first = client.syncOf(ben, conversation, limit = 2)
+        // The limit bounds *changes*, not messages: a page may be entirely membership rows, since
+        // opening the conversation logged one per member. That is the point of a single log — every
+        // kind of change shares one budget and one cursor — and a page of two is a page of two.
+        assertTrue(first.messages.size <= 2, "bounded: ${first.messages.size}")
+        assertTrue(first.hasMore, "there is more, and it says so rather than looking finished")
+
+        var cursor = first.nextCursor!!.toLong()
+        val seen = first.messages.map { it.messageId }.toMutableList()
+        while (true) {
+            val page = client.syncOf(ben, conversation, after = cursor, limit = 2)
+            seen += page.messages.map { it.messageId }
+            if (!page.hasMore) break
+            cursor = page.nextCursor!!.toLong()
+        }
+        assertEquals(5, seen.size, "paging reached the end")
+        assertEquals(seen.distinct().size, seen.size, "without repeating a message")
+    }
+
+    @Test
+    fun `a device that was never connected starts from its own joining, not from the beginning`() =
+        TestInfra.app(backend) {
+            val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+            val family = client.family(ana)
+            val conversation = client.circleConversation(ana, family)
+            client.send(ana, conversation, "before ben")
+
+            val inv = client.mutate("/v1/circles/$family/invitations", ana, CreateInvitationRequest.serializer(), CreateInvitationRequest(ben.accountId))
+                .parse(CreateInvitationResponse.serializer())
+            client.mutate("/v1/invitations/accept", ben, InvitationTokenRequest.serializer(), InvitationTokenRequest(inv.token))
+            clock.advance(60)
+            client.circleConversation(ben, family)
+            client.send(ana, conversation, "after ben")
+
+            // From zero, which is safe because the *server* applies the join-forward boundary: "from
+            // the start of your cursor" is not "from the start of the conversation".
+            val page = client.syncOf(ben, conversation, after = 0)
+            assertEquals(listOf("after ben"), page.messages.map { it.body })
+        }
+
+    // ---- deletion and membership --------------------------------------------------------------------
+
+    @Test
+    fun `deleting the person who opened a conversation does not empty it for everybody else`() =
+        TestInfra.app(backend) {
+            val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+            val family = client.family(ana, ben)
+            // Ana opens it; both of them talk in it.
+            val conversation = client.circleConversation(ana, family)
+            client.send(ben, conversation, "ben's message")
+
+            // The first version of V011 cascaded from `created_by`, so this would have deleted the
+            // conversation and every message in it. One person leaving Cirava would have emptied a
+            // family's chat.
+            backend.db.transaction { tx ->
+                tx.execute("DELETE FROM accounts WHERE id = ?", UUID.fromString(ana.accountId))
+            }
+
+            val left = backend.db.read { tx ->
+                tx.query("SELECT body FROM messages WHERE conversation_id = ?", UUID.fromString(conversation)) { it.getString("body") }
+            }
+            assertEquals(listOf("ben's message"), left, "Ben's words are Ben's, and they stayed")
+            assertNotNull(
+                backend.db.read { tx -> ConversationStore.get(tx, UUID.fromString(conversation)) },
+                "and the conversation is still there"
+            )
+        }
+
+    @Test
+    fun `deleting an account takes what that person said on the server, and their reactions with it`() =
+        TestInfra.app(backend) {
+            val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+            val family = client.family(ana, ben)
+            val conversation = client.circleConversation(ana, family)
+            val hers = UUID.randomUUID().toString()
+            client.send(ana, conversation, "ana's message", hers)
+            val his = UUID.randomUUID().toString()
+            client.send(ben, conversation, "ben's message", his)
+            client.post("/v1/conversations/$conversation/messages/$his/reactions") {
+                auth(ana); idempotent(); contentType(ContentType.Application.Json)
+                setBody(json.encodeToString(ReactRequest.serializer(), ReactRequest(UUID.randomUUID().toString(), "👍")))
+            }
+
+            backend.db.transaction { tx ->
+                tx.execute("DELETE FROM accounts WHERE id = ?", UUID.fromString(ana.accountId))
+            }
+
+            // Somebody who deletes their account has asked to be forgotten, and the server's copy is
+            // the part Cirava controls. Copies already on other phones are on those phones.
+            val bodies = backend.db.read { tx ->
+                tx.query("SELECT body FROM messages WHERE conversation_id = ?", UUID.fromString(conversation)) { it.getString("body") }
+            }
+            assertEquals(listOf("ben's message"), bodies)
+            val reactions = backend.db.read { tx ->
+                tx.query("SELECT emoji FROM message_reactions", ) { it.getString("emoji") }
+            }
+            assertTrue(reactions.isEmpty(), "a deleted account makes no statements, including a thumbs-up")
+        }
+
+    @Test
+    fun `rejoining a circle gets the conversation again, and not the gap`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val conversation = client.circleConversation(ana, family)
+        client.send(ana, conversation, "while he was here")
+
+        assertEquals(HttpStatusCode.OK, client.mutate<String>("/v1/circles/$family/members/${ben.accountId}/remove", ana).status)
+        client.send(ana, conversation, "while he was away")
+
+        // Time has to move before he is taken back, and not only to be realistic: join-forward is a
+        // comparison of instants, so a rejoin that happens at the same instant as the original join is
+        // not distinguishable from it by any rule built on timestamps (ADR 0027's choice).
+        clock.advance(600)
+        val inv = client.mutate("/v1/circles/$family/invitations", ana, CreateInvitationRequest.serializer(), CreateInvitationRequest(ben.accountId))
+            .parse(CreateInvitationResponse.serializer())
+        client.mutate("/v1/invitations/accept", ben, InvitationTokenRequest.serializer(), InvitationTokenRequest(inv.token))
+        clock.advance(60)
+        client.circleConversation(ben, family)
+        client.send(ana, conversation, "now he is back")
+
+        // A rejoin is a new interval, not a backdated one: it opens the door forwards and does not
+        // hand over what was said while he was outside it.
+        assertEquals(listOf("now he is back"), client.historyOf(ben, conversation).messages.map { it.body })
+        assertEquals(3, client.historyOf(ana, conversation).messages.size, "and Ana still has all of it")
+    }
+
+    // ---- retention ------------------------------------------------------------------------------------
+
+    @Test
+    fun `messages are not dropped for age, because a conversation is the history people keep`() =
+        TestInfra.app(backend) {
+            val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+            val family = client.family(ana, ben)
+            val conversation = client.circleConversation(ana, family)
+            client.send(ana, conversation, "years ago")
+
+            clock.advance(Duration.ofDays(400).seconds)
+            backend.messaging.runUpkeep(Duration.ofDays(MessagingLimits.CHANGE_LOG_DAYS), Duration.ofDays(MessagingLimits.CLOSED_CONVERSATION_DAYS))
+
+            val bodies = backend.db.read { tx ->
+                tx.query("SELECT body FROM messages WHERE conversation_id = ?", UUID.fromString(conversation)) { it.getString("body") }
+            }
+            assertEquals(listOf("years ago"), bodies, "a chat that deleted itself would be broken, not private")
+        }
+
+    @Test
+    fun `the change log is pruned, and a phone behind the window reads history instead`() =
+        TestInfra.app(backend) {
+            val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+            val family = client.family(ana, ben)
+            val conversation = client.circleConversation(ana, family)
+            client.send(ana, conversation, "old news")
+
+            clock.advance(Duration.ofDays(MessagingLimits.CHANGE_LOG_DAYS + 1).seconds)
+            val upkeep = backend.messaging.runUpkeep(
+                Duration.ofDays(MessagingLimits.CHANGE_LOG_DAYS), Duration.ofDays(MessagingLimits.CLOSED_CONVERSATION_DAYS)
+            )
+
+            assertTrue(upkeep.prunedChanges >= 1, "the bookkeeping went")
+            // The message did not, so a device behind the window is slower rather than stranded.
+            val remaining = backend.db.read { tx ->
+                tx.query("SELECT body FROM messages WHERE conversation_id = ?", UUID.fromString(conversation)) { it.getString("body") }
+            }
+            assertEquals(listOf("old news"), remaining)
+        }
+
+    @Test
+    fun `a conversation nobody is in is closed, and dropped once it has been dead long enough`() =
+        TestInfra.app(backend) {
+            val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+            client.family(ana, ben)
+            val direct = client.post("/v1/conversations/direct/${ben.accountId}") { auth(ana); idempotent() }
+                .parse(com.cirava.backend.api.ConversationResponseBody.serializer()).conversation.conversationId
+            client.send(ana, direct, "just between us")
+
+            client.delete("/v1/conversations/$direct/membership") { auth(ana); idempotent() }
+            client.delete("/v1/conversations/$direct/membership") { auth(ben); idempotent() }
+
+            val closed = backend.messaging.runUpkeep(Duration.ofDays(MessagingLimits.CHANGE_LOG_DAYS), Duration.ofDays(MessagingLimits.CLOSED_CONVERSATION_DAYS))
+            assertEquals(1, closed.closed, "nobody is in it, so it is not a conversation any more")
+            assertNotNull(
+                backend.db.read { tx -> ConversationStore.get(tx, UUID.fromString(direct)) },
+                "closed, not deleted: leaving is not a request to take what was said away from the other person"
+            )
+
+            clock.advance(Duration.ofDays(MessagingLimits.CLOSED_CONVERSATION_DAYS + 1).seconds)
+            val dropped = backend.messaging.runUpkeep(Duration.ofDays(MessagingLimits.CHANGE_LOG_DAYS), Duration.ofDays(MessagingLimits.CLOSED_CONVERSATION_DAYS))
+            assertEquals(1, dropped.droppedConversations)
+            assertNull(backend.db.read { tx -> ConversationStore.get(tx, UUID.fromString(direct)) })
+        }
+
+    @Test
+    fun `a live conversation is never closed by the sweep`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val conversation = client.circleConversation(ana, family)
+        client.send(ana, conversation, "still going")
+
+        val upkeep = backend.messaging.runUpkeep(Duration.ofDays(MessagingLimits.CHANGE_LOG_DAYS), Duration.ofDays(MessagingLimits.CLOSED_CONVERSATION_DAYS))
+        assertEquals(0, upkeep.closed)
+        assertEquals(0, upkeep.droppedConversations)
+    }
+
+    // ---- privacy (docs/adr/0045) -------------------------------------------------------------------
+
+    @Test
+    fun `a message body appears in the authorized read and nowhere else`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val conversation = client.circleConversation(ana, family)
+        val secret = "the spare key is under the third plant pot"
+        client.send(ana, conversation, secret)
+
+        // The one place it belongs: a read by somebody entitled to it.
+        assertTrue(client.historyOf(ben, conversation).messages.single().body == secret)
+
+        // The outbox: a durable row that may sit in a queue, be retried, be dumped in a diagnostic.
+        val outbox = backend.db.read { tx ->
+            tx.query("SELECT payload FROM outbox_events") { it.getString("payload") }
+        }.joinToString(" ")
+        assertFalse(outbox.contains("plant pot"), "no body in the outbox: $outbox")
+
+        // The change log: the spine a catching-up device reads. References only, by construction.
+        val changes = backend.db.read { tx ->
+            tx.query("SELECT kind, message_id, account_id FROM conversation_changes") { rs ->
+                listOfNotNull(rs.getString("kind"), rs.getObject("message_id", UUID::class.java)?.toString()).joinToString(":")
+            }
+        }.joinToString(" ")
+        assertFalse(changes.contains("plant pot"), "no body in the change log")
+
+        // A row's own printed form: what reaches a log line, a metric label or a crash report.
+        val printed = backend.db.read { tx -> ConversationStore.history(tx, UUID.fromString(conversation), Instant.EPOCH, null, 10) }
+            .joinToString(" ") { it.toString() }
+        assertFalse(printed.contains("plant pot"), "no body in a printed row: $printed")
+    }
+
+    @Test
+    fun `a realtime frame and a push wake-up both say what changed and not what it says`() =
+        TestInfra.app(backend) {
+            val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+            val family = client.family(ana, ben)
+            val conversation = client.circleConversation(ana, family)
+
+            val bens = openSocket(ben)
+            client.send(ana, conversation, "meet me at the usual place")
+            val frames = generateSequence { bens.outbound.tryReceive().getOrNull() }.toList()
+            backend.realtime.close(bens)
+
+            val text = frames.joinToString(" ") { it.toString() }
+            assertFalse(text.contains("usual place"), "no body in a frame: $text")
+            // And the wake-up that reaches a phone which is not holding a socket.
+            val wakeUps = wakeUpsFor(conversation).joinToString(" ") { it.second }
+            assertFalse(wakeUps.contains("usual place"), "no body in a wake-up: $wakeUps")
+        }
+
+    @Test
+    fun `a read receipt cannot be obtained by asking twice in a different way`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val conversation = client.circleConversation(ana, family)
+        val clientId = UUID.randomUUID().toString()
+        client.send(ana, conversation, "did you see this?")
+
+        // Ben reads it but does not share the fact.
+        client.post("/v1/conversations/$conversation/read") {
+            auth(ben); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(MarkReadRequest.serializer(), MarkReadRequest(UUID.randomUUID().toString(), clientId, share = false)))
+        }
+
+        // Neither the conversation read nor the change feed may disclose it. Two ways of asking, one
+        // answer: "not read" and "not telling" are indistinguishable from outside, on purpose.
+        val conversationRead = client.get("/v1/conversations/$conversation") { auth(ana) }
+            .parse(com.cirava.backend.api.ConversationResponseBody.serializer())
+        assertNull(conversationRead.conversation.members.single { it.accountId == ben.accountId }.lastReadMessageId)
+        assertTrue(client.syncOf(ana, conversation).reads.isEmpty(), "and no receipt in the change feed either")
+    }
+
+    @Test
+    fun `a stranger learns nothing from an id they guessed`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val stranger = signIn(client, "stranger")
+        client.family(ana, ben)
+        val direct = client.post("/v1/conversations/direct/${ben.accountId}") { auth(ana); idempotent() }
+            .parse(com.cirava.backend.api.ConversationResponseBody.serializer()).conversation.conversationId
+
+        // Absent, not forbidden. A 403 on a direct conversation's id would confirm that those two
+        // people have one, which is a disclosure about both of them.
+        for (path in listOf("", "/messages", "/sync?after=0")) {
+            val r = client.get("/v1/conversations/$direct$path") { auth(stranger) }
+            assertEquals(HttpStatusCode.NotFound, r.status, "GET $path leaked a 403: ${r.bodyAsText()}")
+        }
+        assertEquals(HttpStatusCode.NotFound, client.send(stranger, direct, "hello?").status)
+    }
+
+    @Test
+    fun `sending faster than a person could is refused rather than absorbed`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana")
+        val conversation = client.circleConversation(ana, client.family(ana))
+
+        // The limit is reasoned from ordinary use: a busy family thread is a few messages a minute.
+        // 300 in ten minutes leaves room for a real conversation and none for a loop.
+        var refused = false
+        repeat(320) {
+            if (client.send(ana, conversation, "line $it").status == HttpStatusCode.TooManyRequests) {
+                refused = true
+                return@repeat
+            }
+        }
+        assertTrue(refused, "a send loop is eventually told no")
     }
 }

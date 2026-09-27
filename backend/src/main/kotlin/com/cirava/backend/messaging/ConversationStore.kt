@@ -195,6 +195,28 @@ object ConversationStore {
         )
     }
 
+    /**
+     * Starts an interval at [from], whatever the row said before.
+     *
+     * Distinct from [joinMember], which refuses to touch an already-active membership. This one is for
+     * the case where the row *is* active but its boundary is wrong — somebody who left a circle and
+     * rejoined, whose removal nobody had noticed yet. Moving the boundary forward is the join-forward
+     * rule; it never moves backwards, which is what the `GREATEST` guards.
+     */
+    fun restartMember(tx: Tx, conversationId: UUID, accountId: UUID, from: Instant) {
+        tx.execute(
+            """
+            INSERT INTO conversation_members (conversation_id, account_id, state, joined_at, left_at)
+            VALUES (?, ?, 'Active', ?, NULL)
+            ON CONFLICT (conversation_id, account_id) DO UPDATE SET
+                state = 'Active',
+                joined_at = GREATEST(conversation_members.joined_at, excluded.joined_at),
+                left_at = NULL
+            """.trimIndent(),
+            conversationId, accountId, from
+        )
+    }
+
     /** Ends an interval. Idempotent: ending one that has already ended changes nothing. */
     fun endMembership(tx: Tx, conversationId: UUID, accountId: UUID, state: ConversationMembershipState, at: Instant): Int {
         require(state.isTerminal) { "endMembership needs a terminal state" }
@@ -360,6 +382,49 @@ object ConversationStore {
             """.trimIndent(),
             conversationId, after, limit
         ) { it.toChange() }
+
+    // ---- retention ------------------------------------------------------------------------------
+
+    /**
+     * Drops change-log rows older than [before].
+     *
+     * The log exists so a device can catch up; once every device has, a row is dead weight. A phone
+     * offline longer than the window is not stranded — it reads history instead, which is slower and
+     * complete — so this can be pruned without anybody losing a message. That is the whole reason the
+     * log holds references rather than content: pruning it throws away bookkeeping, not conversation.
+     */
+    fun pruneChanges(tx: Tx, before: Instant): Int =
+        tx.execute("DELETE FROM conversation_changes WHERE at < ?", before)
+
+    /**
+     * Closes conversations nobody is in any more, and returns how many.
+     *
+     * A direct conversation both people left, and a circle conversation whose circle dissolved, are
+     * not conversations; they are rows waiting for this. Closing rather than deleting, because a
+     * closed conversation is still readable by whoever was in it — leaving is not a request to have
+     * what was said taken away from the other person.
+     */
+    fun closeAbandoned(tx: Tx, at: Instant): Int =
+        tx.execute(
+            """
+            UPDATE conversations SET lifecycle = 'Closed', closed_at = ?
+            WHERE lifecycle = 'Active'
+              AND NOT EXISTS (
+                SELECT 1 FROM conversation_members m WHERE m.conversation_id = conversations.id AND m.state = 'Active'
+              )
+            """.trimIndent(),
+            at
+        )
+
+    /**
+     * Deletes conversations that have been closed since before [before], with everything they hold.
+     *
+     * This is the one place a message is dropped for age, and it is reached only after the
+     * conversation itself has been dead for the whole window: nobody's live chat is pruned by time.
+     * Cascades to members, messages, reactions, deliveries and the change log.
+     */
+    fun deleteClosedBefore(tx: Tx, before: Instant): Int =
+        tx.execute("DELETE FROM conversations WHERE closed_at IS NOT NULL AND closed_at < ?", before)
 
     // ---- mappers --------------------------------------------------------------------------------
 

@@ -307,6 +307,19 @@ object MessagingLimits {
 
     /** Conversations one account may hold. Bounds the list read and the fan-out. */
     const val MAX_CONVERSATIONS_PER_ACCOUNT = 500
+
+    /**
+     * How long the change log keeps a row.
+     *
+     * Bookkeeping for catching up, not conversation: a device offline longer than this reads history
+     * instead, which is slower and complete. Messages themselves are **not** dropped for age — a
+     * conversation is the history a family expects to keep, and a chat that deleted itself after a
+     * week would be broken rather than private (docs/adr/0045).
+     */
+    const val CHANGE_LOG_DAYS = 30L
+
+    /** How long a conversation nobody is in any more survives before it is dropped with its contents. */
+    const val CLOSED_CONVERSATION_DAYS = 30L
 }
 
 /** What a realtime frame or a push wake-up says changed. Identifiers only — never a body. */

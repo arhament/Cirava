@@ -251,6 +251,12 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
             // the right cadence for a deadline measured in tens of minutes, and a tighter timer would
             // be a second scheduler for no benefit.
             backend.safety.runUpkeep(Duration.ofHours(com.cirava.contract.v1.SafetyLimits.RETENTION_HOURS))
+            // Messaging's upkeep closes conversations nobody is in and prunes the change log. It does
+            // **not** drop messages for age: a conversation is the history a family expects to keep.
+            backend.messaging.runUpkeep(
+                Duration.ofDays(com.cirava.contract.v1.MessagingLimits.CHANGE_LOG_DAYS),
+                Duration.ofDays(com.cirava.contract.v1.MessagingLimits.CLOSED_CONVERSATION_DAYS)
+            )
         }
     }
     monitor.subscribe(ApplicationStopped) {

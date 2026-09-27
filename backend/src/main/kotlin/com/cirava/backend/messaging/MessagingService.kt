@@ -463,12 +463,24 @@ class MessagingService(
      */
     fun reconcileCircleMembers(tx: Tx, conversationId: UUID, circleId: UUID, now: Instant) {
         val circleMembers = CircleStore.memberships(tx, circleId)
-        val active = circleMembers.filter { it.state == MembershipState.Active }.map { UUID.fromString(it.accountId.value) }.toSet()
+        val active = circleMembers.filter { it.state == MembershipState.Active }.associateBy { UUID.fromString(it.accountId.value) }
         val existing = ConversationStore.members(tx, conversationId).associateBy { UUID.fromString(it.membership.accountId.value) }
-        for (account in active) {
+        for ((account, circleMembership) in active) {
             val current = existing[account]
-            if (current?.membership?.state == ConversationMembershipState.Active) continue
-            ConversationStore.joinMember(tx, conversationId, account, now)
+            // **The circle's interval is the authority for a circle conversation's.** A removal is only
+            // noticed here, when somebody next opens the conversation, so a person who left and rejoined
+            // can arrive still marked Active with their original `joinedAt` — and would then be handed
+            // everything said while they were outside the circle. Comparing against the circle
+            // membership's own start closes that: if their current circle interval began after their
+            // conversation interval, the conversation interval restarts with it.
+            val rejoined = current != null &&
+                current.membership.state == ConversationMembershipState.Active &&
+                circleMembership.since.isAfter(current.membership.joinedAt)
+            if (current?.membership?.state == ConversationMembershipState.Active && !rejoined) continue
+            // A rejoin starts a new interval at the moment the *circle* took them back, never a
+            // backdated one — the rule ADR 0027 states and the reason a rejoin is not a history grant.
+            val from = if (rejoined) circleMembership.since else now
+            ConversationStore.restartMember(tx, conversationId, account, from)
             val sequence = ConversationStore.allocateSequence(tx, conversationId)
             ConversationStore.appendChange(tx, ChangeRow(conversationId, sequence, MessagingChangeKinds.MEMBERSHIP, accountId = account, at = now))
         }
@@ -479,6 +491,35 @@ class MessagingService(
             ConversationStore.appendChange(tx, ChangeRow(conversationId, sequence, MessagingChangeKinds.MEMBERSHIP, accountId = account, at = now))
         }
     }
+
+    // ---- upkeep -------------------------------------------------------------------------------------
+
+    /**
+     * Messaging's retention, stated rather than left to happen (docs/adr/0045).
+     *
+     * A conversation **is** the history a family expects to keep, so messages are not dropped for
+     * age: a chat that quietly deleted itself after a week would be broken, not private. What is
+     * bounded is everything around them.
+     *
+     *  - The **change log** is pruned after [changeWindow]. It is bookkeeping for catching up, holds
+     *    references rather than content, and a device offline longer than the window reads history
+     *    instead — slower, and complete.
+     *  - A conversation **nobody is in any more** is closed, and deleted once it has been closed for
+     *    [closedWindow]. That is the only path by which a message is dropped for age, and it is
+     *    reached only after the conversation itself has been dead for the whole window.
+     *
+     * Everything else goes with the thing it belongs to: with the circle, with the account, or when
+     * its sender asks to be forgotten. Nothing here is a timer on somebody's words.
+     */
+    suspend fun runUpkeep(changeWindow: java.time.Duration, closedWindow: java.time.Duration): Upkeep = db.transaction { tx ->
+        val now = clock.instant()
+        val closed = ConversationStore.closeAbandoned(tx, now)
+        val prunedChanges = ConversationStore.pruneChanges(tx, now.minus(changeWindow))
+        val dropped = ConversationStore.deleteClosedBefore(tx, now.minus(closedWindow))
+        Upkeep(closed, prunedChanges, dropped)
+    }
+
+    data class Upkeep(val closed: Int, val prunedChanges: Int, val droppedConversations: Int)
 
     // ---- helpers ------------------------------------------------------------------------------------
 

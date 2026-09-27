@@ -132,7 +132,12 @@ object TestInfra {
     suspend fun clear(db: Db) {
         clearRedis()
         db.transaction { tx ->
-            tx.execute("DELETE FROM circles") // cascades memberships, invitations, circle events
+            // Conversations first, and explicitly. A circle conversation cascades from its circle, but
+            // a **direct** one has no circle, and since V013 no conversation cascades from its creator
+            // either — deliberately, so that one person deleting their account cannot empty a family's
+            // chat. The consequence is that nothing else here would clear them.
+            tx.execute("DELETE FROM conversations") // cascades members, messages, reactions, deliveries, changes
+            tx.execute("DELETE FROM circles") // cascades memberships, invitations, circle events, safety
             tx.execute("DELETE FROM push_tokens")
             tx.execute("DELETE FROM location_history"); tx.execute("DELETE FROM location_publications"); tx.execute("DELETE FROM location_audit")
             tx.execute("DELETE FROM accounts") // cascades devices, sessions, passkeys, audit, account-bound challenges
