@@ -8,6 +8,7 @@ import com.cirava.app.domain.permission.AuthorizationContext
 import com.cirava.app.domain.permission.Decision
 import com.cirava.app.domain.permission.PermissionEvaluator
 import com.cirava.app.domain.permission.Resource
+import com.cirava.backend.messaging.ConversationStore
 import com.cirava.backend.persistence.Tx
 import java.time.Instant
 import java.util.UUID
@@ -50,6 +51,30 @@ object CircleAuthority {
             gatheringGrant = gathering?.let { g ->
                 target?.let { com.cirava.backend.planner.PlannerStore.findShare(tx, g, it) }
             }
+        )
+    }
+
+    /**
+     * The context a messaging decision is made in (docs/adr/0045).
+     *
+     * Separate from [context] because a **direct** conversation has no circle at all, and [context]
+     * begins by loading one: a rule about two people who happen to share a circle must not be
+     * unable to run because the circle was dissolved, and must not be answerable by that circle's
+     * roles either. So the conversation and the subject's own membership of it are loaded here, and
+     * the circle is loaded only when the conversation is a circle's.
+     *
+     * Returns null when the conversation does not exist, which the caller reports as absent rather
+     * than forbidden — a 403 on a conversation id still confirms that the conversation exists.
+     */
+    fun conversationContext(tx: Tx, conversationId: UUID, subject: UUID, now: Instant): AuthorizationContext? {
+        val conversation = ConversationStore.get(tx, conversationId) ?: return null
+        val circleId = conversation.circleId?.let { runCatching { UUID.fromString(it.value) }.getOrNull() }
+        return AuthorizationContext(
+            circle = circleId?.let { CircleStore.getCircle(tx, it) },
+            subjectMembership = circleId?.let { CircleStore.getMembership(tx, it, subject) },
+            now = now,
+            conversation = conversation,
+            conversationMembership = ConversationStore.member(tx, conversationId, subject)?.membership
         )
     }
 

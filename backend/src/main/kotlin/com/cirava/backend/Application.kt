@@ -129,6 +129,13 @@ class Backend(
      */
     val planner = com.cirava.backend.planner.PlannerService(db, clock)
 
+    /**
+     * Messaging (docs/adr/0045): the authority for what was said, in what order, and who may read
+     * it. The phone's encrypted store becomes a cache of this plus the queue of what it has not
+     * managed to send yet.
+     */
+    val messaging = com.cirava.backend.messaging.MessagingService(db, clock)
+
     /** The anonymous rate-limit subject for this deployment's proxy situation. */
     val anonymousSubject: (io.ktor.server.application.ApplicationCall) -> String = { it.clientAddress(config.http.behindTls) }
     fun onClose(c: AutoCloseable) = closers.addFirst(c)

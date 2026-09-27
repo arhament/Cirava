@@ -80,7 +80,11 @@ class CircleAuthorityParityTest {
         // An attendee row belongs to the subject; a case that hands in somebody else's invitation is
         // testing the evaluator's input hygiene, which a row lookup cannot reproduce.
         ctx.attendee?.let { if (it.accountId != c.subject) return false }
-        if (c.resource is Resource.ConversationResource || c.resource is Resource.SafetyResource) return false
+        // Conversations are replayed by `ConversationAuthorityParityTest` instead, not left unproven:
+        // a direct conversation has no circle, so this harness cannot express one — it begins by
+        // loading a circle. Safety still has nowhere to replay from until Phase 16's checkpoint E.
+        if (c.resource is Resource.ConversationResource || c.resource is Resource.MessageResource) return false
+        if (c.resource is Resource.SafetyResource) return false
         if (c.resource.circleId != circle.id) return false
         ctx.subjectMembership?.let { if (it.accountId != c.subject || it.circleId != circle.id) return false }
         val target = (c.resource as? Resource.MemberResource)?.accountId
@@ -341,7 +345,8 @@ class CircleAuthorityParityTest {
                 (ctx.tripGrant != null && c.resource !is Resource.TripResource) ||
                 ctx.gathering != null || ctx.attendee != null || ctx.gatheringGrant != null ||
                 ctx.drivingGrant != null || ctx.conversation != null || ctx.conversationMembership != null ||
-                c.resource is Resource.ConversationResource || c.resource is Resource.SafetyResource || c.action !in circleActions
+                c.resource is Resource.ConversationResource || c.resource is Resource.MessageResource ||
+                c.resource is Resource.SafetyResource || c.action !in circleActions
             assertTrue(shapeOnly || otherPhase, "unexpectedly skipped: ${c.name}")
         }
     }

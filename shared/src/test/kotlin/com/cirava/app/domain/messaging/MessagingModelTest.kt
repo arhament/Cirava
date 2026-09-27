@@ -62,7 +62,22 @@ class MessagingModelTest {
         assertEquals(DirectPairKey.of(me, sara), DirectPairKey.of(sara, me))
         assertThrows(IllegalArgumentException::class.java) { DirectPairKey.of(me, me) }
         assertEquals(DirectPairKey.of(me, sara), DirectPairKey.fromStored(DirectPairKey.of(me, sara).value))
-        assertThrows(IllegalArgumentException::class.java) { DirectPairKey.fromStored("no separator") }
+        assertThrows(IllegalArgumentException::class.java) { DirectPairKey.fromStored("noseparator") }
+        assertThrows(IllegalArgumentException::class.java) { DirectPairKey.fromStored("too many separators here") }
+        // The separator is a space, and visibly so. It was a literal NUL until Phase 16, which no
+        // text column in PostgreSQL can hold, and which nobody could see while reading the source.
+        assertTrue(DirectPairKey.of(me, sara).value.none { it == '\u0000' })
+        assertEquals("${me.value} ${sara.value}", DirectPairKey.of(me, sara).value)
+    }
+
+    @Test
+    fun `a pair key written before Phase 16 still opens, translated rather than refused`() {
+        // The key is an index, derivable from the two ids at any time, so an old one is rewritten
+        // instead of being allowed to condemn a working local store (docs/adr/0045).
+        val legacy = "${me.value}\u0000${sara.value}"
+
+        assertEquals(DirectPairKey.of(me, sara), DirectPairKey.fromStored(legacy))
+        assertTrue(DirectPairKey.fromStored(legacy).value.none { it == '\u0000' })
         assertThrows(IllegalArgumentException::class.java) { ConversationId(" ") }
         assertThrows(IllegalArgumentException::class.java) { MessageId("") }
         assertThrows(IllegalArgumentException::class.java) { OperationId("") }
