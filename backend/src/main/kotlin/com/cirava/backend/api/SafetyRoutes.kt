@@ -1,0 +1,260 @@
+package com.cirava.backend.api
+
+import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.safety.SafetyAlert
+import com.cirava.app.domain.safety.SafetyAlertCause
+import com.cirava.app.domain.safety.SafetyAlertId
+import com.cirava.app.domain.safety.SafetyAlertResolution
+import com.cirava.app.domain.safety.SafetyAlertState
+import com.cirava.app.domain.safety.SafetySession
+import com.cirava.app.domain.safety.SafetySessionId
+import com.cirava.app.domain.safety.SafetySessionKind
+import com.cirava.app.domain.safety.SafetySessionState
+import com.cirava.backend.Backend
+import com.cirava.backend.auth.actor
+import com.cirava.backend.auth.authenticated
+import com.cirava.backend.safety.SafetyFailure
+import com.cirava.backend.safety.SafetyOutcome
+import com.cirava.contract.v1.CircleReasons
+import com.cirava.contract.v1.EndSafetySessionRequest
+import com.cirava.contract.v1.RaiseSafetyAlertRequest
+import com.cirava.contract.v1.ResolveSafetyAlertRequest
+import com.cirava.contract.v1.SafetyAcknowledgementDto
+import com.cirava.contract.v1.SafetyAlertDto
+import com.cirava.contract.v1.SafetyAlertResponse
+import com.cirava.contract.v1.SafetyReasons
+import com.cirava.contract.v1.SafetySessionDto
+import com.cirava.contract.v1.SafetySessionKinds
+import com.cirava.contract.v1.SafetySessionResponse
+import com.cirava.contract.v1.SafetyStateResponse
+import com.cirava.contract.v1.StartSafetySessionRequest
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.request.receiveText
+import io.ktor.server.response.respond
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.route
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * Safety routes (docs/adr/0045). The real implementation behind `SafetySyncGateway`, which until now
+ * had none — every audience delivery honestly read `AwaitingRemoteCapability` and nothing reached
+ * anybody else's phone.
+ *
+ * **No coordinate is accepted or returned by any route here.** A safety record is identifiers, times
+ * and states (ADR 0019); where somebody is stays the location cloud's question under its own grant.
+ * Nothing here escalates, calls anybody, or decides anything about an emergency.
+ *
+ * Rate limits are deliberately gentler than the rest of the API in one direction and stricter in
+ * another: a person asking for help must never be told to wait, so raising and acknowledging are
+ * generous; reading a circle's safety state is bounded like any other read.
+ */
+fun Route.safetyRoutes(backend: Backend) {
+    val sessions = backend.sessions
+    val limiter = backend.rateLimiter
+    val safety = backend.safety
+
+    // Generous on purpose. Somebody in trouble may tap twice, and a retry after a lost response is
+    // ordinary; being rate-limited out of asking for help is not a trade this product makes.
+    val urgentPolicy = RateLimitPolicy("safety-urgent", 120, Duration.ofMinutes(10))
+    val writePolicy = RateLimitPolicy("safety-write", 240, Duration.ofMinutes(10))
+    val readPolicy = RateLimitPolicy("safety-read", 300, Duration.ofMinutes(10))
+    val bySubject: (ApplicationCall) -> String = { it.attributes[ActorKeyAttribute] }
+
+    authenticated(sessions) {
+        route("/circles/{circleId}/safety") {
+            rateLimited(limiter, readPolicy, bySubject) {
+                get {
+                    val actor = call.actor
+                    val circleId = circleParam(call)
+                    val (found, alerts) = safety.circleSafety(actor.accountId, circleId).unwrap()
+                    call.respond(
+                        SafetyStateResponse(
+                            circleId.toString(),
+                            found.map { it.toDto() },
+                            alerts.map { it.toDto() },
+                            backend.clock.instant()
+                        )
+                    )
+                }
+            }
+
+            rateLimited(limiter, writePolicy, bySubject) {
+                /** "Check on me if I haven't confirmed by then." The subject's own act. */
+                post("/sessions") {
+                    val actor = call.actor
+                    val circleId = circleParam(call)
+                    val request = decode(StartSafetySessionRequest.serializer(), call.receiveText())
+                    val session = request.toSession(actor.accountId, circleId)
+                    val result = safety.startSession(actor.accountId, session).unwrap()
+                    call.respond(HttpStatusCode.Created, SafetySessionResponse(result.value.toDto(), backend.clock.instant()))
+                }
+            }
+
+            rateLimited(limiter, urgentPolicy, bySubject) {
+                /** An alert: a missed check-in the device observed, or a request for help. */
+                post("/alerts") {
+                    val actor = call.actor
+                    val circleId = circleParam(call)
+                    val request = decode(RaiseSafetyAlertRequest.serializer(), call.receiveText())
+                    val alert = request.toAlert(actor.accountId, circleId)
+                    val result = safety.raiseAlert(actor.accountId, alert).unwrap()
+                    call.respond(HttpStatusCode.Created, SafetyAlertResponse(result.value.toDto(), backend.clock.instant()))
+                }
+            }
+        }
+
+        rateLimited(limiter, writePolicy, bySubject) {
+            post("/safety/sessions/{sessionId}") {
+                val actor = call.actor
+                val request = decode(EndSafetySessionRequest.serializer(), call.receiveText())
+                val state = runCatching { SafetySessionState.valueOf(request.state) }.getOrNull()
+                if (state == null || !state.isTerminal || state == SafetySessionState.Missed) {
+                    // A miss is *observed*, never asked for: a person cannot declare themselves
+                    // missed, and letting them would make the word mean nothing.
+                    throw ApiException(ErrorCode.ValidationFailed, "A session ends as completed or cancelled.", reason = SafetyReasons.MALFORMED)
+                }
+                val result = safety.endSession(actor.accountId, sessionParam(call), state).unwrap()
+                call.respond(SafetySessionResponse(result.value.toDto(), backend.clock.instant()))
+            }
+        }
+
+        route("/safety/alerts/{alertId}") {
+            rateLimited(limiter, urgentPolicy, bySubject) {
+                /** "I have seen this." The audience's act, and the only one they have. */
+                post("/acknowledge") {
+                    val actor = call.actor
+                    val result = safety.acknowledge(actor.accountId, alertParam(call)).unwrap()
+                    call.respond(SafetyAlertResponse(result.value.toDto(), backend.clock.instant()))
+                }
+            }
+
+            rateLimited(limiter, writePolicy, bySubject) {
+                /** The subject says how it ended. Theirs alone. */
+                post("/resolve") {
+                    val actor = call.actor
+                    val request = decode(ResolveSafetyAlertRequest.serializer(), call.receiveText())
+                    val resolution = runCatching { SafetyAlertResolution.valueOf(request.resolution) }.getOrNull()
+                        ?: throw ApiException(ErrorCode.ValidationFailed, "That is not a resolution.", reason = SafetyReasons.MALFORMED)
+                    val result = safety.resolveAlert(actor.accountId, alertParam(call), resolution).unwrap()
+                    call.respond(SafetyAlertResponse(result.value.toDto(), backend.clock.instant()))
+                }
+            }
+        }
+    }
+}
+
+// ---- parameters --------------------------------------------------------------------------------
+
+private fun circleParam(call: ApplicationCall): UUID =
+    uuid(call.parameters["circleId"]) ?: throw ApiException(ErrorCode.NotFound, "There is no such circle.", reason = CircleReasons.CIRCLE_NOT_FOUND)
+
+private fun sessionParam(call: ApplicationCall): UUID =
+    uuid(call.parameters["sessionId"]) ?: throw ApiException(ErrorCode.NotFound, "That isn't here.", reason = SafetyReasons.SESSION_NOT_FOUND)
+
+private fun alertParam(call: ApplicationCall): UUID =
+    uuid(call.parameters["alertId"]) ?: throw ApiException(ErrorCode.NotFound, "That isn't here.", reason = SafetyReasons.ALERT_NOT_FOUND)
+
+private fun uuid(s: String?): UUID? = s?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+
+// ---- outcome mapping ---------------------------------------------------------------------------
+
+private fun <T> SafetyOutcome<T>.unwrap(): T = when (this) {
+    is SafetyOutcome.Ok -> value
+    is SafetyOutcome.Err -> throw when (val f = failure) {
+        is SafetyFailure.NotFound -> ApiException(ErrorCode.NotFound, "That isn't here.", reason = f.reason)
+        is SafetyFailure.Invalid -> ApiException(ErrorCode.ValidationFailed, f.message, reason = f.reason)
+        is SafetyFailure.Denied -> ApiException(ErrorCode.Forbidden, "You can't do that here.", reason = f.reason)
+        is SafetyFailure.Conflict -> ApiException(
+            ErrorCode.Conflict,
+            "That has already moved on. Open it again to see where it stands.",
+            reason = f.reason
+        )
+    }
+}
+
+// ---- wire mapping ------------------------------------------------------------------------------
+
+private fun StartSafetySessionRequest.toSession(actor: UUID, circleId: UUID): SafetySession = runCatching {
+    SafetySession(
+        id = SafetySessionId(sessionId),
+        subject = AccountId(actor.toString()),
+        audience = CircleId(circleId.toString()),
+        kind = if (kind == SafetySessionKinds.JOURNEY) {
+            SafetySessionKind.Journey(journeyLabel ?: throw IllegalArgumentException("a journey needs a label"))
+        } else {
+            SafetySessionKind.CheckIn
+        },
+        note = note,
+        createdAt = createdAt,
+        expectedUntil = expectedUntil
+    )
+}.getOrElse {
+    // The domain's own `require`s are the validation. Reporting them as a 400 keeps one definition of
+    // what a valid session is, rather than a second copy of it here that could drift.
+    throw ApiException(ErrorCode.ValidationFailed, it.message ?: "That session is not valid.", reason = SafetyReasons.MALFORMED)
+}
+
+private fun RaiseSafetyAlertRequest.toAlert(actor: UUID, circleId: UUID): SafetyAlert = runCatching {
+    SafetyAlert(
+        id = SafetyAlertId(alertId),
+        subject = AccountId(actor.toString()),
+        audience = CircleId(circleId.toString()),
+        cause = if (cause == com.cirava.contract.v1.SafetyAlertCauses.MISSED_CHECK_IN) {
+            SafetyAlertCause.MissedCheckIn(SafetySessionId(sessionId ?: throw IllegalArgumentException("a missed check-in names its session")))
+        } else {
+            SafetyAlertCause.HelpRequested
+        },
+        createdAt = createdAt,
+        state = SafetyAlertState.Open
+    )
+}.getOrElse {
+    throw ApiException(ErrorCode.ValidationFailed, it.message ?: "That alert is not valid.", reason = SafetyReasons.MALFORMED)
+}
+
+private fun SafetySession.toDto() = SafetySessionDto(
+    sessionId = id.value,
+    subjectId = subject.value,
+    circleId = audience.value,
+    kind = if (kind is SafetySessionKind.Journey) SafetySessionKinds.JOURNEY else SafetySessionKinds.CHECK_IN,
+    journeyLabel = (kind as? SafetySessionKind.Journey)?.destinationLabel,
+    note = note,
+    createdAt = createdAt,
+    expectedUntil = expectedUntil,
+    state = state.name,
+    endedAt = endedAt,
+    missedObservedAt = missedObservedAt
+)
+
+private fun SafetyAlert.toDto() = SafetyAlertDto(
+    alertId = id.value,
+    subjectId = subject.value,
+    circleId = audience.value,
+    cause = if (cause is SafetyAlertCause.MissedCheckIn) {
+        com.cirava.contract.v1.SafetyAlertCauses.MISSED_CHECK_IN
+    } else {
+        com.cirava.contract.v1.SafetyAlertCauses.HELP_REQUESTED
+    },
+    sessionId = (cause as? SafetyAlertCause.MissedCheckIn)?.sessionId?.value,
+    createdAt = createdAt,
+    state = state.name,
+    resolvedAt = resolvedAt,
+    resolution = resolution?.name,
+    acknowledgements = acknowledgements.map { SafetyAcknowledgementDto(it.by.value, it.at) },
+    deliveries = deliveries.entries.associate { (who, status) -> who.value to status.name }
+)
+
+private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
+
+private fun <T> decode(serializer: kotlinx.serialization.KSerializer<T>, body: String): T = try {
+    json.decodeFromString(serializer, body)
+} catch (e: kotlinx.serialization.SerializationException) {
+    throw ApiException(ErrorCode.ValidationFailed, "The request body is not valid.")
+} catch (e: IllegalArgumentException) {
+    throw ApiException(ErrorCode.ValidationFailed, "The request body is not valid.")
+}

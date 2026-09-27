@@ -297,6 +297,9 @@ object AuthorizationGolden {
         Case("subject starts a safety session", member, Action.StartSafetySession, safetyRes(member), ctx(memberM), allowed(Basis.SafetySubject)),
         Case("nobody starts a session for someone else", admin, Action.StartSafetySession, safetyRes(member), ctx(adminM), denied(DenialReason.NotTheSubject)),
         Case("subject completes own session even without a circle in context", member, Action.CompleteSafetySession, safetyRes(member), ctx(null, circle = null), allowed(Basis.SafetySubject)),
+        // The same rule with a circle in hand, so the server can replay it from rows: the one above
+        // deliberately has no circle and therefore cannot be expressed as a membership (docs/adr/0045).
+        Case("subject completes own session inside a circle", member, Action.CompleteSafetySession, safetyRes(member), ctx(memberM), allowed(Basis.SafetySubject)),
         Case("subject cancels own session", member, Action.CancelSafetySession, safetyRes(member), ctx(memberM), allowed(Basis.SafetySubject)),
         Case("audience cannot cancel someone else's session", other, Action.CancelSafetySession, safetyRes(member), ctx(otherM), denied(DenialReason.NotTheSubject)),
         Case("audience views safety", other, Action.ViewSafety, safetyRes(member), ctx(otherM), allowed(Basis.SafetyAudience)),

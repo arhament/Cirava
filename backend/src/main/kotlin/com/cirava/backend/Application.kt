@@ -136,6 +136,12 @@ class Backend(
      */
     val messaging = com.cirava.backend.messaging.MessagingService(db, outboxWriter, clock)
 
+    /**
+     * Safety on the server (docs/adr/0045): the real implementation behind `SafetySyncGateway`, so an
+     * alert reaches the audience and an acknowledgement reaches the subject. Holds no coordinate.
+     */
+    val safety = com.cirava.backend.safety.SafetyService(db, outboxWriter, clock)
+
     /** The anonymous rate-limit subject for this deployment's proxy situation. */
     val anonymousSubject: (io.ktor.server.application.ApplicationCall) -> String = { it.clientAddress(config.http.behindTls) }
     fun onClose(c: AutoCloseable) = closers.addFirst(c)
@@ -239,6 +245,12 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
                     com.cirava.contract.v1.PlannerChangeKinds.GATHERING, due.gathering.id.value
                 )
             }
+            // Safety rides it too (docs/adr/0045). This is the pass that makes the **server** notice a
+            // missed check-in: until now only the subject's own device could, so a flat battery meant
+            // nobody was told at all — the exact circumstance a check-in exists for. Five minutes is
+            // the right cadence for a deadline measured in tens of minutes, and a tighter timer would
+            // be a second scheduler for no benefit.
+            backend.safety.runUpkeep(Duration.ofHours(com.cirava.contract.v1.SafetyLimits.RETENTION_HOURS))
         }
     }
     monitor.subscribe(ApplicationStopped) {

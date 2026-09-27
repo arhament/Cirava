@@ -28,6 +28,7 @@ import com.cirava.app.domain.safety.SafetySessionId
 import com.cirava.app.domain.safety.SafetySessionKind
 import com.cirava.app.domain.safety.SafetySessionPolicy
 import com.cirava.app.domain.safety.SafetySessionState
+import com.cirava.app.domain.safety.SafetySyncGateway
 import com.cirava.app.domain.safety.SafetySessionTransitions
 import com.cirava.app.domain.safety.SafetyStorageException
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +58,12 @@ class SafetyService @Inject constructor(
     private val circles: CircleRepository,
     private val authorization: CircleAuthorization,
     private val foreground: AppForegroundState,
+    /**
+     * The server, where one exists (docs/adr/0045). Empty on a build with no backend, and then every
+     * audience delivery stays [DeliveryStatus.AwaitingRemoteCapability] and every surface says so —
+     * this service never simulates the other side.
+     */
+    private val gateway: java.util.Optional<SafetySyncGateway>,
     private val clock: Clock,
     private val scope: CoroutineScope
 ) {
@@ -99,6 +106,12 @@ class SafetyService @Inject constructor(
         )
         storage { repository.saveSession(session) }.let { if (it is SafetyOutcome.Err) return it }
         repository.appendEvent(SafetyEvent.SessionStarted(actor, audience, now, session.id))
+        // Local first, then the server. In that order deliberately: a check-in that was written here
+        // is a check-in, whatever the network did next, and the person is not left with nothing
+        // because a request failed. The server then lets the audience see it — and lets the *server*
+        // notice a missed deadline, which until now only this phone could, so a flat battery meant
+        // nobody was told at all (docs/adr/0045).
+        gateway.orElse(null)?.let { remote -> runCatching { remote.publishSession(session) } }
         SafetyOutcome.Ok(session)
     }
 
@@ -139,7 +152,16 @@ class SafetyService @Inject constructor(
         )
         storage { repository.saveAlert(alert) }.let { if (it is SafetyOutcome.Err) return it }
         repository.appendEvent(SafetyEvent.HelpRequested(actor, audience, now, alert.id))
-        SafetyOutcome.Ok(alert)
+        // The server is asked to carry it, and its answer per person is the only source of a delivery
+        // status. Unreachable leaves everybody at AwaitingRemoteCapability, which is what "nothing has
+        // been attempted" honestly looks like - telling somebody their family has been alerted when
+        // nothing left the phone is the worst outcome this feature has (docs/adr/0045).
+        val carried = gateway.orElse(null)?.let { remote ->
+            runCatching { remote.publish(alert, alert.deliveries.keys) }.getOrNull()
+        }
+        val published = carried?.let { alert.copy(deliveries = alert.deliveries + it) } ?: alert
+        if (published !== alert) storage { repository.saveAlert(published) }
+        SafetyOutcome.Ok(published)
     }
 
     /** An audience member says "I've seen this". Repeating it changes nothing and raises no event. */
@@ -158,6 +180,9 @@ class SafetyService @Inject constructor(
         )
         storage { repository.saveAlert(updated) }.let { if (it is SafetyOutcome.Err) return it }
         repository.appendEvent(SafetyEvent.AlertAcknowledged(alert.subject, alert.audience, now, alert.id, actor))
+        // Told to the server so it reaches the *subject*, which is the whole point of acknowledging:
+        // somebody worried about them learns that a person has looked (docs/adr/0045).
+        gateway.orElse(null)?.let { remote -> runCatching { remote.acknowledge(alert.id) } }
         SafetyOutcome.Ok(updated)
     }
 
@@ -253,6 +278,7 @@ class SafetyService @Inject constructor(
             if (to == SafetySessionState.Completed) SafetyEvent.SessionCompleted(session.subject, session.audience, now, session.id)
             else SafetyEvent.SessionCancelled(session.subject, session.audience, now, session.id)
         )
+        gateway.orElse(null)?.let { remote -> runCatching { remote.publishSessionEnd(ended) } }
         return SafetyOutcome.Ok(ended)
     }
 
@@ -264,6 +290,7 @@ class SafetyService @Inject constructor(
         val resolved = alert.copy(state = SafetyAlertState.Resolved, resolvedAt = now, resolution = resolution)
         storage { repository.saveAlert(resolved) }.let { if (it is SafetyOutcome.Err) return it }
         repository.appendEvent(SafetyEvent.AlertResolved(alert.subject, alert.audience, now, alert.id, resolution))
+        gateway.orElse(null)?.let { remote -> runCatching { remote.resolve(alert.id, resolution) } }
         return SafetyOutcome.Ok(resolved)
     }
 

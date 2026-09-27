@@ -59,7 +59,14 @@ class CircleAuthorityParityTest {
         Action.ViewPlanner, Action.ViewGathering, Action.CreateGathering, Action.EditGathering,
         Action.CancelGathering, Action.RespondToGathering, Action.ManageAttendees,
         Action.ViewGatheringArrival, Action.ManageTask, Action.CompleteTask,
-        Action.ManageShoppingList, Action.ViewAnnouncement, Action.CreateAnnouncement
+        Action.ManageShoppingList, Action.ViewAnnouncement, Action.CreateAnnouncement,
+        // Phase 16: the safety rules were skipped here for four phases on the assumption that they
+        // needed safety rows to replay against. They do not — a safety decision is made from the
+        // resource's subject and the circle standing, both of which have always been rows. The skip
+        // was more conservative than the rules required, and it meant nobody had ever checked that
+        // the server agrees with the app about who may see or acknowledge an alert (docs/adr/0045).
+        Action.StartSafetySession, Action.CompleteSafetySession, Action.CancelSafetySession,
+        Action.ViewSafety, Action.AcknowledgeSafetyAlert, Action.ResolveSafetyAlert
     )
 
     private fun applicable(c: AuthorizationGolden.Case): Boolean {
@@ -84,7 +91,6 @@ class CircleAuthorityParityTest {
         // a direct conversation has no circle, so this harness cannot express one — it begins by
         // loading a circle. Safety still has nowhere to replay from until Phase 16's checkpoint E.
         if (c.resource is Resource.ConversationResource || c.resource is Resource.MessageResource) return false
-        if (c.resource is Resource.SafetyResource) return false
         if (c.resource.circleId != circle.id) return false
         ctx.subjectMembership?.let { if (it.accountId != c.subject || it.circleId != circle.id) return false }
         val target = (c.resource as? Resource.MemberResource)?.accountId
@@ -307,6 +313,12 @@ class CircleAuthorityParityTest {
                         com.cirava.app.domain.navigation.TripId(ids.trip(r.tripId).toString())
                     )
                     is Resource.InvitationResource -> Resource.InvitationResource(CircleId(circleUuid.toString()), InvitationId(UUID.randomUUID().toString()), AccountId(ids.account(r.inviter).toString()))
+                    // A safety resource is a circle and the person the record is about. No safety row
+                    // is seeded, because the rules read none: who may see or acknowledge an alert is
+                    // decided from that subject and the reader's circle standing (docs/adr/0045).
+                    is Resource.SafetyResource -> Resource.SafetyResource(
+                        CircleId(circleUuid.toString()), AccountId(ids.account(r.subject).toString())
+                    )
                     else -> error("filtered")
                 }
                 val subject = ids.account(c.subject)
@@ -346,7 +358,7 @@ class CircleAuthorityParityTest {
                 ctx.gathering != null || ctx.attendee != null || ctx.gatheringGrant != null ||
                 ctx.drivingGrant != null || ctx.conversation != null || ctx.conversationMembership != null ||
                 c.resource is Resource.ConversationResource || c.resource is Resource.MessageResource ||
-                c.resource is Resource.SafetyResource || c.action !in circleActions
+                c.action !in circleActions
             assertTrue(shapeOnly || otherPhase, "unexpectedly skipped: ${c.name}")
         }
     }

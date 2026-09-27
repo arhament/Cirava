@@ -149,7 +149,7 @@ class NotificationServiceTest {
         val prefs = Prefs()
         val foreground = AppForegroundState()
         val safety = MemorySafetyRepository()
-        val safetyService = SafetyService(safety, repo, authz, foreground, clock, scope)
+        val safetyService = SafetyService(safety, repo, authz, foreground, java.util.Optional.empty(), clock, scope)
         val driving = MemoryDrivingRepository()
         val drivingService = DrivingService(
             driving, repo, FakeLocation(), FakeInteractionSource(), foreground,

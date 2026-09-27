@@ -61,7 +61,7 @@ class SafetyServiceTest {
         val invitations = InvitationService(repo, authz, clock)
         val safetyRepo = MemorySafetyRepository()
         val foreground = AppForegroundState()
-        val service = SafetyService(safetyRepo, repo, authz, foreground, clock, scope).also { it.start() }
+        val service = SafetyService(safetyRepo, repo, authz, foreground, java.util.Optional.empty(), clock, scope).also { it.start() }
 
         suspend fun familyOwnedBy(owner: AccountId, others: List<AccountId> = emptyList()): Circle {
             val c = circles.create(owner, "Family", CircleKind.Permanent).getOrNull()!!
