@@ -133,18 +133,99 @@ class MessagingService @Inject constructor(
         reconcileAllLocked(index, clock.instant())
     }
 
-    private suspend fun onSession(state: SessionState) = mutex.withLock {
+    private suspend fun onSession(state: SessionState) {
+        val drainAfterwards = mutex.withLock { onSessionLocked(state) }
+        // Outside the lock, because draining talks to the network and must not hold the service
+        // still while it does (docs/adr/0045).
+        if (drainAfterwards) drain()
+    }
+
+    private suspend fun onSessionLocked(state: SessionState): Boolean {
         when (state) {
             is SessionState.Authenticated -> {
                 repository.bind(state.session.accountId)
                 attachRemoteLocked()
+                return true
             }
             is SessionState.Expired -> { detachRemoteLocked(); openMutable.value = null; repository.unbind() }
             SessionState.Unauthenticated, SessionState.Revoked, SessionState.RecoveryRequired, SessionState.Locked -> {
                 detachRemoteLocked(); openMutable.value = null; repository.wipe()
             }
         }
+        return false
     }
+
+    /**
+     * Sends everything this phone is still holding (docs/adr/0045).
+     *
+     * This is what was missing. Phase 10 wrote the queue — a message that could not leave rests at
+     * `AwaitingRemote` or `Failed`, and follow-ups wait in each conversation's outbox — but the only
+     * way out was `retry`, which is explicit and foreground: a person had to notice a failed message
+     * and tap it. So "waiting to sync" was true and stayed true, and a message typed in a tunnel
+     * never left by itself.
+     *
+     * Called when a session becomes usable and on an explicit refresh. Three properties matter:
+     *
+     *  - **Oldest first.** Within a conversation the queue is drained in local sequence order, so
+     *    two messages typed offline arrive in the order they were typed.
+     *  - **Sends never collapse.** Two messages are two intents and both go. This is why messaging
+     *    keeps its own queue rather than the planner's, which collapses by key — right for "mark
+     *    read" and destructive for "Hello" followed by "Are you home?".
+     *  - **Replay is safe by construction.** Every operation carries the id the device generated and
+     *    every server write keyed on one is idempotent, so a drain that runs twice, or one that
+     *    raced a manual retry, cannot produce a second message.
+     *
+     * Stops at the first unreachable answer: if the network is still gone there is nothing to learn
+     * from trying the rest, and a queue that hammers a dead connection is how a battery goes.
+     */
+    suspend fun drain(): Int {
+        if (!gateway.isPresent) return 0
+        val me = repository.owner.value ?: return 0
+        var sent = 0
+        val conversations = mutex.withLock { boundIndex(me)?.conversations?.map { it.id } } ?: return 0
+        for (id in conversations) {
+            val record = repository.getConversation(id) ?: continue
+            val waiting = record.messages
+                .filter { it.senderId == me && it.delivery.stillOwed }
+                .sortedBy { it.localSequence }
+            for (message in waiting) {
+                val result = mutex.withLock { offerSendLocked(me, message.copy(delivery = DeliveryState.LocalPending)) }
+                // A dead network or a rate limit stops the whole drain: there is nothing to learn
+                // from trying the rest, and a queue that hammers a closed connection is how a
+                // battery goes. A refusal about *this* message is skipped and the rest continue.
+                if (result is SendResult.Failed && result.reason.stopsTheDrain) return sent
+                if (result is SendResult.Sent) sent += 1
+            }
+            val followUps = repository.getConversation(id)?.outbox.orEmpty().sortedBy { it.createdAt }
+            if (followUps.isEmpty()) continue
+            val conversation = mutex.withLock { boundIndex(me)?.conversation(id) } ?: continue
+            for (op in followUps) mutex.withLock { offerFollowUpLocked(me, conversation, op) }
+        }
+        return sent
+    }
+
+    /**
+     * A failure that says the *connection* is the problem, not this message.
+     *
+     * These end the drain, because the next message would meet the same wall. Everything else —
+     * a rejection, a lost authorisation, a conversation that is gone — is about one message, so the
+     * drain steps over it and carries on with the queue behind it.
+     */
+    private val FailureReason.stopsTheDrain: Boolean
+        get() = this == FailureReason.NoRemote || this == FailureReason.RateLimited || this == FailureReason.Unavailable
+
+    /**
+     * A send this phone still owes the server.
+     *
+     * Deliberately **not** `isOpen`, which means "a send in flight" and excludes `Failed` — and a
+     * message typed with no network is precisely a `Failed` one. Reusing `isOpen` here made the
+     * drain find nothing at all, which is the failure it exists to prevent. A failure only the
+     * person can resolve, such as a rejection, is not owed: it is finished, and wrongly.
+     */
+    private val DeliveryState.stillOwed: Boolean
+        get() = this is DeliveryState.LocalPending ||
+            this is DeliveryState.AwaitingRemote ||
+            (this is DeliveryState.Failed && retryable)
 
     private fun attachRemoteLocked() {
         if (remoteJob != null || !remote.isPresent) return

@@ -765,4 +765,143 @@ class MessagingServiceTest {
         assertEquals("m5", kept.first().body)
         assertEquals(Duration.ofSeconds(1), Duration.between(kept[0].createdAt, kept[1].createdAt))
     }
+
+    // ---- the drain (docs/adr/0045) ---------------------------------------------------------------
+
+    @Test
+    fun `a message typed with no network leaves by itself when the network comes back`() {
+        val gateway = FakeMessagingSyncGateway()
+        world(gateway) { w ->
+            val family = w.circleOwnedBy(me, listOf(sara))
+            val c = w.service.openCircleConversation(me, family.id).getOrNull()!!
+            gateway.script = FakeMessagingSyncGateway.Script.Unavailable
+            val failed = w.service.send(me, c.id, "on my way").getOrNull()!! as SendResult.Failed
+            assertEquals(FailureReason.Unavailable, failed.reason)
+
+            // Before Phase 16 this was the end of it: the only way out was for the person to notice
+            // the failed message and tap retry, so "waiting to sync" was true and stayed true.
+            gateway.script = FakeMessagingSyncGateway.Script.Accept
+            assertEquals(1, w.service.drain())
+
+            val stored = w.store.storedRecord(c.id)!!.messages.single()
+            assertTrue("the queue sent it without anybody asking", stored.delivery is DeliveryState.Sent)
+            assertEquals("and exactly once", 1, w.store.storedRecord(c.id)!!.messages.size)
+        }
+    }
+
+    @Test
+    fun `two messages queued offline arrive in the order they were typed, and stay two messages`() {
+        val gateway = FakeMessagingSyncGateway()
+        world(gateway) { w ->
+            val family = w.circleOwnedBy(me, listOf(sara))
+            val c = w.service.openCircleConversation(me, family.id).getOrNull()!!
+            gateway.script = FakeMessagingSyncGateway.Script.Unavailable
+            w.service.send(me, c.id, "Hello")
+            tick()
+            w.service.send(me, c.id, "Are you home?")
+
+            // Only what the drain itself offered; the two failed attempts are already in the list.
+            val beforeDrain = gateway.sent.size
+            gateway.script = FakeMessagingSyncGateway.Script.Accept
+            assertEquals(2, w.service.drain())
+
+            // This is why messaging keeps its own queue rather than the planner's: the planner's
+            // collapses by key, which is right for "mark read" and would turn these two into one.
+            val bodies = gateway.sent.drop(beforeDrain).filterIsInstance<SendOperation.SendMessage>().map { it.body }
+            assertEquals("oldest first, both of them", listOf("Hello", "Are you home?"), bodies)
+            assertEquals(2, w.store.storedRecord(c.id)!!.messages.count { it.delivery is DeliveryState.Sent })
+        }
+    }
+
+    @Test
+    fun `draining twice cannot produce a second message`() {
+        val gateway = FakeMessagingSyncGateway()
+        world(gateway) { w ->
+            val family = w.circleOwnedBy(me, listOf(sara))
+            val c = w.service.openCircleConversation(me, family.id).getOrNull()!!
+            gateway.script = FakeMessagingSyncGateway.Script.Unavailable
+            val failed = w.service.send(me, c.id, "once").getOrNull()!! as SendResult.Failed
+            val operation = failed.message.operationId
+
+            gateway.script = FakeMessagingSyncGateway.Script.Accept
+            w.service.drain()
+            w.service.drain()
+
+            // The operation id is what makes this safe, and it is the same id every time it is
+            // offered — so the second drain is answered Duplicate rather than creating anything.
+            assertEquals(1, w.store.storedRecord(c.id)!!.messages.size)
+            assertTrue(gateway.sent.count { it.operationId == operation } >= 1)
+            assertTrue(w.store.storedRecord(c.id)!!.messages.single().delivery is DeliveryState.Sent)
+        }
+    }
+
+    @Test
+    fun `a dead network stops the drain rather than being hammered message by message`() {
+        val gateway = FakeMessagingSyncGateway()
+        world(gateway) { w ->
+            val family = w.circleOwnedBy(me, listOf(sara))
+            val c = w.service.openCircleConversation(me, family.id).getOrNull()!!
+            gateway.script = FakeMessagingSyncGateway.Script.Unavailable
+            repeat(3) { i -> w.service.send(me, c.id, "line $i"); tick() }
+            val before = gateway.sent.size
+
+            assertEquals("nothing got through", 0, w.service.drain())
+            assertEquals("and it stopped after the first wall, not after three", before + 1, gateway.sent.size)
+        }
+    }
+
+    @Test
+    fun `a message the server refuses is stepped over, and the queue behind it still goes`() {
+        val gateway = FakeMessagingSyncGateway()
+        world(gateway) { w ->
+            val family = w.circleOwnedBy(me, listOf(sara))
+            val c = w.service.openCircleConversation(me, family.id).getOrNull()!!
+            gateway.script = FakeMessagingSyncGateway.Script.Unavailable
+            w.service.send(me, c.id, "refused")
+            tick()
+            w.service.send(me, c.id, "fine")
+
+            // A refusal is about one message; the connection is working, so the rest must not be
+            // held hostage by it.
+            gateway.script = FakeMessagingSyncGateway.Script.Reject(FailureReason.Rejected)
+            w.service.drain()
+            val offered = gateway.sent.filterIsInstance<SendOperation.SendMessage>().map { it.body }
+            assertTrue("both were offered: $offered", offered.containsAll(listOf("refused", "fine")))
+        }
+    }
+
+    @Test
+    fun `follow-ups queued offline are replayed too`() {
+        val gateway = FakeMessagingSyncGateway()
+        world(gateway) { w ->
+            val family = w.circleOwnedBy(me, listOf(sara))
+            val c = w.service.openCircleConversation(me, family.id).getOrNull()!!
+            val mine = (w.service.send(me, c.id, "seven").getOrNull()!! as SendResult.Sent).message
+
+            gateway.script = FakeMessagingSyncGateway.Script.Unavailable
+            w.service.edit(me, c.id, mine.id, "eight")
+            w.service.react(me, c.id, mine.id, "👍")
+            assertEquals("both are waiting", 2, w.store.storedRecord(c.id)!!.outbox.size)
+
+            gateway.script = FakeMessagingSyncGateway.Script.Accept
+            w.service.drain()
+
+            assertTrue("the outbox emptied", w.store.storedRecord(c.id)!!.outbox.isEmpty())
+            assertTrue(gateway.sent.filterIsInstance<SendOperation.FollowUp>().any { it.operation is PendingOperation.Edit })
+            assertTrue(gateway.sent.filterIsInstance<SendOperation.FollowUp>().any { it.operation is PendingOperation.React })
+        }
+    }
+
+    @Test
+    fun `with no gateway there is nothing to drain and nothing is claimed`() {
+        world(gateway = null) { w ->
+            val family = w.circleOwnedBy(me, listOf(sara))
+            val c = w.service.openCircleConversation(me, family.id).getOrNull()!!
+            w.service.send(me, c.id, "waiting")
+
+            assertEquals(0, w.service.drain())
+            val stored = w.store.storedRecord(c.id)!!.messages.single()
+            assertEquals("still honestly waiting", DeliveryState.AwaitingRemote, stored.delivery)
+        }
+    }
 }
