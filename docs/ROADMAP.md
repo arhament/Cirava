@@ -1,6 +1,6 @@
 # Cirava — Master Product & Production Architecture Roadmap
 
-**Status:** ADOPTED 2026-09-18 — decisions D1–D6 taken (§6); Phases 11–16 done, Phase 17 next
+**Status:** ADOPTED 2026-09-18 — decisions D1–D6 taken (§6); Phases 11–16 done, Phase 17 in progress
 **Date:** 2026-09-18 (status line updated 2026-09-26)
 **Supersedes:** the 12-phase list in `PRODUCT.md` (rows 11–13 there are replaced by §5)
 
@@ -370,26 +370,47 @@ emergency dispatch, which need their own product and legal review; and any secon
 realtime transport or notification pipeline.
 
 **Carried forward:** trip monitoring with deviation escalation, emergency contacts and geofence-based
-arrival — the rest of what was called Safety 2.0 — move to Phase 17 alongside Driving 2.0's passive
-detection, since both turn on background location and want one ADR between them.
+arrival — the rest of what was called Safety 2.0. These were to join Driving 2.0 in Phase 17; when
+automation and passkey hardening took that slot they moved on to **Phase 18**, still wanting one ADR
+between them because all three turn on background location.
 
-### Phase 17 — Driving 2.0, and the rest of Safety 2.0
+### Phase 17 — Driving intelligence, smart automation and passkey hardening — IN PROGRESS
 
-Carried over from Phase 16 and folded in here because both turn on background location and want one
-ADR between them: trip **monitoring** with destination/ETA/deviation and escalation, the
-emergency-contact model (people who may not be Cirava users: SMS/call handoff, never a claim of
-emergency services), and geofence-based arrival for check-ins.
+**Former Phases 17 and 18 combined**, and passkey hardening added, because passkeys do not work in the
+real app. Audit and plan: `docs/plans/phase-17-plan.md`. Draft ADR: `docs/adr/0046`.
 
-Passive trip detection (foreground service with `location` type, ADR), trip history
-(distance, duration, route with retention controls), evidence-based insights
-("2 potential hard-braking events detected"), crash detection only where the platform
-supports it honestly, post-event workflow into Safety. Bind `DrivingSyncGateway`.
+Combined for velocity and shared infrastructure — the five-minute maintenance pass, the outbox, the
+realtime hub, the notification pipeline — and because an automation engine with no facts to consume is
+not worth shipping. The subsystems stay uncoupled: activity produces facts and knows nothing about
+rules, automation consumes facts and knows nothing about classifiers, identity touches neither.
 
-### Phase 18 — Automation / Smart Rules
+What the audit found, and why the phase is smaller in one place and larger in two:
 
-Trigger → conditions → authorization → action engine, server-evaluated, with a
-permission-aware rule builder; every rule re-authorized at fire time; audit of what
-fired and why.
+- **Automatic activity is already half-built.** `DrivingEvidencePolicy` has a passive read that takes
+  no session and is already on screen. What is missing is walking and cycling, a transition model, and
+  any way for activity to leave the phone. Pressing "Start driving" was never what made classification
+  possible — it is the consent boundary for counting phone interactions (ADR 0026), so the control
+  stays with its real purpose written down.
+- **Gathering creation is unreachable.** The gateway, the ViewModel and the tests all exist and no
+  screen calls any of them. The create form and the venue picker are the missing feature; the `Venue`
+  model and `CreateGathering`'s `ActiveMembership` rule are already right.
+- **Passkeys fail before the server is consulted.** The LAN backend serves `rp.id = "localhost"`,
+  `/.well-known/assetlinks.json` answers 404, and the accepted origin is not this app's
+  `android:apk-key-hash:…`. No app-side work can fix that: it needs an HTTPS relying-party host, which
+  is owner-run. `infra/cloud/` already models it.
+
+Carried **out** of this phase and into Phase 18, so they are not lost: trip **monitoring** with
+deviation and escalation, the emergency-contact model (people who may not be Cirava users), and
+geofence-based arrival for check-ins — the rest of what was called Safety 2.0.
+
+### Phase 18 — The rest of Safety 2.0
+
+Trip monitoring with destination, ETA and deviation escalation; the emergency-contact model, including
+people who are not Cirava users (SMS/call handoff, never a claim of contacting emergency services);
+geofence-based arrival for check-ins. Carried here from Phase 17 when automation took its place, and
+still wanting one ADR between them because all three turn on background location.
+
+Automation itself moved **into** Phase 17.
 
 ### Phase 19 — AI Assistant + Intelligence
 
