@@ -401,6 +401,56 @@ not cover, and nobody keeps one after it ends**; **no message can be claimed sen
 it was not**; **a hostile or corrupt store cannot make the phone allocate an unbounded
 record or show another person's words**.
 
+## Messaging synchronisation and the safety gateway
+
+Full reasoning in `docs/adr/0045`.
+
+**Cirava does not claim end-to-end encryption.** The transport is TLS and the server can read message
+bodies, because it has to in order to store them, order them and deliver them. That is stated here and
+in `MessagingContracts` rather than left to be inferred, because it is the one thing a messaging
+product cannot afford to be vague about. What follows is the actual security model.
+
+| Aspect | Status | Notes |
+|---|---|---|
+| External providers | NONE ADDED | Phase 16 introduced no provider and no credential. Messaging and safety ride Cirava's own API, the Phase 12 realtime hub and the Phase 11e push path |
+| Who may read a conversation | IMPLEMENTED, tested | `Action.ViewConversation` through the one `PermissionEvaluator`, on rows, via `CircleAuthority.conversationContext`. A circle conversation additionally needs an active membership of a live circle; a direct conversation is decided on its own membership, because it has no circle to gate on and a dissolved circle must not close it |
+| Who may edit or delete a message | IMPLEMENTED, tested | `Resource.MessageResource` carries the message **and its sender**, and the rule refuses somebody else's. Until Phase 16 the evaluator allowed `EditOwnMessage` on the conversation alone and the service checked the sender afterwards — so `NotTheSender` was a reason the rule declared and never returned. Safe with one caller on one device; unsafe the moment a server accepts the same action from anywhere. Third application of `TripResource`'s principle (0043, 0044) |
+| Authorization parity | IMPLEMENTED, tested | `ConversationAuthorityParityTest` replays every conversation and message golden case against real rows. Before this phase **all of them were skipped**, honestly — there was nothing to replay against — which meant no messaging rule had ever been proven anywhere but the app. A separate class from the circle parity test because a direct conversation has no circle, so that harness cannot express one |
+| Safety parity | IMPLEMENTED, tested | The safety skip was removed too, and on inspection had never been needed: a safety decision is made from the resource's subject and the reader's circle standing, both of which have always been rows. Nobody had checked that the server agrees with the app about who may see or acknowledge an alert, for want of a table nothing was reading |
+| A conversation you may not see | IMPLEMENTED, tested | Reported as **absent**, not forbidden. A 403 on an id still confirms the id exists, and for a direct conversation that is a disclosure about two people. `ConversationClosed` and `NotTheSender` stay refusals: somebody who can read a conversation is entitled to know why an action was refused |
+| Join-forward history | IMPLEMENTED, tested | Applied **in the query**, both for history and for catch-up: what was said before a member joined is never fetched and then filtered. A rejoin starts a new interval at the moment the circle took them back, and the circle's own interval is the authority — a bug fixed in this phase, where a removal unnoticed until somebody opened the conversation left the original boundary in place |
+| Duplicate sends | IMPLEMENTED, tested | `UNIQUE (conversation_id, client_message_id)`. Idempotency is a constraint, not a convention: a retry returns the message that already exists with the sequence it already had, and two retries arriving together are settled by the index |
+| Replay | IMPLEMENTED, tested | Every queued operation carries the id the device generated and every keyed server write is idempotent, so a drain that runs twice, or one racing a manual retry, cannot produce a second message |
+| Message ordering | IMPLEMENTED, tested | Server-assigned per conversation under the row's own lock. `client_created_at` is recorded and never used to sort: a wrong device clock must not be able to place a message before one already delivered |
+| "Delivered" | IMPLEMENTED, tested | Only from `POST /acknowledge` by a recipient's device. FCM acceptance, a published WebSocket frame and a dispatched outbox row set nothing. `DeliveryTransitions` makes it structural: `Delivered` is reachable only from `Sent`, and neither settled state goes backwards |
+| Read receipts | IMPLEMENTED, tested | Opt-in, default off, and travelling as a message id rather than a sequence. An unshared position is invisible in the conversation read **and** in the change feed — two ways of asking, one answer, because "has not read it" and "is not telling you" must be indistinguishable from outside |
+| Realtime content | IMPLEMENTED, tested | A kind, a sequence and an id. No body, asserted as text so a field carrying one cannot be added unnoticed. Delivered **by account** rather than by circle subscription, because a direct conversation has no circle — safe precisely because a frame is a nudge and the phone reads the conversation afterwards, where membership is checked again |
+| Realtime as an optimisation | IMPLEMENTED, tested | A frame triggers a pull from the stored cursor, so there is one path by which a message enters a phone. A frame lost, duplicated or out of order cannot produce a different outcome from one that arrived cleanly |
+| Push payloads | IMPLEMENTED, tested | A conversation id and an event id. No body, ever. A payload that leaked to a log, a crash report or a platform service discloses that something happened and not what. Only a **new message** wakes a phone: waking somebody for a thumbs-up is how people learn to turn notifications off |
+| Outbox contents | IMPLEMENTED, tested | Ids and a sequence. An outbox row must not become a second copy of the conversation, which is also what makes it safe for one to sit in a queue |
+| Offline queue | IMPLEMENTED, tested | The Phase 10 queue, encrypted with the same Keystore record format, versioned, fail-closed, bounded, ordered, idempotent on replay — and now **drained** when a session becomes usable. Deliberately not the planner's queue: that one collapses by key, and two messages are two intents |
+| Enumeration | IMPLEMENTED, tested | Every read is bounded and cursor-paged; there is no call that returns a conversation whole, and a stranger with a guessed id gets 404 on every route |
+| Rate limits | IMPLEMENTED, tested | Named Redis policies per family: sends 300/10 min, other writes 600, reads 600. Safety's urgent paths are deliberately more generous (120/10 min for raising and acknowledging), because somebody asking for help must never be told to wait |
+| Safety authority | IMPLEMENTED, tested | Server-authoritative where synchronised. The audience is derived from circle membership **on the server** and never taken from a client: "who may be told" is exactly the decision a compromised phone would like to make for us |
+| Safety content | IMPLEMENTED, tested | **No coordinate** in the migration, the contracts, the service, the routes or the gateway. A safety record is identifiers, times and states (ADR 0019); where somebody is stays the location cloud's question under its own grant. A test reads the response as text and fails on latitude, longitude, coordinate, polyline or accuracy |
+| Safety delivery status | IMPLEMENTED, tested | `Sent` when the server accepted it for that person, `Delivered` when their device says it arrived, `Acknowledged` when somebody read it and said so. `AwaitingRemoteCapability` is the **absence** of a row, which says "nothing has been attempted" better than a stored word |
+| Safety roles | IMPLEMENTED, tested | The audience acknowledges; the subject resolves. Neither does the other's job, and the subject cannot acknowledge their own alarm — it would be a record of nobody having looked |
+| Missed check-ins | IMPLEMENTED, tested | Noticed by the **server** on the existing five-minute pass. Until Phase 16 only the subject's own device could notice, so a flat battery meant nobody was told at all — the exact circumstance a check-in exists for. The miss records when it was *observed*, not when the deadline passed |
+| Safety and chat separation | IMPLEMENTED | Safety is never inserted into `messages`. A system message faked into the conversation table would acquire a conversation's semantics — editable, reactable, deletable by its "sender" — which none of them should be |
+| Escalation | NOT BUILT, by design | No emergency-services field, no external contact, no automatic anything. Escalation needs its own product and legal review |
+| Account deletion | IMPLEMENTED, tested | A sender's messages, memberships, reactions and acknowledgements go: somebody who asked to be forgotten asked about the part Cirava controls, and copies already on other people's phones are on those phones. A conversation is **not** deleted with its creator, and a circle is not deleted with its founder — both were cascades that would have taken a family's history away from the people still using it. `circles.created_by` was `ON DELETE RESTRICT`, which made deletion fail outright for every real user; that is fixed |
+| Retention | IMPLEMENTED, tested | Messages are not dropped for age — a conversation is the history a family expects to keep. The change log is pruned after 30 days (bookkeeping, not conversation: a device behind the window reads history instead) and a conversation nobody is in is closed, then dropped 30 days later. Safety records go 72 hours after they finish |
+| Logging | IMPLEMENTED, tested | Identifiers, states and reason codes. `MessageRow` prints a character count and never the words; no route logs a body. A test asserts the body is absent from the outbox, the change log, a printed row, a realtime frame and a push payload |
+| Compromised device | UNCHANGED, stated | A phone whose owner is signed in can read that phone's conversations, as it always could. Encryption at rest is device-bound and fail-closed; it protects a stolen file, not a running session an attacker controls |
+
+Abuse considerations addressed structurally: **a retry cannot become a second message**; **a device's
+clock cannot reorder somebody else's words**; **nothing can claim a recipient received a message
+except that recipient**; **an unshared read position cannot be obtained by asking a different way**;
+**a realtime frame or a push payload cannot disclose what a permission would have refused**; **a
+guessed conversation id reveals nothing, including whether it exists**; **the audience for a safety
+alert is never a list a client supplied**; **a safety record cannot be used to find out where somebody
+is**; and **an account that asks to be deleted now actually can be**.
+
 ## Privacy constraints
 
 - Never logged: tokens, codes, precise location, profile data. `Secret` enforces the

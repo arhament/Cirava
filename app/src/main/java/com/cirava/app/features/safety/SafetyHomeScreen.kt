@@ -80,12 +80,15 @@ fun SafetyHomeScreen(
         onOpenAlert = onOpenAlert,
         onOpenSettings = onOpenSettings,
         onReset = host::resetStore,
+        remoteDeliveryAvailable = host.remoteDeliveryAvailable,
         modifier = modifier
     )
 }
 
 @Composable
 fun SafetyHomeContent(
+    /** Whether Cirava can actually carry an alert to another phone (docs/adr/0045). */
+    remoteDeliveryAvailable: Boolean,
     state: SafetyOverviewState,
     onBack: () -> Unit,
     onStartCheckIn: () -> Unit,
@@ -124,7 +127,7 @@ fun SafetyHomeContent(
                     retryLabel = "Clear safety records",
                     onRetry = onReset
                 )
-                is SafetyOverviewState.Content -> OverviewContent(state, onStartCheckIn, onCompleteSession, onCancelSession, onResolveAlert, onRequestHelp, onOpenAlert)
+                is SafetyOverviewState.Content -> OverviewContent(state, remoteDeliveryAvailable, onStartCheckIn, onCompleteSession, onCancelSession, onResolveAlert, onRequestHelp, onOpenAlert)
             }
         }
     }
@@ -133,6 +136,7 @@ fun SafetyHomeContent(
 @Composable
 private fun OverviewContent(
     state: SafetyOverviewState.Content,
+    remoteDeliveryAvailable: Boolean,
     onStartCheckIn: () -> Unit,
     onCompleteSession: (SafetySessionId) -> Unit,
     onCancelSession: (SafetySessionId) -> Unit,
@@ -150,7 +154,9 @@ private fun OverviewContent(
             .padding(bottom = CiravaSpacing.xl),
         verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
     ) {
-        DegradedBanner(message = "Alerts stay on this phone for now", detail = SafetyCopy.REMOTE_LIMITATION)
+        SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let {
+            DegradedBanner(message = "Alerts stay on this phone on this build", detail = it)
+        }
 
         state.activeSession?.let { session ->
             ActiveSessionCard(session, state.activeCircleName, state.now, onCompleteSession, onCancelSession)
@@ -196,6 +202,7 @@ private fun OverviewContent(
 
     if (helpDialog) {
         AskForHelpDialog(
+            remoteDeliveryAvailable = remoteDeliveryAvailable,
             audiences = state.audiences,
             onConfirm = { circle -> helpDialog = false; onRequestHelp(circle) },
             onDismiss = { helpDialog = false }
@@ -268,7 +275,12 @@ private fun AlertCard(row: AlertRow, onOpen: (SafetyAlertId) -> Unit, actionLabe
  * state with the confirm action gone, never a crash.
  */
 @Composable
-internal fun AskForHelpDialog(audiences: List<AudienceOption>, onConfirm: (CircleId) -> Unit, onDismiss: () -> Unit) {
+internal fun AskForHelpDialog(
+    audiences: List<AudienceOption>,
+    remoteDeliveryAvailable: Boolean,
+    onConfirm: (CircleId) -> Unit,
+    onDismiss: () -> Unit
+) {
     // The person's choice outlives the list: until they choose, the first circle is offered; once
     // they have, a vanished choice is cleared and said, never swapped for another circle.
     var chosen by remember { mutableStateOf<CircleId?>(null) }
@@ -312,7 +324,9 @@ internal fun AskForHelpDialog(audiences: List<AudienceOption>, onConfirm: (Circl
                         Text("Circle: ${selected.circle.displayName}", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                Text(SafetyCopy.REMOTE_LIMITATION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         },
         confirmButton = {
@@ -340,7 +354,7 @@ private fun ActivePreview() {
                 audiences = listOf(AudienceOption(circle, 2)),
                 now = now
             ),
-            onBack = {}, onStartCheckIn = {}, onCompleteSession = {}, onCancelSession = {}, onResolveAlert = {}, onRequestHelp = {}, onOpenAlert = {}, onOpenSettings = {}, onReset = {}
+            onBack = {}, onStartCheckIn = {}, onCompleteSession = {}, onCancelSession = {}, onResolveAlert = {}, onRequestHelp = {}, onOpenAlert = {}, onOpenSettings = {}, onReset = {}, remoteDeliveryAvailable = false
         )
     }
 }

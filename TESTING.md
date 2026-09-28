@@ -725,6 +725,104 @@ the person left it; and somebody on their way is shown when they expect to arriv
 the wording ("On the way · about …") rather than the formatted time, which is the device's
 locale to decide.
 
+## Messaging sync and safety gateway tests (Phase 16)
+
+Full reasoning in `docs/adr/0045`. What these suites check is that the product's promises survive a
+second device: that a retry is not a second message, that two phones agree on an order neither of them
+chose, that nothing claims a recipient received anything they did not say they received, and that a
+frame or a push payload cannot disclose what a permission would have refused.
+
+JVM (`shared`): the golden table's messaging cases, rewritten onto `Resource.MessageResource` — the
+sender edits and deletes their own message, a participant cannot edit or delete somebody else's
+(`NotTheSender`, a reason the rule declared for four phases and never returned), reacting to somebody
+else's message *is* allowed because that is what a reaction is for, a message action on a conversation
+resource is a mismatch and vice versa, and a non-member cannot edit even their own. `MessagingModelTest`
+adds `DeliveryTransitions`: nothing reaches `Sent` except from an unsent state, `Delivered` only from
+`Sent` — nobody receives what the server never accepted — neither settled state goes backwards, and
+re-applying the same kind is a no-op because a retried acknowledgement is ordinary. Plus the pair key:
+the separator is a space and **visibly** so, and a key written with the old NUL still opens.
+
+JVM (`app`): `MessagingServiceTest`'s seven drain cases. A message typed with no network leaves by
+itself when the network returns — which before Phase 16 it never did, because `retry` was foreground
+and somebody had to notice. Two queued messages arrive in the order they were typed and stay two
+messages (the reason messaging keeps its own queue rather than the planner's, which collapses by key).
+Draining twice cannot produce a second message. A dead network ends the drain rather than being
+hammered message by message, while a refusal about one message is stepped over and the queue behind it
+still goes. Follow-ups queued offline replay too. And with no gateway there is nothing to drain and
+nothing is claimed.
+
+Backend (Testcontainers), `MessagingFlowTest` — 42 cases end to end. Identity and order: a retried send
+is the same message answered 200 rather than a creation; a device that believes it is last week cannot
+place its message first; the sender's own clock is kept beside the server's and never sorted by.
+Authorization: a circle conversation is the circle's and a stranger gets **404 rather than 403**, because
+a 403 on a direct conversation's id is a disclosure about two people; editing and deleting belong to the
+sender and the rule says so; a stale edit is refused with `StaleEdit` and never merged; a
+delete-for-everyone leaves a tombstone holding its place in the order; one reaction per person, replaced
+rather than added to, withdrawn deterministically, and anything outside the fixed vocabulary refused.
+History and sync: a bounded window with a cursor that is **not offered when it would return nothing**; an
+empty conversation is empty rather than an error; one cursor carries every kind of change; a limit past
+the maximum is clamped rather than refused. Delivery: nothing is `Delivered` until a device says so, and
+acknowledging one's own message is meaningless rather than an error. Read positions: private unless
+shared, and a replayed position is accepted and ignored rather than refused, because a phone draining a
+queue after a tunnel is not making a mistake. Direct conversations: one conversation whichever end asks,
+a stranger with no shared circle refused, and no circle of its own so a dissolved circle does not close
+it. Membership: somebody who joins later gets the conversation and not its history; leaving stops the
+future without rewriting the past; losing the circle loses the circle conversation; **rejoining gets the
+conversation again and not the gap**.
+
+Realtime and wake-ups: a message reaches the other phone without it asking, and the frame's own text is
+asserted to contain no body; a phone is not woken about what it just sent; a **direct** conversation
+reaches the other person although there is no circle to subscribe to — the case the existing realtime
+path could not express; a message owes a durable wake-up that names the conversation without quoting it;
+and **only** a new message wakes a phone, not a reaction and not a read.
+
+Reconnect and retention: a phone that missed everything catches up by the cursor with nothing lost and
+nothing twice; paging reaches the end without repeating; a device that was never connected starts from
+its own joining rather than the beginning, because the *server* applies join-forward. Messages are not
+dropped for age; the change log is pruned and the message is not, so a device behind the window is
+slower rather than stranded; a conversation nobody is in is closed and then dropped once it has been
+dead long enough; a live conversation is never closed by the sweep.
+
+Deletion: **deleting the person who opened a conversation does not empty it for everybody else** — the
+first draft of V011 cascaded `created_by` and would have; and deleting an account takes what that person
+said on the server, and their reactions with it.
+
+Privacy, five cases rather than a paragraph: a body appears in the authorized read and is absent from
+the outbox, the change log, a printed row, a realtime frame and a push payload; an unshared read
+position is invisible in both places it could be asked for; a stranger with a guessed id gets 404 on
+every route; and a send loop is eventually told no.
+
+`ConversationAuthorityParityTest` replays every conversation and message golden case against real rows
+through `CircleAuthority.conversationContext`. Before this phase **all of them were skipped** — honestly,
+since there was no server-side conversation, and the skip test named them — which meant no messaging
+rule had ever been proven anywhere but the app. It is a separate class from the circle parity test for a
+structural reason rather than tidiness: a direct conversation has no circle, so that harness begins by
+loading one and would skip every direct case by shape, and those are the majority. Its own skip test
+asserts that the only cases it does not replay are the ones no row can express.
+
+`CircleAuthorityParityTest` now also covers the six safety actions. That skip turned out never to have
+been needed: a safety decision is made from the resource's subject and the reader's circle standing,
+both of which have always been rows, so for four phases nobody had checked that the server agrees with
+the app about who may see or acknowledge an alert — for want of a table nothing was reading.
+
+`SafetyFlowTest` — 14 cases. A check-in is the subject's to start and the audience's to see; a retried
+start is the same check-in; only the subject ends it and **a person cannot declare themselves missed**,
+because a miss is observed rather than asked for; a check-in nobody could keep is refused. An alert says
+`Sent` because the server holds it and nothing more; the audience acknowledges and the subject resolves
+and neither does the other's job; the subject cannot acknowledge their own alarm; acknowledging twice
+changes nothing; an alert belongs to its circle and losing the circle loses it. The **server notices a
+deadline the subject's phone could not**, recording when it was observed rather than when the deadline
+passed; a completed check-in is never noticed as missed; a finished record is dropped once it is old
+enough. And **no coordinate is anywhere on the safety wire**, read as text so a field carrying geometry
+could not be added without the test failing.
+
+Device (`SafetyScreenStateTest`, **written at this gate and not yet run** — see the Phase 16 gate
+entry): the caveat "Cirava can't deliver them to anyone else's phone" appears while that is true and
+is gone once a gateway exists, with the emergency line — the one sentence true either way — still
+shown. Both directions, because a screen that understates what happened is as dishonest as one that
+overstates it. It is a device test rather than a JVM one because the claim being checked is what is
+actually on the screen, and the banner is a composable that a state read cannot stand in for.
+
 ## Compose rule and the "No compose hierarchies" failure
 
 `CiravaNavHostTest` and `CircleFlowTest` now use `createAndroidComposeRule<ComponentActivity>()`
@@ -923,6 +1021,12 @@ exhausted native memory and crashed the Gradle daemon (`hs_err_pid*.log`). Prefe
 physical device; if an emulator is unavoidable, stop it before building and stop Gradle
 daemons (`./gradlew --stop`) before booting it.
 
+Docker counts as a second machine here, and closing its window does not stop it: `vmmemWSL` held
+1.4 GB after Docker Desktop was closed, and both `:app:lintDebug` and `:app:minifyReleaseWithR8`
+died with `hs_err_pid*.log` until `wsl --shutdown` had actually run. Raising `-Xmx` makes that
+failure *worse*, not better — the allocation that fails is native. Since the backend suite needs
+Docker and R8 needs its absence, run the backend suite first, then stop Docker, then build.
+
 ### Live integration gate — run 2026-09-24
 
 Both external integrations were exercised against the real providers on the Xiaomi and a
@@ -948,6 +1052,82 @@ no coordinate in the outbox or any audit table.
 results, which an Android-restricted key refuses — see the probe in `infra/local/README.md`.
 Restricting it (and rotating both credentials, which had been exposed) is the open item.
 
+
+### Phase 16 gate — run 2026-09-28
+
+| Suite | Result |
+|---|---|
+| `shared` | 346 tests, 0 failed |
+| `app` unit | 356 tests, 0 failed |
+| `backend` (Testcontainers) | **211 tests, 0 failed** — re-run from `cleanTest`, not an up-to-date result |
+| `:app:lintDebug` | clean — `lint-results-debug.txt` says "No issues found." |
+| `:app:minifyReleaseWithR8`, `:app:assembleRelease` | OK — 58 MB unsigned release APK, keep rules intact |
+| Instrumented on the Xiaomi | **NOT RUN — the phone was not reachable** (see below) |
+
+Backend went 153 → 211 and `shared` 339 → 346 across this phase; 58 of those 211 are the new
+messaging and safety flow suites plus the conversation parity class.
+
+**The device suite did not run at this gate, and nothing here should be read as if it had.** The
+Xiaomi was on neither transport: `adb connect 192.168.18.142:5555` timed out, `adb devices` was
+empty with the server restarted, and `arp -a` showed only the router on 192.168.18.0/24 — the phone
+was off this Wi-Fi and not plugged in. (ICMP is blocked on this host, so ping tells you nothing
+either way; the ARP table is the honest check.) What that leaves unproven, stated precisely:
+
+- The `features/safety` composables changed in this checkpoint — every `*Content` and the help
+  dialog took a new `remoteDeliveryAvailable` parameter — and `SafetyScreenStateTest` is a device
+  test. It **compiles** (`:app:compileDebugAndroidTestKotlin` is green) and its existing five cases
+  were changed only by threading `remoteDeliveryAvailable = false`, which is what they were
+  asserting against implicitly before. Compilation is not a pass, and this file has not been run.
+- `home_saysCiravaCannotReachAnyone_onlyWhileThatIsTrue` is **new and has never executed.** It is
+  the only test of the truthfulness fix below, so that fix currently rests on a code read.
+- Everything the Phase 15 gate proved on hardware (143 tests) is unchanged by this phase except for
+  those safety screens, but "unchanged" is an argument, not a run.
+
+Whoever next has the phone should run the whole suite, not just the safety class, and read
+`TestRunner: run finished` from logcat rather than `am instrument`'s exit code — see the Phase 15
+gate for why both of those matter.
+
+`infra/local/privacy-audit.sh` was **not** run either, and deliberately not: it reads a device logcat
+and the local stack, and with no device run the local stack holds nothing from this phase, so every
+count would come back clean for the wrong reason. A vacuously clean audit is worse than an absent one.
+It belongs with the device leg. What the suite does prove about privacy is proven against real rows —
+five `MessagingFlowTest` cases assert a body is absent from the outbox, the change log, a printed row,
+a realtime frame and a push payload, and `SafetyFlowTest` reads the whole safety wire as text to show
+no coordinate is on it.
+
+**R8 needs Docker and the WSL VM fully stopped, not merely idle.** `minifyReleaseWithR8` failed
+twice earlier in this phase with `hs_err_pid*.log` — "Native memory allocation (mmap) failed to map
+295698432 bytes. Error detail: G1 virtual space" — at a 2 GB heap and again at 3.5 GB, with Docker
+Desktop's window closed. It then succeeded at the **default** 2 GB heap once `Docker Desktop.exe`,
+`com.docker.backend` and `wsl --shutdown` had all been done: `vmmemWSL` alone was holding 1.4 GB,
+and closing the Docker window does not release it. So a failed R8 here is a memory-state symptom
+first and a code problem second — check `Get-Process vmmemWSL` before believing the stack trace.
+`:app:lintDebug` crashed the Gradle daemon the same way in the same conditions and passed afterwards.
+
+Because the backend suite needs Docker and R8 needs its absence, **the two cannot run in one
+sitting on this host.** Run backend first, then shut Docker down, then build.
+
+Defects this gate caught, all fixed before it passed:
+
+- **The safety screens told the person a lie, and Checkpoint E is what made it one.**
+  `SafetyCopy.REMOTE_LIMITATION` said "Alerts are recorded on this phone. Cirava can't *yet* deliver
+  them to anyone else's phone" as a compile-time `const`. That was exactly true while
+  `SafetySyncGateway` had no implementation and false from the moment E bound one — a sentence that
+  ages into a falsehood because it was written as a fact about the code rather than a reading of it.
+  It matters in the one direction people assume is safe: somebody told nobody had been reached might
+  not call the person they should have. `remoteLimitation(remoteDeliveryAvailable)` now returns null
+  when delivery works, so the banner disappears rather than finding a different caveat, and
+  `helpRecorded(alert)` reads the alert's own per-person delivery rows instead of guessing.
+- **A `const` that should have been a function was not the only one.** The same read found
+  `HELP_RECORDED` making the same claim on the confirmation, reached by a different path.
+- **`NonObservableLocale` at `CalendarScreen.kt:101`** — `Locale.getDefault()` in a composable does
+  not recompose when the person changes their locale. Lint's suggested `LocalLocale` does not exist
+  in this Compose version; `LocalConfiguration.current.locales[0]` is the one that does.
+
+Carried forward, stated rather than implied: **the device run above is owed**; reminders for
+recurring gatherings are still not sent; and the owner-only items from the Phase 14 gate below —
+rotating the three exposed credentials, restricting the Android Maps key, and verifying a real Brevo
+sending domain — remain open and are not things this gate could close.
 
 ### Phase 15 gate — run 2026-09-26
 

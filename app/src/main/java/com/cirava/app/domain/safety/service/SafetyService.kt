@@ -70,6 +70,16 @@ class SafetyService @Inject constructor(
     private val mutex = Mutex()
     private var started = false
 
+    /**
+     * Whether an alert can actually reach somebody else's phone (docs/adr/0045).
+     *
+     * The surfaces need this because they used to say "Cirava can't yet deliver them to anyone else's
+     * phone" as a fixed sentence — exactly true while this boundary was unbound, and a lie the moment
+     * it was filled in. Understating what happened is as dishonest as overstating it: a person told
+     * nobody had been reached might not call the one they should have.
+     */
+    val remoteDeliveryAvailable: Boolean get() = gateway.isPresent
+
     /** Idempotent. Evaluates deadlines whenever the app returns to the foreground (and once now if it already is). */
     fun start() {
         if (started) return

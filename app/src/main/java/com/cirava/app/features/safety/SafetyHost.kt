@@ -76,6 +76,16 @@ interface SafetyHost {
     val settings: StateFlow<SafetySettingsState>
     val message: StateFlow<SafetyMessage?>
 
+    /**
+     * Whether Cirava can actually carry an alert to somebody else's phone (docs/adr/0045).
+     *
+     * Here because the screens said "Cirava can't yet deliver them to anyone else's phone" as a
+     * constant, which was exactly true until Phase 16 bound a gateway and became a lie afterwards. A
+     * safety screen that understates what happened is as dishonest as one that overstates it:
+     * somebody told nobody had been reached might not call the person they should have.
+     */
+    val remoteDeliveryAvailable: Boolean
+
     fun now(): Instant
 
     /** A safety screen became / stopped being visible: the remaining-time ticker runs only while one is. */

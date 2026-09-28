@@ -566,6 +566,71 @@ Realtime ─▶ RealtimeServerFrame.Planner(circleId, kind, id) on the Phase 12 
 - **Birthdays are typed in.** Cirava does not ask for the Contacts permission to learn four
   dates a year.
 
+## Messaging synchronisation and the safety gateway (Phase 16)
+
+```
+Phone A                                 server (authority)                        Phone B
+──────────────────────────────────────────────────────────────────────────────────────────────
+compose
+  ↓ clientMessageId + operationId       UNIQUE (conversation, client_message_id)
+MessagingService.send ────────────────▶ allocate sequence under the row lock
+  │  local first, AwaitingRemote        insert message + one change-log row
+  │                                     + outbox event (ids, a sequence, no words)
+  │                                            │
+  │                                            ├─▶ RealtimeHub.publishMessaging  ─ by account,
+  │                                            │      kind + sequence + id, never a body
+  │                                            │            ↓
+  │                                            │      SocketMessagingDelivery
+  │                                            │            ↓ pull(stored cursor)
+  │                                            └─▶ PushFanOut ─ FCM wake-up ─▶ same nudge
+  ▼                                                                                   ↓
+DeliveryState.Sent  ◀── the server's 2xx                                    ingest(batch)
+DeliveryState.Delivered ◀── POST /acknowledge, and nothing else ◀───────────  acknowledge
+
+offline: message rests Failed(retryable) ─▶ drain() on session ─▶ replayed by operationId
+                                            oldest first, never collapsed
+catch-up: GET /conversations/{id}/sync?after=<cursor> ─ one log, one cursor, every kind of change
+
+Safety:  SafetyService (device) ─▶ SafetySyncGateway ─▶ /v1/circles/{id}/safety/*
+                                        ↓                     safety_sessions / safety_alerts
+         the five-minute pass notices a missed deadline    (identifiers, times, states — no coordinate)
+```
+
+- **The server owns identity and order; the phone's encrypted store becomes a cache plus a queue.**
+  Two devices cannot agree on an order neither assigned, and a message that exists only on the phone
+  that typed it is not a message anybody received.
+- **Idempotency is a constraint**, not a convention: `UNIQUE (conversation_id, client_message_id)`.
+  A retry returns the message that already exists with the sequence it already had, and the response
+  says `duplicate` rather than leaving it to be inferred.
+- **The wire speaks the client's own ids**, scoped by conversation. The server's id never leaves it;
+  a read position stores the server's id internally and is translated at the boundary.
+- **One append-only change log** is the cursor's spine — a kind, a message id, an account id, a time.
+  Catching up is one indexed query against one cursor, and pruning the log throws away bookkeeping
+  rather than conversation.
+- **Delivery states have real sources, and `DeliveryTransitions` makes it structural.** Nothing
+  reaches `Sent` except from an unsent state; `Delivered` only from `Sent`; neither goes backwards.
+  FCM acceptance, a published frame and a dispatched outbox row set nothing.
+- **Realtime for messaging is delivered by account.** The one place the existing architecture did not
+  reach: every other frame is circle-addressed and a direct conversation has no circle. Safe because
+  a frame is a nudge — the phone reads the conversation afterwards, authorised.
+- **FCM wakes a phone for a new message and nothing else.** An edit or a reaction reaches a connected
+  device over realtime and a disconnected one on its next sync.
+- **Messaging keeps its own offline queue**, because the planner's collapses by key and two messages
+  are two intents. What it gained is a **drain**: a session becoming usable empties it, oldest first,
+  replayed by operation id. A dead network ends the drain; a refusal about one message is stepped over.
+- **Ownership is the rule's answer.** `Resource.MessageResource` carries the sender and the evaluator
+  refuses somebody else's message — the third application of `TripResource`'s principle (0043, 0044).
+- **A refusal meaning "not yours at all" is reported as absent**, because a 403 on a direct
+  conversation's id is a disclosure about two people.
+- **The safety gateway is real**, and the server now notices a missed check-in — until Phase 16 only
+  the subject's own device could, so a flat battery meant nobody was told at all. The miss records
+  when it was *observed*, not when the deadline passed.
+- **Safety holds no coordinate**, anywhere, and safety is not inserted into `messages`.
+- **Messages are not dropped for age**; the change log is pruned after thirty days and a conversation
+  nobody is in is closed, then dropped thirty days later.
+- **Cirava does not claim end-to-end encryption**, and the contract says so: the server can read
+  message bodies because it has to in order to store, order and deliver them.
+
 ## State management
 
 - ViewModels expose a single `StateFlow<UiState>` per screen (sealed class or data class

@@ -1,6 +1,6 @@
 # Cirava — Master Product & Production Architecture Roadmap
 
-**Status:** ADOPTED 2026-09-18 — decisions D1–D6 taken (§6); Phases 11–15 done, Phase 16 next
+**Status:** ADOPTED 2026-09-18 — decisions D1–D6 taken (§6); Phases 11–16 done, Phase 17 next
 **Date:** 2026-09-18 (status line updated 2026-09-26)
 **Supersedes:** the 12-phase list in `PRODUCT.md` (rows 11–13 there are replaced by §5)
 
@@ -311,17 +311,68 @@ message storage — a phase's worth of work, not a checkpoint's. `MessagingModul
 both as empty optionals and every send still reads "Waiting to send" (ADR 0030). It moves to
 Phase 16, where the safety gateway is bound alongside it.
 
-### Phase 16 — Safety 2.0: SOS, trip monitoring, emergency contacts
+### Phase 16 — Messaging sync + safety gateway — DONE (ADR 0045)
 
-Bind `SafetySyncGateway` and, carried over from Phase 15, `MessagingSyncGateway` /
-`RemoteMessagingDelivery` with the server-side conversation and message storage they need;
-remote SOS with continued location updates, delivery and
-acknowledgement, cancellation; trip monitoring with destination/ETA/deviation and
-escalation; emergency-contact model (people who may not be Cirava users: SMS/call
-handoff, never a claim of emergency services); geofence-based arrival for check-ins
-(**decision:** background location for safety, ADR).
+Phase 10 built messaging for one phone and left the whole server boundary written down and unbound:
+`MessagingSyncGateway` with send/pull/acknowledge, the `RemoteChange` vocabulary, an opaque sync
+cursor, `serverSequence` on the message, and a `DeliveryState` whose own doc says `Sent` and
+`Delivered` are *"only ever set from a real acknowledgement"*. Phase 8 did the same for safety. So this
+phase is the server side and the bindings, not a redesign — the audit found only five places where the
+existing shape genuinely did not reach.
 
-### Phase 17 — Driving 2.0
+Delivered: server conversations, membership, messages, reactions and acknowledgements (V011), with
+idempotency as a **constraint** (`UNIQUE (conversation, client_message_id)`) so a retry after a lost
+response returns the message that already exists; server-assigned order per conversation under the
+row's own lock, with the sender's clock recorded and never used to sort; **one append-only change log**
+as the cursor's spine, holding references rather than content, so catching a device up is one indexed
+query whether it missed a frame or was off for a day; a cursor-paged sync endpoint and cursor-paged
+history, because a numbered page shifts under a scrolling reader; `DeliveryTransitions` making the
+delivery promises structural — nothing reaches `Sent` except from an unsent state, `Delivered` only
+from `Sent`, neither goes backwards; realtime delivered **by account** rather than by circle
+subscription, which is the one place the existing architecture could not reach because a direct
+conversation has no circle; a frame that is a **nudge** (kind, sequence, id — never a body) triggering
+a pull from the stored cursor, so one path brings a message into a phone; FCM waking a phone for a new
+message and nothing else; the offline queue **draining itself** when a session returns, oldest first
+and never collapsing two sends; `Resource.MessageResource` making ownership the rule's answer rather
+than the caller's; and a real safety server — an alert reaching the audience, an acknowledgement
+reaching the subject, and the **server** noticing a missed check-in that a flat phone could not.
+
+Two guards that had been quietly excluded are now earned. Every conversation and message golden case
+replays against real rows (`ConversationAuthorityParityTest`), and so does every safety case — all of
+them had been skipped, honestly but for four phases, which meant no messaging or safety rule had ever
+been proven anywhere but the app. The safety skip turned out never to have been necessary.
+
+Defects this phase surfaced, each invisible until something new looked at it: `DirectPairKey` joined
+two ids with a literal **NUL**, which PostgreSQL cannot store in a text column; the first draft of V011
+cascaded `conversations.created_by`, so deleting one person would have emptied a family's chat;
+`circles.created_by` was `ON DELETE RESTRICT`, older than this phase, which made account deletion fail
+for every real user; circle membership changes did not reconcile conversation membership until somebody
+opened the conversation, so a rejoin kept its original join-forward boundary; and the first drain
+filtered on `isOpen`, which excludes `Failed` — and a message typed with no network is precisely a
+failed one, so it found nothing at all.
+
+One more, found at the gate: the safety screens said "Cirava can't yet deliver them to anyone else's
+phone" as a compile-time constant, which this phase turned into a lie. The caveat is now read from the
+build. And the gate itself is one leg short — the Xiaomi was off the network, so the instrumented
+suite did not run; TESTING.md says exactly what that leaves unproven.
+
+Deliberately not built, each for a reason: **end-to-end encryption**, and no claim of it — the contract
+and SECURITY.md say plainly that the server can read message bodies because it has to in order to
+store, order and deliver them; media of any kind; voice and video; typing indicators and presence;
+disappearing-message cryptography; public profiles and user search; autonomous safety escalation and
+emergency dispatch, which need their own product and legal review; and any second location collector,
+realtime transport or notification pipeline.
+
+**Carried forward:** trip monitoring with deviation escalation, emergency contacts and geofence-based
+arrival — the rest of what was called Safety 2.0 — move to Phase 17 alongside Driving 2.0's passive
+detection, since both turn on background location and want one ADR between them.
+
+### Phase 17 — Driving 2.0, and the rest of Safety 2.0
+
+Carried over from Phase 16 and folded in here because both turn on background location and want one
+ADR between them: trip **monitoring** with destination/ETA/deviation and escalation, the
+emergency-contact model (people who may not be Cirava users: SMS/call handoff, never a claim of
+emergency services), and geofence-based arrival for check-ins.
 
 Passive trip detection (foreground service with `location` type, ADR), trip history
 (distance, duration, route with retention controls), evidence-based insights

@@ -56,6 +56,7 @@ fun StartCheckInScreen(
             onStarted()
         },
         onCancel = onCancel,
+        remoteDeliveryAvailable = host.remoteDeliveryAvailable,
         modifier = modifier
     )
 }
@@ -63,6 +64,8 @@ fun StartCheckInScreen(
 @Composable
 fun StartCheckInContent(
     audiences: List<AudienceOption>,
+    /** Whether Cirava can actually carry an alert to another phone (docs/adr/0045). */
+    remoteDeliveryAvailable: Boolean,
     preferences: SafetyPreferences,
     onStart: (CircleId, SafetySessionKind, String?, Duration) -> Unit,
     onCancel: () -> Unit,
@@ -172,7 +175,9 @@ fun StartCheckInContent(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Text(SafetyCopy.REMOTE_LIMITATION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
 
             Button(
                 onClick = {

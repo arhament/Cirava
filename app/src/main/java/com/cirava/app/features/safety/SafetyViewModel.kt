@@ -59,6 +59,15 @@ class SafetyViewModel @Inject constructor(
     private val clock: Clock
 ) : ViewModel(), SafetyHost {
 
+    /**
+     * Whether the server can actually carry an alert (docs/adr/0045).
+     *
+     * Asked of the service, which holds the gateway, so the screens state a capability rather than
+     * assume one. It was a constant sentence saying Cirava could not reach anybody - true until this
+     * phase bound a gateway, and a lie afterwards.
+     */
+    override val remoteDeliveryAvailable: Boolean get() = service.remoteDeliveryAvailable
+
     private val subject: StateFlow<AccountId?> = identity.sessionState
         .map { (it as? SessionState.Authenticated)?.session?.accountId }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -165,7 +174,8 @@ class SafetyViewModel @Inject constructor(
     override fun cancelSession(id: SafetySessionId) = act { service.cancel(it, id).report { "Check-in cancelled." } }
 
     override fun requestHelp(audience: CircleId) = act {
-        service.requestHelp(it, audience).report { SafetyCopy.HELP_RECORDED }
+        // The copy reads what the server actually answered per person, rather than asserting it.
+        service.requestHelp(it, audience).report { alert -> SafetyCopy.helpRecorded(alert) }
     }
 
     override fun selectAlert(id: SafetyAlertId) { selected.value = id }

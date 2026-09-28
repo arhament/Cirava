@@ -54,12 +54,15 @@ fun SafetyAlertScreen(
         onConfirmOkay = { host.resolve(alertId, SafetyAlertResolution.ConfirmedOkay) },
         onWithdraw = { host.resolve(alertId, SafetyAlertResolution.Withdrawn) },
         onOpenMap = onOpenMap,
+        remoteDeliveryAvailable = host.remoteDeliveryAvailable,
         modifier = modifier
     )
 }
 
 @Composable
 fun SafetyAlertContent(
+    /** Whether Cirava can actually carry an alert to another phone (docs/adr/0045). */
+    remoteDeliveryAvailable: Boolean,
     state: SafetyAlertDetailState,
     onBack: () -> Unit,
     onAcknowledge: () -> Unit,
@@ -106,7 +109,9 @@ fun SafetyAlertContent(
                     HorizontalDivider()
                     Text("Who's been told", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     Text(SafetyCopy.delivery(alert), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    DegradedBanner(message = "No remote delivery yet", detail = SafetyCopy.REMOTE_LIMITATION)
+                    SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let {
+                        DegradedBanner(message = "No remote delivery on this build", detail = it)
+                    }
 
                     if (alert.state != SafetyAlertState.Resolved) {
                         HorizontalDivider()

@@ -23,11 +23,41 @@ import java.util.Locale
  */
 object SafetyCopy {
 
-    /** What the app can truthfully promise about reaching other people. Shown wherever an audience is implied. */
-    const val REMOTE_LIMITATION =
-        "Alerts are recorded on this phone. Cirava can't yet deliver them to anyone else's phone — if you need someone now, tell them directly."
+    /**
+     * What the app can truthfully promise about reaching other people — which changed in Phase 16 and
+     * must therefore stop being a constant (docs/adr/0045).
+     *
+     * These sentences said "Cirava can't yet deliver them to anyone else's phone". That was exactly
+     * true while `SafetySyncGateway` had no implementation, and became a **lie** the moment one
+     * existed. A safety screen that understates what happened is as dishonest as one that overstates
+     * it: somebody told nobody had been reached might not call the person they should have.
+     *
+     * So both now take the alert and read what the server actually said. `AwaitingRemoteCapability`
+     * is the absence of an answer, so an alert where nothing has been attempted keeps the old
+     * sentence, and one the server accepted says so instead.
+     */
+    /**
+     * The standing sentence about reaching other people, shown wherever an audience is implied.
+     *
+     * Null when there is nothing to warn about: with delivery available the honest thing is to say
+     * nothing extra rather than to find a different caveat, because the screen already shows what
+     * actually happened per person.
+     */
+    fun remoteLimitation(remoteDeliveryAvailable: Boolean): String? =
+        if (remoteDeliveryAvailable) {
+            null
+        } else {
+            "Alerts are recorded on this phone. Cirava can't deliver them to anyone else's phone on this build — if you need someone now, tell them directly."
+        }
 
-    const val HELP_RECORDED = "Help requested — recorded on this phone. Cirava can't reach anyone else's phone yet; contact someone directly."
+    /** What to say the moment help is asked for. Reads what the server actually answered, per person. */
+    fun helpRecorded(alert: SafetyAlert?): String = when {
+        alert == null || alert.deliveries.isEmpty() ||
+            alert.deliveries.values.all { it == DeliveryStatus.AwaitingRemoteCapability } ->
+            "Help requested — recorded on this phone. Cirava hasn't reached anyone else's phone; contact someone directly."
+        else ->
+            "Help requested, and sent to your circle. Nobody has acknowledged it yet — contact someone directly if you need them now."
+    }
 
     const val EMERGENCY_LINE =
         "If you're in immediate danger, call your local emergency number. Cirava does not contact emergency services."

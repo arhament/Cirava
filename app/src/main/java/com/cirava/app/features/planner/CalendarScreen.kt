@@ -95,10 +95,15 @@ fun CalendarScreen(
             }
         }
 
+        // Read through the composition local rather than `Locale.getDefault()`. The static default is
+        // captured once and never recomposed, so a person who changes their language sees the old
+        // weekday initials until the process restarts — which for a calendar is exactly the part that
+        // looks broken.
+        val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
         Row(Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.sm)) {
             for (day in DayOfWeek.entries) {
                 Text(
-                    day.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                    day.getDisplayName(TextStyle.NARROW, locale),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

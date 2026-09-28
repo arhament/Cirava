@@ -70,6 +70,7 @@ class SafetyScreenStateTest {
             val s by state
             CiravaTheme {
                 SafetyHomeContent(
+                    remoteDeliveryAvailable = false,
                     state = s, onBack = {}, onStartCheckIn = {}, onCompleteSession = {}, onCancelSession = {}, onResolveAlert = {},
                     onRequestHelp = { requested = it }, onOpenAlert = {}, onOpenSettings = {}, onReset = {}
                 )
@@ -100,6 +101,7 @@ class SafetyScreenStateTest {
             val s by state
             CiravaTheme {
                 SafetyHomeContent(
+                    remoteDeliveryAvailable = false,
                     state = s, onBack = {}, onStartCheckIn = {}, onCompleteSession = {}, onCancelSession = {}, onResolveAlert = {},
                     onRequestHelp = { requested = it }, onOpenAlert = {}, onOpenSettings = {}, onReset = {}
                 )
@@ -124,6 +126,7 @@ class SafetyScreenStateTest {
             val s by state
             CiravaTheme {
                 SafetyHomeContent(
+                    remoteDeliveryAvailable = false,
                     state = s, onBack = {}, onStartCheckIn = {}, onCompleteSession = {}, onCancelSession = {}, onResolveAlert = {},
                     onRequestHelp = { requested = it }, onOpenAlert = {}, onOpenSettings = {}, onReset = {}
                 )
@@ -155,6 +158,7 @@ class SafetyScreenStateTest {
             CiravaTheme {
                 StartCheckInContent(
                     audiences = a,
+                    remoteDeliveryAvailable = false,
                     preferences = SafetyPreferences(defaultAudience = family.id, defaultDuration = Duration.ofHours(1)),
                     onStart = { id, kind, _, _ -> started = id to kind },
                     onCancel = {}
@@ -194,6 +198,7 @@ class SafetyScreenStateTest {
             CiravaTheme {
                 StartCheckInContent(
                     audiences = a,
+                    remoteDeliveryAvailable = false,
                     preferences = SafetyPreferences(defaultAudience = work.id, defaultDuration = Duration.ofHours(1)),
                     onStart = { _, _, _, _ -> },
                     onCancel = {}
@@ -207,5 +212,44 @@ class SafetyScreenStateTest {
         waitForDescription("Work, 3 other members")
         composeTestRule.onNode(hasContentDescription("Work, 3 other members") and isSelected()).assertIsDisplayed()
         composeTestRule.onNodeWithText("Start check-in").assertIsEnabled()
+    }
+
+    /**
+     * The caveat about reaching other people is a claim about the build, so it has to follow the
+     * build rather than be compiled in. It said "Cirava can't yet deliver them to anyone else's
+     * phone" as a constant, which was exactly true until Phase 16 bound a gateway and a lie
+     * afterwards (docs/adr/0045). Both directions are pinned, because understating what happened is
+     * as dishonest as overstating it: somebody told nobody had been reached might not call the
+     * person they should have.
+     */
+    @Test
+    fun home_saysCiravaCannotReachAnyone_onlyWhileThatIsTrue() {
+        val available = mutableStateOf(false)
+        composeTestRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        composeTestRule.setContent {
+            val remote by available
+            CiravaTheme {
+                SafetyHomeContent(
+                    remoteDeliveryAvailable = remote,
+                    state = content(listOf(AudienceOption(family, 2))), onBack = {}, onStartCheckIn = {},
+                    onCompleteSession = {}, onCancelSession = {}, onResolveAlert = {},
+                    onRequestHelp = {}, onOpenAlert = {}, onOpenSettings = {}, onReset = {}
+                )
+            }
+        }
+        waitForText(CANNOT_REACH)
+
+        // A gateway exists: the caveat goes away rather than being replaced by a different one,
+        // because the screen already shows what actually happened, per person.
+        available.value = true
+        waitForNoText(CANNOT_REACH)
+
+        // The one thing that is true either way is still said.
+        composeTestRule.onNodeWithText("call your local emergency number", substring = true).assertIsDisplayed()
+    }
+
+    private companion object {
+        /** A fragment of the unavailable sentence in `SafetyCopy.remoteLimitation`, long enough to be it. */
+        const val CANNOT_REACH = "can't deliver them to anyone else's phone"
     }
 }

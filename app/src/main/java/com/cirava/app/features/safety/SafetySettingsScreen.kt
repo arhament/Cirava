@@ -39,12 +39,15 @@ fun SafetySettingsScreen(host: SafetyHost, onBack: () -> Unit, modifier: Modifie
         onBack = onBack,
         onDefaultAudience = host::setDefaultAudience,
         onDefaultDuration = host::setDefaultDuration,
+        remoteDeliveryAvailable = host.remoteDeliveryAvailable,
         modifier = modifier
     )
 }
 
 @Composable
 fun SafetySettingsContent(
+    /** Whether Cirava can actually carry an alert to another phone (docs/adr/0045). */
+    remoteDeliveryAvailable: Boolean,
     state: SafetySettingsState,
     onBack: () -> Unit,
     onDefaultAudience: (CircleId?) -> Unit,
@@ -93,7 +96,7 @@ fun SafetySettingsContent(
             Text("How this works", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Explanation("A check-in is yours to start, confirm or cancel. Nobody can start one for you, and no one's role in a circle changes that.")
             Explanation("If the time passes without your confirmation, this phone records it and raises an alert for the circle you chose — the moment Cirava next notices: while a safety screen is open, when the app comes to the front, or when it is next opened.")
-            Explanation(SafetyCopy.REMOTE_LIMITATION)
+            SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let { Explanation(it) }
             Explanation("Alerts carry no location. Anyone in your circle sees where you are only through location sharing you have turned on, on the map.")
             Explanation("Notes stay on this phone, encrypted. Ended check-ins and resolved alerts are kept for 7 days, then removed.")
             Explanation("Safety alerts can't be muted in Cirava's notification settings; routine check-in activity can. Android's own channel settings still apply.")

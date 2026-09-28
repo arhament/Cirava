@@ -111,6 +111,9 @@ object TestSafety {
             circles = circles.repository,
             authorization = CircleAuthorization(circles.repository, clock),
             foreground = foreground,
+            // No server in a device test of the local workflow: every audience delivery then honestly
+            // reads AwaitingRemoteCapability, which is what the surfaces under test are about.
+            gateway = java.util.Optional.empty(),
             clock = clock,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         )
