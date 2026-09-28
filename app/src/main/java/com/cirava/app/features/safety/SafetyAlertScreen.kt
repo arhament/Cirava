@@ -110,7 +110,7 @@ fun SafetyAlertContent(
                     Text("Who's been told", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     Text(SafetyCopy.delivery(alert), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let {
-                        DegradedBanner(message = "No remote delivery on this build", detail = it)
+                        DegradedBanner(message = "No remote delivery yet", detail = it)
                     }
 
                     if (alert.state != SafetyAlertState.Resolved) {

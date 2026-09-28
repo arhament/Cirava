@@ -351,10 +351,16 @@ opened the conversation, so a rejoin kept its original join-forward boundary; an
 filtered on `isOpen`, which excludes `Failed` — and a message typed with no network is precisely a
 failed one, so it found nothing at all.
 
-One more, found at the gate: the safety screens said "Cirava can't yet deliver them to anyone else's
-phone" as a compile-time constant, which this phase turned into a lie. The caveat is now read from the
-build. And the gate itself is one leg short — the Xiaomi was off the network, so the instrumented
-suite did not run; TESTING.md says exactly what that leaves unproven.
+Two more, both found at the gate. The safety screens said "Cirava can't yet deliver them to anyone
+else's phone" as a compile-time constant, which this phase turned into a lie; the caveat is now read
+from the build. And fixing it renamed two banner titles that seven device tests pin, which took the
+first hardware run to 8 failures — the titles went back rather than the tests being edited, because
+the wording they replaced had not been wrong.
+
+Verified on hardware and on a running system, not only in suites: 144 instrumented tests on the
+Xiaomi, 0 failed; 50 two-account checks through the real server, Postgres, Redis and the realtime
+socket; and both privacy audits clean with a sentinel proving they had something to find. TESTING.md
+has the full record.
 
 Deliberately not built, each for a reason: **end-to-end encryption**, and no claim of it — the contract
 and SECURITY.md say plainly that the server can read message bodies because it has to in order to

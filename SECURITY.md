@@ -451,6 +451,31 @@ guessed conversation id reveals nothing, including whether it exists**; **the au
 alert is never a list a client supplied**; **a safety record cannot be used to find out where somebody
 is**; and **an account that asks to be deleted now actually can be**.
 
+**Verified on a running system, not only in a suite (2026-09-28).** The table above says "tested",
+which until this gate meant Testcontainers. `infra/local/two-account-validation.mjs` then drove three
+real accounts — a sender, a recipient and a stranger — through the real server, real Postgres and real
+Redis over HTTP and the realtime socket: 50 checks, 0 failed. What that adds to the suite is the
+confirmations that only a live system can give: a realtime frame observed on the wire with no body in
+it, the sender **not** notified of its own send, a guessed conversation id answering **404 rather than
+403** on both a read and a send, an unshared read position absent from the one view that could have
+carried it, a message that is not `Delivered` until the recipient says so and is immediately
+afterwards, and a stranger refused a circle's safety state rather than handed an empty one.
+
+Every message body and safety note in that run carried a sentinel string, and
+`infra/local/privacy-audit-messaging.sh` found it in **none** of: the backend log, its stderr, a
+38,000-line device logcat, `outbox_events.payload`, `conversation_changes`, any Redis value, or an
+audit table — while confirming it *did* reach `messages.body` and `safety_sessions.note`, so the
+scan was not passing over an empty database. No token-shaped value, no labelled sign-in code, no
+`xkeysib-`, no plaintext-code column on `email_challenges`, no coordinate column on any of the ten
+messaging and safety tables, and zero `email.brevo` lines. `privacy-audit.sh` was clean in the same
+state, with Redis holding only rate-limit keys — including `rl:messaging-send` and `rl:safety-urgent`,
+which is the new policies being enforced rather than merely declared.
+
+The instrumented suite passed on the Xiaomi at 144 tests, 0 failed, with all four sign-in device
+tests green behind `RequireMailSink` and the backend on the in-memory sink throughout
+(`email=local` in its own start line, `/v1/_local/mail` answering, zero Brevo sends). TESTING.md's
+Phase 16 gate has the full record, including the eight device tests that failed first and why.
+
 ## Privacy constraints
 
 - Never logged: tokens, codes, precise location, profile data. `Secret` enforces the

@@ -207,6 +207,12 @@ expensive later.
 - **The safety screens' own copy became untrue halfway through this phase.** Checkpoint E bound a
   gateway; the sentence saying no gateway existed was a `const` four checkpoints old. Nothing failed,
   because no test asserts what a screen promises about the build it is running in. One now does.
+- **Fixing that copy then renamed the two banner titles carrying it, and seven device tests pin those
+  titles.** The first hardware run of the gate was 144 tests, 8 failed, all in `SafetyFlowTest`. The
+  behaviour was right and only the wording had moved, so the titles went back rather than the
+  assertions being edited: renaming copy *is* a behaviour change when a test pins it, and "for now"
+  and "yet" are true in the only place they now render. Recorded because it is the ordinary way a
+  correct fix breaks something — a side effect nobody chose, invisible to every JVM suite.
 
 ## Alternatives rejected
 

@@ -816,12 +816,22 @@ passed; a completed check-in is never noticed as missed; a finished record is dr
 enough. And **no coordinate is anywhere on the safety wire**, read as text so a field carrying geometry
 could not be added without the test failing.
 
-Device (`SafetyScreenStateTest`, **written at this gate and not yet run** — see the Phase 16 gate
-entry): the caveat "Cirava can't deliver them to anyone else's phone" appears while that is true and
+Device (`SafetyScreenStateTest`): the caveat "Cirava can't deliver them to anyone else's phone" appears while that is true and
 is gone once a gateway exists, with the emergency line — the one sentence true either way — still
 shown. Both directions, because a screen that understates what happened is as dishonest as one that
 overstates it. It is a device test rather than a JVM one because the claim being checked is what is
 actually on the screen, and the banner is a composable that a state read cannot stand in for.
+
+Two accounts, by hand (`infra/local/two-account-validation.mjs`): the seven flows a single client
+cannot prove — A sends and B receives, B replies and A receives, B goes offline and catches up by its
+cursor, an edit, a delete-for-everyone, a reaction, and a read position — driven against a running
+backend over HTTP and the realtime socket, with a stranger and the safety endpoints alongside. It
+exists because there is no device test that talks to the messaging backend, so without it the
+cross-device promises are argued from `MessagingFlowTest` rather than watched. It is two accounts and
+not two phones, and the gate that records it says so. `infra/local/privacy-audit-messaging.sh` then
+reads the logs, the outbox, the change log, Redis and the conversation and safety tables for the
+sentinel those bodies carry — and asserts the sentinel reached the database, because a privacy scan
+over nothing passes for the wrong reason.
 
 ## Compose rule and the "No compose hierarchies" failure
 
@@ -923,6 +933,14 @@ saver is not `PowerManager.isPowerSaveMode` (`settings put global low_power 1` l
 flag false) — a saver in effect shows only as fewer fixes; and the phone's USB link drops
 under long runs on this cable — every device command here has a timeout so a drop fails
 loudly instead of hanging.
+
+Phase 16 addition, about the wireless transport: **a single `adb connect` timeout is not evidence the
+phone is gone.** It returned WSAETIMEDOUT with port 5555 provably open, and the very next attempt
+connected. ICMP is blocked on this host, so `ping` saying "Destination host unreachable" is not
+evidence either; a TCP probe of 5555 and the ARP table are. The phone does also leave the network on
+its own (the transport reads `offline`, then the port stops answering) and comes back a few minutes
+later, so a watch loop beats a verdict. Because `svc power stayon true` only holds while charging and
+a wireless session is not charging, raise `screen_off_timeout` before a long run — and put it back.
 
 Two device-side conditions must hold or Compose UI tests hang **indefinitely with no
 exception and no timeout**, because the test process sleeps waiting for a frame that
@@ -1062,53 +1080,113 @@ Restricting it (and rotating both credentials, which had been exposed) is the op
 | `backend` (Testcontainers) | **211 tests, 0 failed** — re-run from `cleanTest`, not an up-to-date result |
 | `:app:lintDebug` | clean — `lint-results-debug.txt` says "No issues found." |
 | `:app:minifyReleaseWithR8`, `:app:assembleRelease` | OK — 58 MB unsigned release APK, keep rules intact |
-| Instrumented on the Xiaomi | **NOT RUN — the phone was not reachable** (see below) |
+| Instrumented on the Xiaomi (`am instrument`, **wireless** adb) | **OK — 144 tests, 0 failed** (second run; the first found 8) |
+| `SafetyFlowTest` alone, after the fix | OK — 9 tests, 0 failed |
+| Two-account messaging and safety (`infra/local/two-account-validation.mjs`) | **OK — 50 checks, 0 failed** |
+| `infra/local/privacy-audit.sh` | clean |
+| `infra/local/privacy-audit-messaging.sh` | **all checks passed**, and not vacuously |
 
-Backend went 153 → 211 and `shared` 339 → 346 across this phase; 58 of those 211 are the new
-messaging and safety flow suites plus the conversation parity class.
+Backend went 153 → 211 and `shared` 339 → 346 across this phase; 42 + 14 + 2 of those 211 are
+`MessagingFlowTest`, `SafetyFlowTest` and `ConversationAuthorityParityTest`, which is exactly the 58.
+The device suite went 143 → 144: the one new case is the banner truthfulness test below.
 
-**The device suite did not run at this gate, and nothing here should be read as if it had.** The
-Xiaomi was on neither transport: `adb connect 192.168.18.142:5555` timed out, `adb devices` was
-empty with the server restarted, and `arp -a` showed only the router on 192.168.18.0/24 — the phone
-was off this Wi-Fi and not plugged in. (ICMP is blocked on this host, so ping tells you nothing
-either way; the ARP table is the honest check.) What that leaves unproven, stated precisely:
+**The hardware run earned its place: it failed, and no JVM suite could have caught why.** The first
+full run was 144 tests, **8 failed**, all of them in the device `SafetyFlowTest`. The cause was
+mine and it was gratuitous. Fixing the unconditional caveat (ADR 0045 decision 21) I also renamed
+the two `DegradedBanner` titles that carry it — `"Alerts stay on this phone for now"` →
+`"…on this build"`, and `"No remote delivery yet"` → `"No remote delivery on this build"`. Six tests
+wait on the first string in their `openSafety()` helper and one asserts the second, so they timed
+out or failed `assertExists`. Nothing about the *behaviour* was wrong; the wording had moved out
+from under the assertions.
 
-- The `features/safety` composables changed in this checkpoint — every `*Content` and the help
-  dialog took a new `remoteDeliveryAvailable` parameter — and `SafetyScreenStateTest` is a device
-  test. It **compiles** (`:app:compileDebugAndroidTestKotlin` is green) and its existing five cases
-  were changed only by threading `remoteDeliveryAvailable = false`, which is what they were
-  asserting against implicitly before. Compilation is not a pass, and this file has not been run.
-- `home_saysCiravaCannotReachAnyone_onlyWhileThatIsTrue` is **new and has never executed.** It is
-  the only test of the truthfulness fix below, so that fix currently rests on a code read.
-- Everything the Phase 15 gate proved on hardware (143 tests) is unchanged by this phase except for
-  those safety screens, but "unchanged" is an argument, not a run.
+The repair was to put both titles back, not to update the tests. The defect being fixed was that the
+caveat showed unconditionally, never its wording, and those titles are only ever rendered when
+delivery genuinely is unavailable — so "for now" and "yet" were true where they appear. **Renaming
+copy is a behaviour change when a test pins that copy**, and the smaller change is the one that
+leaves seven assertions untouched. Second run: 144 tests, 0 failed. Read from logcat:
 
-Whoever next has the phone should run the whole suite, not just the safety class, and read
-`TestRunner: run finished` from logcat rather than `am instrument`'s exit code — see the Phase 15
-gate for why both of those matter.
+```bash
+adb -s 192.168.18.142:5555 logcat -d | grep -E "TestRunner: (run finished|failed:)"
+```
 
-`infra/local/privacy-audit.sh` was **not** run either, and deliberately not: it reads a device logcat
-and the local stack, and with no device run the local stack holds nothing from this phase, so every
-count would come back clean for the wrong reason. A vacuously clean audit is worse than an absent one.
-It belongs with the device leg. What the suite does prove about privacy is proven against real rows —
-five `MessagingFlowTest` cases assert a body is absent from the outbox, the change log, a printed row,
-a realtime frame and a push payload, and `SafetyFlowTest` reads the whole safety wire as text to show
-no coordinate is on it.
+Two `assumption failed` lines are expected and are not failures — `screenTurningOn_isOneInteraction`
+and `LocationProviderBenchmark.bothProviders`, the same two as the Phase 14 gate. `am instrument`
+printed `INSTRUMENTATION_CODE: -1` on the green run as well as the red one, which is the rule this
+file already states from a different cause: **the exit code and the trailing code mean nothing; read
+`run finished: n tests, m failed`.**
 
-**R8 needs Docker and the WSL VM fully stopped, not merely idle.** `minifyReleaseWithR8` failed
-twice earlier in this phase with `hs_err_pid*.log` — "Native memory allocation (mmap) failed to map
-295698432 bytes. Error detail: G1 virtual space" — at a 2 GB heap and again at 3.5 GB, with Docker
-Desktop's window closed. It then succeeded at the **default** 2 GB heap once `Docker Desktop.exe`,
-`com.docker.backend` and `wsl --shutdown` had all been done: `vmmemWSL` alone was holding 1.4 GB,
-and closing the Docker window does not release it. So a failed R8 here is a memory-state symptom
-first and a code problem second — check `Get-Process vmmemWSL` before believing the stack trace.
-`:app:lintDebug` crashed the Gradle daemon the same way in the same conditions and passed afterwards.
+**`adb connect` timing out once is not evidence the phone is absent.** The first attempt of this gate
+returned WSAETIMEDOUT and `adb devices` was empty, which looked exactly like a phone that had left
+the network. A TCP probe said otherwise:
 
-Because the backend suite needs Docker and R8 needs its absence, **the two cannot run in one
-sitting on this host.** Run backend first, then shut Docker down, then build.
+```bash
+for i in $(seq 2 254); do (timeout 1 bash -c "echo > /dev/tcp/192.168.18.$i/5555" 2>/dev/null && echo "192.168.18.$i:5555 OPEN") & done; wait
+```
+
+Port 5555 was open at .142, and the very next `adb connect` succeeded. ICMP is blocked on this host,
+so `ping` reporting "Destination host unreachable" is not evidence either — the ARP table and a TCP
+probe are. Later in the gate the phone *did* leave: the transport went to `offline`, then the port
+stopped answering entirely, and it returned on its own about four minutes later. Before the second
+run the screen timeout was raised (`settings put system screen_off_timeout 1800000`) because
+`svc power stayon true` only holds while charging, and a wireless session is not charging. **That
+setting was left at 30 minutes and the original value was not recorded** — worth putting back.
+
+**The two-account leg is two accounts, not two devices, and the distinction matters.**
+`two-account-validation.mjs` drives three real accounts — a sender, a recipient and a stranger —
+through the real server, real Postgres, real Redis, over HTTP and the realtime socket. There is no
+device test that talks to the messaging backend, and writing one is a checkpoint's work rather than a
+gate's, so what is proven here is the server and the wire, not two phones agreeing. Fifty checks, in
+the order the phase brief asked for them: A sends and B is nudged over realtime without asking and
+reads the body through the authorized endpoint, while A is *not* nudged about its own send and the
+frame's own text contains no body; B replies and A receives it, with both messages in one order
+neither client chose; B goes offline, A sends twice, B reconnects and its cursor returns exactly
+those two — nothing lost, nothing twice; the sender edits and a stale edit is `409` and B's edit of
+A's message is `403`; B reacts and A sees it and a reaction outside the vocabulary is `400`; a read
+position is invisible until B opts in, then travels as a client message id, and a replayed older
+position is accepted and ignored rather than moving backwards; nothing is `Delivered` until B
+acknowledges and then it is; a delete-for-everyone leaves a tombstone holding sequence 3 and the body
+is gone from the read; a stranger gets **404 rather than 403** on both the conversation and a send
+into it. Then safety across the same two accounts: a retried start is the same check-in, the audience
+sees it and a stranger is refused rather than handed an empty state, an alert says `Sent` and nothing
+more, the subject cannot acknowledge their own alarm, the audience acknowledges (twice, changing
+nothing) and cannot resolve, the subject resolves and cannot declare themselves missed, and no
+coordinate is on any of it.
+
+**Privacy, with the databases and the logs actually populated.** `privacy-audit.sh` is clean: no
+coordinate-shaped pair and no token-shaped value in the backend log or in the Cirava lines of a
+38,000-line device logcat, Redis holding only rate-limit keys — and the run before this one caught
+`rl:messaging-send`, `rl:messaging-read`, `rl:messaging-write`, `rl:safety-urgent`, `rl:safety-read`
+and `rl:safety-write` among them, which is the new policies being enforced rather than declared.
+`privacy-audit-messaging.sh` covers what that script predates. Every body and note the two-account
+run writes carries the sentinel `ZZSENTINEL`, and it appears in **none** of: the backend log, its
+stderr, the device logcat, `outbox_events.payload`, `conversation_changes`, any Redis value, or an
+audit table. The same scan asserts the sentinel **did** reach `messages.body` (9 rows) and
+`safety_sessions.note` (3 rows), because a privacy scan over an empty database passes for the wrong
+reason. No token, no labelled six-digit code, no `xkeysib-`, no plaintext-code column on
+`email_challenges`, no coordinate column on any of the ten messaging and safety tables, and zero
+`email.brevo` lines. What the log does hold is the audit trail without the content:
+`http POST /v1/conversations/<id>/messages -> 201`, and the id of the message, and nothing it said.
+
+**Both of my own privacy checks produced a false positive first, and the shapes are worth knowing.**
+A coordinate regex of a single decimal matches an ISO timestamp's fractional seconds
+(`…T03:52:36.610334Z` → `36.610334`) — which is why `privacy-audit.sh` looks for a *pair* and prints
+every hit for a person to judge. The messaging scan now reports all three numbers: decimals found,
+coordinate-shaped pairs, and what is left once timestamps are removed (10 / 0 / 0). And a check for a
+labelled sign-in code, `code[=: ]+[0-9]{6}`, matched MIUI's own `mHashCode=155062186` on launcher
+lines that name Cirava by intent component; it now requires that "code" not be preceded by a letter.
+Neither was a product defect, and neither would have been visible without reading the hits.
+
+**No real email was sent, and four independent things say so**: the launcher printed
+`provider=local`, the backend's own start line says `email=local`, `/v1/_local/mail` answers 200
+(that route is registered *only* when the profile is Local and the provider is the in-memory sink, so
+its presence is an exact answer and not a heuristic), and `email.brevo` appears zero times in the
+log. `RequireMailSink.orFail` then guards the four sign-in device tests, and all four passed — which
+is the first time this gate has exercised the guard's pass-through on a full hardware run.
 
 Defects this gate caught, all fixed before it passed:
 
+- **Eight device tests, from renaming copy that seven of them pin** — above. The interesting part is
+  that the rename was a side effect of a correct fix, and the wording it replaced was not wrong.
 - **The safety screens told the person a lie, and Checkpoint E is what made it one.**
   `SafetyCopy.REMOTE_LIMITATION` said "Alerts are recorded on this phone. Cirava can't *yet* deliver
   them to anyone else's phone" as a compile-time `const`. That was exactly true while
@@ -1118,16 +1196,18 @@ Defects this gate caught, all fixed before it passed:
   not call the person they should have. `remoteLimitation(remoteDeliveryAvailable)` now returns null
   when delivery works, so the banner disappears rather than finding a different caveat, and
   `helpRecorded(alert)` reads the alert's own per-person delivery rows instead of guessing.
-- **A `const` that should have been a function was not the only one.** The same read found
-  `HELP_RECORDED` making the same claim on the confirmation, reached by a different path.
+  `home_saysCiravaCannotReachAnyone_onlyWhileThatIsTrue` pins both directions on the device and
+  passed on hardware.
 - **`NonObservableLocale` at `CalendarScreen.kt:101`** — `Locale.getDefault()` in a composable does
   not recompose when the person changes their locale. Lint's suggested `LocalLocale` does not exist
   in this Compose version; `LocalConfiguration.current.locales[0]` is the one that does.
 
-Carried forward, stated rather than implied: **the device run above is owed**; reminders for
-recurring gatherings are still not sent; and the owner-only items from the Phase 14 gate below —
-rotating the three exposed credentials, restricting the Android Maps key, and verifying a real Brevo
-sending domain — remain open and are not things this gate could close.
+Carried forward, stated rather than implied: reminders for recurring gatherings are still not sent;
+there is still **no device test that talks to the messaging backend**, so two phones agreeing is
+argued from the server side rather than observed; the phone's screen timeout was left at 30 minutes;
+and the owner-only items from the Phase 14 gate below — rotating the three exposed credentials,
+restricting the Android Maps key, and verifying a real Brevo sending domain — remain open and are not
+things this gate could close.
 
 ### Phase 15 gate — run 2026-09-26
 

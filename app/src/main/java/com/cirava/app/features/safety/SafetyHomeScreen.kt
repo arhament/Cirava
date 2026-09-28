@@ -155,7 +155,7 @@ private fun OverviewContent(
         verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
     ) {
         SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let {
-            DegradedBanner(message = "Alerts stay on this phone on this build", detail = it)
+            DegradedBanner(message = "Alerts stay on this phone for now", detail = it)
         }
 
         state.activeSession?.let { session ->

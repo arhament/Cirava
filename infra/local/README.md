@@ -104,6 +104,38 @@ follows it.
 `./gradlew :backend:installDist` produces `backend/build/install/backend/bin/backend[.bat]`
 (the Windows script uses a wildcard classpath; the literal one exceeds cmd's line limit).
 
+## Validating messaging and safety between two accounts (Phase 16)
+
+`two-account-validation.mjs` exercises the flows a single client cannot: one account sends and another
+receives, replies come back, a recipient goes offline and catches up by its cursor, an edit, a
+delete-for-everyone, a reaction, a read position, a stranger being refused, and the safety endpoints
+end to end. It needs nothing but Node and a running backend — no Gradle, no device:
+
+```bash
+docker compose -f infra/local/docker-compose.yml up -d
+CIRAVA_EMAIL_PROVIDER=local bash infra/local/run-backend.sh &
+node infra/local/two-account-validation.mjs
+```
+
+It signs in through the in-memory mail sink and **aborts** if `/v1/_local/mail` does not answer, so it
+cannot send real email whatever `local.env` says. Every message body and safety note it writes carries
+the sentinel `ZZSENTINEL`, which is what makes the companion scan exact:
+
+```bash
+infra/local/privacy-audit-messaging.sh "$TEMP/cirava-backend.log" "$TEMP/cirava-backend.err" logcat.txt
+```
+
+That scan looks for the sentinel in the backend log, its stderr, a device logcat, `outbox_events`,
+`conversation_changes`, Redis values and the audit tables — and then asserts the sentinel **did** reach
+`messages.body` and `safety_sessions.note`, because a privacy scan over an empty database passes for
+the wrong reason. It complements `privacy-audit.sh`, which predates messaging and covers coordinates,
+tokens and the location tables.
+
+Both print counts and never the matches: printing a hit would put the thing being looked for into the
+output. Two false positives are worth knowing about, since each looked like a product defect first: a
+single-decimal coordinate pattern matches an ISO timestamp's fractional seconds, and `code[=: ][0-9]{6}`
+matches MIUI's own `mHashCode=155062186` on launcher lines that name Cirava by intent component.
+
 ## Maps and Places key (Phase 13, docs/adr/0042)
 
 The map's tiles and place search need one Google Maps Platform key. Without it the app
