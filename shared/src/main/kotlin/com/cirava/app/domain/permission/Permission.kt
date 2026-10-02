@@ -76,6 +76,21 @@ enum class Action {
     ViewAnnouncement,
     CreateAnnouncement,
 
+    // Automation (docs/adr/0046). Creating a rule belongs to the circle, like creating a gathering:
+    // membership is what a rule needs, and a rule grants nothing by existing. Editing and deleting
+    // belong to its **owner** — a rule is a sentence somebody wrote about their own life, and an
+    // owner or admin rewriting it would be writing in somebody else's voice.
+    //
+    // There is deliberately no `ExecuteAutomation`. It would be the wrong question: at execution the
+    // engine asks for the permission the **action** needs, so a rule that reveals a location is
+    // checked for ViewLocation and one that messages for SendMessage. An ExecuteAutomation action
+    // would be a second, weaker gate that looked like authorization and was not.
+    CreateAutomation,
+    EditOwnAutomation,
+    DeleteOwnAutomation,
+    ViewAutomation,
+    ViewAutomationExecution,
+
     // Messaging (docs/adr/0028). Decided on the subject's *conversation* membership before the circle
     // gate; a circle conversation additionally needs the circle and the circle membership alive. No role is read.
     ViewConversation,
@@ -155,6 +170,21 @@ sealed interface Resource {
         override val circleId: CircleId,
         val taskId: com.cirava.app.domain.planner.TaskId,
         val creator: AccountId
+    ) : Resource
+
+    /**
+     * One automation rule (docs/adr/0046). Carries its **owner**, for the same reason
+     * [MessageResource] carries its sender: ownership has to be the rule's answer, not the caller's.
+     * Phase 16 found `EditOwnMessage` allowed on the conversation alone with the service checking
+     * afterwards — safe with one caller on one device, unsafe the moment a server accepts the action
+     * from anywhere. This does not repeat it.
+     *
+     * [circleId] is null for a personal rule, which has no circle to be gated on.
+     */
+    data class AutomationResource(
+        override val circleId: CircleId?,
+        val automationId: com.cirava.app.domain.automation.AutomationId,
+        val owner: AccountId
     ) : Resource
 
     /** A conversation; [circleId] is set exactly for a circle conversation. */
@@ -246,7 +276,10 @@ enum class Basis {
     GatheringGrant,
 
     /** An active member of the conversation itself (and, for a circle conversation, of its living circle). */
-    ConversationMember
+    ConversationMember,
+
+    /** The subject wrote the thing being changed. An automation rule is its author's (docs/adr/0046). */
+    Ownership
 }
 
 /** Why an action was refused. Shown to users; "why can't I do this?" */
@@ -301,7 +334,13 @@ enum class DenialReason {
     ConversationClosed,
 
     /** Only the person who sent a message edits, deletes or withdraws it. */
-    NotTheSender
+    NotTheSender,
+
+    /**
+     * Only the person who wrote an automation rule changes or removes it — not an admin, not the
+     * circle's owner (docs/adr/0046).
+     */
+    NotTheOwner
 }
 
 sealed interface Decision {

@@ -362,4 +362,30 @@ class CircleAuthorityParityTest {
             assertTrue(shapeOnly || otherPhase, "unexpectedly skipped: ${c.name}")
         }
     }
+
+    /**
+     * The automation actions are not replayed here **yet**, and this test exists so that is a dated
+     * decision rather than the silent gap Phase 16 found (docs/adr/0046).
+     *
+     * At Checkpoint E there is no `automations` table, so there is nothing to build a context from: a
+     * replay would construct the same `AuthorizationContext` the golden case already carries and pass
+     * without testing anything — which is precisely how every messaging and safety case went
+     * unverified for four phases. Checkpoint F adds the table and adds these actions to
+     * [circleActions]; this assertion fails the moment somebody adds them here without doing that,
+     * and has to be deleted when they do.
+     */
+    @Test
+    fun `the automation actions are knowingly not yet replayed against rows`() {
+        val automationActions = setOf(
+            Action.CreateAutomation, Action.ViewAutomation, Action.ViewAutomationExecution,
+            Action.EditOwnAutomation, Action.DeleteOwnAutomation
+        )
+        assertTrue(
+            automationActions.none { it in circleActions },
+            "automation actions are in circleActions, so delete this test and replay them properly"
+        )
+        // And they do have golden cases, so the only thing missing is the row-level replay.
+        val covered = AuthorizationGolden.cases.map { it.action }.toSet()
+        assertTrue(automationActions.all { it in covered }, "an automation action has no golden case at all")
+    }
 }

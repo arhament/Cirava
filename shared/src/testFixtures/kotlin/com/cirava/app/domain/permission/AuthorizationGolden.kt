@@ -339,8 +339,35 @@ object AuthorizationGolden {
         Case("a conversation action on a circle resource is a mismatch", owner, Action.SendMessage, circleRes, ctx(ownerM), denied(DenialReason.ResourceMismatch)),
         Case("starting a direct conversation with an active co-member", member, Action.StartDirectConversation, memberRes(other), ctx(memberM, otherM), allowed(Basis.ActiveMembership)),
         Case("starting a direct conversation with an invited person", member, Action.StartDirectConversation, memberRes(other), ctx(memberM, membership(other, state = MembershipState.Invited)), denied(DenialReason.TargetNotActiveMember)),
-        Case("starting a direct conversation with oneself", member, Action.StartDirectConversation, memberRes(member), ctx(memberM, memberM), denied(DenialReason.CannotActOnSelf))
+        Case("starting a direct conversation with oneself", member, Action.StartDirectConversation, memberRes(member), ctx(memberM, memberM), denied(DenialReason.CannotActOnSelf)),
+
+        // ---- automation (docs/adr/0046) ---------------------------------------------------------
+        // Creating and viewing belong to the circle, exactly like a gathering. Editing and deleting
+        // belong to the rule's owner and to nobody else — the circle's owner and an admin each get a
+        // case of their own, precisely because "an owner can do anything" is the assumption this
+        // design refuses: a rule is a sentence somebody wrote about their own life.
+        Case("any active member creates an automation", member, Action.CreateAutomation, circleRes, ctx(memberM), allowed(Basis.ActiveMembership)),
+        Case("any active member sees the circle's automations", other, Action.ViewAutomation, circleRes, ctx(otherM), allowed(Basis.ActiveMembership)),
+        Case("any active member sees why one fired", other, Action.ViewAutomationExecution, circleRes, ctx(otherM), allowed(Basis.ActiveMembership)),
+        Case("a removed member sees no automations", member, Action.ViewAutomation, circleRes, ctx(membership(member, state = MembershipState.Removed)), denied(DenialReason.MembershipNotActive)),
+        Case("the author edits their own automation", member, Action.EditOwnAutomation, autoRes(member), ctx(memberM), allowed(Basis.Ownership)),
+        Case("the author deletes their own automation", member, Action.DeleteOwnAutomation, autoRes(member), ctx(memberM), allowed(Basis.Ownership)),
+        Case("a member cannot edit somebody else's automation", other, Action.EditOwnAutomation, autoRes(member), ctx(otherM), denied(DenialReason.NotTheOwner)),
+        Case("the circle owner cannot rewrite somebody else's automation", owner, Action.EditOwnAutomation, autoRes(member), ctx(ownerM), denied(DenialReason.NotTheOwner)),
+        Case("an admin cannot delete somebody else's automation", admin, Action.DeleteOwnAutomation, autoRes(member), ctx(adminM), denied(DenialReason.NotTheOwner)),
+        Case("a personal automation is its owner's, with no circle at all", member, Action.EditOwnAutomation, autoRes(member, circle = null), ctx(null, circle = null), allowed(Basis.Ownership)),
+        Case("a personal automation is nobody else's", other, Action.EditOwnAutomation, autoRes(member, circle = null), ctx(null, circle = null), denied(DenialReason.NotTheOwner)),
+        Case("an automation action on a circle resource is a mismatch", member, Action.EditOwnAutomation, circleRes, ctx(memberM), denied(DenialReason.ResourceMismatch)),
+        // The consequence of deciding ownership before the circle gate, pinned so it is a decision
+        // rather than an accident: somebody removed from a circle can still delete the rule they
+        // wrote in it. Whether it *runs* is settled at execution by the action's own permission.
+        Case("a removed member can still delete the rule they wrote", member, Action.DeleteOwnAutomation, autoRes(member), ctx(membership(member, state = MembershipState.Removed)), allowed(Basis.Ownership)),
+        Case("a removed member still cannot touch somebody else's rule", member, Action.DeleteOwnAutomation, autoRes(other), ctx(membership(member, state = MembershipState.Removed)), denied(DenialReason.NotTheOwner))
     )
+
+    /** An automation rule owned by [by]; [circle] is null for a personal rule, which has none. */
+    private fun autoRes(by: AccountId, circle: CircleId? = circleId) =
+        Resource.AutomationResource(circle, com.cirava.app.domain.automation.AutomationId("auto_1"), by)
 
     /** A stable, order-preserving fingerprint of every decision; the backend asserts the same string. */
     fun fingerprint(decide: (Case) -> Decision = { PermissionEvaluator.evaluate(it.subject, it.action, it.resource, it.context) }): String =

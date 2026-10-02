@@ -413,7 +413,62 @@ of things not to do and an aggregate that starts as a `map { }` over a page is h
 judgement: no score, rating, risk or verdict. A driving score is a judgement a family-safety product
 has no business making, least of all from a speed trace it deliberately does not keep.
 
-## Open after Checkpoint D
+## Settled at Checkpoint E
+
+### 36. There is no `ExecuteAutomation` action, and that absence is the design
+
+The plan listed one. Writing the engine showed it would be actively harmful: a second, weaker gate
+that *looked* like authorization. `AutomationEngine.permissionFor` returns the permission the
+**action** needs — `SendMessage` to message, `CreateAnnouncement` to announce, `ManageTask` to add a
+task, `ViewCircle` to notify — and `null` for a reminder to oneself, which means "nobody else is
+involved" and never "allowed". A `Decision.Run` cannot be constructed without carrying that
+permission, so there is no path from a fact to an action that skips the question.
+
+### 37. Ownership is decided before the circle gate, and the consequence is pinned
+
+A **personal** rule has no circle, so a gate that begins by loading one makes a rule about somebody's
+own phone unanswerable. `EditOwnAutomation` and `DeleteOwnAutomation` are therefore decided before
+the gate from the resource's own `owner` — the third application of the `MessageResource` principle,
+after trips and messages.
+
+The consequence is deliberate and now has a golden case: somebody removed from a circle **can** still
+delete the rule they wrote in it. Edit-time authorization protects the author; execution-time
+authorization protects everybody else. The three gate sweeps route through one helper that states this,
+so "denied for a different reason" stays a decision rather than a hole.
+
+Editing and deleting belong to the owner and to **nobody** else — not an admin, not the circle's
+owner, each with a case of their own. A rule is a sentence somebody wrote about their own life, and
+rewriting it would be writing in their voice; an owner who objects can remove the member or the
+circle, which are their decisions to make.
+
+### 38. A condition that cannot be observed fails closed
+
+Battery, charging, gathering-invitation, an unparseable zone: each denies when it cannot be evaluated
+rather than defaulting to true. A rule that fires when its own test could not be answered does
+something its author did not ask for, and "it fired anyway" is the worst possible answer to "why did
+my phone buzz".
+
+### 39. Idempotency is checked before the cooldown, because they mean different things
+
+Both suppress the action. To whoever reads the execution history they are not the same: *"we already
+did this"* and *"we are deliberately not doing it again"*. The execution key is
+`(automationId, version, factId)` — version included, so an edit cannot let a fact already acted on be
+acted on again, and so an in-flight execution cannot inherit the new rule's permissions.
+
+The default cooldown is ten minutes rather than zero. The common mistake is a rule firing on something
+that recurs faster than its author imagined — a place boundary the GPS straddles, a drive that pauses
+at a junction — and the cost of that mistake lands on somebody else as a notification storm.
+
+### 40. Two bugs the summary tests found, worth recording because both were silent
+
+`AutomationSummary` **ignored the locale it was handed**: `ofLocalizedTime` falls back to the JVM
+default, so a sentence rendered on a server and previewed on a phone would have disagreed about the
+one thing one generator exists to keep identical. And `TripWithin`'s cap was an arbitrary hour, which
+refuses "tell them when I am ninety minutes away" — an ordinary thing to want on a long drive. Four
+hours now, still bounded, because past that an ETA is a guess and a rule firing on it would be acting
+on one.
+
+## Open after Checkpoint E
 
 - **Activity is not yet rendered in any screen.** The model, the wire and the copy exist and are
   tested; threading a reading into the member rows means going through `LocationPresentationModel`,
@@ -425,6 +480,11 @@ has no business making, least of all from a speed trace it deliberately does not
   additional wake-ups — but expected is not measured, and the brief is explicit that battery-friendly
   behaviour is not to be claimed without a measurement.
 - Automation takes V015, since V014 is driving. One migration per subject rather than per phase.
+- **The automation actions are not yet replayed against rows.** There is no `automations` table at
+  Checkpoint E, so a replay would rebuild the context the golden case already carries and pass without
+  testing anything � exactly how messaging and safety went unverified for four phases.
+  `CircleAuthorityParityTest` carries a test whose only job is to date that gap and fail if somebody
+  closes it without doing the work.
 - **The passkey hardware gate.** Nothing in Checkpoint B could be proven on the phone, because every
   path ends at a credential provider that must fetch asset links over HTTPS from a host that does not
   exist. That is owner-run and unchanged; what Checkpoint B adds is that the exact values are now

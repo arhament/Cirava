@@ -54,6 +54,18 @@ object PermissionEvaluator {
         // additionally held to its circle and the circle membership (ADR 0028).
         conversationRule(subject, action, resource, context)?.let { return it }
 
+        // Editing and deleting one's own automation is decided before the gate, for the same reason
+        // the two above are: a **personal** rule has no circle at all, so a gate that begins by
+        // loading one would make a rule about somebody's own phone unanswerable. Ownership is a fact
+        // fixed when the rule was written and does not depend on a circle outliving it.
+        //
+        // The consequence is deliberate: somebody removed from a circle can still delete the rule
+        // they wrote in it. That is good hygiene rather than a hole — whether the rule *runs* is
+        // decided at execution by the action's own permission, which denies once they are no longer a
+        // member. Edit-time authorization protects the author; execution-time authorization protects
+        // everybody else (docs/adr/0046 decision 10).
+        ownAutomation(subject, action, resource)?.let { return it }
+
         gate(subject, resource, context)?.let { return it }
 
         // Past the gate the circle and the membership are the ones the gate checked.
@@ -226,6 +238,30 @@ object PermissionEvaluator {
              */
             Action.CompleteTask -> onTask(resource) { Decision.Allowed(Basis.ActiveMembership) }
 
+            // ---- automation (docs/adr/0046) -----------------------------------------------------
+            // Creating belongs to the circle, exactly like CreateGathering: membership is what a rule
+            // needs, and a rule grants nothing by existing. Viewing likewise — a circle's rules are
+            // part of how that circle behaves, and a member who cannot see them cannot understand why
+            // their phone buzzed.
+            Action.CreateAutomation,
+            Action.ViewAutomation,
+            Action.ViewAutomationExecution -> Decision.Allowed(Basis.ActiveMembership)
+
+            // Answered by `ownAutomation` before the gate. Reaching here means the resource was not
+            // an automation at all, which that function already reported — so this branch exists for
+            // exhaustiveness and must never run.
+            Action.EditOwnAutomation,
+            Action.DeleteOwnAutomation -> Decision.Denied(DenialReason.ResourceMismatch)
+
+            /**
+             * Editing and deleting belong to the rule's **owner** and to nobody else — not an admin,
+             * not the circle's owner. A rule is a sentence somebody wrote about their own life, and
+             * rewriting it would be writing in their voice; an owner who disagrees with a rule can
+             * remove the member or the circle, which are their decisions to make.
+             *
+             * Decided from the resource's own `owner`, so the rule answers the question rather than
+             * trusting a caller who already knows what it wants to hear.
+             */
             Action.ManageTask -> onTask(resource) { task ->
                 when {
                     task.creator == subject -> Decision.Allowed(Basis.ActiveMembership)
@@ -421,6 +457,23 @@ object PermissionEvaluator {
             return Decision.Denied(DenialReason.ResourceMismatch)
         }
         return rule(target, resource)
+    }
+
+    /**
+     * Changing or removing a rule, decided from the resource's own `owner` (docs/adr/0046).
+     *
+     * Reads the owner off the resource rather than taking a caller's word for it, for the reason
+     * Phase 16 established with `MessageResource`: `EditOwnMessage` was allowed on the conversation
+     * alone with the service checking the sender afterwards, which is safe with one caller on one
+     * device and unsafe the moment a server accepts the action from anywhere.
+     *
+     * Null when this is not an automation ownership question, so the caller falls through to the gate.
+     */
+    private fun ownAutomation(subject: AccountId, action: Action, resource: Resource): Decision? {
+        if (action != Action.EditOwnAutomation && action != Action.DeleteOwnAutomation) return null
+        if (resource !is Resource.AutomationResource) return Decision.Denied(DenialReason.ResourceMismatch)
+        return if (resource.owner == subject) Decision.Allowed(Basis.Ownership)
+        else Decision.Denied(DenialReason.NotTheOwner)
     }
 
     private inline fun onTask(resource: Resource, rule: (Resource.TaskResource) -> Decision): Decision {

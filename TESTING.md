@@ -928,6 +928,99 @@ rather than looking merely vague, which is the difference between a stated limit
 reading timestamped slightly in the future — two clocks disagreeing by seconds, which is routine — does
 not become "Driving -3s ago".
 
+## Automation domain tests (Phase 17 Checkpoint E)
+
+Full reasoning in `docs/adr/0046`. The rule, the sentence it reads as, and the pipeline — all in
+`shared`, all pure, so the whole subsystem's logic is exercised without a device, a server or a clock.
+
+`AutomationEngineTest` — 24 cases.
+
+**The rule shape refuses what it cannot do.** A personal rule has no circle, so an action needing one
+is a rule its author wrote by accident: all four such actions are refused at construction, because
+being told months later that a rule never fired is worse than being told immediately. There is no
+trigger for becoming `Unknown`. At most five conditions, and not the same one twice. An edit makes a
+new version; enabling does not, because disabling must not invalidate executions already recorded.
+
+**The order of the pipeline is asserted, not assumed.** Disabled first. Then **depth** — a runaway
+chain stops even when everything else about the fact is valid, and it stops *before* the action.
+Then kind, subject and circle. Then the trigger's own detail: `PlaceEntered` for the office arrives as
+the right *kind* for a rule about home, so kind alone is not a match. Stopping driving is **one**
+trigger, not three, which is why `DrivingEnded` exists at all.
+
+**A condition that cannot be observed fails closed.** Battery, charging and gathering-invitation each
+deny when unknown rather than defaulting to true, because a rule that fires when its own test could
+not be evaluated does something its author did not ask for. Every condition must hold, not merely one.
+A time window is read in the zone the rule was **written** in — 19:30 UTC is 00:30 in Karachi, so
+"after 18:00" written in Lahore must not fire an hour early because the server runs in UTC, the
+mistake ADR 0044 avoided for gatherings. A window spanning midnight is two ranges with inclusive start
+and exclusive end, so two adjoining windows cannot both match one instant. An unparseable zone fails
+closed rather than falling back to the server's.
+
+**Authorization is the action's, never automation's.** `permissionFor` returns `SendMessage` for a
+message, `CreateAnnouncement` for an announcement, `ManageTask` for a task, `ViewCircle` for a
+notification — and **null** for a reminder to oneself, which is "nobody else is involved" rather than
+"allowed". One assertion states the whole of decision 10: `Action.entries` contains no
+`ExecuteAutomation`, because that would make a rule a standing grant. And a `Run` decision cannot be
+constructed without carrying the permission, so there is no path from a fact to an action that skips
+the question.
+
+**Idempotency, cooldown and loops.** The execution key is rule, version and fact — so an edit does not
+let a fact already acted on be acted on again, and the same version with the same fact is the same key
+however many times it arrives. Idempotency is checked **before** the cooldown, because both suppress
+the action but they mean different things to whoever reads the history: "we already did this" and "we
+are deliberately not doing it again". A cooldown suppresses and then expires; never having run is not
+cooling down; and the default is not zero, because the common mistake is a rule firing on something
+that recurs faster than its author imagined and the cost of that mistake lands on somebody else. A
+chain of actions terminates at depth 3 and keeps one identity throughout, so it can be followed
+afterwards.
+
+**Privacy.** A printed rule is identifiers, a version and shapes — never the place, the time, the zone
+or the author's own words. Asserted on both the rule and its action, because a rule is a sentence about
+a family's habits and a log line is where nobody is watching what accumulates.
+
+`AutomationSummaryTest` — 14 cases, including the brief's own examples verbatim: *"When Mum arrives at
+Home after 18:00, notify Arham."*, *"When I start driving, notify Family."*, *"When a plan starts in 30
+minutes, remind me."* The verb agrees with whoever the rule is about and the possessive reads naturally
+for both ("my trip" / "Mum's trip"); "I" rather than "Me", because a rule about yourself read by
+yourself should not be oddly distant. Named day sets are named rather than listed, since "Monday,
+Tuesday, Wednesday, Thursday and Friday" is a sentence nobody reads. A duration reads as a duration and
+is never hedged — a threshold the author typed is exact, so "about 10 minutes" would be Cirava hedging
+their words.
+
+What it must never show is swept across **every** trigger: no identifier, no JSON, no SQL, no internal
+fact name, no `null`, and the result is always a whole sentence. A missing name becomes "someone" or "a
+place" rather than `acct_7f3a…`, because a gap in the caller's data is better admitted than dressed up.
+The author's own words are quoted, so it is clear which part is theirs. And the sentence and the
+builder's rows come from one generator, asserted by containment, so a preview and the notification it
+promises cannot disagree. Every condition and every action is checked to produce a phrase, so none can
+be silently dropped from a rule somebody is reading.
+
+Two of those cases failed first and both were real. The summary **ignored the locale it was handed** —
+`ofLocalizedTime` falls back to the JVM default, so a sentence rendered on a server and previewed on a
+phone would have disagreed about the one thing one generator exists to keep identical. And the ETA cap
+was an arbitrary hour; "tell them when I am ninety minutes away" is an ordinary thing to want on a long
+drive, so it is four hours now, still bounded because past that an ETA is a guess.
+
+`AuthorizationGoldenTest` gains thirteen automation cases, and the coverage assertions earned their
+keep immediately: both failed the moment the actions existed without them. Creating and viewing belong
+to the circle, like a gathering. Editing and deleting belong to the rule's **owner** — with a case each
+for the circle's owner and an admin being refused, precisely because "an owner can do anything" is the
+assumption this design rejects: a rule is a sentence somebody wrote about their own life.
+
+Two findings came out of writing those cases. A **personal** rule has no circle, so ownership must be
+decided before the circle gate — the same pre-gate pattern safety and conversations already use, and
+without it a rule about somebody's own phone was unanswerable. And the consequence is pinned rather
+than left to be discovered: somebody removed from a circle **can** still delete the rule they wrote in
+it. That is good hygiene rather than a hole, because whether it *runs* is settled at execution by the
+action's own permission. The three gate sweeps route through one `expectedGateDenial` helper that
+spells this out, so "denied for a different reason" stays a decision somebody made.
+
+`CircleAuthorityParityTest` gains a test whose only job is to **date a gap**: the automation actions
+are not yet replayed against rows, because at Checkpoint E there is no `automations` table and a replay
+would rebuild the context the golden case already carries and pass without testing anything — which is
+exactly how messaging and safety went unverified for four phases. It fails the moment somebody adds
+them to `circleActions` without doing the work, and has to be deleted when they do.
+
 ## Passkey hardening tests (Phase 17 Checkpoint B)
 
 Full reasoning in `docs/adr/0046`. These are narrow on purpose: `PasskeyFlowTest` already proves the

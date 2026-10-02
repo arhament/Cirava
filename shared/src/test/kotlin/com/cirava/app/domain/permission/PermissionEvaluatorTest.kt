@@ -53,7 +53,7 @@ class PermissionEvaluatorTest {
         Action.entries.forEach { action ->
             val resource = resourceFor(action, member)
             val decision = decide(stranger, action, resource, subjectMembership = null, target = membership(member, Role.Member))
-            assertEquals("$action", Decision.Denied(DenialReason.NotAMember), decision)
+            assertEquals("$action", expectedGateDenial(action, DenialReason.NotAMember), decision)
         }
     }
 
@@ -62,7 +62,7 @@ class PermissionEvaluatorTest {
         val removed = membership(member, Role.Member, MembershipState.Removed)
         Action.entries.forEach { action ->
             val decision = decide(member, action, resourceFor(action, admin), removed, membership(admin, Role.Admin))
-            assertEquals("$action", Decision.Denied(DenialReason.MembershipNotActive), decision)
+            assertEquals("$action", expectedGateDenial(action, DenialReason.MembershipNotActive), decision)
         }
     }
 
@@ -82,7 +82,7 @@ class PermissionEvaluatorTest {
         val expiring = circle.copy(kind = CircleKind.Temporary(now.minusSeconds(1)))
         Action.entries.forEach { action ->
             val decision = decide(owner, action, resourceFor(action, member), membership(owner, Role.Owner), membership(member, Role.Member), expiring)
-            assertEquals("$action", Decision.Denied(DenialReason.CircleNotActive), decision)
+            assertEquals("$action", expectedGateDenial(action, DenialReason.CircleNotActive), decision)
         }
     }
 
@@ -299,11 +299,37 @@ class PermissionEvaluatorTest {
         assertEquals(a, b)
     }
 
+    /**
+     * What the gate sweeps should expect, action by action.
+     *
+     * The sweeps assert that a stranger, a removed member and an expired circle are denied *every*
+     * action, with the gate's own reason. Two actions are decided **before** the gate and so give a
+     * different reason: editing and deleting a rule answer from the resource's own owner, because a
+     * personal rule has no circle for a gate to check (docs/adr/0046).
+     *
+     * They are still denied, and that is what the sweep is for; the reason is `NotTheOwner` because
+     * in every sweep the rule belongs to somebody else. Spelled out here rather than excluded, so
+     * "denied for a different reason" stays a decision somebody made instead of a hole.
+     */
+    private fun expectedGateDenial(action: Action, gateReason: DenialReason): Decision =
+        if (action == Action.EditOwnAutomation || action == Action.DeleteOwnAutomation) {
+            Decision.Denied(DenialReason.NotTheOwner)
+        } else {
+            Decision.Denied(gateReason)
+        }
+
     private fun resourceFor(action: Action, target: AccountId): Resource = when (action) {
         Action.RemoveMember, Action.ChangeMemberRole, Action.TransferOwnership, Action.ViewLocation, Action.ViewDriving -> Resource.MemberResource(circleId, target)
         Action.RevokeInvitation -> Resource.InvitationResource(circleId, InvitationId("inv"), inviter = target)
         Action.StartSafetySession, Action.CompleteSafetySession, Action.CancelSafetySession,
         Action.ViewSafety, Action.AcknowledgeSafetyAlert, Action.ResolveSafetyAlert -> Resource.SafetyResource(circleId, target)
+        // Editing or deleting a rule is decided from the resource's own owner, before the gate, so
+        // the sweep has to hand it a rule rather than a circle — otherwise it asserts a
+        // ResourceMismatch and proves nothing about membership. The rule belongs to [target], who in
+        // every sweep is somebody other than the subject, so the gate's denial is still what is
+        // being tested (docs/adr/0046).
+        Action.EditOwnAutomation, Action.DeleteOwnAutomation ->
+            Resource.AutomationResource(circleId, com.cirava.app.domain.automation.AutomationId("auto_sweep"), owner = target)
         else -> circleRes
     }
 }
