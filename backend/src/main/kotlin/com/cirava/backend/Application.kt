@@ -148,6 +148,17 @@ class Backend(
      */
     val driving = com.cirava.backend.driving.DrivingService(db, clock)
 
+    /**
+     * Automation (docs/adr/0046). Every action is dispatched through the service that already owns
+     * that thing — planner, messaging, the outbox — **as the rule's owner**, so those services
+     * authorize it a second time and the dispatch cannot act unauthorized even if the engine's
+     * pre-check were wrong.
+     */
+    val automations = com.cirava.backend.automation.AutomationService(
+        db, outboxWriter, clock,
+        com.cirava.backend.automation.BackendAutomationActions(db, planner, messaging, outboxWriter, clock)
+    )
+
     /** The anonymous rate-limit subject for this deployment's proxy situation. */
     val anonymousSubject: (io.ktor.server.application.ApplicationCall) -> String = { it.clientAddress(config.http.behindTls) }
     fun onClose(c: AutoCloseable) = closers.addFirst(c)
@@ -270,6 +281,12 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
         // surviving a reinstall is worth something, short enough that a year of somebody's routine is
         // not sitting there waiting to be asked for.
         backend.driving.runUpkeep(Duration.ofDays(com.cirava.contract.v1.DrivingLimits.RETENTION_DAYS))
+        // Automation rides the same pass (docs/adr/0046): the rules whose scheduled moment has come,
+        // then execution-record retention. No new timer and no Android loop � a rule about "after
+        // 18:00" does not need a tighter cadence than five minutes, and a second scheduler is a second
+        // thing to get wrong.
+        backend.automations.runDue()
+        backend.automations.runUpkeep(Duration.ofDays(com.cirava.contract.v1.AutomationLimits.EXECUTION_RETENTION_DAYS))
         // Messaging's upkeep closes conversations nobody is in and prunes the change log. It does
         // **not** drop messages for age: a conversation is the history a family expects to keep.
         backend.messaging.runUpkeep(

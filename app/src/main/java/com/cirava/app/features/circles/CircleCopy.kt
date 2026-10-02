@@ -127,6 +127,11 @@ internal object CircleCopy {
         Action.ManageShoppingList -> "Change a shopping list"
         Action.ViewAnnouncement -> "Read announcements"
         Action.CreateAnnouncement -> "Post an announcement"
+        Action.CreateAutomation -> "Set up an automation"
+        Action.ViewAutomation -> "See this circle's automations"
+        Action.ViewAutomationExecution -> "See why an automation ran"
+        Action.EditOwnAutomation -> "Change your own automation"
+        Action.DeleteOwnAutomation -> "Delete your own automation"
         Action.ViewConversation -> "See this conversation"
         Action.SendMessage -> "Send a message here"
         Action.LeaveConversation -> "Leave this conversation"
@@ -151,6 +156,7 @@ internal object CircleCopy {
             Basis.GatheringAttendee -> "Yes — you were invited"
             Basis.GatheringGrant -> "Yes — they shared this gathering with this circle"
             Basis.ConversationMember -> "Yes — you're in this conversation"
+            Basis.Ownership -> "Yes — you wrote it"
         }
         is Decision.Denied -> "No — ${denial(decision.reason)}"
     }
@@ -187,6 +193,9 @@ internal object CircleCopy {
         DenialReason.ConversationMembershipEnded -> "you're no longer in this conversation"
         DenialReason.ConversationClosed -> "this conversation has ended"
         DenialReason.NotTheSender -> "only the person who sent it can do this"
+        // Not "you're not an admin": an admin cannot do this either. An automation is a sentence
+        // somebody wrote about their own life (docs/adr/0046).
+        DenialReason.NotTheOwner -> "only the person who set it up can change it"
     }
 
     fun error(error: CircleError): String = when (error) {
