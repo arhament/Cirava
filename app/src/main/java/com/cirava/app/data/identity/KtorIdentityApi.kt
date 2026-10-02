@@ -163,6 +163,15 @@ class KtorIdentityApi(
         client.delete(url("/v1/passkeys/" + java.net.URLEncoder.encode(credentialId, "UTF-8"))) { bearer(accessToken) }
     }
 
+    override suspend fun removeAllPasskeys(accessToken: Secret) = call(com.cirava.contract.v1.PasskeyRevokeAllResponse.serializer()) {
+        client.post(url("/v1/passkeys/revoke-all")) { bearer(accessToken) }
+    }
+
+    /** No bearer: the sign-in screen needs this before there is a session, and every field is public. */
+    override suspend fun passkeyConfiguration() = call(com.cirava.contract.v1.PasskeyConfigurationResponse.serializer()) {
+        client.get(url("/v1/auth/passkeys/configuration"))
+    }
+
     companion object {
         /** OkHttp under Ktor: bounded timeouts, no logging plugin, no retries that could double a mutation. */
         fun defaultClient(): HttpClient = HttpClient(OkHttp) {

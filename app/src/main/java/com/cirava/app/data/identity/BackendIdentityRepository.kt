@@ -166,7 +166,12 @@ class BackendIdentityRepository @Inject constructor(
                 AuthAttemptState.Idle
             }
             is ApiResult.Refused -> when (r.reason) {
-                WireReasons.PASSKEY_UNKNOWN -> AuthAttemptState.Failed(AuthFailure.PasskeyNotRegistered)
+                // The device offered a credential this server does not hold: never registered, or
+                // removed since. Distinct from "this phone had none to offer", which the ceremony
+                // itself reports, because the next step differs (docs/adr/0046).
+                WireReasons.PASSKEY_UNKNOWN -> AuthAttemptState.Failed(AuthFailure.PasskeyRevoked)
+                WireReasons.PASSKEY_CHALLENGE_EXPIRED -> AuthAttemptState.Failed(AuthFailure.PasskeyChallengeExpired)
+                WireReasons.PASSKEY_INVALID -> AuthAttemptState.Failed(AuthFailure.PasskeyRejected)
                 WireReasons.ACCOUNT_LOCKED -> { mutex.withLock { state.value = SessionState.Locked }; AuthAttemptState.Failed(AuthFailure.AccountLocked) }
                 else -> AuthAttemptState.Failed(if (r.code == WireErrorCodes.RATE_LIMITED) AuthFailure.RateLimited else AuthFailure.Unexpected)
             }
@@ -309,6 +314,23 @@ class BackendIdentityRepository @Inject constructor(
     override suspend fun renamePasskey(credentialId: String, name: String): AccountOutcome<Unit> = withAccess { api!!.renamePasskey(it, credentialId, name) }
 
     override suspend fun removePasskey(credentialId: String): AccountOutcome<Unit> = withAccess { api!!.removePasskey(it, credentialId) }
+
+    override suspend fun removeAllPasskeys(): AccountOutcome<List<String>> =
+        withAccess { api!!.removeAllPasskeys(it) }.map { it.removedCredentialIds }
+
+    /**
+     * Unauthenticated on the wire, so it does not go through [withAccess]: this is what the sign-in
+     * screen reads before there is a session, and a missing backend is a real answer rather than an
+     * error (docs/adr/0046).
+     */
+    override suspend fun passkeyConfiguration(): AccountOutcome<com.cirava.contract.v1.PasskeyConfigurationResponse> {
+        val api = api ?: return AccountOutcome.Failed("This build has no account service configured.")
+        return when (val r = api.passkeyConfiguration()) {
+            is ApiResult.Ok -> AccountOutcome.Ok(r.value)
+            is ApiResult.Refused -> AccountOutcome.Failed("The server would not say how passkeys are configured.")
+            is ApiResult.Unreachable -> AccountOutcome.Offline
+        }
+    }
 
     // ---- internals ---------------------------------------------------------------------------------------------
 

@@ -55,6 +55,21 @@ object WireReasons {
     const val SESSION_REVOKED = "SessionRevoked"
     const val ACCOUNT_LOCKED = "AccountLocked"
     const val ACCOUNT_PENDING_DELETION = "AccountPendingDeletion"
+    /** The credential the device offered is not one this server holds — never registered, or revoked since. */
     const val PASSKEY_UNKNOWN = "PasskeyUnknown"
+
+    /**
+     * The credential was verified and refused. Deliberately one reason for every cryptographic
+     * failure: which check failed is the server's business, and an attacker learning it gains an
+     * oracle over origin, signature and user handle for nothing (docs/adr/0046).
+     */
     const val PASSKEY_INVALID = "PasskeyInvalid"
+
+    /**
+     * The challenge is spent or timed out, so the ceremony has to start again. Separate from
+     * [PASSKEY_INVALID] because it is the one passkey refusal with an obvious next step, and it
+     * reveals nothing: the caller supplied the challenge id and the five-minute window is published
+     * in the options document they already hold.
+     */
+    const val PASSKEY_CHALLENGE_EXPIRED = "PasskeyChallengeExpired"
 }

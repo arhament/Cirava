@@ -408,4 +408,22 @@ private class FakeIdentityApi : IdentityApi {
     override suspend fun authenticatePasskey(challengeId: String, credentialJson: String, device: DeviceDescriptor) = answer("authenticate:$challengeId:${device.deviceId}") { SignInResponse(grant(device.deviceId, "Passkey"), false) }
     override suspend fun renamePasskey(accessToken: Secret, credentialId: String, name: String) = answer("rename:$credentialId") { }
     override suspend fun removePasskey(accessToken: Secret, credentialId: String) = answer("remove:$credentialId") { }
+
+    override suspend fun removeAllPasskeys(accessToken: Secret) = answer("removeAll") {
+        com.cirava.contract.v1.PasskeyRevokeAllResponse(listOf("k1", "k2"))
+    }
+
+    /** The misconfigured shape this project actually ran with, so a test can assert what the app says about it. */
+    var configuration = com.cirava.contract.v1.PasskeyConfigurationResponse(
+        rpId = "localhost", rpName = "Cirava", rpIsUsable = false,
+        webOrigins = emptyList(), androidOriginCount = 0, androidPackage = "com.cirava.app",
+        certificateFingerprints = emptyList(), assetLinksPublished = false,
+        problems = listOf(
+            com.cirava.contract.v1.PasskeyConfigurationProblems.RP_ID_NOT_A_PUBLIC_HOST,
+            com.cirava.contract.v1.PasskeyConfigurationProblems.NO_ANDROID_ORIGIN,
+            com.cirava.contract.v1.PasskeyConfigurationProblems.NO_CERTIFICATE_FINGERPRINT
+        )
+    )
+
+    override suspend fun passkeyConfiguration() = answer("configuration") { configuration }
 }

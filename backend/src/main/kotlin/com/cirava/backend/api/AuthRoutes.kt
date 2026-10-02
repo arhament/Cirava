@@ -20,12 +20,15 @@ import com.cirava.contract.v1.EmailCodeStartRequest
 import com.cirava.contract.v1.EmailCodeStartResponse
 import com.cirava.contract.v1.EmailCodeVerifyRequest
 import com.cirava.contract.v1.PasskeyAuthenticationOptionsRequest
+import com.cirava.contract.v1.PasskeyConfigurationProblems
+import com.cirava.contract.v1.PasskeyConfigurationResponse
 import com.cirava.contract.v1.PasskeyAuthenticationOptionsResponse
 import com.cirava.contract.v1.PasskeyAuthenticationRequest
 import com.cirava.contract.v1.PasskeyRegistrationOptionsResponse
 import com.cirava.contract.v1.PasskeyRegistrationRequest
 import com.cirava.contract.v1.PasskeyRegistrationResponse
 import com.cirava.contract.v1.PasskeyRenameRequest
+import com.cirava.contract.v1.PasskeyRevokeAllResponse
 import com.cirava.contract.v1.PasskeySummary
 import com.cirava.contract.v1.RefreshRequest
 import com.cirava.contract.v1.RefreshResponse
@@ -110,6 +113,16 @@ fun Route.authRoutes(backend: Backend) {
             }
         }
         rateLimited(limiter, AuthPolicies.passkeyOptions, anonymous) {
+            /**
+             * What the relying party is configured as (docs/adr/0046). Unauthenticated because the
+             * sign-in screen is where it is needed, and every field is already public: the rp id is
+             * in every options document, and the package and fingerprints are what asset links
+             * exist to publish. Rate-limited with the options policy so it cannot be used as a
+             * free probe.
+             */
+            get("/passkeys/configuration") {
+                call.respond(passkeyConfiguration(backend.config.auth.webAuthn))
+            }
             post("/passkeys/authenticate/options") {
                 val request = call.receive<PasskeyAuthenticationOptionsRequest>()
                 validateDevice(request.device)
@@ -198,6 +211,15 @@ fun Route.authRoutes(backend: Backend) {
         }
 
         route("/passkeys") {
+            /**
+             * Every passkey on the account, gone in one act (docs/adr/0046). Answers with the
+             * credential ids that were removed, because the app must tell the credential provider
+             * they no longer exist and cannot ask for them afterwards.
+             */
+            post("/revoke-all") {
+                val actor = call.actor
+                call.respond(PasskeyRevokeAllResponse(passkeys.removeAll(actor.accountId, actor.deviceId)))
+            }
             put("/{credentialId}") {
                 val actor = call.actor
                 val request = call.receive<PasskeyRenameRequest>()
@@ -259,4 +281,40 @@ private fun refreshMessage(reason: String?) = when (reason) {
 private fun passkeyMessage(reason: String) = when (reason) {
     WireReasons.PASSKEY_UNKNOWN -> "That passkey isn't registered with Cirava."
     else -> "That passkey couldn't be checked."
+}
+
+/**
+ * Reads the relying-party configuration into the shape a client can act on (docs/adr/0046).
+ *
+ * The problems are the ones a **server** can see. Whether *this* app is associated is a question
+ * only the app can answer, by comparing its own signing certificate against
+ * [PasskeyConfigurationResponse.certificateFingerprints] — so an empty `problems` list means the
+ * server's half is complete and nothing more.
+ */
+internal fun passkeyConfiguration(web: com.cirava.backend.infrastructure.BackendConfig.WebAuthn): PasskeyConfigurationResponse {
+    val web443 = web.origins.filter { it.startsWith("https://") }
+    val androidOrigins = web.origins.count { it.startsWith("android:apk-key-hash:") }
+    val problems = buildList {
+        // A credential provider fetches https://<rpId>/.well-known/assetlinks.json. "localhost" and
+        // anything with a scheme or a port cannot be fetched, so none of them can ever verify.
+        if (web.rpId == "localhost" || web.rpId.isBlank() || web.rpId.contains("://") || web.rpId.contains(':')) {
+            add(PasskeyConfigurationProblems.RP_ID_NOT_A_PUBLIC_HOST)
+        }
+        if (web.origins.any { it.startsWith("http://") }) add(PasskeyConfigurationProblems.ORIGIN_NOT_HTTPS)
+        if (androidOrigins == 0) add(PasskeyConfigurationProblems.NO_ANDROID_ORIGIN)
+        if (web.androidCertSha256.isEmpty()) add(PasskeyConfigurationProblems.NO_CERTIFICATE_FINGERPRINT)
+    }
+    return PasskeyConfigurationResponse(
+        rpId = web.rpId,
+        rpName = web.rpName,
+        rpIsUsable = problems.none { it == PasskeyConfigurationProblems.RP_ID_NOT_A_PUBLIC_HOST },
+        webOrigins = web443,
+        androidOriginCount = androidOrigins,
+        androidPackage = web.androidPackage,
+        certificateFingerprints = web.androidCertSha256,
+        // The asset-links route registers itself only when fingerprints exist (V1Routes.assetLinks),
+        // so this is the same condition rather than a guess about it.
+        assetLinksPublished = web.androidCertSha256.isNotEmpty(),
+        problems = problems
+    )
 }

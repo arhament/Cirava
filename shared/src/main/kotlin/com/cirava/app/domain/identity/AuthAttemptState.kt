@@ -43,14 +43,50 @@ enum class AuthFailure {
     /** Too many codes or attempts in a short time; the server said when to try again. */
     RateLimited,
 
-    /** The passkey ceremony was cancelled or produced no credential. */
+    // ---- passkeys (docs/adr/0046) ---------------------------------------------------------------
+    // One value per thing the person can do about it. These were three, and "PasskeyUnavailable"
+    // absorbed everything: no credential provider, an app that is not associated with the relying
+    // party, a failed screen-lock check and a server refusal all read "Passkeys aren't available on
+    // this device yet". That is not only unhelpful copy — it is why a misconfigured relying party
+    // took a repository audit to find instead of being legible from the screen.
+
+    /** The person dismissed the system sheet, or it timed out. Nothing was created and nothing is wrong. */
     PasskeyCancelled,
 
-    /** This device cannot run a passkey ceremony (no credential provider, or the app's origin is not yet published). */
+    /** This device has no credential provider that can hold a passkey. */
+    PasskeyNoProvider,
+
+    /**
+     * The credential provider refused because **this build is not associated with the relying party**
+     * — `assetlinks.json` missing, unreachable, or without this package and signing certificate.
+     * A configuration fault on Cirava's side, not the person's, and the one failure whose message
+     * has to say so plainly.
+     */
+    PasskeyAppNotAssociated,
+
+    /** The device cannot verify the person (no screen lock, or biometric/PIN verification failed). */
+    PasskeyScreenLockNeeded,
+
+    /** This device already holds a Cirava passkey for this account; there is nothing to add. */
+    PasskeyAlreadyOnThisDevice,
+
+    /** Passkeys cannot run here at all: too old an Android, or an unsupported provider. */
     PasskeyUnavailable,
 
-    /** The passkey the device offered is not registered with Cirava. */
+    /** The device had no Cirava passkey to offer. */
     PasskeyNotRegistered,
+
+    /** The device offered a passkey Cirava no longer knows — removed from the account, or the account deleted. */
+    PasskeyRevoked,
+
+    /** The server's challenge was already used or has timed out. Starting again is the whole fix. */
+    PasskeyChallengeExpired,
+
+    /** The server verified the credential and refused it. Deliberately says no more than that. */
+    PasskeyRejected,
+
+    /** Something interrupted the ceremony; retrying is reasonable. */
+    PasskeyInterrupted,
 
     /** The server has paused this account. */
     AccountLocked,

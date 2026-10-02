@@ -64,12 +64,16 @@ fun SessionScreen(
     onRevokeSession: (sessionId: String, deviceName: String) -> Unit,
     onSignOutEverywhereElse: () -> Unit,
     onAddPasskey: (activity: android.content.Context, name: String) -> Unit,
-    onRemovePasskey: (credentialId: String) -> Unit,
+    onRemovePasskey: (activity: android.content.Context, credentialId: String) -> Unit,
+    onRemoveAllPasskeys: (activity: android.content.Context) -> Unit,
     onDeleteAccount: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenNotifications: (() -> Unit)? = null,
-    pushState: PushState? = null
+    pushState: PushState? = null,
+    /** Whether a passkey ceremony can work here, and if not why (docs/adr/0046). Null until checked. */
+    passkeyReadiness: PasskeyReadiness? = null,
+    onCheckPasskeySetup: ((android.content.Context) -> Unit)? = null
 ) {
     val activity = LocalActivity.current ?: LocalContext.current
     val dateTime = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
@@ -107,7 +111,14 @@ fun SessionScreen(
                     actionLabel = "Try again", onAction = onRetry
                 )
                 is AccountUiState.Failed -> DegradedBanner(message = "Something went wrong", detail = state.message, actionLabel = "Try again", onAction = onRetry)
-                is AccountUiState.Content -> AccountSections(state, busy, dateTime, onRevokeSession, onSignOutEverywhereElse, { name -> onAddPasskey(activity, name) }, onRemovePasskey)
+                is AccountUiState.Content -> AccountSections(
+                    state, busy, dateTime, onRevokeSession, onSignOutEverywhereElse,
+                    { name -> onAddPasskey(activity, name) },
+                    { id -> onRemovePasskey(activity, id) },
+                    { onRemoveAllPasskeys(activity) },
+                    passkeyReadiness,
+                    onCheckPasskeySetup?.let { check -> { check(activity) } }
+                )
             }
 
             HorizontalDivider()
@@ -143,7 +154,10 @@ private fun AccountSections(
     onRevokeSession: (String, String) -> Unit,
     onSignOutEverywhereElse: () -> Unit,
     onAddPasskey: (String) -> Unit,
-    onRemovePasskey: (String) -> Unit
+    onRemovePasskey: (String) -> Unit,
+    onRemoveAllPasskeys: () -> Unit,
+    passkeyReadiness: PasskeyReadiness?,
+    onCheckPasskeySetup: (() -> Unit)?
 ) {
     val shortDate = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
 
@@ -168,6 +182,12 @@ private fun AccountSections(
         }
     }
     OutlinedButton(onClick = { onAddPasskey(android.os.Build.MODEL ?: "This phone") }, enabled = !busy, modifier = Modifier.testTag("account.addPasskey")) { Text("Add a passkey on this phone") }
+    if (content.account.passkeys.size > 1) {
+        TextButton(onClick = onRemoveAllPasskeys, enabled = !busy, modifier = Modifier.testTag("account.removeAllPasskeys")) {
+            Text("Remove every passkey", color = MaterialTheme.colorScheme.error)
+        }
+    }
+    PasskeySetupSection(passkeyReadiness, onCheckPasskeySetup, busy)
 
     SectionTitle("Devices")
     content.sessions.forEach { s ->
@@ -247,7 +267,66 @@ private fun SessionPreview() {
                 listOf(DeviceSession("s1", DeviceId("d1"), "Xiaomi 14", "android", AuthenticationMethod.Passkey, now, now, true), DeviceSession("s2", DeviceId("d2"), "Tablet", "android", AuthenticationMethod.EmailCode, now, now, false)),
                 listOf(SecurityEvent("SignedIn", now, "Xiaomi 14", AuthenticationMethod.Passkey), SecurityEvent("AccountCreated", now, "Xiaomi 14", AuthenticationMethod.EmailCode))
             ),
-            busy = false, onSignOut = {}, onRevokeSession = { _, _ -> }, onSignOutEverywhereElse = {}, onAddPasskey = { _, _ -> }, onRemovePasskey = {}, onDeleteAccount = {}, onRetry = {}
+            busy = false, onSignOut = {}, onRevokeSession = { _, _ -> }, onSignOutEverywhereElse = {}, onAddPasskey = { _, _ -> },
+            onRemovePasskey = { _, _ -> }, onRemoveAllPasskeys = {}, onDeleteAccount = {}, onRetry = {}
         )
     }
+}
+
+/**
+ * Why a passkey will or will not work here (docs/adr/0046).
+ *
+ * This exists because finding the real fault the first time took reading the backend configuration,
+ * probing two endpoints and hashing a signing certificate by hand. Everything below is already public —
+ * a relying-party host, a package name and a certificate fingerprint are what an app association file
+ * exists to publish — so none of it is a disclosure, and all of it is what somebody needs to fix a
+ * deployment.
+ *
+ * Off by default: it is checked when asked for, because the sign-in path must not depend on it.
+ */
+@Composable
+private fun PasskeySetupSection(readiness: PasskeyReadiness?, onCheck: (() -> Unit)?, busy: Boolean) {
+    if (onCheck == null) return
+    TextButton(onClick = onCheck, enabled = !busy, modifier = Modifier.testTag("account.checkPasskeySetup")) {
+        Text(if (readiness == null) "Check passkey setup" else "Check again")
+    }
+    readiness ?: return
+    if (readiness.ready) {
+        Text(
+            "Passkey setup looks right for this build" + (readiness.relyingParty?.let { " ($it)" } ?: "") + ".",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("account.passkeySetup.ok")
+        )
+        return
+    }
+    DegradedBanner(
+        message = "Passkeys can't work on this build yet",
+        detail = readiness.problems.joinToString(" ") { problemText(it) },
+        modifier = Modifier.testTag("account.passkeySetup.problems")
+    )
+    // The two facts a deployment needs, and cannot get from anywhere else on the phone.
+    readiness.signing?.let { s ->
+        Text(
+            "Package ${s.packageName}\nCertificate SHA-256 ${s.sha256Fingerprint}\nOrigin ${s.apkKeyHashOrigin}",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("account.passkeySetup.signing")
+        )
+    }
+    readiness.serverProblemCodes.forEach {
+        Text("· " + AuthCopy.configurationProblem(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun problemText(problem: PasskeyReadinessProblem): String = when (problem) {
+    PasskeyReadinessProblem.ServerRelyingPartyNotUsable ->
+        "The server's passkey host isn't a public HTTPS host, so no password manager can verify this app against it."
+    PasskeyReadinessProblem.ServerOriginNotHttps -> "The server accepts a plain-HTTP origin, which passkeys don't allow."
+    PasskeyReadinessProblem.ServerPublishesNoCertificate ->
+        "The server publishes no signing certificate, so it has no app association file at all."
+    PasskeyReadinessProblem.ServerHasNoAndroidOrigin -> "The server has no Android app origin configured."
+    PasskeyReadinessProblem.PackageMismatch -> "The server expects a different app package than this build."
+    PasskeyReadinessProblem.ThisBuildCertificateNotPublished ->
+        "This build's signing certificate isn't one the server publishes — a debug build against a server " +
+            "that only knows the release certificate, or the other way round."
+    PasskeyReadinessProblem.SigningUnreadable -> "This app couldn't read its own signing certificate, so nothing can be concluded."
 }

@@ -125,20 +125,7 @@ private fun CodeStep(state: AuthAttemptState.AwaitingCode, failure: AuthFailure?
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center
     )
-    failure?.let {
-        DegradedBanner(
-            message = when (it) {
-                AuthFailure.InvalidCode -> "That code isn't right"
-                AuthFailure.NetworkUnavailable -> "Couldn't reach Cirava"
-                else -> "Sign-in didn't complete"
-            },
-            detail = when (it) {
-                AuthFailure.InvalidCode -> "Check the email and try again. After five wrong tries you'll need a new code."
-                AuthFailure.NetworkUnavailable -> "Nothing was checked. Try again when you're back online."
-                else -> null
-            }
-        )
-    }
+    failure?.let { DegradedBanner(message = AuthCopy.headline(it), detail = AuthCopy.detail(it)) }
     OutlinedTextField(
         value = code,
         onValueChange = { code = it.filter { c -> c.isDigit() }.take(6) },
@@ -164,27 +151,11 @@ private fun AttemptBanner(state: AuthAttemptState) {
                 UnavailableReason.ServiceUnavailable -> "Cirava couldn't reach its account service. Try again in a moment."
             }
         )
+        // One source of copy for every failure (docs/adr/0046): this screen and the account screen
+        // used to word the same causes differently, and neither covered most of them.
         is AuthAttemptState.Failed -> DegradedBanner(
-            message = when (state.reason) {
-                AuthFailure.InvalidEmail -> "That doesn't look like an email address"
-                AuthFailure.ExpiredCode -> "That code can't be used any more"
-                AuthFailure.RateLimited -> "Too many tries for now"
-                AuthFailure.PasskeyCancelled -> "Passkey sign-in was cancelled"
-                AuthFailure.PasskeyUnavailable -> "Passkeys aren't available on this device yet"
-                AuthFailure.PasskeyNotRegistered -> "No Cirava passkey on this device"
-                AuthFailure.AccountLocked -> "This account is paused"
-                AuthFailure.NetworkUnavailable -> "Couldn't reach Cirava"
-                AuthFailure.InvalidCode, AuthFailure.Unexpected -> "Sign-in didn't complete"
-            },
-            detail = when (state.reason) {
-                AuthFailure.ExpiredCode -> "Ask for a new code and use it within ten minutes."
-                AuthFailure.RateLimited -> "Wait a few minutes before asking for another code."
-                AuthFailure.PasskeyUnavailable -> "Sign in with an email code; you can add a passkey from your account afterwards."
-                AuthFailure.PasskeyNotRegistered -> "Sign in with an email code, then add a passkey from your account."
-                AuthFailure.NetworkUnavailable -> "Nothing was sent. Check your connection and try again."
-                AuthFailure.Unexpected -> "Cirava answered in a way this app didn't expect. Try again in a moment."
-                else -> null
-            }
+            message = AuthCopy.headline(state.reason),
+            detail = AuthCopy.detail(state.reason)
         )
         else -> Unit
     }

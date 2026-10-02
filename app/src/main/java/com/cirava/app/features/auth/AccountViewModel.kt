@@ -50,6 +50,12 @@ class AccountViewModel @Inject constructor(private val accounts: AccountReposito
     private val passkeys = PasskeyCeremonyRunner()
     private val serial = Mutex()
 
+    private val readiness = MutableStateFlow<PasskeyReadiness?>(null)
+    override val passkeyReadiness: StateFlow<PasskeyReadiness?> = readiness.asStateFlow()
+
+    /** The server's relying-party configuration, fetched at most once per view model. */
+    private var configuration: com.cirava.contract.v1.PasskeyConfigurationResponse? = null
+
     override fun load() {
         viewModelScope.launch { serial.withLock { reload() } }
     }
@@ -104,12 +110,9 @@ class AccountViewModel @Inject constructor(private val accounts: AccountReposito
     override fun addPasskey(activity: Context, name: String) = act {
         when (val start = accounts.startPasskeyRegistration()) {
             is AccountOutcome.Ok -> when (val outcome = passkeys.create(activity, start.value.optionsJson)) {
+                // The same words the sign-in screen uses, from the same place (docs/adr/0046).
                 is PasskeyCeremonyRunner.Outcome.Failed -> AccountMessage.Problem(
-                    when (outcome.reason) {
-                        AuthFailure.PasskeyCancelled -> "Passkey setup was cancelled."
-                        AuthFailure.PasskeyUnavailable -> "This device can't create a Cirava passkey yet."
-                        else -> "Passkey setup didn't complete."
-                    }
+                    listOfNotNull(AuthCopy.headline(outcome.reason), AuthCopy.detail(outcome.reason)).joinToString(". ")
                 )
                 is PasskeyCeremonyRunner.Outcome.Credential ->
                     accounts.completePasskeyRegistration(start.value.challengeId, outcome.json, name).problem() ?: AccountMessage.Info("Passkey added.")
@@ -118,7 +121,60 @@ class AccountViewModel @Inject constructor(private val accounts: AccountReposito
         }
     }
 
-    override fun removePasskey(credentialId: String) = act { accounts.removePasskey(credentialId).problem() ?: AccountMessage.Info("Passkey removed.") }
+    /**
+     * Removes it on the server, then tells the credential provider it is unknown (docs/adr/0046).
+     *
+     * The order matters and is not interchangeable: the server is the authority, so it goes first, and
+     * a signal that fails must not make a completed revocation look like an error. The relying-party id
+     * comes from the server's own configuration rather than a constant, so this cannot signal against a
+     * host the server is not using — and if it is unknown, the signal is skipped rather than guessed.
+     */
+    override fun removePasskey(activity: Context, credentialId: String) = act {
+        val outcome = accounts.removePasskey(credentialId)
+        if (outcome is AccountOutcome.Ok) relyingParty()?.let { passkeys.signalUnknown(activity, it, credentialId) }
+        outcome.problem() ?: AccountMessage.Info("Passkey removed.")
+    }
+
+    override fun removeAllPasskeys(activity: Context) = act {
+        when (val r = accounts.removeAllPasskeys()) {
+            is AccountOutcome.Ok -> {
+                val rp = relyingParty()
+                if (rp != null) {
+                    r.value.forEach { passkeys.signalUnknown(activity, rp, it) }
+                    // And the empty set, so a provider holding anything else drops it too.
+                    accountId()?.let { passkeys.signalAccepted(activity, rp, it, emptyList()) }
+                }
+                if (r.value.isEmpty()) AccountMessage.Info("There were no passkeys to remove.")
+                else AccountMessage.Info("Removed ${r.value.size} passkey${if (r.value.size == 1) "" else "s"}.")
+            }
+            else -> r.problem()
+        }
+    }
+
+    override fun checkPasskeySetup(context: Context) {
+        viewModelScope.launch {
+            serial.withLock {
+                val config = accounts.passkeyConfiguration()
+                if (config is AccountOutcome.Ok) {
+                    configuration = config.value
+                    readiness.value = PasskeyReadiness.of(config.value, PasskeySigning.of(context))
+                } else {
+                    messages.value = config.problem()
+                }
+            }
+        }
+    }
+
+    /** The server's relying-party id, fetched once and cached. Null when the server cannot be asked. */
+    private suspend fun relyingParty(): String? {
+        configuration?.let { return it.rpId.takeIf { id -> id.isNotBlank() } }
+        val fetched = accounts.passkeyConfiguration()
+        if (fetched is AccountOutcome.Ok) configuration = fetched.value
+        return configuration?.rpId?.takeIf { it.isNotBlank() }
+    }
+
+    /** The account id, for the accepted-ids signal. Read from whatever the screen already loaded. */
+    private fun accountId(): String? = (state.value as? AccountUiState.Content)?.account?.accountId?.value
 
     /** Deletion revokes this session too; the gate routes to the auth screen, which explains the grace period. */
     override fun deleteAccount(onScheduled: (Instant) -> Unit) = act {

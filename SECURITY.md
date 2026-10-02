@@ -51,11 +51,34 @@ per address hash) and passkeys (WebAuthn relying party on webauthn4j; discoverab
 credentials with user verification; challenges single-use; origin and RP id from
 configuration; Digital Asset Links served from `CIRAVA_ANDROID_CERT_SHA256`). On the
 LAN the Android passkey ceremony cannot succeed without an HTTPS RP id and published
-asset links, and the app says `PasskeyUnavailable` instead of pretending; the relying
-party is verified server-side with a real authenticator model (`PasskeyFlowTest`) and
-the on-device ceremony needs the hosted HTTPS environment (`infra/cloud/README.md`,
-"Passkeys on the phone") and is verified there. Without a configured backend address the
-app still answers `NoBackend`.
+asset links; the relying party is verified server-side with a real authenticator model
+(`PasskeyFlowTest`) and the on-device ceremony needs the hosted HTTPS environment
+(`infra/cloud/README.md`, "Passkeys on the phone") and is verified there. Without a
+configured backend address the app still answers `NoBackend`.
+
+**Hardened (Phase 17 Checkpoint B, ADR 0046).** Four corrections, each from the audit rather than from
+a theory about what might be wrong:
+
+| Correction | Why it mattered |
+|---|---|
+| `requireResidentKey: true` beside `residentKey: required` | webauthn4j emitted the Level-1 boolean as `false`. A client reading the old field could create a **non-discoverable** credential, which `authenticate/options` — sending `allowCredentials: []` on purpose, so the server never says which accounts exist — could then never find. It would enrol cleanly and fail at every sign-in, with every check passing |
+| The challenge burn survives any input | `register` and `authenticate` consume the challenge in the same transaction that verifies the credential, and only two exception types were caught. A malformed document threw neither, escaped the lambda, **rolled the transaction back and left the challenge live for another attempt** — reopening "keep trying until the signature checks out". Both now catch `Exception` around the read and the verification; the breadth is the point, because the invariant is that the burn commits whatever the input was |
+| Eleven typed failures instead of one | Every Credential Manager exception used to become `PasskeyUnavailable` → *"Passkeys aren't available on this device yet"*, so no provider, no app association, a failed screen-lock check and a server refusal were indistinguishable. `SecurityError` → `PasskeyAppNotAssociated` is the one a misconfigured relying party actually produces, and it now says the fault is Cirava's. A test asserts no two failures share a headline and that none leaks a challenge, origin, signature or credential id |
+| Revocation is signalled to the credential provider | A passkey removed server-side used to stay in the provider forever, offered at every sign-in and failing each time. `signalUnknown` after a removal and `signalAllAcceptedCredentialIds` after "revoke all", both best-effort so a provider that refuses cannot make a completed revocation look like an error |
+
+`GET /v1/auth/passkeys/configuration` reports the relying-party id, HTTPS origins, Android origin
+count, package, certificate fingerprints and typed problem codes. **Unauthenticated by decision**: the
+sign-in screen is where it is needed, and every field is already public — the rp id is in every options
+document the server hands any caller, and the package and fingerprints are what `assetlinks.json`
+exists to publish. Fingerprints are listed rather than counted because the one check only the app can
+make is comparing its own signing certificate against them, which `PasskeyDiagnostics` does: it reads
+this build's package and SHA-256 and reports `ThisBuildCertificateNotPublished` when a debug build
+meets a server that only knows the release certificate.
+
+**No verification was weakened to make any of this work.** RP id, origin, challenge and signature
+validation are unchanged; `http://` and `localhost` are still refused outside the Local profile, and
+the configuration endpoint *reports* them as faults rather than accommodating them. The on-device gate
+remains blocked on an HTTPS relying-party host, which is owner-run.
 
 ## Session model
 

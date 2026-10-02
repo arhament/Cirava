@@ -25,7 +25,12 @@ object TestAccount {
         override fun revokeSession(sessionId: String, deviceName: String) { actions += "revoke:$sessionId" }
         override fun signOutEverywhereElse() { actions += "revokeOthers" }
         override fun addPasskey(activity: Context, name: String) { actions += "addPasskey" }
-        override fun removePasskey(credentialId: String) { actions += "removePasskey:$credentialId" }
+        override fun removePasskey(activity: Context, credentialId: String) { actions += "removePasskey:$credentialId" }
+        override fun removeAllPasskeys(activity: Context) { actions += "removeAllPasskeys" }
+
+        /** Null until [checkPasskeySetup] is asked, like the real thing: the sign-in path must not depend on it. */
+        override val passkeyReadiness = MutableStateFlow<com.cirava.app.features.auth.PasskeyReadiness?>(null)
+        override fun checkPasskeySetup(context: Context) { actions += "checkPasskeySetup" }
         override fun deleteAccount(onScheduled: (Instant) -> Unit) { actions += "delete" }
     }
 

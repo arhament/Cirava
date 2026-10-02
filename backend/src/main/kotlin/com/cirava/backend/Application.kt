@@ -231,33 +231,41 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
         // After a commit that appended events: a pass in the request itself where CPU only exists during
         // requests, otherwise a wake-up of the loop so nothing waits for the poll interval (docs/adr/0036).
         backend.outboxNudge.target = if (config.outbox.dispatchInline) dispatcher.inlineNudge(Duration.ofMillis(config.outbox.inlineTimeoutMillis)) else OutboxNudge { dispatcher.kick() }
-        // Housekeeping rides the same switch: deletions past their grace period, stale challenges, spent idempotency keys.
-        backend.accounts.startMaintenance(workers, Duration.ofMinutes(5)) {
-            backend.emailCodes.purgeExpired(); backend.passkeys.purgeExpiredChallenges(); backend.idempotency.purgeExpired(); backend.circles.expireDue()
-            backend.locations.expireDue(); backend.locations.applyRetention()
-            // The planner's own upkeep and its reminders ride the same five-minute pass (docs/adr/0044).
-            // A reminder an hour ahead does not need a tighter cadence than that, and an extra timer
-            // would be a second scheduler for no benefit.
-            backend.planner.runUpkeep()
-            for (due in backend.planner.sendDueReminders()) {
-                backend.realtime.publishPlanner(
-                    due.circleId, due.recipients,
-                    com.cirava.contract.v1.PlannerChangeKinds.GATHERING, due.gathering.id.value
-                )
-            }
-            // Safety rides it too (docs/adr/0045). This is the pass that makes the **server** notice a
-            // missed check-in: until now only the subject's own device could, so a flat battery meant
-            // nobody was told at all — the exact circumstance a check-in exists for. Five minutes is
-            // the right cadence for a deadline measured in tens of minutes, and a tighter timer would
-            // be a second scheduler for no benefit.
-            backend.safety.runUpkeep(Duration.ofHours(com.cirava.contract.v1.SafetyLimits.RETENTION_HOURS))
-            // Messaging's upkeep closes conversations nobody is in and prunes the change log. It does
-            // **not** drop messages for age: a conversation is the history a family expects to keep.
-            backend.messaging.runUpkeep(
-                Duration.ofDays(com.cirava.contract.v1.MessagingLimits.CHANGE_LOG_DAYS),
-                Duration.ofDays(com.cirava.contract.v1.MessagingLimits.CLOSED_CONVERSATION_DAYS)
+    }
+
+    // Housekeeping — deletions past their grace period, stale challenges, spent idempotency keys —
+    // used to live inside the branch above, and had no business there (docs/adr/0046). With
+    // `CIRAVA_OUTBOX_ENABLED=false` nothing purged expired WebAuthn challenges or idempotency keys, no
+    // planner reminder was ever sent, and the pass that makes the **server** notice a missed check-in
+    // never ran: a deployment could switch off event dispatch and silently lose a safety guarantee.
+    //
+    // Every subsystem below rides this one five-minute pass deliberately; a second timer would be a
+    // second thing to get wrong. Nothing in the block touches the dispatcher.
+    backend.accounts.startMaintenance(workers, Duration.ofMinutes(5)) {
+        backend.emailCodes.purgeExpired(); backend.passkeys.purgeExpiredChallenges(); backend.idempotency.purgeExpired(); backend.circles.expireDue()
+        backend.locations.expireDue(); backend.locations.applyRetention()
+        // The planner's own upkeep and its reminders ride the same five-minute pass (docs/adr/0044).
+        // A reminder an hour ahead does not need a tighter cadence than that, and an extra timer
+        // would be a second scheduler for no benefit.
+        backend.planner.runUpkeep()
+        for (due in backend.planner.sendDueReminders()) {
+            backend.realtime.publishPlanner(
+                due.circleId, due.recipients,
+                com.cirava.contract.v1.PlannerChangeKinds.GATHERING, due.gathering.id.value
             )
         }
+        // Safety rides it too (docs/adr/0045). This is the pass that makes the **server** notice a
+        // missed check-in: until now only the subject's own device could, so a flat battery meant
+        // nobody was told at all — the exact circumstance a check-in exists for. Five minutes is
+        // the right cadence for a deadline measured in tens of minutes, and a tighter timer would
+        // be a second scheduler for no benefit.
+        backend.safety.runUpkeep(Duration.ofHours(com.cirava.contract.v1.SafetyLimits.RETENTION_HOURS))
+        // Messaging's upkeep closes conversations nobody is in and prunes the change log. It does
+        // **not** drop messages for age: a conversation is the history a family expects to keep.
+        backend.messaging.runUpkeep(
+            Duration.ofDays(com.cirava.contract.v1.MessagingLimits.CHANGE_LOG_DAYS),
+            Duration.ofDays(com.cirava.contract.v1.MessagingLimits.CLOSED_CONVERSATION_DAYS)
+        )
     }
     monitor.subscribe(ApplicationStopped) {
         workers.cancel()

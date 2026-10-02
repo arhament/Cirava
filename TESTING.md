@@ -833,6 +833,65 @@ reads the logs, the outbox, the change log, Redis and the conversation and safet
 sentinel those bodies carry — and asserts the sentinel reached the database, because a privacy scan
 over nothing passes for the wrong reason.
 
+## Passkey hardening tests (Phase 17 Checkpoint B)
+
+Full reasoning in `docs/adr/0046`. These are narrow on purpose: `PasskeyFlowTest` already proves the
+ceremonies against a real authenticator model, so what is added here is the four things the audit found
+and one thing writing a test for the audit's own claim discovered.
+
+JVM (`app`), `PasskeyFailureCopyTest` — fifteen cases. Every `AuthFailure` has its own headline, so no
+two causes can read the same; none of them is the message the brief forbids; and none leaks a
+challenge, an origin, a signature, a credential id or anything else cryptographic, asserted by
+substring over the whole set rather than reviewed by eye. The association failure is checked for the
+sentence that matters — *"this isn't your phone's fault"* — because the wording it replaced sent people
+to look at their own settings for a fault that was Cirava's. Then the readiness verdict: a correctly
+configured relying party with this build's certificate is ready; the configuration this project
+**actually ran with** (`rpId=localhost`, no Android origin, no fingerprint) reports all three reasons at
+once *and not a fourth* — with nothing published there is nothing for this build to be absent from;
+a debug build against a release-only server reports exactly `ThisBuildCertificateNotPublished` and
+nothing else, which is the §19 distinction made falsifiable; fingerprint comparison ignores colons and
+case, because `keytool` and a config file disagree about both; a package mismatch is its own problem;
+and an unreadable signing certificate is reported rather than passing quietly. Plus the two signal
+documents, asserted by key name — the platform takes them as JSON strings, so a wrong key would fail
+silently at runtime and leave a stale credential on every device — and the relying-party id read from
+both shapes the server emits (`rp.id` for registration, `rpId` for authentication) so the app cannot
+signal against a host the server is not using.
+
+Backend (Testcontainers), `PasskeyHardeningTest` — eleven cases.
+
+**Discoverable credentials.** The registration document asks for a resident key in both the modern and
+the legacy field. This is the assertion that would have caught a credential nobody could find: the
+authentication document deliberately sends `allowCredentials: []`, so a non-discoverable credential
+enrols cleanly and then fails at every sign-in with every check passing.
+
+**The challenge.** An expired challenge answers `PasskeyChallengeExpired` and one that was never issued
+answers `PasskeyInvalid` — a guessed id learns nothing, while a slow ceremony is told the one thing it
+can act on. And **a challenge is burned even when the response that follows is rubbish**, which is the
+case that failed first: `register` consumes the challenge inside the transaction that verifies the
+credential, and posting `{}` threw an exception neither catch clause named, so the transaction rolled
+back and the challenge was still live. That is precisely the hole burn-before-validate exists to close,
+and it was open until this test was written.
+
+**Revoke all.** Removes every passkey in one transaction and answers with their ids, because after the
+call there is nothing left on the server to ask for and the credential provider still holds them until
+it is told otherwise. Idempotent — a second call is an empty list, not an error — and scoped: revoking
+mine leaves yours alone.
+
+**Configuration.** The endpoint needs no session, which is the point. It reports exactly what was wrong
+with this project's own backend, all four problems at once because all four were true at once; a
+correctly configured relying party reports none, keeps the Android origin out of the web list a client
+renders, and lists fingerprints rather than counting them; and an rp id with a scheme, a port or no
+value at all is refused, because nothing can fetch asset links from any of them.
+
+**The maintenance pass runs with the outbox disabled.** The regression for a coupling nobody had
+written down: `startMaintenance` used to sit inside `if (config.outbox.enabled)`, and every test in
+this repository runs with the outbox **off** by default — which is exactly why nobody noticed that
+expired WebAuthn challenges were never purged, planner reminders were never sent, and the pass that
+makes the server notice a missed check-in never ran. The test inserts one expired and one live
+challenge, forces the lazy test host to start the module with a single request (without which the test
+would pass or fail for a reason unrelated to the pass), polls rather than sleeps, and asserts the
+expired one goes and the live one stays: a purge, not a truncate.
+
 ## Compose rule and the "No compose hierarchies" failure
 
 `CiravaNavHostTest` and `CircleFlowTest` now use `createAndroidComposeRule<ComponentActivity>()`

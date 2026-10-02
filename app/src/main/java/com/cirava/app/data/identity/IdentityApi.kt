@@ -38,6 +38,10 @@ interface IdentityApi {
     suspend fun authenticatePasskey(challengeId: String, credentialJson: String, device: DeviceDescriptor): ApiResult<SignInResponse>
     suspend fun renamePasskey(accessToken: Secret, credentialId: String, name: String): ApiResult<Unit>
     suspend fun removePasskey(accessToken: Secret, credentialId: String): ApiResult<Unit>
+    suspend fun removeAllPasskeys(accessToken: Secret): ApiResult<com.cirava.contract.v1.PasskeyRevokeAllResponse>
+
+    /** Unauthenticated: the sign-in screen needs it before there is a session (docs/adr/0046). */
+    suspend fun passkeyConfiguration(): ApiResult<com.cirava.contract.v1.PasskeyConfigurationResponse>
 }
 
 /** What a call produced: the value, the server's envelope, or no answer at all. */

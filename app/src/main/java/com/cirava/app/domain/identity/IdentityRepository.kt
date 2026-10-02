@@ -76,6 +76,16 @@ interface AccountRepository {
     suspend fun completePasskeyRegistration(challengeId: String, credentialJson: String, name: String): AccountOutcome<RegisteredPasskey>
     suspend fun renamePasskey(credentialId: String, name: String): AccountOutcome<Unit>
     suspend fun removePasskey(credentialId: String): AccountOutcome<Unit>
+
+    /**
+     * Every passkey on the account, in one act. Answers with the ids that were removed, because the
+     * caller has to tell the credential provider they no longer exist and cannot ask afterwards
+     * (docs/adr/0046).
+     */
+    suspend fun removeAllPasskeys(): AccountOutcome<List<String>>
+
+    /** What the relying party is configured as, so this build can say why a ceremony will fail. */
+    suspend fun passkeyConfiguration(): AccountOutcome<com.cirava.contract.v1.PasskeyConfigurationResponse>
 }
 
 sealed interface AccountOutcome<out T> {

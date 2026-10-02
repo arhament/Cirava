@@ -144,3 +144,62 @@ data class PasskeyAuthenticationRequest(val challengeId: String, val credentialJ
 
 @Serializable
 data class PasskeyRenameRequest(val name: String)
+
+/**
+ * What the relying party is configured as, so a phone can say *why* a passkey ceremony will
+ * fail instead of shrugging (docs/adr/0046).
+ *
+ * Unauthenticated, and deliberately so: the sign-in screen is exactly where this is needed, and
+ * every field here is already public. The relying-party id is in every options document the server
+ * hands any caller; the package and the certificate fingerprints are what
+ * `/.well-known/assetlinks.json` exists to publish. So this adds no disclosure — it saves a client
+ * from having to parse two other public documents to work out that the deployment is misconfigured.
+ *
+ * The **fingerprints are listed** rather than counted, because the one diagnostic that matters is a
+ * build comparing its own signing certificate against them, and a count cannot answer that.
+ */
+@Serializable
+data class PasskeyConfigurationResponse(
+    /** The WebAuthn relying-party id: the host a credential provider will fetch asset links from. */
+    val rpId: String,
+    val rpName: String,
+    /** True when the relying party is a host a credential provider will accept at all — https, and not localhost. */
+    val rpIsUsable: Boolean,
+    /** The accepted `https://` origins. Never the `android:apk-key-hash:` ones, which [androidOriginCount] counts. */
+    val webOrigins: List<String> = emptyList(),
+    val androidOriginCount: Int,
+    val androidPackage: String,
+    /** SHA-256 signing-certificate fingerprints, `AA:BB:…`, exactly as asset links publish them. */
+    val certificateFingerprints: List<String> = emptyList(),
+    /** True when `/.well-known/assetlinks.json` is served, which happens only with fingerprints configured. */
+    val assetLinksPublished: Boolean,
+    /**
+     * Typed problem codes, never prose: the client owns the wording. Empty means the server's half of
+     * the configuration is complete — it says nothing about whether *this* app is associated, which
+     * only the app can determine by comparing its own certificate.
+     */
+    val problems: List<String> = emptyList()
+)
+
+/** The problems [PasskeyConfigurationResponse] can report. Codes, so copy lives in the client. */
+object PasskeyConfigurationProblems {
+    /** The relying-party id is still the `localhost` default: no credential provider can verify it. */
+    const val RP_ID_NOT_A_PUBLIC_HOST = "RpIdNotAPublicHost"
+
+    /** An accepted origin is plain HTTP. WebAuthn needs a secure origin. */
+    const val ORIGIN_NOT_HTTPS = "OriginNotHttps"
+
+    /** No `android:apk-key-hash:` origin is configured, so no Android build can be a caller. */
+    const val NO_ANDROID_ORIGIN = "NoAndroidOrigin"
+
+    /** No signing-certificate fingerprint is configured, so asset links are not published at all. */
+    const val NO_CERTIFICATE_FINGERPRINT = "NoCertificateFingerprint"
+}
+
+/**
+ * What "revoke every passkey" removed. The ids are returned because the client has to tell the
+ * credential provider they are unknown now (the Credential Manager signal API), and after the call
+ * there is nothing left on the server to ask.
+ */
+@Serializable
+data class PasskeyRevokeAllResponse(val removedCredentialIds: List<String> = emptyList())

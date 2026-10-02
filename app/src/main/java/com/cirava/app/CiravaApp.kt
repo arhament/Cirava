@@ -54,6 +54,20 @@ fun CiravaApp(
     val pendingTarget by (pendingTargets?.pending ?: MutableStateFlow(null)).collectAsStateWithLifecycle()
     val pendingJoin by (pendingJoins?.pending ?: MutableStateFlow(null)).collectAsStateWithLifecycle()
 
+    // The one-time offer after an email-code sign-in (§75, docs/adr/0046). Raised here because this is
+    // where both the gate and the account view model are in scope, and a dialog needs no route.
+    val offerPasskey by gate.passkeyOffer.collectAsStateWithLifecycle()
+    val activity = androidx.compose.ui.platform.LocalContext.current
+    if (offerPasskey && sessionState is com.cirava.app.domain.identity.SessionState.Authenticated) {
+        com.cirava.app.features.auth.PasskeyOfferDialog(
+            onCreate = {
+                gate.dismissPasskeyOffer()
+                account.addPasskey(activity, android.os.Build.MODEL ?: "This phone")
+            },
+            onDismiss = gate::dismissPasskeyOffer
+        )
+    }
+
     when (val current = gateState) {
         GateState.Resolving -> Unit
         is GateState.Ready -> CiravaNavHost(

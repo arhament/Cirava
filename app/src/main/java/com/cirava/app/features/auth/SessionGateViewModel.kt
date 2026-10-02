@@ -85,9 +85,25 @@ class SessionGateViewModel @Inject constructor(
                     else -> result
                 }
                 if (result !is AuthAttemptState.Failed) lastCodeFailure.value = null
+                // A code arrived and worked, so this is the one moment the offer below makes sense
+                // (docs/adr/0046): the person has just typed a six-digit code out of their email and
+                // does not need convincing that there is a better way.
+                if (result is AuthAttemptState.Idle) offerPasskey.value = true
             }
         }
     }
+
+    /**
+     * Whether to offer enrolling a passkey, having just signed in with an email code.
+     *
+     * Kept in memory on purpose: it is a nudge, not a setting, and it must not survive being declined.
+     * Enrolment also lives permanently in the account screen, so declining loses nothing — which is why
+     * this can be a single offer rather than a recurring prompt.
+     */
+    private val offerPasskey = MutableStateFlow(false)
+    val passkeyOffer: StateFlow<Boolean> = offerPasskey.asStateFlow()
+
+    fun dismissPasskeyOffer() { offerPasskey.value = false }
 
     /** The most recent failure on the code step, shown beside the field while the person retries. */
     private val lastCodeFailure = MutableStateFlow<com.cirava.app.domain.identity.AuthFailure?>(null)

@@ -588,10 +588,13 @@ fun CiravaNavHost(
                             onSignOutEverywhereElse = account::signOutEverywhereElse,
                             onAddPasskey = account::addPasskey,
                             onRemovePasskey = account::removePasskey,
+                            onRemoveAllPasskeys = account::removeAllPasskeys,
                             onDeleteAccount = { account.deleteAccount { } },
                             onRetry = account::load,
                             onOpenNotifications = { navController.navigate(CiravaDestinations.Main.NOTIFICATIONS) },
-                            pushState = pushState
+                            pushState = pushState,
+                            passkeyReadiness = account.passkeyReadiness.collectAsStateWithLifecycle().value,
+                            onCheckPasskeySetup = account::checkPasskeySetup
                         )
                     }
                 }

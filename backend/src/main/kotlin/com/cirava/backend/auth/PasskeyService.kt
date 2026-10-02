@@ -109,7 +109,13 @@ class PasskeyService(
             ALGORITHMS,
             CHALLENGE_TTL.toMillis(),
             existing,
-            AuthenticatorSelectionCriteria(null as AuthenticatorAttachment?, ResidentKeyRequirement.REQUIRED, UserVerificationRequirement.REQUIRED),
+            // `requireResidentKey = true` is passed explicitly and is not redundant. The three-argument
+            // constructor leaves the legacy Level-1 boolean false while `residentKey` says required, and
+            // the spec says the boolean SHOULD be true in that case. A client that reads the old field
+            // could create a **non-discoverable** credential — which `authenticationOptions` below, with
+            // its empty `allowCredentials`, could then never find. That failure would look exactly like
+            // "passkeys don't work" while every check passed (docs/adr/0046).
+            AuthenticatorSelectionCriteria(null as AuthenticatorAttachment?, true, ResidentKeyRequirement.REQUIRED, UserVerificationRequirement.REQUIRED),
             null,
             AttestationConveyancePreference.NONE,
             null
@@ -119,7 +125,11 @@ class PasskeyService(
 
     suspend fun register(accountId: UUID, deviceId: String, challengeId: UUID, credentialJson: String, name: String): Registration = db.transaction { tx ->
         val now = clock.instant()
-        val challenge = consumeChallenge(tx, challengeId, "registration", accountId, now) ?: return@transaction Registration.Rejected(WireReasons.PASSKEY_INVALID)
+        val challenge = when (val read = consumeChallenge(tx, challengeId, "registration", accountId, now)) {
+            is ChallengeRead.Ok -> read.challenge
+            ChallengeRead.Expired -> return@transaction Registration.Rejected(WireReasons.PASSKEY_CHALLENGE_EXPIRED)
+            ChallengeRead.Invalid -> return@transaction Registration.Rejected(WireReasons.PASSKEY_INVALID)
+        }
         val data = try {
             manager.verifyRegistrationResponseJSON(
                 credentialJson,
@@ -128,7 +138,17 @@ class PasskeyService(
         } catch (e: VerificationException) {
             log.info("passkey.registration_rejected reason={}", e::class.simpleName)
             return@transaction Registration.Rejected(WireReasons.PASSKEY_INVALID)
-        } catch (e: com.webauthn4j.converter.exception.DataConversionException) {
+        } catch (e: Exception) {
+            // Broad on purpose, and it is the burn that makes it necessary (docs/adr/0046).
+            //
+            // The challenge was consumed three lines above, inside this transaction. An exception that
+            // escapes this lambda rolls the transaction back — including the burn — leaving the
+            // challenge live for another attempt, which is precisely what burn-before-validate exists
+            // to prevent. Only `VerificationException` and `DataConversionException` were caught, and a
+            // malformed document throws neither: a test that posted `{}` found the challenge still
+            // unconsumed afterwards. So every failure to read or verify a credential becomes a refusal
+            // with the challenge spent. The class name is logged; nothing from the document is.
+            log.info("passkey.registration_unreadable reason={}", e::class.simpleName)
             return@transaction Registration.Rejected(WireReasons.PASSKEY_INVALID)
         }
         val attestation = data.attestationObject ?: return@transaction Registration.Rejected(WireReasons.PASSKEY_INVALID)
@@ -166,8 +186,15 @@ class PasskeyService(
     suspend fun authenticate(challengeId: UUID, credentialJson: String, device: DeviceDescriptor): Authentication = db.transaction { tx ->
         if (!DeviceRepository.isValidId(device.deviceId)) return@transaction Authentication.Rejected(WireReasons.PASSKEY_INVALID)
         val now = clock.instant()
-        val challenge = consumeChallenge(tx, challengeId, "authentication", null, now) ?: return@transaction Authentication.Rejected(WireReasons.PASSKEY_INVALID)
-        val parsed = try { manager.parseAuthenticationResponseJSON(credentialJson) } catch (e: com.webauthn4j.converter.exception.DataConversionException) {
+        val challenge = when (val read = consumeChallenge(tx, challengeId, "authentication", null, now)) {
+            is ChallengeRead.Ok -> read.challenge
+            ChallengeRead.Expired -> return@transaction Authentication.Rejected(WireReasons.PASSKEY_CHALLENGE_EXPIRED)
+            ChallengeRead.Invalid -> return@transaction Authentication.Rejected(WireReasons.PASSKEY_INVALID)
+        }
+        // Broad for the same reason as registration: an exception escaping this lambda would roll back
+        // the challenge burn above and leave it live for another attempt (docs/adr/0046).
+        val parsed = try { manager.parseAuthenticationResponseJSON(credentialJson) } catch (e: Exception) {
+            log.info("passkey.authentication_unreadable reason={}", e::class.simpleName)
             return@transaction Authentication.Rejected(WireReasons.PASSKEY_INVALID)
         }
         val credentialId = parsed.credentialId ?: return@transaction Authentication.Rejected(WireReasons.PASSKEY_INVALID)
@@ -182,6 +209,9 @@ class PasskeyService(
             manager.verify(parsed, AuthenticationParameters(ServerProperty(origins, auth.webAuthn.rpId, DefaultChallenge(challenge)), record, null, true, true))
         } catch (e: VerificationException) {
             log.info("passkey.authentication_rejected reason={}", e::class.simpleName)
+            return@transaction Authentication.Rejected(WireReasons.PASSKEY_INVALID)
+        } catch (e: Exception) {
+            log.info("passkey.authentication_unverifiable reason={}", e::class.simpleName)
             return@transaction Authentication.Rejected(WireReasons.PASSKEY_INVALID)
         }
         val newCount = data.authenticatorData?.signCount ?: stored.passkey.signCount
@@ -219,20 +249,61 @@ class PasskeyService(
         n == 1
     }
 
+    /**
+     * "Sign out of passkeys everywhere": every credential on the account, in one act.
+     *
+     * Returns the credential ids that were removed, because the app has to tell the credential
+     * provider they are gone (the Signal API) and cannot ask for them afterwards — they no longer
+     * exist. Deliberately not a loop over [remove]: one transaction, one audit entry, and no state
+     * where half the passkeys are revoked.
+     */
+    suspend fun removeAll(accountId: UUID, deviceId: String): List<String> = db.transaction { tx ->
+        val ids = tx.query("SELECT credential_id FROM passkey_credentials WHERE account_id = ?", accountId) { encode(it.getBytes("credential_id")) }
+        if (ids.isNotEmpty()) {
+            tx.execute("DELETE FROM passkey_credentials WHERE account_id = ?", accountId)
+            AuditLog.record(tx, accountId, AuditKind.PasskeyRemoved, clock.instant(), deviceId, "Passkey")
+        }
+        ids
+    }
+
     suspend fun purgeExpiredChallenges(): Int = db.transaction { tx ->
         tx.execute("DELETE FROM webauthn_challenges WHERE expires_at < ?", clock.instant().minusSeconds(3600))
     }
 
-    /** Reads and burns a challenge; null when missing, wrong kind, wrong account, expired or already used. */
-    private fun consumeChallenge(tx: Tx, id: UUID, kind: String, accountId: UUID?, now: Instant): ByteArray? {
+    /**
+     * What reading a challenge can produce. Three outcomes rather than a nullable byte array so the
+     * caller can tell the person to start again when that is the whole fix, without telling anybody
+     * which cryptographic check failed (docs/adr/0046).
+     */
+    private sealed interface ChallengeRead {
+        class Ok(val challenge: ByteArray) : ChallengeRead
+
+        /** No such challenge, or not the one this ceremony is entitled to. Reads as invalid. */
+        data object Invalid : ChallengeRead
+
+        /** It existed and is spent or timed out. */
+        data object Expired : ChallengeRead
+    }
+
+    /**
+     * Reads and burns a challenge.
+     *
+     * The burn is written **before** any check, and that ordering is the replay defence: two
+     * concurrent requests both take the row `FOR UPDATE`, the second one sees `consumed_at` already
+     * set and is refused, and no validation path can return a challenge that was not spent by this
+     * transaction. Do not move the UPDATE below the checks to "avoid pointless writes".
+     */
+    private fun consumeChallenge(tx: Tx, id: UUID, kind: String, accountId: UUID?, now: Instant): ChallengeRead {
         val row = tx.queryOne("SELECT kind, account_id, challenge, expires_at, consumed_at FROM webauthn_challenges WHERE id = ? FOR UPDATE", id) { rs ->
             Triple(rs.getString("kind") to rs.getObject("account_id", UUID::class.java), rs.getBytes("challenge"), rs.instant("expires_at") to rs.instantOrNull("consumed_at"))
-        } ?: return null
+        } ?: return ChallengeRead.Invalid
         val (kindAndAccount, challenge, times) = row
         tx.execute("UPDATE webauthn_challenges SET consumed_at = ? WHERE id = ?", now, id)
-        if (kindAndAccount.first != kind || kindAndAccount.second != accountId) return null
-        if (times.second != null || !times.first.isAfter(now)) return null
-        return challenge
+        // Wrong kind or wrong account is not "expired": a registration challenge replayed at the
+        // authentication endpoint is somebody probing, and gets told nothing useful.
+        if (kindAndAccount.first != kind || kindAndAccount.second != accountId) return ChallengeRead.Invalid
+        if (times.second != null || !times.first.isAfter(now)) return ChallengeRead.Expired
+        return ChallengeRead.Ok(challenge)
     }
 
     private fun listForAccount(tx: Tx, accountId: UUID): List<Passkey> =

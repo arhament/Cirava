@@ -201,7 +201,9 @@ class PasskeyFlowTest {
         assertEquals(HttpStatusCode.OK, client.post("/v1/auth/passkeys/authenticate") { contentType(ContentType.Application.Json); setBody(body) }.status)
         val replay = client.post("/v1/auth/passkeys/authenticate") { contentType(ContentType.Application.Json); setBody(body) }
         assertEquals(HttpStatusCode.Unauthorized, replay.status)
-        assertEquals(WireReasons.PASSKEY_INVALID, replay.errorReason())
+        // A spent challenge now says so rather than "invalid" (docs/adr/0046): it is the one passkey
+        // refusal with an obvious next step, and it discloses nothing — the caller supplied the id.
+        assertEquals(WireReasons.PASSKEY_CHALLENGE_EXPIRED, replay.errorReason())
 
         // Expired challenge.
         val o2 = client.post("/v1/auth/passkeys/authenticate/options") { contentType(ContentType.Application.Json); setBody(json.encodeToString(PasskeyAuthenticationOptionsRequest.serializer(), PasskeyAuthenticationOptionsRequest(IdentityClient.device()))) }
@@ -210,6 +212,7 @@ class PasskeyFlowTest {
         clock.advance(5 * 60 + 1)
         val late = client.post("/v1/auth/passkeys/authenticate") { contentType(ContentType.Application.Json); setBody(json.encodeToString(PasskeyAuthenticationRequest.serializer(), PasskeyAuthenticationRequest(opt2.challengeId, authenticationJson(a2), IdentityClient.device()))) }
         assertEquals(HttpStatusCode.Unauthorized, late.status)
+        assertEquals(WireReasons.PASSKEY_CHALLENGE_EXPIRED, late.errorReason())
 
         // A registration challenge cannot be spent on someone else's session.
         val otherGrant = IdentityClient.signIn(client, sink, "other@example.com").session

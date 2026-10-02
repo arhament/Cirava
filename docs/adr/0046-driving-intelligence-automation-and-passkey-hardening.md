@@ -1,7 +1,7 @@
 # ADR 0046 — Driving intelligence, smart automation and passkey hardening
 
-**Status: DRAFT** (Phase 17 Checkpoint A). Decisions are recorded as they are made; anything still
-open says so. Finalised at Checkpoint I.
+**Status: DRAFT** (through Phase 17 Checkpoint B). Decisions are recorded as they are made; anything
+still open says so. Finalised at Checkpoint I.
 
 Audit and gap analysis: `docs/plans/phase-17-plan.md`.
 
@@ -253,11 +253,74 @@ for the counters it already holds, batch reads instead of per-member permission 
 - End-to-end encryption, and no claim of it.
 - A release signing certificate, and therefore a verified release passkey association (decision 18).
 
-## Open at the time of this draft
+## Settled at Checkpoint B
+
+### 24. `requireResidentKey` is sent as `true`, rather than waiting to find out whether it matters
+
+The open question was whether Android's Credential Manager reads the WebAuthn Level-1 boolean.
+Answering it empirically needs the HTTPS host that does not exist yet, and the cost of being wrong is
+asymmetric: a non-discoverable credential enrols successfully and is then **unfindable**, because
+`authenticate/options` sends `allowCredentials: []` by design. That failure looks exactly like
+"passkeys don't work" with every check passing — the worst kind of bug to be holding when the
+hardware gate finally runs. The spec says the boolean SHOULD be true when `residentKey` is
+`required`, so it is now passed explicitly through webauthn4j's four-argument constructor, and a test
+asserts both fields in the emitted document. The question is closed by conforming rather than by
+experiment.
+
+### 25. The challenge burn is protected from the exception that could have undone it
+
+Found by writing the test for decision 15's burn-before-validate claim, which turned out not to hold
+for every input. `register` and `authenticate` consume the challenge inside the same transaction that
+verifies the credential, and only `VerificationException` and `DataConversionException` were caught.
+A malformed document throws neither — posting `{}` escaped the lambda, **rolled the transaction back,
+and left the challenge live for another attempt.** That is the exact hole the ordering exists to
+close: "keep trying until the signature checks out" becomes possible again.
+
+Both now catch `Exception` around the read and the verification and return a refusal with the
+challenge spent. Broad catches are usually a smell; here the breadth is the point, because the
+invariant being protected is *the transaction commits the burn no matter what the input was*. The
+exception's class name is logged and nothing from the document is.
+
+### 26. The maintenance pass is fixed, not documented
+
+The audit offered both. Fixed: `startMaintenance` now runs regardless of `config.outbox.enabled`.
+Leaving it documented would have meant a deployment could switch off event dispatch and silently lose
+a safety guarantee — the pass is what makes the **server** notice a missed check-in — and automation
+would have become the fifth subsystem depending on a coupling nobody had written down. The regression
+test asserts an expired WebAuthn challenge is purged with the outbox off, which is the state every
+test in this repository already ran in, and which is why nobody had noticed.
+
+### 27. One failure, one thing the person can do
+
+`AuthFailure` went from three passkey values to eleven, mapped from Credential Manager's exception
+subclasses and DOM errors. `SecurityError` → `PasskeyAppNotAssociated` is the important one: it is what
+a misconfigured relying party actually produces, and its message says *"this isn't your phone's
+fault"*, because the previous wording sent people to look at their own settings for a fault that was
+Cirava's. `AuthCopy` holds every sentence in one exhaustive `when`, so adding a cause is a compile
+error until somebody writes what to say about it, and the sign-in screen and the account screen can no
+longer word the same cause two different ways. A test asserts no two failures share a headline and
+that none of them leaks a challenge, an origin, a signature or a credential id.
+
+### 28. A diagnostic that answers the question the audit had to answer by hand
+
+`GET /v1/auth/passkeys/configuration` reports the relying-party id, the HTTPS origins, the Android
+origin count, the package, the certificate fingerprints and typed problem codes. Unauthenticated,
+because the sign-in screen is where it is needed and every field is already public — the rp id is in
+every options document the server hands any caller, and the package and fingerprints are what
+`assetlinks.json` exists to publish. Fingerprints are **listed rather than counted**, because the one
+check only the app can make is comparing its own signing certificate against them.
+
+`PasskeyDiagnostics` on the device reads this build's own package and certificate SHA-256 and does
+that comparison, which makes the debug/release distinction of decision 18 concrete:
+`ThisBuildCertificateNotPublished` is a debug build against a server that only knows the release
+certificate, and it is reported as such instead of as "passkeys aren't available".
+
+## Open after Checkpoint B
 
 - Whether activity visibility reuses `ViewLocation` or needs `ViewDrivingActivity` (decision 7).
-- Whether Android's Credential Manager reads the legacy `requireResidentKey` field, which webauthn4j
-  currently emits as `false` alongside `residentKey: "required"`. To be verified, not assumed; the fix
-  is one line either way.
-- Whether the maintenance pass's outbox coupling is fixed or documented (decision 13).
+  Decided at Checkpoint C from the code.
 - One migration or two (V014 alone, or V014 driving plus V015 automation).
+- **The hardware gate.** Nothing in Checkpoint B could be proven on the phone, because every path ends
+  at a credential provider that must fetch asset links over HTTPS from a host that does not exist.
+  That is owner-run and unchanged; what Checkpoint B adds is that the exact values are now computed
+  and testable rather than guessed.

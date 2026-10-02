@@ -24,6 +24,24 @@ interface AccountHost {
     fun revokeSession(sessionId: String, deviceName: String)
     fun signOutEverywhereElse()
     fun addPasskey(activity: Context, name: String)
-    fun removePasskey(credentialId: String)
+
+    /**
+     * Takes a context because removing a passkey on the server is only half the job: the credential
+     * provider has to be told it is gone, or it offers it forever and every attempt fails with nothing
+     * the person can do about it (docs/adr/0046).
+     */
+    fun removePasskey(activity: Context, credentialId: String)
+
+    /** Every passkey at once, with the same signalling. */
+    fun removeAllPasskeys(activity: Context)
+
+    /**
+     * Whether a passkey ceremony can work on this build against this server, and if not, why. Null
+     * until [checkPasskeySetup] has answered.
+     */
+    val passkeyReadiness: StateFlow<PasskeyReadiness?>
+
+    fun checkPasskeySetup(context: Context)
+
     fun deleteAccount(onScheduled: (Instant) -> Unit)
 }
