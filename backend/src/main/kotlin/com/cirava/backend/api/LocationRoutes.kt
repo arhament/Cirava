@@ -206,7 +206,12 @@ fun Route.locationRoutes(backend: Backend) {
 internal fun LatestLocationRow.toDto(now: Instant, freshness: String? = null): MemberLocationDto = MemberLocationDto(
     accountId = accountId.toString(), latitude = coordinate.latitude, longitude = coordinate.longitude, capturedAt = capturedAt, serverReceivedAt = receivedAt,
     accuracyMeters = accuracyMeters, precision = precision.name, source = source.name, mocked = mocked, speedMps = speedMps, bearingDegrees = bearingDegrees, deviceSeq = deviceSeq,
-    freshness = freshness ?: com.cirava.app.domain.location.FreshnessPolicy.InitialDefaults.classify(java.time.Duration.between(capturedAt, now).toKotlinDuration().coerceAtLeast(kotlin.time.Duration.ZERO)).toString()
+    freshness = freshness ?: com.cirava.app.domain.location.FreshnessPolicy.InitialDefaults.classify(java.time.Duration.between(capturedAt, now).toKotlinDuration().coerceAtLeast(kotlin.time.Duration.ZERO)).toString(),
+    // Carried under the same grant as the position and no other: an activity is strictly less than a
+    // coordinate, so it needs no new consent and gets none. A member this caller may not see never
+    // reaches this function — they are in the unavailable list, where "not shared" is a fact about
+    // consent rather than an activity (docs/adr/0046).
+    activity = activity, activityCertainty = activityCertainty, activityAt = activityAt
 )
 
 internal fun LocationShareGrant.toDto() = LocationGrantDto(id.value, circleId.value, granter.value, recipient.value, scope.name, createdAt, expiresAt, state.name, revokedAt)

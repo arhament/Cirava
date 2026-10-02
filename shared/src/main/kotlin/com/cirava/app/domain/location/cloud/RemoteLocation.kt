@@ -34,7 +34,18 @@ data class RemoteLocation(
     val mocked: Boolean,
     val speedMps: Float?,
     val bearingDegrees: Float?,
-    val deviceSeq: Long
+    val deviceSeq: Long,
+    /**
+     * What this member's phone said it was doing (docs/adr/0046). Null when it did not say — which
+     * is a real answer and must not be rendered as Stationary.
+     *
+     * Carried on the same object as the position because it arrives under the same grant: an activity
+     * is strictly less than a coordinate, so a reader holding one is already entitled to the other.
+     */
+    val activity: com.cirava.app.domain.activity.ActivityKind? = null,
+    val activityCertainty: com.cirava.app.domain.activity.ActivityCertainty? = null,
+    /** When the activity was observed. Older than [capturedAt] when the last upload could not classify. */
+    val activityAt: Instant? = null
 ) {
     init {
         require(accuracyMeters == null || (accuracyMeters.isFinite() && accuracyMeters > 0f)) { "accuracy must be positive" }

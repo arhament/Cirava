@@ -157,7 +157,25 @@ class LocationService(
         if (LocationPublicationRules.validate(p.capturedAt, p.accuracyMeters, p.speedMps, p.bearingDegrees, now) != null) return null
         val precision = runCatching { LocationPrecision.valueOf(p.precision) }.getOrNull() ?: return null
         val source = runCatching { LocationSource.valueOf(p.source) }.getOrNull()?.takeIf { it != LocationSource.GeofenceTransition && it != LocationSource.ManualCheckIn } ?: return null
-        return LatestLocationRow(actor, deviceId, p.deviceSeq, p.capturedAt, now, coordinate, p.accuracyMeters, precision, source, p.mocked, p.speedMps, p.bearingDegrees)
+        // The activity the device derived, validated against the closed vocabulary rather than trusted
+        // (docs/adr/0046). A client sending something the enum does not contain gets no activity at
+        // all, not a rejected point: the position is still worth keeping, and an unrecognised activity
+        // is exactly as informative as none. The pair is taken only when both halves are present and
+        // legal, because a kind with no certainty would be read as a confident one.
+        val activity = runCatching { p.activity?.let { com.cirava.app.domain.activity.ActivityKind.valueOf(it) } }.getOrNull()
+        val certainty = runCatching { p.activityCertainty?.let { com.cirava.app.domain.activity.ActivityCertainty.valueOf(it) } }.getOrNull()
+        // The one claim the model forbids, refused here too: a server that accepted it would have a
+        // row V014's CHECK then rejects, failing the whole batch for one bad field.
+        val honest = activity != null && certainty != null &&
+            !(activity == com.cirava.app.domain.activity.ActivityKind.Cycling && certainty == com.cirava.app.domain.activity.ActivityCertainty.High)
+        return LatestLocationRow(
+            actor, deviceId, p.deviceSeq, p.capturedAt, now, coordinate, p.accuracyMeters, precision, source, p.mocked, p.speedMps, p.bearingDegrees,
+            activity = if (honest) activity!!.name else null,
+            activityCertainty = if (honest) certainty!!.name else null,
+            // Dated from the sample it was derived from, not from arrival: a reader must be able to
+            // tell a current activity from one kept through an upload that could not classify.
+            activityAt = if (honest) p.capturedAt else null
+        )
     }
 
     private fun reason(p: LocationPointDto, now: Instant): String {

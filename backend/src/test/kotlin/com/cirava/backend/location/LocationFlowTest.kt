@@ -265,4 +265,108 @@ class LocationFlowTest {
         val columns = backend.db.read { tx -> tx.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'location_audit'") { it.getString(1) } }
         assertTrue(columns.none { it.contains("point") || it.contains("lat") || it.contains("lon") })
     }
+
+    // ---- activity on the wire (Phase 17, docs/adr/0046) -----------------------------------------
+
+    private fun pointWithActivity(
+        seq: Long,
+        at: Instant,
+        activity: String?,
+        certainty: String?
+    ) = LocationPointDto(seq, 31.5204, 74.3587, at, 12f, "Gnss", "Precise", false, null, null, activity, certainty)
+
+    @Test
+    fun `activity rides the location grant, and nothing else`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cy = signIn(client, "cy")
+        val circle = client.family(ana, ben, cy)
+        // Ana shares with Ben only. Cy is in the same circle and has no grant.
+        assertEquals(HttpStatusCode.Created, client.share(ana, circle, ben).status)
+        client.publish(ana, pointWithActivity(1, clock.instant(), "Driving", "High"))
+
+        val benSees = client.locations(ben, circle).visible.single { m -> m.accountId == ana.accountId }
+        assertEquals("Driving", benSees.activity)
+        assertEquals("High", benSees.activityCertainty)
+        assertNotNull(benSees.activityAt)
+
+        // Cy sees no activity because Cy sees no member: "not shared" is a fact about consent and is
+        // not an activity, so it appears in the unavailable list rather than as Unknown.
+        val cySnapshot = client.locations(cy, circle)
+        assertTrue(cySnapshot.visible.none { m -> m.accountId == ana.accountId })
+        assertTrue(cySnapshot.unavailable.any { m -> m.accountId == ana.accountId })
+        assertTrue(!cySnapshot.toString().contains("Driving"), "activity leaked to somebody with no grant")
+    }
+
+    @Test
+    fun `an upload that cannot classify keeps the last activity rather than erasing it`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val circle = client.family(ana, ben)
+        client.share(ana, circle, ben)
+        val first = clock.instant()
+        client.publish(ana, pointWithActivity(1, first, "Driving", "High"))
+        clock.advance(20)
+        // No speed, so the phone could not classify. The position is still worth keeping.
+        client.publish(ana, pointWithActivity(2, clock.instant(), null, null))
+
+        val seen = client.locations(ben, circle).visible.single { m -> m.accountId == ana.accountId }
+        assertEquals("Driving", seen.activity)
+        // Dated from the sample it was derived from, so a reader can tell a kept activity from a
+        // current one — exactly as it already re-derives position freshness from capturedAt.
+        assertEquals(first, seen.activityAt)
+    }
+
+    @Test
+    fun `an unrecognised or dishonest activity is dropped, and the point is still kept`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val circle = client.family(ana, ben)
+        client.share(ana, circle, ben)
+
+        // A kind outside the vocabulary: the position is accepted, the activity is not. An
+        // unrecognised activity is exactly as informative as none.
+        val r = client.publish(ana, pointWithActivity(1, clock.instant(), "Skateboarding", "High"))
+        assertEquals(listOf(1L), r.accepted)
+        assertNull(client.locations(ben, circle).visible.single { m -> m.accountId == ana.accountId }.activity)
+
+        // Half a pair is no pair: a kind with no certainty would be read as a confident one.
+        clock.advance(20)
+        client.publish(ana, pointWithActivity(2, clock.instant(), "Walking", null))
+        assertNull(client.locations(ben, circle).visible.single { m -> m.accountId == ana.accountId }.activity)
+
+        // And the one claim the model forbids: high-certainty cycling. Refused here as well as in the
+        // domain, so a client that bypasses the domain cannot smuggle it past V014's CHECK.
+        clock.advance(20)
+        client.publish(ana, pointWithActivity(3, clock.instant(), "Cycling", "High"))
+        assertNull(client.locations(ben, circle).visible.single { m -> m.accountId == ana.accountId }.activity)
+
+        // Cycling at a certainty the model does allow goes through.
+        clock.advance(20)
+        client.publish(ana, pointWithActivity(4, clock.instant(), "Cycling", "Medium"))
+        val seen = client.locations(ben, circle).visible.single { m -> m.accountId == ana.accountId }
+        assertEquals("Cycling", seen.activity)
+        assertEquals("Medium", seen.activityCertainty)
+    }
+
+    @Test
+    fun `an older client that sends no activity is unaffected`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val circle = client.family(ana, ben)
+        client.share(ana, circle, ben)
+        // The Phase 12 shape, with no activity fields at all.
+        client.publish(ana, point(1, clock.instant()))
+        val seen = client.locations(ben, circle).visible.single { m -> m.accountId == ana.accountId }
+        assertNull(seen.activity)
+        assertNull(seen.activityCertainty)
+        assertNull(seen.activityAt)
+    }
+
+    @Test
+    fun `stopping publishing takes the activity with the position`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val circle = client.family(ana, ben)
+        client.share(ana, circle, ben)
+        client.publish(ana, pointWithActivity(1, clock.instant(), "Driving", "High"))
+        assertEquals(HttpStatusCode.NoContent, client.delete("/v1/location/publish") { auth(ana) }.status)
+        // The row is gone, so there is nothing left to say she was driving. A withdrawn position that
+        // left an activity behind would be the leak this whole design exists to avoid.
+        assertTrue(client.locations(ben, circle).visible.none { m -> m.accountId == ana.accountId })
+    }
 }

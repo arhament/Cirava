@@ -251,10 +251,23 @@ class RemoteLocationRepository(
         private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
 
         fun MemberLocationDto.toRemote(): RemoteLocation? = runCatching {
+            // An activity the client does not recognise is dropped rather than failing the member:
+            // a newer server naming a sixth kind must not cost this reader the position as well.
+            // The pair is taken only when both halves parse, because a kind with no certainty would
+            // be rendered as a confident one (docs/adr/0046).
+            val kind = runCatching { activity?.let { com.cirava.app.domain.activity.ActivityKind.valueOf(it) } }.getOrNull()
+            val certainty = runCatching { activityCertainty?.let { com.cirava.app.domain.activity.ActivityCertainty.valueOf(it) } }.getOrNull()
+            val both = kind != null && certainty != null
             RemoteLocation(AccountId(accountId), Coordinate(latitude, longitude), capturedAt, serverReceivedAt, accuracyMeters, LocationPrecision.valueOf(precision),
-                runCatching { LocationSource.valueOf(source) }.getOrDefault(LocationSource.Unknown), mocked, speedMps, bearingDegrees, deviceSeq)
+                runCatching { LocationSource.valueOf(source) }.getOrDefault(LocationSource.Unknown), mocked, speedMps, bearingDegrees, deviceSeq,
+                activity = if (both) kind else null,
+                activityCertainty = if (both) certainty else null,
+                activityAt = if (both) activityAt else null)
         }.getOrNull()
 
-        fun RemoteLocation.toDto() = MemberLocationDto(subject.value, coordinate.latitude, coordinate.longitude, capturedAt, serverReceivedAt, accuracyMeters, precision.name, source.name, mocked, speedMps, bearingDegrees, deviceSeq, "")
+        fun RemoteLocation.toDto() = MemberLocationDto(
+            subject.value, coordinate.latitude, coordinate.longitude, capturedAt, serverReceivedAt, accuracyMeters, precision.name, source.name,
+            mocked, speedMps, bearingDegrees, deviceSeq, "", activity?.name, activityCertainty?.name, activityAt
+        )
     }
 }

@@ -876,6 +876,58 @@ action, keeps one chain id throughout, and says so when it reaches the depth lim
 carries a coordinate** — a place travels as its id, asserted with the same coordinate-pair pattern the
 Phase 16 privacy audit uses.
 
+### Activity on the wire, and driving summaries (Checkpoint D)
+
+`LocationFlowTest` gains five cases, and the first is the one that matters: **activity rides the
+location grant and nothing else.** Ana shares with Ben and not with Cy; Ben sees `Driving / High`, and
+Cy — in the same circle, with no grant — sees Ana in the *unavailable* list with no activity anywhere
+in the response, asserted over the whole serialised snapshot rather than one field. "Not shared" is a
+fact about consent and is not an activity.
+
+Then: an upload that could not classify **keeps** the last activity rather than erasing it, dated from
+the sample it came from so a reader can tell a kept reading from a current one — the same way position
+freshness is already re-derived from `capturedAt`. An unrecognised kind, half a pair, and
+high-certainty cycling are each dropped while the **position is still accepted**, because an
+unrecognised activity is exactly as informative as none and a point is worth keeping either way; the
+cycling case is refused on the server as well as in the domain, so a client bypassing the domain cannot
+smuggle past V014's CHECK. An older client sending no activity fields is unaffected. And stopping
+publishing takes the activity with the position, because a withdrawn position that left an activity
+behind would be the leak the design exists to avoid.
+
+`DrivingFlowTest` — 18 cases. Identity: a drive is stored once and a retry is answered 200 rather than
+201, so a phone draining a queue after a tunnel cannot double-count a journey; the drive is filed
+against the **token's** account and not the one the body claims. Isolation: one person's drives are
+invisible to another, which is a consequence rather than a policy — `DrivingShareGrant` has no server
+table, so there is no route taking an account id and nothing that could authorize one.
+
+Validation refuses rather than repairs: a drive ending before it starts, observed for longer than it
+lasted, ending in the future, carrying a certainty outside the vocabulary or a negative distance. One
+bad drive rejects the whole batch, so a client is never left guessing what landed. A drive with **no**
+measured distance is kept, because null is not zero — "could not measure" and "went nowhere" are
+different claims.
+
+History is newest-first and bounded, and an oversized limit is clamped rather than refused. Insights
+are counts and sums of things that happened: the test asserts the totals and then asserts the response
+contains no word that reads as a judgement — no score, rating, risk or verdict — because a driving
+score is a judgement this product has no business making from a speed trace it deliberately does not
+keep. An empty window is zero drives with a **null** distance, not zero metres.
+
+Privacy: no coordinate-shaped pair anywhere on the driving wire, no field named latitude, longitude,
+polyline, coordinate or point, and no column on `driving_summaries` that could hold geometry — read
+from `information_schema`, so adding one fails this test. A printed row says how long and how sure and
+**not how far**, because a sequence of distances is a routine and a log line is where nobody is
+watching what accumulates. Retention drops an aged-out summary and keeps a recent one; deleting the
+account takes its drives.
+
+`ActivityCopyTest` — nine cases in `app`. Every activity has a short label and `Unknown` has none at
+all, so a caller omits the line rather than printing a hedge; **no activity is ever rendered as
+stationary**, which is the distinction the whole model protects. A fresh reading is stated plainly and
+an old one says *when* instead of *what*, because "driving" four minutes ago reads as current and is
+nearly worthless. A confident reading carries no hedge; cycling explains *why* it can never be certain
+rather than looking merely vague, which is the difference between a stated limit and sloppiness. And a
+reading timestamped slightly in the future — two clocks disagreeing by seconds, which is routine — does
+not become "Driving -3s ago".
+
 ## Passkey hardening tests (Phase 17 Checkpoint B)
 
 Full reasoning in `docs/adr/0046`. These are narrow on purpose: `PasskeyFlowTest` already proves the

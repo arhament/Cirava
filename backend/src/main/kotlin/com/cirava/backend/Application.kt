@@ -142,6 +142,12 @@ class Backend(
      */
     val safety = com.cirava.backend.safety.SafetyService(db, outboxWriter, clock)
 
+    /**
+     * Driving summaries (docs/adr/0046). Self-scoped: every read is the actor's own, because the
+     * `DrivingShareGrant` that would authorize a cross-member read has no server table.
+     */
+    val driving = com.cirava.backend.driving.DrivingService(db, clock)
+
     /** The anonymous rate-limit subject for this deployment's proxy situation. */
     val anonymousSubject: (io.ktor.server.application.ApplicationCall) -> String = { it.clientAddress(config.http.behindTls) }
     fun onClose(c: AutoCloseable) = closers.addFirst(c)
@@ -260,6 +266,10 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
         // the right cadence for a deadline measured in tens of minutes, and a tighter timer would
         // be a second scheduler for no benefit.
         backend.safety.runUpkeep(Duration.ofHours(com.cirava.contract.v1.SafetyLimits.RETENTION_HOURS))
+        // Driving summaries age out on the same pass (docs/adr/0046). Ninety days: long enough that
+        // surviving a reinstall is worth something, short enough that a year of somebody's routine is
+        // not sitting there waiting to be asked for.
+        backend.driving.runUpkeep(Duration.ofDays(com.cirava.contract.v1.DrivingLimits.RETENTION_DAYS))
         // Messaging's upkeep closes conversations nobody is in and prunes the change log. It does
         // **not** drop messages for age: a conversation is the history a family expects to keep.
         backend.messaging.runUpkeep(

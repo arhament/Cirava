@@ -29,7 +29,15 @@ data class LatestLocationRow(
     val source: LocationSource,
     val mocked: Boolean,
     val speedMps: Float?,
-    val bearingDegrees: Float?
+    val bearingDegrees: Float?,
+    /**
+     * What the publishing device concluded it was doing (docs/adr/0046). Null together or not at all:
+     * a kind with no certainty reads as confident, and a certainty with no kind means nothing, which
+     * is why V014 constrains all three to be present or absent together.
+     */
+    val activity: String? = null,
+    val activityCertainty: String? = null,
+    val activityAt: Instant? = null
 )
 
 /** Location audit action: actor, subject, scope, time — never a coordinate (docs/adr/0038 §64). */
@@ -98,7 +106,7 @@ object LocationStore {
 
     // ---- latest ---------------------------------------------------------------------------------------------------
 
-    private const val LATEST_COLUMNS = "account_id, device_id, device_seq, captured_at, received_at, ST_Y(point::geometry) AS lat, ST_X(point::geometry) AS lon, accuracy_m, precision, source, mocked, speed_mps, bearing_deg"
+    private const val LATEST_COLUMNS = "account_id, device_id, device_seq, captured_at, received_at, ST_Y(point::geometry) AS lat, ST_X(point::geometry) AS lon, accuracy_m, precision, source, mocked, speed_mps, bearing_deg, activity, activity_certainty, activity_at"
 
     fun latest(tx: Tx, accountId: UUID, forUpdate: Boolean = false): LatestLocationRow? =
         tx.queryOne("SELECT $LATEST_COLUMNS FROM latest_locations WHERE account_id = ?" + if (forUpdate) " FOR UPDATE" else "", accountId) { it.toLatest() }
@@ -113,13 +121,23 @@ object LocationStore {
     /** Replaces the row. The monotonic decision (is this newer?) belongs to the service, which read the row `FOR UPDATE`. */
     fun upsertLatest(tx: Tx, row: LatestLocationRow) {
         tx.execute(
-            """INSERT INTO latest_locations (account_id, device_id, device_seq, captured_at, received_at, point, accuracy_m, precision, source, mocked, speed_mps, bearing_deg, updated_at)
-               VALUES (?, ?, ?, ?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?, ?, ?, ?, ?, ?, ?)
+            // Activity uses COALESCE rather than EXCLUDED: an upload that could not classify — no
+            // speed, an approximate fix, a mocked location — must not erase the last thing the phone
+            // *did* know. The reader re-derives staleness from activity_at, exactly as it already does
+            // for the position from captured_at, so a kept activity cannot be mistaken for a current
+            // one (docs/adr/0046).
+            """INSERT INTO latest_locations (account_id, device_id, device_seq, captured_at, received_at, point, accuracy_m, precision, source, mocked, speed_mps, bearing_deg, activity, activity_certainty, activity_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (account_id) DO UPDATE SET device_id = EXCLUDED.device_id, device_seq = EXCLUDED.device_seq, captured_at = EXCLUDED.captured_at,
                received_at = EXCLUDED.received_at, point = EXCLUDED.point, accuracy_m = EXCLUDED.accuracy_m, precision = EXCLUDED.precision, source = EXCLUDED.source,
-               mocked = EXCLUDED.mocked, speed_mps = EXCLUDED.speed_mps, bearing_deg = EXCLUDED.bearing_deg, updated_at = EXCLUDED.updated_at""",
+               mocked = EXCLUDED.mocked, speed_mps = EXCLUDED.speed_mps, bearing_deg = EXCLUDED.bearing_deg,
+               activity = COALESCE(EXCLUDED.activity, latest_locations.activity),
+               activity_certainty = COALESCE(EXCLUDED.activity_certainty, latest_locations.activity_certainty),
+               activity_at = COALESCE(EXCLUDED.activity_at, latest_locations.activity_at),
+               updated_at = EXCLUDED.updated_at""",
             row.accountId, row.deviceId, row.deviceSeq, row.capturedAt, row.receivedAt, row.coordinate.longitude, row.coordinate.latitude,
-            row.accuracyMeters, row.precision, row.source, row.mocked, row.speedMps, row.bearingDegrees, row.receivedAt
+            row.accuracyMeters, row.precision, row.source, row.mocked, row.speedMps, row.bearingDegrees,
+            row.activity, row.activityCertainty, row.activityAt, row.receivedAt
         )
     }
 
@@ -137,7 +155,10 @@ object LocationStore {
         source = LocationSource.valueOf(getString("source")),
         mocked = getBoolean("mocked"),
         speedMps = getObject("speed_mps")?.let { (it as Number).toFloat() },
-        bearingDegrees = getObject("bearing_deg")?.let { (it as Number).toFloat() }
+        bearingDegrees = getObject("bearing_deg")?.let { (it as Number).toFloat() },
+        activity = getString("activity"),
+        activityCertainty = getString("activity_certainty"),
+        activityAt = instantOrNull("activity_at")
     )
 
     // ---- publication cursor and history -------------------------------------------------------------------------------

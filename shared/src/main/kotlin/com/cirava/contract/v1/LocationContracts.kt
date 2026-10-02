@@ -25,7 +25,20 @@ data class LocationPointDto(
     val precision: String,
     val mocked: Boolean,
     val speedMps: Float? = null,
-    val bearingDegrees: Float? = null
+    val bearingDegrees: Float? = null,
+    /**
+     * What the **publishing device** concluded it was doing, from its own sample stream
+     * (`ActivityKind`: Stationary, Walking, Cycling, Driving, Unknown). Absent from an older client,
+     * and absent when the phone could not classify honestly — which is a real answer and must not be
+     * read as Stationary (docs/adr/0046).
+     *
+     * Derived on the device rather than here on purpose: the device has the cadence, the accuracy and
+     * the samples it discarded, and deriving a new inference server-side from a position would be a
+     * new use of data the person consented to for a different question.
+     */
+    val activity: String? = null,
+    /** `ActivityCertainty`: Low, Medium or High. Travels with [activity] or not at all. */
+    val activityCertainty: String? = null
 )
 
 @Serializable
@@ -59,7 +72,19 @@ data class MemberLocationDto(
     val bearingDegrees: Float? = null,
     val deviceSeq: Long,
     /** The server's classification at answer time, a hint only: the reader re-derives from capturedAt. */
-    val freshness: String
+    val freshness: String,
+    /**
+     * What this member's phone said it was doing, when it said anything (docs/adr/0046).
+     *
+     * Visible under the **same** grant as the position, and no other: an activity is strictly less
+     * than a coordinate, so it needs no new consent and gets no new one. A member this caller may not
+     * see does not appear here at all — they appear in the unavailable list, where "not shared" is a
+     * fact about consent rather than an activity.
+     */
+    val activity: String? = null,
+    val activityCertainty: String? = null,
+    /** When the activity was observed. Older than [capturedAt] when the last upload could not classify. */
+    @Serializable(InstantIso::class) val activityAt: Instant? = null
 )
 
 /** A member the caller may not see, and the one honest reason the caller is entitled to. */
@@ -182,4 +207,75 @@ object RealtimeLimits {
     const val MAX_SUBSCRIPTIONS_PER_CONNECTION = 20
     const val MAX_CONNECTIONS_PER_DEVICE = 1
     const val MAX_FRAME_BYTES = 8 * 1024
+}
+
+// ---- driving summaries (Phase 17, docs/adr/0046) -----------------------------------------------
+
+/**
+ * What a drive was, never where it went.
+ *
+ * No coordinate, no polyline, no speed trace — the same line ADR 0025 drew for the device-local
+ * record and V012 held for safety. [distanceMeters] is null when the phone could not measure it
+ * honestly, because a zero would read as "went nowhere".
+ */
+@Serializable
+data class DrivingSummaryDto(
+    /** The device's own id for the drive, so a retried upload is the same summary rather than a second one. */
+    val summaryId: String,
+    val accountId: String,
+    @Serializable(InstantIso::class) val startedAt: Instant,
+    @Serializable(InstantIso::class) val endedAt: Instant,
+    /** Observed driving time, which is not `endedAt - startedAt`: the phone knows what it slept through. */
+    val durationSeconds: Long,
+    val distanceMeters: Int? = null,
+    /** `ActivityCertainty`. A drive the phone was never sure about says so rather than being dropped. */
+    val certainty: String,
+    /** The trip this drive belonged to, when the driver declared one. */
+    val tripId: String? = null
+)
+
+@Serializable
+data class PublishDrivingSummaryRequest(val summaries: List<DrivingSummaryDto> = emptyList())
+
+@Serializable
+data class DrivingSummariesResponse(
+    val summaries: List<DrivingSummaryDto> = emptyList(),
+    @Serializable(InstantIso::class) val serverTime: Instant
+)
+
+/**
+ * Descriptive totals over a window, computed by the server from the summaries it holds.
+ *
+ * Descriptive is the whole constraint (docs/adr/0046): "you drove for 48 minutes", never a score, a
+ * rating, a risk number or an inference about health, mood or dangerousness. Every field here is a
+ * count or a sum of things that happened.
+ */
+@Serializable
+data class DrivingInsightsDto(
+    val driveCount: Int,
+    val totalSeconds: Long,
+    val totalMeters: Int?,
+    val longestDriveMeters: Int?,
+    val longestDriveSeconds: Long?,
+    @Serializable(InstantIso::class) val from: Instant,
+    @Serializable(InstantIso::class) val to: Instant
+)
+
+object DrivingLimits {
+    const val MAX_SUMMARIES_PER_UPLOAD = 50
+    const val MAX_HISTORY = 100
+    const val DEFAULT_HISTORY = 30
+
+    /**
+     * How long the server keeps a summary. Longer than the device's seven days, because surviving a
+     * reinstall is the reason the server holds one at all; short enough that a year of routine is not
+     * sitting there waiting to be asked for.
+     */
+    const val RETENTION_DAYS = 90L
+}
+
+object DrivingReasons {
+    const val MALFORMED = "DrivingMalformed"
+    const val TOO_MANY = "DrivingTooMany"
+    const val NOT_FOUND = "DrivingNotFound"
 }

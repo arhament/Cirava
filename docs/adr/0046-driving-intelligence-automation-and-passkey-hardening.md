@@ -361,10 +361,71 @@ knowing" would fire on a tunnel, and its owner would read that as something havi
 `ActivityFacts.of` returns null for it, and `endedDriving` — which exists so that "tell me when Dad
 stops driving" need not enumerate walking, cycling and stationary — returns null for it too.
 
-## Open after Checkpoint C
+## Settled at Checkpoint D
 
-- One migration or two (V014 alone, or V014 driving plus V015 automation).
-- **The hardware gate.** Nothing in Checkpoint B could be proven on the phone, because every path ends
-  at a credential provider that must fetch asset links over HTTPS from a host that does not exist.
-  That is owner-run and unchanged; what Checkpoint B adds is that the exact values are now computed
-  and testable rather than guessed.
+### 32. Activity lives on the row that already holds the position
+
+V014 adds `activity`, `activity_certainty` and `activity_at` to `latest_locations` rather than
+creating a table. It has exactly that row's lifetime, authority and audience: derived from that
+point's own sample stream on the publisher's device, replaced by the next upload, visible to whoever
+the location grant already admits. A separate table would need its own retention, read path and
+authorization, all of which would have to agree with these forever.
+
+Three constraints carry the model into the schema. The three columns are null together or not at all,
+because a kind with no certainty reads as a confident one. The vocabulary is a `CHECK` rather than a
+lookup table, because five values are a product decision and adding one should not be possible with an
+`INSERT`. And **`Cycling` cannot be `High` in the database either** — the domain refuses to construct
+it, the service refuses to accept it, and the schema refuses to store it, so a future writer that
+bypasses the domain cannot smuggle it in.
+
+### 33. An upload that cannot classify keeps the last activity, rather than erasing it
+
+The upsert uses `COALESCE` for the activity columns, not `EXCLUDED`. A point with no speed, an
+approximate fix or a mocked location is still worth storing, and making it blank the activity would
+mean the reading flickered out every time a sample degraded. The reader re-derives staleness from
+`activity_at` exactly as it already does for the position from `captured_at`, so a kept activity cannot
+be mistaken for a current one — and `ActivityCopy` says *when* instead of *what* past two minutes,
+because "driving" four minutes ago reads as current and is nearly worthless.
+
+### 34. Driving summaries are the subject's own, because the grant that would share them has no table
+
+The plan proposed gating cross-member summary reads on `Action.ViewDriving`. The audit of this
+checkpoint found that `DrivingShareGrant` **has no server table at all** — it is device-local from
+Phase 9, which is exactly why `CircleAuthorityParityTest` skips every `ViewDriving` case by shape. So
+a cross-member read could not have been authorized by the person's consent; it would have been
+authorized by something standing in for it.
+
+Rather than invent a `driving_grants` table and the consent UI it needs, summaries are self-scoped:
+no `{accountId}` in any path, no circle, and therefore no `PermissionEvaluator` call, because there is
+no question — the subject of every read is the bearer of the token, the way `/v1/account` works.
+Sharing driving history is deferred with that reason recorded rather than approximated. This corrects
+decision 29's aside about `ViewDriving` covering summaries: it covers the *question*, but nothing on
+the server can answer it yet.
+
+### 35. Insights are descriptive, and the test says so by what it forbids
+
+Counts and sums of things that happened: drives, seconds, metres, the longest of each. The totals are
+computed in SQL rather than by loading rows, because "load all driving history" is on the brief's list
+of things not to do and an aggregate that starts as a `map { }` over a page is how it begins.
+`SUM(distance_meters)` is null when nothing in the window measured one — the honest answer, not zero.
+
+`DrivingFlowTest` asserts the totals and then asserts the response contains no word that reads as a
+judgement: no score, rating, risk or verdict. A driving score is a judgement a family-safety product
+has no business making, least of all from a speed trace it deliberately does not keep.
+
+## Open after Checkpoint D
+
+- **Activity is not yet rendered in any screen.** The model, the wire and the copy exist and are
+  tested; threading a reading into the member rows means going through `LocationPresentationModel`,
+  which is the presentation pipeline the map and the location screen share. Deliberately left to be
+  done with the hardware validation, since a label nobody has seen on a phone is not evidence of
+  anything.
+- **Battery measurement and the §60 hardware gate.** Classification runs inside the existing
+  foreground service on samples it already had, so the expected cost is arithmetic per sample and no
+  additional wake-ups — but expected is not measured, and the brief is explicit that battery-friendly
+  behaviour is not to be claimed without a measurement.
+- Automation takes V015, since V014 is driving. One migration per subject rather than per phase.
+- **The passkey hardware gate.** Nothing in Checkpoint B could be proven on the phone, because every
+  path ends at a credential provider that must fetch asset links over HTTPS from a host that does not
+  exist. That is owner-run and unchanged; what Checkpoint B adds is that the exact values are now
+  computed and testable rather than guessed.

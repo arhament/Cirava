@@ -28,6 +28,7 @@ fun Route.v1Routes(backend: Backend) {
         plannerRoutes(backend)
         messagingRoutes(backend)
         safetyRoutes(backend)
+        drivingRoutes(backend)
     }
 }
 

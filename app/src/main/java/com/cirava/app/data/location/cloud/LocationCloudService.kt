@@ -259,7 +259,21 @@ class LocationCloudService(
         // The OS decides the ceiling: approximate permission is never sent as precise, whatever the switch says.
         val effective = if (sample.accuracyMode == com.cirava.app.domain.location.LocationAccuracyMode.Precise) precision else LocationPrecision.Approximate
         val seq = ++deviceSeq
-        val point = LocationPointDto(seq, sample.coordinate.latitude, sample.coordinate.longitude, sample.capturedAt, sample.accuracyMeters, sample.source.name, effective.name, sample.mocked, sample.speedMps, sample.bearingDegrees)
+        // The activity this phone concluded from its own samples (docs/adr/0046). Classified here
+        // rather than on the server because this is where the whole stream is — the cadence, the
+        // accuracy, and the samples the upload policy coalesced away — and because deriving a new
+        // inference server-side from a position would be a new use of data consented to for a
+        // different question. The reading is only ever as good as the samples that reached it, which
+        // `ActivityPolicy` says plainly rather than hiding.
+        val reading = classify(sample)
+        val point = LocationPointDto(
+            seq, sample.coordinate.latitude, sample.coordinate.longitude, sample.capturedAt, sample.accuracyMeters,
+            sample.source.name, effective.name, sample.mocked, sample.speedMps, sample.bearingDegrees,
+            // Omitted rather than sent as Unknown: "could not classify" is the absence of a claim, and
+            // the server keeps the last real one instead of being told to forget it.
+            activity = reading?.kind?.takeIf { it != com.cirava.app.domain.activity.ActivityKind.Unknown }?.name,
+            activityCertainty = reading?.takeIf { it.kind != com.cirava.app.domain.activity.ActivityKind.Unknown }?.certainty?.name
+        )
         when (val r = session.withAccess { api.publish(it, PublishLocationRequest(listOf(point))) }) {
             is AccountOutcome.Ok -> {
                 pending = null
@@ -274,11 +288,55 @@ class LocationCloudService(
         }
     }
 
+    // ---- activity (docs/adr/0046) -------------------------------------------------------------------------------------
+
+    /**
+     * The hysteresis state, carried between samples. A field rather than a parameter because the rule
+     * needs the previous reading and this is the one object that lives as long as the publishing loop.
+     */
+    private var activityState: com.cirava.app.domain.activity.ActivityState? = null
+
+    /** The last reading, for the local UI: the phone can say what it thinks without asking the server. */
+    private val currentActivity = MutableStateFlow<com.cirava.app.domain.activity.ActivityReading?>(null)
+    val activity: StateFlow<com.cirava.app.domain.activity.ActivityReading?> = currentActivity.asStateFlow()
+
+    /**
+     * Reads one sample into an activity, or null while the model will not commit to one.
+     *
+     * Transitions are published to [activityTransitions] rather than returned, because a transition is
+     * worth telling somebody about and a reading is only worth showing — and a caller that conflated
+     * them would send a fact per sample, which is exactly what the hysteresis exists to prevent.
+     */
+    private fun classify(sample: LocationSample): com.cirava.app.domain.activity.ActivityReading? {
+        val now = clock.instant()
+        val evidence = com.cirava.app.domain.driving.DrivingEvidence.from(sample, com.cirava.app.domain.driving.MovementPolicy.InitialDefaults)
+        val state = activityState ?: com.cirava.app.domain.activity.ActivityState.start(now)
+        val advance = activityPolicy.advance(state, evidence, now)
+        activityState = advance.state
+        currentActivity.value = advance.state.current
+        advance.transition?.let { activityTransitions.tryEmit(it) }
+        return advance.state.current
+    }
+
+    /**
+     * Adopted changes, for whoever turns them into facts. A replay buffer of one so a collector that
+     * arrives a moment late still sees the current change; `tryEmit` so a slow collector can never
+     * stall the publishing loop, because a missed transition costs an automation and a stalled upload
+     * costs the person's live location.
+     */
+    private val activityTransitions = kotlinx.coroutines.flow.MutableSharedFlow<com.cirava.app.domain.activity.ActivityTransition>(replay = 1, extraBufferCapacity = 8)
+    val transitions: kotlinx.coroutines.flow.SharedFlow<com.cirava.app.domain.activity.ActivityTransition> = activityTransitions
+
+    private val activityPolicy = com.cirava.app.domain.activity.ActivityPolicy.InitialDefaults
+
     /** The person's Stop: withdraw the point the server holds, so nobody is shown a position they no longer stand behind. */
     suspend fun stopSharing() {
         settings.update { it.copy(enabled = false, continuous = false) }
         api?.let { session.withAccess { a -> it.stopPublishing(a) } }
         lastPublished = null; pending = null
+        // The activity goes with the position. Keeping a reading after the person withdrew what it was
+        // derived from would be a claim they stopped standing behind.
+        activityState = null; currentActivity.value = null
     }
 
     // ---- viewing ------------------------------------------------------------------------------------------------------
