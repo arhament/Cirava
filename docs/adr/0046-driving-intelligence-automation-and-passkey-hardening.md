@@ -315,10 +315,54 @@ that comparison, which makes the debug/release distinction of decision 18 concre
 `ThisBuildCertificateNotPublished` is a debug build against a server that only knows the release
 certificate, and it is reported as such instead of as "passkeys aren't available".
 
-## Open after Checkpoint B
+## Settled at Checkpoint C
 
-- Whether activity visibility reuses `ViewLocation` or needs `ViewDrivingActivity` (decision 7).
-  Decided at Checkpoint C from the code.
+### 29. Automatic activity adds **no** authorization action, and that is the finding
+
+Decision 7 left open whether activity visibility reuses `ViewLocation` or needs a new
+`ViewDrivingActivity`, to be decided from the code. The code says neither is needed, and the brief's
+own §68 — *"only introduce actions actually required by the audited domain"* — is why that matters.
+
+An activity is a reading derived from the location samples the person is already sharing. `ViewLocation`
+is consent-gated on a `LocationShareGrant` from target to subject and consults nothing else; that is
+exactly the question "may this reader see where this member is", and activity is strictly less than a
+coordinate. A second action would have to answer identically forever, and after Phase 16 we know what
+that costs: a new action needs its own golden cases replayed against real rows, and two rules that must
+agree are two rules that can drift.
+
+Driving **summaries** are likewise covered: `Action.ViewDriving` already exists, consent-gated on a
+`DrivingShareGrant` — the grant chain's second link — which is the right gate for driving history
+precisely because history reveals routine and a single position does not. Both actions already carry
+golden cases (nine for `ViewLocation`, four for `ViewDriving`).
+
+So the plan's `ViewDrivingActivity` and `ViewDrivingSummary` are **not** introduced. The automation
+actions remain as planned, because nothing existing answers "may this person create a rule in this
+circle".
+
+### 30. Hysteresis state is a value the caller holds, not state a service hides
+
+`ActivityPolicy.advance(state, evidence, now)` takes the previous `ActivityState` and returns the next
+one plus any transition. Hysteresis cannot be a function of one sample — it needs the current reading,
+the candidate trying to replace it, and when that candidate first appeared — and putting those in a
+service would make the rule untestable without a clock and a device. As a value, the whole thing is
+exercised by a list of speeds.
+
+Three consequences the tests pin. A candidate is dated from **when it first appeared**, not from when
+it was promoted, so a reading's run length and therefore its certainty are honest. A disagreeing
+sample **clears** a candidacy rather than pausing it, so a change has to be sustained rather than
+merely frequent. And a gap longer than `maxGap` yields `Unknown` rather than carrying the last claim
+forward — because a tunnel, a flat battery and a closed app all look identical from here, and the
+honest answer after two silent minutes is "I don't know".
+
+### 31. Becoming `Unknown` produces no fact
+
+A transition *to* `Unknown` is the absence of evidence, not an event. A rule firing on "we stopped
+knowing" would fire on a tunnel, and its owner would read that as something having happened. So
+`ActivityFacts.of` returns null for it, and `endedDriving` — which exists so that "tell me when Dad
+stops driving" need not enumerate walking, cycling and stationary — returns null for it too.
+
+## Open after Checkpoint C
+
 - One migration or two (V014 alone, or V014 driving plus V015 automation).
 - **The hardware gate.** Nothing in Checkpoint B could be proven on the phone, because every path ends
   at a credential provider that must fetch asset links over HTTPS from a host that does not exist.

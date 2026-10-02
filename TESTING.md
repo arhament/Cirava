@@ -833,6 +833,49 @@ reads the logs, the outbox, the change log, Redis and the conversation and safet
 sentinel those bodies carry — and asserts the sentinel reached the database, because a privacy scan
 over nothing passes for the wrong reason.
 
+## Automatic activity tests (Phase 17 Checkpoint C)
+
+Full reasoning in `docs/adr/0046`. `ActivityPolicyTest` — 23 cases in `shared`, no clock and no device:
+the whole rule is a value, so it is exercised by a list of speeds.
+
+The bands, at their exact boundaries, and a policy that claims an impossible order cannot be
+constructed — nor can one whose dwell is longer than its gap, since such a candidate could never be
+promoted at all.
+
+Degraded evidence is `Unknown` **and says which**: mocked, approximate, speedless and stale each report
+their own reason rather than collapsing into one shrug. The distinctions are real — an approximate fix
+says roughly where somebody is and nothing reliable about how fast, a mocked location is not evidence
+of anything, and a sample with no speed is a position rather than a movement. And one degraded sample
+does not erase a good run; it fails to extend it, which costs confidence over time without inventing a
+change.
+
+Hysteresis, which is the point of the checkpoint. The failure mode the brief names — "Driving, Walking,
+Driving, Cycling, Driving" — is tested twice, because it has two forms. From a **cold** start, noise
+produces no claim at all and no transitions: the honest outcome, since nothing ever held long enough to
+be adopted. Against an **established** reading, the same noise leaves it untouched and tells nobody
+anything, which is the case a circle member actually sees. Then: a change is adopted only once it has
+held for the dwell, measured from when the candidate **first appeared** rather than from the previous
+sample; an adopted reading is dated from that first appearance, so its run length and therefore its
+certainty are honest rather than reset; and a candidacy interrupted by one disagreeing sample has to
+start over, so a change must be sustained rather than merely frequent.
+
+Gaps. A gap drops the claim instead of carrying it forward, because a tunnel, a flat battery and a
+closed app look identical from here. Becoming `Unknown` publishes **no transition** — a rule firing on
+"we stopped knowing" would fire on a tunnel and be read by its owner as something having happened. And
+the sample that ends a gap starts a fresh candidacy, so recovery is not instant either.
+
+Certainty grows with the run and `Unknown` never has any. **Cycling is never `High`**, however long it
+holds, and the model refuses to construct a reading that claims otherwise — the recorded cost of not
+taking `ACTIVITY_RECOGNITION`, since a fast walk is about 2 m/s, a slow bicycle about 3, and congested
+traffic sits in the same band from above.
+
+Facts. Each adopted activity becomes the fact a person would recognise; stopping driving is its own
+fact so "tell me when Dad stops driving" need not enumerate what came next; a fact that names something
+must carry its reference, so a place fact without a place cannot be built; a chain deepens with each
+action, keeps one chain id throughout, and says so when it reaches the depth limit; and **no fact
+carries a coordinate** — a place travels as its id, asserted with the same coordinate-pair pattern the
+Phase 16 privacy audit uses.
+
 ## Passkey hardening tests (Phase 17 Checkpoint B)
 
 Full reasoning in `docs/adr/0046`. These are narrow on purpose: `PasskeyFlowTest` already proves the
