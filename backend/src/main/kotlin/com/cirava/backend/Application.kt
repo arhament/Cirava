@@ -121,13 +121,20 @@ class Backend(
      * Shared trips (docs/adr/0043). Holds the live view a traveller reports and the per-trip
      * consent that lets a circle see it — never a coordinate, never a route, never a history.
      */
-    val trips = com.cirava.backend.trips.TripService(db, clock)
+    /**
+     * The seam between the services that know something happened and the engine that acts on it
+     * (docs/adr/0046). Connected to [automations] below, once, because the dependency genuinely runs
+     * both ways: a gathering emits a fact, and a rule's action creates a task through the planner.
+     */
+    val facts = com.cirava.backend.automation.FactBus()
+
+    val trips = com.cirava.backend.trips.TripService(db, clock, facts = facts)
 
     /**
      * The family planner (docs/adr/0044): gatherings and who was invited, tasks, shopping,
      * birthdays and announcements, all circle-owned and all read through bounded windows.
      */
-    val planner = com.cirava.backend.planner.PlannerService(db, clock)
+    val planner = com.cirava.backend.planner.PlannerService(db, clock, facts = facts)
 
     /**
      * Messaging (docs/adr/0045): the authority for what was said, in what order, and who may read
@@ -157,7 +164,7 @@ class Backend(
     val automations = com.cirava.backend.automation.AutomationService(
         db, outboxWriter, clock,
         com.cirava.backend.automation.BackendAutomationActions(db, planner, messaging, outboxWriter, clock)
-    )
+    ).also { facts.connect(it) }
 
     /** The anonymous rate-limit subject for this deployment's proxy situation. */
     val anonymousSubject: (io.ktor.server.application.ApplicationCall) -> String = { it.clientAddress(config.http.behindTls) }
@@ -282,9 +289,14 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
         // not sitting there waiting to be asked for.
         backend.driving.runUpkeep(Duration.ofDays(com.cirava.contract.v1.DrivingLimits.RETENTION_DAYS))
         // Automation rides the same pass (docs/adr/0046): the rules whose scheduled moment has come,
-        // then execution-record retention. No new timer and no Android loop � a rule about "after
+        // then execution-record retention. No new timer and no Android loop — a rule about "after
         // 18:00" does not need a tighter cadence than five minutes, and a second scheduler is a second
         // thing to get wrong.
+        // The gathering facts the reactive half cannot produce: "starting soon" and "began" are both
+        // moments in time, so they belong on the pass rather than on a request. Emitted before
+        // `runDue` so a rule whose scheduled moment and whose gathering fall in the same pass sees
+        // them in the order they happened.
+        backend.planner.publishGatheringFacts()
         backend.automations.runDue()
         backend.automations.runUpkeep(Duration.ofDays(com.cirava.contract.v1.AutomationLimits.EXECUTION_RETENTION_DAYS))
         // Messaging's upkeep closes conversations nobody is in and prunes the change log. It does

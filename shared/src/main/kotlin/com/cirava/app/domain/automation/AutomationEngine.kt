@@ -88,7 +88,15 @@ object AutomationEngine {
         /** When this rule last ran, for the cooldown. Null means never. */
         val lastRunAt: Instant? = null,
         /** Whether this exact (rule, version, fact) has already been executed. */
-        val alreadyExecuted: Boolean = false
+        val alreadyExecuted: Boolean = false,
+        /**
+         * How long until the thing the fact is about happens: a gathering starting, a trip arriving.
+         *
+         * Here rather than on the fact because it is the **observer's** measurement at the moment of
+         * asking, not a property of the event. Null means it could not be measured, and a trigger that
+         * needs it then fails to match rather than matching on kind alone.
+         */
+        val untilSubject: Duration? = null
     )
 
     /**
@@ -109,7 +117,7 @@ object AutomationEngine {
         if (fact.subject != rule.subject) return Decision.Skipped(Skip.WrongSubject)
         rule.circleId?.let { if (fact.circleId != it) return Decision.Skipped(Skip.WrongCircle) }
 
-        if (!triggerMatches(rule.trigger, fact)) return Decision.Skipped(Skip.TriggerMismatch)
+        if (!triggerMatches(rule.trigger, fact, observations)) return Decision.Skipped(Skip.TriggerMismatch)
         if (!conditionsHold(rule, fact, observations, now)) return Decision.Skipped(Skip.ConditionFailed)
 
         // Authorization is the caller's to perform, and it happens here in the order: after the
@@ -157,10 +165,19 @@ object AutomationEngine {
      *
      * `PlaceEntered` for the wrong place and `GatheringStartingSoon` with the wrong lead both arrive
      * as the right kind, so kind alone is not a match.
+     *
+     * The lead and the ETA were the bug this doc comment described and the code did not do: both were
+     * decided by kind alone, so a rule asking for half an hour's notice fired on a fact emitted for a
+     * rule asking for two hours. It went unnoticed because nothing in the product emitted either fact
+     * until the gathering triggers were wired. They are now compared against
+     * [Observations.untilSubject], and a measurement that is missing does **not** match — a rule that
+     * fires when its own threshold could not be evaluated is a rule doing something nobody asked for.
      */
-    private fun triggerMatches(trigger: AutomationTrigger, fact: ActivityFact): Boolean = when (trigger) {
+    private fun triggerMatches(trigger: AutomationTrigger, fact: ActivityFact, o: Observations): Boolean = when (trigger) {
         is AutomationTrigger.EntersPlace -> fact.referenceId == trigger.placeId
         is AutomationTrigger.LeavesPlace -> fact.referenceId == trigger.placeId
+        is AutomationTrigger.GatheringSoon -> o.untilSubject?.let { it <= trigger.lead } == true
+        is AutomationTrigger.TripWithin -> o.untilSubject?.let { it <= trigger.eta } == true
         // Everything else is decided by kind, which `listensTo` has already checked. Written out
         // rather than defaulted to `true`, so adding a trigger that needs a reference is a compile
         // error here instead of a rule that silently fires on everything.
@@ -168,10 +185,8 @@ object AutomationEngine {
         AutomationTrigger.StopsDriving,
         is AutomationTrigger.BecomesActivity,
         AutomationTrigger.TripStarts,
-        is AutomationTrigger.TripWithin,
         AutomationTrigger.TripArrives,
         AutomationTrigger.TripCompletes,
-        is AutomationTrigger.GatheringSoon,
         AutomationTrigger.GatheringCancelled,
         AutomationTrigger.GatheringBegins,
         is AutomationTrigger.AtTime -> true

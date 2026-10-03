@@ -60,6 +60,8 @@ fun CalendarScreen(
     onMonth: (LocalDate) -> Unit,
     onOpenGathering: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Null when this build cannot create one. Any active member can (docs/adr/0046). */
+    onNewGathering: (() -> Unit)? = null,
     today: LocalDate = LocalDate.now(readerZone)
 ) {
     var selected by remember(ui.month) { mutableStateOf(if (ui.month.month == today.month) today else ui.month) }
@@ -92,6 +94,14 @@ fun CalendarScreen(
             )
             TextButton(onClick = { onMonth(ui.month.plusMonths(1)) }, modifier = Modifier.testTag("calendar.next")) {
                 Text("Next")
+            }
+        }
+        // Any active member can plan something, so the control is here rather than behind a role
+        // check: `CreateGathering` has been Allowed(ActiveMembership) since Phase 15, and what was
+        // missing until now was a way to do it (docs/adr/0046).
+        onNewGathering?.let { create ->
+            TextButton(onClick = create, modifier = Modifier.padding(horizontal = CiravaSpacing.sm).testTag("calendar.newGathering")) {
+                Text(PlannerVenueCopy.CREATE_TITLE)
             }
         }
 

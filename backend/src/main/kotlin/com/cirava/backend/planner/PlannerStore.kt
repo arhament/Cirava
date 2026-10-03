@@ -147,6 +147,24 @@ object PlannerStore {
             now, now, until, limit
         ) { it.toGathering() }
 
+    /**
+     * Scheduled, non-recurring gatherings whose start falls in a window.
+     *
+     * Read-only on purpose: [claimDueReminders] marks a gathering as reminded, and an automation scan
+     * that reused it would consume somebody's reminder. Idempotency for facts comes from the
+     * execution key instead, which is where it belongs.
+     *
+     * `recur_freq IS NULL` matches the reminder query's scope. Expanding a series into its occurrences
+     * is a separate piece of work and is recorded as one rather than approximated here.
+     */
+    fun gatheringsStartingBetween(tx: Tx, from: Instant, to: Instant, limit: Int = 200): List<Gathering> =
+        tx.query(
+            """SELECT * FROM gatherings
+               WHERE lifecycle = 'Scheduled' AND recur_freq IS NULL AND starts_at > ? AND starts_at <= ?
+               ORDER BY starts_at LIMIT ?""".trimIndent(),
+            from, to, limit
+        ) { it.toGathering() }
+
     fun deleteGatheringsCancelledBefore(tx: Tx, before: Instant): Int =
         tx.execute("DELETE FROM gatherings WHERE cancelled_at IS NOT NULL AND cancelled_at < ?", before)
 

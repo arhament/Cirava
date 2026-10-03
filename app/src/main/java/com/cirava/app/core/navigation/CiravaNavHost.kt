@@ -365,9 +365,21 @@ fun CiravaNavHost(
                     val event by map.event.collectAsStateWithLifecycle()
                     LaunchedEffect(event) {
                         when (val e = event ?: return@LaunchedEffect) {
-                            is MapEvent.CreatePlaceAt -> navController.navigate(
-                                CiravaDestinations.Main.placeNew(e.coordinate.latitude, e.coordinate.longitude)
-                            )
+                            is MapEvent.CreatePlaceAt -> {
+                                // While a gathering is being given a venue, a long press is that venue
+                                // rather than a new saved place. Decided here because the map has no
+                                // reason to know the planner exists, and because the two outcomes are
+                                // genuinely different things to do with the same gesture (docs/adr/0046).
+                                val draft = planner?.gatheringDraft?.value
+                                if (planner != null && draft?.pickingOnMap == true) {
+                                    planner.venuePointPicked(e.coordinate)
+                                    navController.popBackStack()
+                                } else {
+                                    navController.navigate(
+                                        CiravaDestinations.Main.placeNew(e.coordinate.latitude, e.coordinate.longitude)
+                                    )
+                                }
+                            }
                             is MapEvent.PlaceMoved -> navController.popBackStack()
                             is MapEvent.Failed -> snackbar.showSnackbar(e.text)
                         }
@@ -423,9 +435,51 @@ fun CiravaNavHost(
                             ui = ui,
                             readerZone = java.time.ZoneId.systemDefault(),
                             onMonth = { planner.showMonth(it) },
-                            onOpenGathering = { navController.navigate(CiravaDestinations.Main.gathering(it)) }
+                            onOpenGathering = { navController.navigate(CiravaDestinations.Main.gathering(it)) },
+                            onNewGathering = {
+                                planner.startGatheringDraft()
+                                navController.navigate(CiravaDestinations.Main.GATHERING_NEW)
+                            }
                         )
                     }
+
+                    composable(CiravaDestinations.Main.GATHERING_NEW) {
+                        val ui = planner.state.collectAsStateWithLifecycle().value
+                        val draft = planner.gatheringDraft.collectAsStateWithLifecycle().value
+                        com.cirava.app.features.planner.CreateGatheringScreen(
+                            circleName = ui.circles.firstOrNull { it.circleId == ui.selected }?.name,
+                            venue = draft.venue,
+                            // Empty until this app has a source of member names; the gathering is
+                            // still created and still visible to the circle (docs/adr/0046).
+                            invitable = emptyList(),
+                            busy = ui.loading,
+                            onPickVenue = { navController.navigate(CiravaDestinations.Main.GATHERING_VENUE) },
+                            onClearVenue = planner::clearVenue,
+                            onCreate = { title, start, end, allDay, invite ->
+                                planner.createGathering(title, start, end, allDay, draft.venue, invite)
+                                planner.cancelGatheringDraft()
+                                navController.popBackStack()
+                            },
+                            onCancel = { planner.cancelGatheringDraft(); navController.popBackStack() }
+                        )
+                    }
+
+                    composable(CiravaDestinations.Main.GATHERING_VENUE) {
+                        val draft = planner.gatheringDraft.collectAsStateWithLifecycle().value
+                        val saved = places.list.collectAsStateWithLifecycle().value.places
+                        com.cirava.app.features.planner.VenuePickerScreen(
+                            search = placeSearch,
+                            savedPlaces = saved,
+                            pickedPoint = draft.pickedPoint,
+                            onPickOnMap = {
+                                planner.beginPickingVenueOnMap()
+                                navController.navigate(CiravaDestinations.Main.MAP)
+                            },
+                            onChosen = { venue -> planner.chooseVenue(venue); navController.popBackStack() },
+                            onCancel = { navController.popBackStack() }
+                        )
+                    }
+
                     composable(CiravaDestinations.Main.PLANNER_TASKS) {
                         val ui = planner.state.collectAsStateWithLifecycle().value
                         com.cirava.app.features.planner.TasksScreen(

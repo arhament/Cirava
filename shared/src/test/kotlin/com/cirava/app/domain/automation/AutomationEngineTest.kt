@@ -406,4 +406,75 @@ class AutomationEngineTest {
         )
         assertFalse(r.toString(), r.toString().contains("kettle"))
     }
+
+    // ---- the lead and the ETA --------------------------------------------------------------------
+
+    @Test
+    fun `a gathering reminder fires inside its own lead and not outside it`() {
+        // The bug this replaces: the lead was never compared, so a rule asking for half an hour's
+        // notice fired on the fact emitted for a rule asking for two hours. It went unnoticed for two
+        // checkpoints because nothing in the product emitted the fact at all.
+        val r = rule(trigger = AutomationTrigger.GatheringSoon(Duration.ofMinutes(30)))
+        val f = fact(kind = FactKind.GatheringStartingSoon, reference = "g1")
+
+        val inside = decide(r, f, AutomationEngine.Observations(untilSubject = Duration.ofMinutes(20)))
+        assertTrue("$inside", inside is AutomationEngine.Decision.Run)
+
+        val outside = decide(r, f, AutomationEngine.Observations(untilSubject = Duration.ofHours(2)))
+        assertEquals(AutomationEngine.Skip.TriggerMismatch, (outside as AutomationEngine.Decision.Skipped).reason)
+    }
+
+    @Test
+    fun `the lead boundary is inclusive, because exactly thirty minutes is what was asked for`() {
+        val r = rule(trigger = AutomationTrigger.GatheringSoon(Duration.ofMinutes(30)))
+        val f = fact(kind = FactKind.GatheringStartingSoon, reference = "g1")
+        val at = decide(r, f, AutomationEngine.Observations(untilSubject = Duration.ofMinutes(30)))
+        assertTrue("$at", at is AutomationEngine.Decision.Run)
+    }
+
+    @Test
+    fun `a lead that could not be measured does not fire`() {
+        // Fails closed, the same way an unobservable condition does: a rule that fires when its own
+        // threshold could not be evaluated is a rule doing something nobody asked for.
+        val r = rule(trigger = AutomationTrigger.GatheringSoon(Duration.ofMinutes(30)))
+        val f = fact(kind = FactKind.GatheringStartingSoon, reference = "g1")
+        val unmeasured = decide(r, f, AutomationEngine.Observations(untilSubject = null))
+        assertEquals(AutomationEngine.Skip.TriggerMismatch, (unmeasured as AutomationEngine.Decision.Skipped).reason)
+    }
+
+    @Test
+    fun `a trip threshold is compared the same way, and a longer one does not fire early`() {
+        val tenMinutes = rule(trigger = AutomationTrigger.TripWithin(Duration.ofMinutes(10)))
+        val f = fact(kind = FactKind.TripApproaching, reference = "t1")
+
+        assertTrue(decide(tenMinutes, f, AutomationEngine.Observations(untilSubject = Duration.ofMinutes(9))) is AutomationEngine.Decision.Run)
+        assertEquals(
+            AutomationEngine.Skip.TriggerMismatch,
+            (decide(tenMinutes, f, AutomationEngine.Observations(untilSubject = Duration.ofMinutes(45))) as AutomationEngine.Decision.Skipped).reason
+        )
+        // And a rule that asked for more notice than the measurement is inside fires on the same fact,
+        // which is the whole reason one scan can serve both.
+        val hour = rule(trigger = AutomationTrigger.TripWithin(Duration.ofHours(1)))
+        assertTrue(decide(hour, f, AutomationEngine.Observations(untilSubject = Duration.ofMinutes(45))) is AutomationEngine.Decision.Run)
+    }
+
+    @Test
+    fun `a trigger with no threshold is unaffected by an absent measurement`() {
+        // Only the two triggers that carry a threshold consult it. A cancellation has no lead, and
+        // requiring one would stop it firing at all.
+        listOf(
+            AutomationTrigger.GatheringCancelled to FactKind.GatheringCancelled,
+            AutomationTrigger.GatheringBegins to FactKind.GatheringBegan,
+            AutomationTrigger.TripStarts to FactKind.TripStarted,
+            AutomationTrigger.TripArrives to FactKind.TripArrived,
+            AutomationTrigger.TripCompletes to FactKind.TripCompleted
+        ).forEach { (trigger, kind) ->
+            val decision = decide(
+                rule(trigger = trigger),
+                fact(kind = kind, reference = "x1"),
+                AutomationEngine.Observations(untilSubject = null)
+            )
+            assertTrue("$trigger did not run: $decision", decision is AutomationEngine.Decision.Run)
+        }
+    }
 }

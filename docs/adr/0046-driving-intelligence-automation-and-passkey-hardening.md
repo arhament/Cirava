@@ -468,13 +468,55 @@ refuses "tell them when I am ninety minutes away" — an ordinary thing to want 
 hours now, still bounded, because past that an ETA is a guess and a rule firing on it would be acting
 on one.
 
+## Settled at Checkpoint F
+
+Written up after Checkpoint H, which is why its numbers run on from there rather than sitting between
+Checkpoints E and G. The section is in checkpoint order; the numbering follows when each decision was
+recorded, and the gap is left visible rather than closed by renumbering the ones above.
+
+### 51. Idempotency is a primary key, not a convention
+
+`automation_executions` is keyed on `(automation_id, version, fact_id)`. A rule that has already acted
+on a fact cannot act on it again because the insert fails, not because something remembered to check.
+`version` is in the key deliberately: an edited rule is a different rule, and the edit is the one
+moment where acting again on an old fact is correct rather than a duplicate.
+
+This is the third table in the project to take that shape, after V011's messages and V014's driving
+summaries, and for the same reason — a convention holds until two requests race.
+
+### 52. The wire format uses the serializer's default discriminator, because a trap is worse than a preference
+
+`TriggerDto`, `ConditionDto` and `ActionDto` are polymorphic, and the discriminator is `type` — the
+`kotlinx.serialization` default. The first attempt named it `kind`, which read better and meant every
+create returned 400: the encoder on the other side emitted `type`, and nothing in either the compiler
+or the tests noticed until a round trip ran end to end.
+
+Recorded because the lesson generalises past this field. A wire format that needs a non-default
+setting on both sides to work has a trap in it, and the cost of the trap is paid by whoever writes the
+next client.
+
+### 53. A personal rule has no circle, so it cannot be authorized by loading one
+
+`CircleAuthority.authorize` reads a circle first, so routing a null-circle rule through it refused
+every personal automation with 403 `CircleNotFound` — a true statement about a circle that was never
+involved. `AutomationService.authorizeOwnership` now calls `PermissionEvaluator.evaluate` directly
+with an empty context for those rules, which is the same evaluator and the same table of answers,
+reached without inventing a circle to satisfy the lookup.
+
+### 54. The partial indexes are the firing path, and nothing else
+
+`automations_circle_trigger_idx` and `automations_subject_trigger_idx` are partial on enabled rules,
+because a disabled rule is never a candidate and has no business being scanned. `automations_due_idx`
+serves the maintenance pass. Every one of them exists for a query that is actually run; none is there
+in case something later needs it.
+
 ## Settled at Checkpoint G
 
 ### 41. Automation keeps no local store, deliberately unlike messaging and safety
 
 Those two keep an encrypted device record because a message and an alert are **content** somebody
 would lose. A rule is a **setting**, and a circle rule has to be evaluated somewhere both people's
-phones are not � so a phone-only copy could show a rule as "on" while nothing could ever fire it.
+phones are not — so a phone-only copy could show a rule as "on" while nothing could ever fire it.
 
 With no backend address the screen says automation needs an account service **and why**, rather than
 rendering an empty list that reads as "you have no automations". What is kept locally is the pending
@@ -496,12 +538,159 @@ clever label.
 
 ### 43. An option that cannot work is not shown
 
-The circle-only actions � announce, task, message, tell-my-circle � are hidden on a personal rule
+The circle-only actions — announce, task, message, tell-my-circle — are hidden on a personal rule
 rather than offered and then refused at save. Changing the scope drops an action that no longer
 applies instead of keeping it to fail later. The domain refuses all of this anyway; the builder's job
 is to never present it.
 
-## Open after Checkpoint G
+## Settled at Checkpoint H
+
+### 44. Gathering creation was the audit's third finding, and it is a missing feature rather than integration work
+
+`PlannerGateway.createGathering`, `BackendPlannerGateway`, `PlannerViewModel.createGathering` and
+tests for all three have existed since Phase 15. Nothing in the app called any of them: there was no
+screen, and no route. So the work here is the screen and the venue picker, and everything underneath
+them was already built and already tested.
+
+**Any active member can create one.** That is not a new decision — `CreateGathering` has been
+`Allowed(ActiveMembership)` since Phase 15, alongside posting an announcement. The control sits on the
+calendar rather than behind a role check because the authority was never the thing that was missing.
+
+### 45. A venue is optional, and the screen says so before anybody has to find out
+
+A gathering with no venue is valid in the model and stays valid in the UI. What it cannot do is offer
+directions, and that one consequence is stated at creation — "A gathering works without one — it just
+can't offer directions", and "With a venue, everyone invited gets a Navigate button" — so leaving it
+out is a choice rather than something discovered later when nobody can get there.
+
+### 46. Three ways to choose a venue, because the model already has three sources
+
+Search, a point on the map, and a saved place map exactly onto `VenueSource.ProviderPlace`,
+`MapPoint` and `SavedPlace`. Nothing new is modelled; the picker's whole job is to produce a `Venue`,
+which is already compact, server-owned, SDK-free and never logged. The domain's own `require`s are the
+only validation — a label the model will not accept produces nothing rather than a trimmed guess,
+because a silently altered venue name is a venue nobody chose.
+
+A map point has no name, so the person gives it one and the button stays disabled until they do.
+Coordinates are not a label anybody recognises, and the label is what the whole circle reads.
+
+### 47. The map's long press means two different things, and the planner decides which
+
+While a gathering is being given a venue, a long press is that venue; otherwise it is a new saved
+place. `MapEvent.CreatePlaceAt` is intercepted in the navigation host rather than in the map, which
+has no reason to know the planner exists. `PlannerViewModel.venuePointPicked` clears `pickingOnMap` as
+it stores the point, so a later long press made for an entirely different reason cannot silently
+change a gathering.
+
+The draft lives in the view model, not the screen: choosing a point means leaving the create screen
+for the map and coming back, and a draft held in a composable would not survive that. Which tab the
+picker is on is `rememberSaveable` for the same journey — a person who returns from the map to the
+Search tab, with their point hidden behind it, would reasonably conclude the map did nothing.
+
+### 48. A build with no place provider says so, and the other two ways still work
+
+The picker takes a nullable search host. With none, the Search tab states that this build has no
+provider and names the map and saved places, rather than rendering a box that cannot answer. The
+provider's name, its quota and its keys appear in none of the copy: the person did nothing, can do
+nothing about it, and none of that is theirs to be shown.
+
+### 49. Choosing a saved place copies its name, address and point — and the screen says that out loud
+
+Saved places are device-local and private by the Phase 15 decision, so a venue is a copy rather than a
+reference (decision 12 of ADR 0044). That is the one thing here that would surprise somebody, so it is
+stated on the tab that does it. The address is carried across and shown in the list, because two saved
+places can share a name and the one going on an invitation is the one everybody has to find.
+
+### 50. Invitations are offered only when there is something to offer
+
+The create screen's invite section renders nothing when there are no names, for the same reason the
+automation builder offers no member picker: **this app still has no source of member display names**
+(decision 42). A gathering created without invitations is still created and still visible to the
+circle, so nothing is blocked by the gap — but it is the same gap, now in a second place, and it is
+recorded rather than papered over with identifiers.
+
+
+### 55. The engine had nothing feeding it, which is why two bugs in it were invisible
+
+Outside the tests, the only caller of `AutomationService.onFact` was the scheduled pass. Every reactive
+trigger — a trip starting, a gathering being cancelled — was a rule a person could write, save, see
+listed as enabled, and never once have fire. Found while wiring Checkpoint H's gathering triggers, and
+fixed here rather than recorded, because a feature that cannot fire is not a feature.
+
+The bug it hid is decision 57: a threshold that was never compared, in a subsystem where nothing
+had ever reached the code that was supposed to compare it.
+
+### 56. `AutomationFacts` is an interface because the dependency genuinely runs both ways
+
+A gathering emits a fact; a rule's action creates a task **through the planner**. So the planner
+cannot depend on `AutomationService` directly. `FactBus` is a one-field holder connected once in
+`Backend`, and `AutomationFacts.None` is what a deployment without automation gets — the emitting
+services then behave exactly as they did before, with no branch anywhere saying so.
+
+Unconnected, the bus drops the fact rather than queueing it. A fact is about a moment, and replaying
+one later would act on something that had already stopped being true.
+
+Every fact is emitted **after** its transaction, never inside it. A rule acting on a cancellation
+whose transaction then rolled back would have told a family dinner was off when it was not. And
+nothing in an emitter branches on what a rule did: whether a gathering cancels must not depend on
+somebody's automation.
+
+### 57. The lead and the ETA were never compared, and the fix is on the observation rather than the fact
+
+`triggerMatches` decided `GatheringSoon` and `TripWithin` by **kind alone**, so a rule asking for half
+an hour's notice fired on a fact emitted for a rule asking for two hours. Its own doc comment said
+otherwise — it named exactly this case — which is a reminder that a comment is not a test.
+
+The threshold is now compared against `Observations.untilSubject`: how long until the thing happens,
+measured by the emitter at the moment of emitting. On the observation rather than on the fact because
+it is the observer's measurement, not a property of the event, and because it lets **one** scan serve
+every lead: the fact is the same, and each rule's own threshold decides whether this is its moment. A
+measurement that is missing does not match, the same way an unobservable condition fails closed.
+
+### 58. A fact's audience is who the gathering is visible to, which is not the notification fan-out
+
+The first attempt reused `PlannerFanOut.recipients`, and the fact-source tests refused it within one
+run. That list is a **notification** fan-out: it excludes the actor, which is right for "tell everyone
+else it changed" and wrong for a fact, because the person a rule is about is very often the host. The
+consequence was that a one-person circle emitted nothing at all, and a cancelled gathering never
+reached the person who cancelled it — the single most obvious rule anybody would write.
+
+So gathering facts use a separate `audience`: every active member for a circle-visible gathering, and
+the attendees plus the host for an invite-only one. Visibility still decides, so a surprise party is
+not leaked by the newest mechanism in the product. A trip fact goes to the circles the trip is
+actually shared with, which is the consent itself.
+
+One fact per person or per circle is enough, because candidate selection already picks up a subject's
+personal rules alongside that circle's. A trip shared with nobody emits one fact with no circle, since
+a rule about my own journey needs no audience.
+
+The time-based half rides the same five-minute pass as everything else, and its scan is **read-only**:
+the reminder query claims the gatherings it sends, so an automation scan that reused it would have
+quietly eaten somebody's reminder. The fact id is the occurrence rather than the pass, so a rule fires
+at the first pass inside its own lead and is `AlreadyExecuted` at every pass after — which is what
+stops a day-long lead firing 288 times.
+
+
+### 59. The "while driving" condition was reading an observation nobody filled
+
+`Observations.activity` was never set on the server, so every `IsActivity` condition failed closed and
+a rule carrying "while driving" could be created, listed as enabled, and never fire — the third
+instance in this phase of the same shape, and the one that took longest to notice because failing
+closed is also the *correct* behaviour for a condition that genuinely cannot be observed.
+
+Nothing was missing but a read: V014 put `activity`, `activity_certainty` and `activity_at` on
+`latest_locations` at Checkpoint D. The engine now reads the subject's own row once per fan-out, and
+judges staleness from `activity_at` exactly as the location readers judge position staleness from
+`captured_at`. Past five minutes a reading is treated as **unobserved** rather than as current: the
+classifier bounds itself at 90 seconds between samples, so an older reading means the phone stopped
+reporting rather than that the person stopped moving, and firing on it would be acting on something
+that had already stopped being true.
+
+This is deliberately not a new consent surface. The read is the rule subject's own row — the same row
+the subject's own location screen reads — and the action's permission is still checked separately at
+execution (§34).
+
+## Open after Checkpoint H
 
 - **Activity is not yet rendered in any screen.** The model, the wire and the copy exist and are
   tested; threading a reading into the member rows means going through `LocationPresentationModel`,
@@ -512,12 +701,27 @@ is to never present it.
   foreground service on samples it already had, so the expected cost is arithmetic per sample and no
   additional wake-ups — but expected is not measured, and the brief is explicit that battery-friendly
   behaviour is not to be claimed without a measurement.
-- Automation takes V015, since V014 is driving. One migration per subject rather than per phase.
-- **The automation actions are not yet replayed against rows.** There is no `automations` table at
-  Checkpoint E, so a replay would rebuild the context the golden case already carries and pass without
-  testing anything � exactly how messaging and safety went unverified for four phases.
-  `CircleAuthorityParityTest` carries a test whose only job is to date that gap and fail if somebody
-  closes it without doing the work.
+- **The automation actions are not yet replayed against rows, and the reason has changed.** At
+  Checkpoint E there was no `automations` table, so a replay would have rebuilt the context the golden
+  case already carries and passed without testing anything. Checkpoint F created the table, so the
+  replay is now possible and simply has not been written — which is a weaker excuse than the one it
+  replaces. `CircleAuthorityParityTest` carries a test whose only job is to date that gap and fail if
+  somebody closes it without doing the work.
+- **This app has no source of member display names.** It now blocks two things rather than one: the
+  automation builder offers no member picker (decision 42), and the create-gathering screen offers no
+  invitations (decision 50). Neither is worked around with identifiers. The honest fix is a name
+  source, and it is a feature rather than a label.
+- **Device-originated facts have no ingest path.** `DrivingStarted`, `DrivingEnded`,
+  `WalkingStarted`, `CyclingStarted`, `StationaryDetected`, `PlaceEntered` and `PlaceLeft` are all
+  observed on the phone — place evaluation deliberately so, since a place's coordinate never leaves
+  the device that owns it. The server has no endpoint that accepts one, so those seven triggers are
+  still rules that cannot fire. Not wired here because the honest version is a consent-checked ingest
+  endpoint plus the device half that decides what is worth sending, and inventing a shortcut — a
+  driving summary's arrival standing in for "started driving", hours after the drive ended — would
+  fire rules at the wrong moment, which is worse than not firing them.
+- **A recurring gathering's occurrences are not expanded for facts.** The scan matches the reminder
+  query's `recur_freq IS NULL`, so a weekly dinner emits nothing. Stated rather than approximated,
+  because "the first occurrence only" would look like it worked.
 - **The passkey hardware gate.** Nothing in Checkpoint B could be proven on the phone, because every
   path ends at a credential provider that must fetch asset links over HTTPS from a host that does not
   exist. That is owner-run and unchanged; what Checkpoint B adds is that the exact values are now

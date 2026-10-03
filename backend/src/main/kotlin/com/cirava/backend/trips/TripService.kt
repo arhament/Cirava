@@ -1,5 +1,7 @@
 package com.cirava.backend.trips
 
+import com.cirava.app.domain.activity.ActivityFact
+import com.cirava.app.domain.activity.FactKind
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.circle.MembershipState
 import com.cirava.app.domain.identity.AccountId
@@ -60,7 +62,12 @@ data class TripFanOut<T>(val value: T, val viewers: Map<UUID, Set<UUID>>)
 class TripService(
     private val db: Db,
     private val clock: Clock,
-    private val retention: Duration = Duration.ofMinutes(TripLimits.COMPLETED_RETENTION_MINUTES)
+    private val retention: Duration = Duration.ofMinutes(TripLimits.COMPLETED_RETENTION_MINUTES),
+    /**
+     * Where a trip's state changes become automation facts (docs/adr/0046). Defaulted to the no-op,
+     * so a deployment or a test without automation behaves exactly as it did before.
+     */
+    private val facts: com.cirava.backend.automation.AutomationFacts = com.cirava.backend.automation.AutomationFacts.None
 ) {
 
     // ---- the traveller's own writes --------------------------------------------------------------------------------
@@ -70,7 +77,10 @@ class TripService(
      * retried start finds the existing trip rather than creating a second one, and adds only the
      * shares that are missing.
      */
-    suspend fun start(actor: UUID, request: StartTripRequest): TripOutcome<TripFanOut<TripRow>> = db.transaction { tx ->
+    suspend fun start(actor: UUID, request: StartTripRequest): TripOutcome<TripFanOut<TripRow>> =
+        startInTransaction(actor, request).also { announce(it) }
+
+    private suspend fun startInTransaction(actor: UUID, request: StartTripRequest): TripOutcome<TripFanOut<TripRow>> = db.transaction { tx ->
         val now = clock.instant()
         val tripId = uuid(request.tripId) ?: return@transaction invalid("Malformed", "A trip id is a UUID.")
         val mode = enumOrNull<TravelMode>(request.mode) ?: return@transaction invalid("Malformed", "Unknown travel mode.")
@@ -150,7 +160,10 @@ class TripService(
      * transition table, so the server cannot be talked into a trip that goes from Completed back
      * to Active, and a stale report (an older `updatedAt` than the row) is dropped by the upsert.
      */
-    suspend fun update(actor: UUID, rawTripId: String, request: UpdateTripRequest): TripOutcome<TripFanOut<TripRow>> = db.transaction { tx ->
+    suspend fun update(actor: UUID, rawTripId: String, request: UpdateTripRequest): TripOutcome<TripFanOut<TripRow>> =
+        updateInTransaction(actor, rawTripId, request).also { announce(it) }
+
+    private suspend fun updateInTransaction(actor: UUID, rawTripId: String, request: UpdateTripRequest): TripOutcome<TripFanOut<TripRow>> = db.transaction { tx ->
         val now = clock.instant()
         val tripId = uuid(rawTripId) ?: return@transaction TripOutcome.Err(TripFailure.NotFound)
         val state = enumOrNull<TripState>(request.state) ?: return@transaction invalid("Malformed", "Unknown trip state.")
@@ -290,6 +303,60 @@ class TripService(
         // The table's own CHECK bounds, restated so the refusal is a 400 rather than a 500.
         const val MAX_REMAINING_SECONDS = 86_400
         const val MAX_REMAINING_METERS = 20_000_000
+    }
+
+    /**
+     * Hands a trip's state change to automation — after the transaction, never inside it.
+     *
+     * A rule acting on an event whose transaction then rolled back would have acted on something that
+     * never happened, which is the one failure mode worth more than the convenience of a single block.
+     * Nothing here branches on what a rule did: a trip's outcome must not depend on somebody's
+     * automation.
+     *
+     * One fact per circle the trip is **actually shared with**: the share is the consent, so the
+     * fan-out is already consent-shaped, and candidate selection picks up the traveller's own
+     * personal rules alongside that circle's. A trip shared with nobody still emits one fact with no
+     * circle, because a rule about my own journey needs no audience. The engine re-checks
+     * authorization at execution regardless (§34).
+     */
+    private suspend fun announce(outcome: TripOutcome<TripFanOut<TripRow>>) {
+        val fanOut = (outcome as? TripOutcome.Ok)?.value ?: return
+        val trip = fanOut.value
+        val now = clock.instant()
+        val remaining = trip.remainingSeconds?.let { Duration.ofSeconds(it.toLong()) }
+            ?: trip.etaAt?.let { Duration.between(now, it).takeIf { d -> !d.isNegative } }
+
+        // `Arriving` is arrival being confirmed and `Completed` is arrived: the state machine already
+        // draws that line, so the two triggers are not the same moment. Every other state produces no
+        // fact — losing location is not arriving, and must never fire a rule that says it was.
+        val kind = when (trip.state) {
+            TripState.Started -> FactKind.TripStarted
+            TripState.Active -> FactKind.TripApproaching
+            TripState.Arriving -> FactKind.TripArrived
+            TripState.Completed -> FactKind.TripCompleted
+            TripState.Planned, TripState.Cancelled, TripState.Abandoned, TripState.Failed -> return
+        }
+        // A state is reached once, so its fact id is the state — which makes a retried report
+        // idempotent through the execution key rather than through anybody remembering to check.
+        // An approach is the exception: it is a continuous measurement, so it is bucketed to the
+        // minute and bounded by the rule's own cooldown.
+        val factId = if (kind == FactKind.TripApproaching) {
+            "trip::approaching:"
+        } else {
+            "trip::"
+        }
+        if (kind == FactKind.TripApproaching && remaining == null) return
+
+        val circles: List<CircleId?> = fanOut.viewers.keys.map { CircleId(it.toString()) }.ifEmpty { listOf(null) }
+        circles.forEach { circleId ->
+            facts.publish(
+                ActivityFact(
+                    factId = factId, kind = kind, subject = trip.accountId,
+                    circleId = circleId, at = now, referenceId = trip.id.value
+                ),
+                untilSubject = remaining
+            )
+        }
     }
 
     private fun uuid(raw: String): UUID? = runCatching { UUID.fromString(raw) }.getOrNull()

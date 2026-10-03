@@ -46,6 +46,8 @@ object CiravaDestinations {
         const val PLANNER_BIRTHDAYS = "main/planner/birthdays"
         const val PLANNER_ANNOUNCEMENTS = "main/planner/announcements"
         const val GATHERING_ID_ARG = "gatheringId"
+        const val GATHERING_NEW = "main/planner/gatherings/new"
+        const val GATHERING_VENUE = "main/planner/gatherings/new/venue"
         const val GATHERING = "main/planner/gatherings/{$GATHERING_ID_ARG}"
         fun gathering(id: String) = "main/planner/gatherings/$id"
 

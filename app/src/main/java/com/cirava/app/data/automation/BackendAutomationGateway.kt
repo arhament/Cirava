@@ -190,7 +190,7 @@ class BackendAutomationGateway(
         }
     }
 
-    /** A refusal carrying only the status and the reason code — never the server's prose. */
+    /** A refusal carrying only the status and the reason code â€” never the server's prose. */
     private fun refusal(status: Int, reason: String) = com.cirava.app.data.identity.ApiResult.Refused(
         status = status, code = status.toString(), reason = reason, message = "", retryAfterSeconds = null
     )

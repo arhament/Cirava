@@ -50,7 +50,7 @@ class AutomationService(
     private val clock: Clock,
     /** Supplied rather than constructed, so a test can observe what a rule actually did. */
     private val actions: AutomationActions
-) {
+) : AutomationFacts {
     private val log = LoggerFactory.getLogger(AutomationService::class.java)
     /** Default discriminator on purpose: see the note in `AutomationContracts`. */
     private val json = Json { ignoreUnknownKeys = false; encodeDefaults = true; explicitNulls = false }
@@ -233,20 +233,46 @@ class AutomationService(
      * the side effect, so a crash between them loses the action rather than repeating it. Losing one
      * notification is recoverable; sending two is not.
      */
-    suspend fun onFact(fact: ActivityFact): Handled {
+    override suspend fun publish(fact: ActivityFact, untilSubject: java.time.Duration?) {
+        onFact(fact, untilSubject)
+    }
+
+    suspend fun onFact(fact: ActivityFact, untilSubject: java.time.Duration? = null): Handled {
         val now = clock.instant()
         val subject = uuid(fact.subject.value) ?: return Handled()
         val circle = fact.circleId?.let { uuid(it.value) }
         val triggerType = triggerTypeFor(fact)
 
+        // The subject's own activity, read once for the whole fan-out rather than per rule.
+        //
+        // Added at Checkpoint H: `Observations.activity` was never filled, so every `IsActivity`
+        // condition failed closed and any rule carrying "while driving" could be created, listed as
+        // enabled, and never fire. The reading has been on `latest_locations` since V014; nothing was
+        // missing but this read.
+        //
+        // Staleness is the subject's own `activity_at`, re-derived here exactly as the location
+        // readers re-derive position staleness from `captured_at`. A kept reading is **not** a current
+        // one: past [ACTIVITY_FRESH] it is treated as unobserved, which fails the condition closed.
+        // A rule that fired on what somebody was doing twenty minutes ago is a rule acting on
+        // something that has stopped being true.
+        val activity = db.read { tx ->
+            com.cirava.backend.location.LocationStore.latest(tx, subject)?.let { row ->
+                val at = row.activityAt ?: return@let null
+                if (java.time.Duration.between(at, now) > ACTIVITY_FRESH) null
+                else runCatching { enumValueOf<com.cirava.app.domain.activity.ActivityKind>(row.activity ?: "") }.getOrNull()
+            }
+        }
+
         val planned = db.transaction { tx ->
             AutomationStore.candidates(tx, triggerType, subject, circle).mapNotNull { row ->
                 val rule = row.toDomain() ?: return@mapNotNull null
                 val observations = AutomationEngine.Observations(
-                    // The server knows only what it holds. Device-only conditions are refused at
-                    // creation for a circle rule, so reaching one here means a personal rule the
-                    // device should have evaluated — and it fails closed, which is correct.
+                    // The rest the server does not hold. Battery, charging and a saved place are
+                    // refused at creation as device-only, so reaching one here means a rule the device
+                    // should have evaluated — and it fails closed, which is correct.
+                    activity = activity,
                     lastRunAt = AutomationStore.lastRunAt(tx, row.id),
+                    untilSubject = untilSubject,
                     alreadyExecuted = AutomationStore.hasExecuted(tx, row.id, row.version, fact.factId)
                 )
                 when (val decision = AutomationEngine.decide(rule, fact, observations, now)) {
@@ -459,6 +485,19 @@ class AutomationService(
             ?.copy(enabled = enabled, version = version, updatedAt = updatedAt)
 
     private fun AutomationRow.toDomain(): Automation? = toDto()?.let { AutomationWire.decode(it) }
+
+    companion object {
+        /**
+         * How recent an activity reading has to be to count as what somebody is doing **now**.
+         *
+         * Five minutes, matching the maintenance pass: long enough that a phone which has gone quiet
+         * for one upload interval does not lose a condition, short enough that nothing fires on a
+         * journey that has already ended. `ActivityPolicy` bounds the classifier at 90 seconds between
+         * samples, so a reading older than this means the phone stopped reporting rather than that the
+         * person stopped moving — and the two must not be treated alike.
+         */
+        private val ACTIVITY_FRESH: java.time.Duration = java.time.Duration.ofMinutes(5)
+    }
 }
 
 /**

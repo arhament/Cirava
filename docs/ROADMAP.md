@@ -399,6 +399,21 @@ What the audit found, and why the phase is smaller in one place and larger in tw
   `android:apk-key-hash:…`. No app-side work can fix that: it needs an HTTPS relying-party host, which
   is owner-run. `infra/cloud/` already models it.
 
+
+What the work then found, beyond the audit, and fixed rather than noted:
+
+- **The automation engine had nothing feeding it.** Outside the tests, the only caller of `onFact`
+  was the scheduled pass, so every reactive trigger was a rule that could be written, saved, shown as
+  enabled, and never once fire. Closed with `AutomationFacts`/`FactBus` and real emitters for trips
+  and gatherings (ADR 0046, decisions 55–58).
+- **A rule's lead and ETA threshold were never compared.** `GatheringSoon(30 minutes)` matched on kind
+  alone, so it fired on a fact emitted for a two-hour rule. Invisible for two checkpoints precisely
+  because nothing emitted the fact. The threshold is now compared against the emitter's own
+  measurement.
+- **Seven of the thirteen triggers still cannot fire**, because they are observed on the phone and
+  there is no ingest path for a device-observed fact. The builder no longer offers the three it used
+  to, since a rule that looks like it is working is worse than one that is absent.
+
 Carried **out** of this phase and into Phase 18, so they are not lost: trip **monitoring** with
 deviation and escalation, the emergency-contact model (people who may not be Cirava users), and
 geofence-based arrival for check-ins — the rest of what was called Safety 2.0.

@@ -1,5 +1,7 @@
 package com.cirava.backend.planner
 
+import com.cirava.app.domain.activity.ActivityFact
+import com.cirava.app.domain.activity.FactKind
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.circle.MembershipState
 import com.cirava.app.domain.identity.AccountId
@@ -81,7 +83,12 @@ data class GatheringView(
 class PlannerService(
     private val db: Db,
     private val clock: Clock,
-    private val cancelledRetention: Duration = Duration.ofDays(PlannerLimits.CANCELLED_RETENTION_DAYS)
+    private val cancelledRetention: Duration = Duration.ofDays(PlannerLimits.CANCELLED_RETENTION_DAYS),
+    /**
+     * Where a gathering's changes become automation facts (docs/adr/0046). Defaulted to the no-op, so
+     * a deployment or a test without automation behaves exactly as it did before.
+     */
+    private val facts: com.cirava.backend.automation.AutomationFacts = com.cirava.backend.automation.AutomationFacts.None
 ) {
 
     // ---- reads ------------------------------------------------------------------------------------
@@ -289,7 +296,10 @@ class PlannerService(
     }
 
     /** Calls a gathering off. The host may, and so may the circle's owner or admin — the evaluator decides. */
-    suspend fun cancelGathering(actor: UUID, gatheringId: UUID): PlannerOutcome<PlannerFanOut<GatheringView>> = db.transaction { tx ->
+    suspend fun cancelGathering(actor: UUID, gatheringId: UUID): PlannerOutcome<PlannerFanOut<GatheringView>> =
+        cancelInTransaction(actor, gatheringId).also { announce(it, FactKind.GatheringCancelled) }
+
+    private suspend fun cancelInTransaction(actor: UUID, gatheringId: UUID): PlannerOutcome<PlannerFanOut<GatheringView>> = db.transaction { tx ->
         val now = clock.instant()
         val g = PlannerStore.getGathering(tx, gatheringId, forUpdate = true)
             ?: return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.GATHERING_NOT_FOUND))
@@ -558,6 +568,100 @@ class PlannerService(
         PlannerStore.unassignMember(tx, circleId, accountId)
     }
 
+    /**
+     * Hands a gathering's change to automation — after the transaction, never inside it.
+     *
+     * A rule acting on a cancellation whose transaction then rolled back would have told a family that
+     * dinner was off when it was not. Nothing here branches on what a rule did: whether a gathering
+     * cancels must not depend on somebody's automation.
+     *
+     * One fact per person the gathering is **visible to** — see [audience], which is not the
+     * notification fan-out. A fact is about somebody's own evening, so the host is included; an
+     * invite-only gathering still reaches only its attendees, so a surprise party does not leak.
+     * Candidate selection picks up each person's personal rules alongside the circle's, so one fact
+     * per person is enough.
+     */
+    private suspend fun announce(outcome: PlannerOutcome<PlannerFanOut<GatheringView>>, kind: FactKind) {
+        val fan = (outcome as? PlannerOutcome.Ok)?.value ?: return
+        val g = fan.value.gathering
+        val now = clock.instant()
+        // A gathering is cancelled once, so the fact id is the event rather than the moment — which
+        // makes a retried cancel idempotent through the execution key rather than through anybody
+        // remembering to check.
+        emit(g, db.read { tx -> audience(tx, g) }, kind, "gathering:${g.id.value}:${kind.name}", now, null)
+    }
+
+    /**
+     * The time-based half: gatherings that are about to start, and gatherings that just have.
+     *
+     * Rides the same five-minute pass as everything else (docs/adr/0046). The lead is the **rule's**,
+     * not this scan's: the fact carries how long until the gathering starts and the engine compares
+     * that against what each rule asked for, so one scan serves "half an hour before" and "a day
+     * before" without either firing at the other's moment.
+     *
+     * The fact id is the occurrence, not the pass, so a rule fires at the first pass inside its own
+     * lead and is `AlreadyExecuted` at every pass after — which is what stops a day-long lead from
+     * firing 288 times.
+     */
+    suspend fun publishGatheringFacts(
+        lookAhead: Duration = Duration.ofDays(1),
+        justBegan: Duration = Duration.ofMinutes(5)
+    ): Int {
+        val now = clock.instant()
+        // Both windows and all their audiences in one read, rather than a connection per gathering:
+        // the publishing itself opens a transaction per fact, so this is the half of the cost that
+        // does not have to be paid. The store's own `LIMIT` caps a pass, and it orders by start time,
+        // so if a deployment ever exceeds it the gatherings that are served are the nearest ones.
+        val work = db.read { tx ->
+            val upcoming = PlannerStore.gatheringsStartingBetween(tx, now, now.plus(lookAhead))
+            // `justBegan` matches the pass's own cadence. A pass that does not run loses the fact
+            // rather than emitting it late, which is correct: "dinner is starting" an hour afterwards
+            // is not the event anybody wrote a rule about.
+            val begun = PlannerStore.gatheringsStartingBetween(tx, now.minus(justBegan), now)
+            val audiences = (upcoming + begun).associateBy({ it.id.value }) { g ->
+                audience(tx, g)
+            }
+            Triple(upcoming, begun, audiences)
+        }
+        val (upcoming, begun, audiences) = work
+
+        var emitted = 0
+        upcoming.forEach { g ->
+            emitted += emit(
+                g, audiences[g.id.value].orEmpty(), FactKind.GatheringStartingSoon,
+                "gathering:${g.id.value}:soon:${g.window.startsAt.epochSecond}", now,
+                Duration.between(now, g.window.startsAt)
+            )
+        }
+        begun.forEach { g ->
+            emitted += emit(
+                g, audiences[g.id.value].orEmpty(), FactKind.GatheringBegan,
+                "gathering:${g.id.value}:began:${g.window.startsAt.epochSecond}", now, null
+            )
+        }
+        return emitted
+    }
+
+    private suspend fun emit(
+        g: Gathering,
+        recipients: Set<UUID>,
+        kind: FactKind,
+        factId: String,
+        now: Instant,
+        until: Duration?
+    ): Int {
+        recipients.forEach { who ->
+            facts.publish(
+                ActivityFact(
+                    factId = factId, kind = kind, subject = AccountId(who.toString()),
+                    circleId = g.circleId, at = now, referenceId = g.id.value
+                ),
+                untilSubject = until
+            )
+        }
+        return recipients.size
+    }
+
     // ---- plumbing ----------------------------------------------------------------------------------
 
     private fun gatheringResource(g: Gathering) = Resource.GatheringResource(g.circleId, g.id, g.host)
@@ -622,6 +726,30 @@ class PlannerService(
             .map { UUID.fromString(it.accountId.value) }
             .filter { it != actor }
             .toSet()
+
+    /**
+     * Everyone a gathering is **visible to**, including its host.
+     *
+     * Deliberately not `PlannerFanOut.recipients`. That is a *notification* list and excludes the
+     * actor — correct for "tell everyone else it changed", wrong for a fact, because the person a rule
+     * is about is very often the host themself. Using the notification list here meant a one-person
+     * circle emitted nothing at all and a cancelled gathering never reached the person who cancelled
+     * it, which is exactly what the fact-source tests caught.
+     *
+     * Visibility still decides: an invite-only gathering is visible to its attendees and its host, so
+     * a surprise party does not reach the guest of honour through a fact either.
+     */
+    private fun audience(tx: Tx, g: Gathering): Set<UUID> =
+        if (g.visibility == com.cirava.app.domain.planner.GatheringVisibility.Circle) {
+            CircleStore.memberships(tx, UUID.fromString(g.circleId.value))
+                .filter { it.state == MembershipState.Active }
+                .map { UUID.fromString(it.accountId.value) }
+                .toSet()
+        } else {
+            PlannerStore.attendees(tx, UUID.fromString(g.id.value))
+                .map { UUID.fromString(it.accountId.value) }
+                .toSet() + UUID.fromString(g.host.value)
+        }
 
     private fun fanOut(tx: Tx, g: Gathering, circleId: UUID): PlannerFanOut<GatheringView> {
         val all = PlannerStore.attendees(tx, UUID.fromString(g.id.value))

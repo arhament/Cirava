@@ -93,11 +93,17 @@ fun AutomationBuilderScreen(
 
             Section(AutomationCopy.BUILDER_WHEN) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                    Chip("I start driving", state.trigger == AutomationTrigger.StartsDriving) { onChooseTrigger(AutomationTrigger.StartsDriving) }
-                    Chip("I stop driving", state.trigger == AutomationTrigger.StopsDriving) { onChooseTrigger(AutomationTrigger.StopsDriving) }
-                    Chip("I start walking", state.trigger == AutomationTrigger.BecomesActivity(ActivityKind.Walking)) {
-                        onChooseTrigger(AutomationTrigger.BecomesActivity(ActivityKind.Walking))
-                    }
+                    // Offered: exactly the triggers something in the product actually emits.
+                    //
+                    // "I start driving", "I stop driving" and "I start walking" were offered here and
+                    // are not any more, because nothing emits those facts: they are observed on the
+                    // phone, and there is no ingest path for a device-observed fact yet (docs/adr/0046,
+                    // "Open after Checkpoint H"). A chip that can be chosen, saved and shown as enabled
+                    // while being unable to ever fire is the thing decision 43 exists to prevent — and
+                    // it is worse here than elsewhere, because the rule looks like it is working.
+                    //
+                    // They come back when the ingest does, and the domain, the wire and the engine all
+                    // carry them already, so that is a screen change and nothing else.
                     Chip("A trip starts", state.trigger == AutomationTrigger.TripStarts) { onChooseTrigger(AutomationTrigger.TripStarts) }
                     Chip("I arrive", state.trigger == AutomationTrigger.TripArrives) { onChooseTrigger(AutomationTrigger.TripArrives) }
                     Chip("10 minutes from arriving", state.trigger == AutomationTrigger.TripWithin(Duration.ofMinutes(10))) {
@@ -106,6 +112,7 @@ fun AutomationBuilderScreen(
                     Chip("A plan starts in 30 minutes", state.trigger == AutomationTrigger.GatheringSoon(Duration.ofMinutes(30))) {
                         onChooseTrigger(AutomationTrigger.GatheringSoon(Duration.ofMinutes(30)))
                     }
+                    Chip("A plan begins", state.trigger == AutomationTrigger.GatheringBegins) { onChooseTrigger(AutomationTrigger.GatheringBegins) }
                     Chip("A plan is cancelled", state.trigger == AutomationTrigger.GatheringCancelled) { onChooseTrigger(AutomationTrigger.GatheringCancelled) }
                     // The zone is this phone's, carried with the rule so it cannot fire an hour early
                     // on a server in another one.

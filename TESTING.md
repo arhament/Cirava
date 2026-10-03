@@ -1054,6 +1054,63 @@ Not tested on a device yet: the three screens compile and `compileDebugAndroidTe
 no instrumented case drives them. That is Checkpoint I's work, and a screen nobody has opened on a
 phone is not evidence of anything.
 
+
+## Gathering creation, the venue picker and the fact sources (Phase 17 Checkpoint H)
+
+`PlannerVenueCopyTest` — 10 cases in `app`, on a JVM. The two sentences worth testing are the ones a
+person acts on: that a gathering with **no venue** is described as valid rather than as an error ("A
+gathering works without one — it just can't offer directions"), and that a build with no place
+provider says so and names the two ways that still work. No search error names the provider, its
+quota or a key — the person did nothing, can do nothing about it, and none of that is theirs to be
+shown. A sweep asserts no copy carries an identifier or anything that looks like a coordinate.
+
+`GatheringCreationTest` — 19 device cases. The ones that matter are about the window, because it is
+the part that passes locally and is wrong for the person who planned it: the screen is driven with
+`Asia/Karachi` and a fixed date, and 19:00 on 3 October must come back as `14:00Z`. An all-day
+gathering has **no end** rather than a pretend one. A map point cannot become a venue until somebody
+has named it, because coordinates are not a label anybody recognises. Choosing a saved place copies
+its name and address, and the screen says that it stays private. Every stepper carries what it does,
+so "−" is not the whole label with TalkBack. And a sweep asserts no coordinate reaches the screen.
+
+`AutomationFactSourcesTest` — 17 backend cases over Testcontainers, on the seam that did not exist
+until this checkpoint. These are the tests that would have caught what two checkpoints missed:
+
+- A **refused** cancel emits nothing. A rule acting on an event whose transaction rolled back would
+  have told a family dinner was off when it was not.
+- An **invite-only** gathering emits no fact to the person it is for. A surprise party must not leak
+  through the newest mechanism in the product. This is also the test that rejected the first attempt,
+  which reused the planner's notification fan-out: that list excludes the actor, so a one-person
+  circle emitted nothing and a cancelled gathering never reached the person who cancelled it.
+- A gathering starting soon carries **how long until it starts**, so each rule's own lead decides; a
+  gathering beyond the look-ahead is not scanned, and a cancelled one is not reported as upcoming.
+- The scan is **read-only**: the reminder query *claims* the gatherings it sends, so a scan that
+  reused it would have quietly eaten somebody's reminder. This test fails if somebody optimises the
+  two into one query.
+- `Arriving` and `Completed` emit **different** facts, because arrival being confirmed is not arrival;
+  `Abandoned` emits none at all, because losing location is not arriving and must never fire a rule
+  that says it was.
+- A progress report with no remaining time emits no approach, since the threshold could not be
+  measured.
+- An **unconnected** bus drops the fact and the gathering still cancels — the window between
+  construction and wiring, and any deployment with no automation.
+- And one end-to-end case creates a rule over HTTP, cancels the gathering, and asserts the rule
+  **actually ran**. Before this checkpoint that assertion would have failed with everything else
+  green.
+
+
+Two more cases cover the condition that reads the server's own activity row: a "while driving" rule
+does **not** run when nothing has been observed (failing closed, which was the only outcome available
+before this checkpoint because nothing filled the observation), runs when a recent reading exists, and
+does not run again once that reading has gone stale. The stale case creates its gathering *before*
+advancing the clock, because a thirty-minute jump expires the access token and a 401 would look like a
+failure of the thing under test.
+
+`AutomationEngineTest` gains 5 cases for the threshold comparison: a reminder fires inside its own
+lead and not outside it, the boundary is inclusive, a lead that could not be measured does **not**
+fire, a trip threshold behaves the same way, and the triggers that carry no threshold are unaffected
+by an absent measurement. The first of those is the regression test for a bug the function's own doc
+comment described while the code did the opposite.
+
 ## Passkey hardening tests (Phase 17 Checkpoint B)
 
 Full reasoning in `docs/adr/0046`. These are narrow on purpose: `PasskeyFlowTest` already proves the

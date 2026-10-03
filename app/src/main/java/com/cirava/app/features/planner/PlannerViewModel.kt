@@ -221,6 +221,33 @@ class PlannerViewModel @Inject constructor(
         mutate { gateway.createGathering(circleId, draft, invite.map { AccountId(it) }) }
     }
 
+    // ---- the gathering draft (docs/adr/0046) ----------------------------------------------------
+
+    private val draft = kotlinx.coroutines.flow.MutableStateFlow(GatheringDraft())
+    override val gatheringDraft: kotlinx.coroutines.flow.StateFlow<GatheringDraft> = draft
+
+    override fun startGatheringDraft() { draft.value = GatheringDraft() }
+
+    override fun chooseVenue(venue: Venue) { draft.value = GatheringDraft(venue = venue) }
+
+    override fun clearVenue() { draft.value = draft.value.copy(venue = null, pickedPoint = null) }
+
+    override fun beginPickingVenueOnMap() { draft.value = draft.value.copy(pickingOnMap = true, pickedPoint = null) }
+
+    /**
+     * A point came back from the map.
+     *
+     * `pickingOnMap` goes false here so the map stops being a venue picker the moment it has answered
+     * — otherwise a later long press, made for an entirely different reason, would silently change
+     * somebody's gathering.
+     */
+    override fun venuePointPicked(coordinate: com.cirava.app.domain.location.Coordinate) {
+        if (!draft.value.pickingOnMap) return
+        draft.value = draft.value.copy(pickingOnMap = false, pickedPoint = coordinate)
+    }
+
+    override fun cancelGatheringDraft() { draft.value = GatheringDraft() }
+
     override fun respond(gatheringId: GatheringId, answer: Rsvp, shareArrival: Boolean) =
         mutate(PendingOperation.Respond(gatheringId, answer, shareArrival, clock.instant())) {
             gateway.respond(gatheringId, answer, shareArrival)

@@ -449,3 +449,36 @@ notification manager or messaging system. No scripting language. No remote devic
 emergency escalation. No AI driving or safety judgment. No E2EE claim. No custom passkey
 cryptography. No `ACTIVITY_RECOGNITION` (§9.1). No weakening of any WebAuthn check to make LAN
 development work — the answer to §57 is an HTTPS host, and it is on the owner-run list.
+
+## 16. What Checkpoint H actually did, and the two defects it exposed
+
+Written after the fact, because the brief asks the plan to stay the record of this phase.
+
+**The missing feature, as planned.** `CreateGatheringScreen` and `VenuePickerScreen` under
+`features/planner/`, reached from `CalendarScreen`, wired to the existing `PlannerHost.createGathering`.
+The picker offers all three of §9's paths and produces the corresponding `VenueSource`. No new venue
+model and no new navigation path. The draft lives in the view model rather than the screen, because
+choosing a point on the map means leaving the create screen and coming back.
+
+**"And its automation triggers" turned out to be the bigger half.** Wiring them found that the engine
+had no production caller at all: outside the tests, the only thing that invoked `onFact` was the
+five-minute pass. Every reactive trigger — a trip starting, a gathering cancelled — was a rule a
+person could write, save, see listed as enabled, and never once have fire. Two defects came out of
+that:
+
+1. **No fact source.** Closed with `AutomationFacts` + `FactBus` (a late-bound seam, because a rule's
+   action dispatches back through the planner) and real emitters: trip started, approaching, arrived
+   and completed; gathering cancelled reactively, gathering starting-soon and began on the existing
+   pass. Every emission happens after the transaction, and no emitter branches on what a rule did.
+2. **Thresholds compared by kind alone.** `GatheringSoon`'s lead and `TripWithin`'s ETA were never
+   checked, so a rule asking for thirty minutes' notice fired on a fact emitted for a two-hour rule.
+   The function's own doc comment named this exact case. Now compared against
+   `Observations.untilSubject`, the emitter's measurement at the moment of emitting, which is also
+   what lets one scan serve every lead.
+
+**What is still not possible, and is stated rather than approximated.** Seven of the thirteen triggers
+are device-observed — driving start and stop, the three activity transitions, place entered and left —
+and the server has no endpoint that accepts one. The builder no longer offers the three it used to,
+because a rule that looks like it is working is worse than a capability that is visibly absent. A
+recurring gathering's occurrences are not expanded for facts either; the scan matches the reminder
+query's scope and says so.

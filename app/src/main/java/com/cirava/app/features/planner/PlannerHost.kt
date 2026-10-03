@@ -88,6 +88,30 @@ interface PlannerHost {
         invite: List<String>
     )
 
+    /**
+     * The venue a gathering is being created with, and whether the map is currently being used to
+     * choose one (docs/adr/0046).
+     *
+     * Held here rather than in the screen because choosing a point means leaving the create screen
+     * for the map and coming back, and a draft that lived in a composable would not survive that.
+     */
+    val gatheringDraft: StateFlow<GatheringDraft>
+
+    /** Clears any previous draft. Called when the create screen opens, never on every recomposition. */
+    fun startGatheringDraft()
+
+    fun chooseVenue(venue: Venue)
+
+    fun clearVenue()
+
+    /** The map is about to be used for a venue: its next long press is a venue, not a new place. */
+    fun beginPickingVenueOnMap()
+
+    /** A point came back from the map. The label is asked for on the picker, not invented here. */
+    fun venuePointPicked(coordinate: com.cirava.app.domain.location.Coordinate)
+
+    fun cancelGatheringDraft()
+
     fun respond(gatheringId: GatheringId, answer: Rsvp, shareArrival: Boolean)
 
     fun cancelGathering(gatheringId: GatheringId)
@@ -109,3 +133,16 @@ interface PlannerHost {
 
     fun clearMessage()
 }
+
+/**
+ * A gathering being created: the venue chosen so far, and the map handoff in progress.
+ *
+ * [pickedPoint] is a coordinate without a name, which is not yet a [Venue] — the picker asks what to
+ * call it, because "31.5204, 74.3587" is not a place anybody recognises and the label is what the
+ * whole circle will read.
+ */
+data class GatheringDraft(
+    val venue: Venue? = null,
+    val pickingOnMap: Boolean = false,
+    val pickedPoint: com.cirava.app.domain.location.Coordinate? = null
+)
