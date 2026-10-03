@@ -57,6 +57,8 @@ fun CirclesOverviewScreen(
     /** One line about a running check-in or an open alert; null keeps the screen a plain list. */
     safetyStatus: String? = null,
     onOpenDriving: (() -> Unit)? = null,
+    /** Automation (docs/adr/0046). Null when this build has no automation stack at all. */
+    onOpenAutomations: (() -> Unit)? = null,
     /** One line while driving mode is on; null otherwise. */
     drivingStatus: String? = null,
     onOpenMessages: (() -> Unit)? = null,
@@ -80,6 +82,7 @@ fun CirclesOverviewScreen(
                 FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
                     if (onOpenSafety != null) TextButton(onClick = onOpenSafety) { Text("Safety") }
                     if (onOpenDriving != null) TextButton(onClick = onOpenDriving) { Text("Driving") }
+                    if (onOpenAutomations != null) TextButton(onClick = onOpenAutomations, modifier = Modifier.testTag("circles.automations")) { Text("Automations") }
                     if (onOpenMessages != null) TextButton(onClick = onOpenMessages) { Text("Messages") }
                     TextButton(onClick = onOpenMap) { Text("Map") }
                     TextButton(onClick = onOpenLocation) { Text("Your location") }

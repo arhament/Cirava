@@ -468,7 +468,40 @@ refuses "tell them when I am ninety minutes away" â€” an ordinary thing to want 
 hours now, still bounded, because past that an ETA is a guess and a rule firing on it would be acting
 on one.
 
-## Open after Checkpoint E
+## Settled at Checkpoint G
+
+### 41. Automation keeps no local store, deliberately unlike messaging and safety
+
+Those two keep an encrypted device record because a message and an alert are **content** somebody
+would lose. A rule is a **setting**, and a circle rule has to be evaluated somewhere both people's
+phones are not — so a phone-only copy could show a rule as "on" while nothing could ever fire it.
+
+With no backend address the screen says automation needs an account service **and why**, rather than
+rendering an empty list that reads as "you have no automations". What is kept locally is the pending
+state of a write: a save that has not been confirmed shows "Waiting to sync" rather than "Saved", and
+an offline save stays pending rather than becoming an error, because the write may yet land (Â§52).
+
+### 42. The builder offers a subset of what the domain can express, and the gap is a finding
+
+`AutomationAction.Notify(member)`, `EntersPlace` and `AboutMember` are all expressible and none is
+offered, because **this app has no source of member display names**. `Membership` carries a role and a
+state; the planner labels circles only. A picker showing `acct_7f3aâ€¦` would be worse than no picker,
+so the builder offers "my circle" and "me", and `AutomationSummary` renders an unknown name as
+"someone" rather than an id.
+
+Saved places are the same shape of gap for a different reason: they are device-local by the Phase 15
+decision, so the server's rule carries an id this phone may not recognise and the sentence says "a
+place". Both are recorded rather than worked around, because the honest fix is a name source and not a
+clever label.
+
+### 43. An option that cannot work is not shown
+
+The circle-only actions — announce, task, message, tell-my-circle — are hidden on a personal rule
+rather than offered and then refused at save. Changing the scope drops an action that no longer
+applies instead of keeping it to fail later. The domain refuses all of this anyway; the builder's job
+is to never present it.
+
+## Open after Checkpoint G
 
 - **Activity is not yet rendered in any screen.** The model, the wire and the copy exist and are
   tested; threading a reading into the member rows means going through `LocationPresentationModel`,

@@ -120,6 +120,8 @@ fun CiravaNavHost(
     trip: com.cirava.app.features.navigation.TripHost? = null,
     /** The family planner (Phase 15). Null on a stack without it; its routes then do not exist. */
     planner: com.cirava.app.features.planner.PlannerHost? = null,
+    /** Automation (Phase 17, docs/adr/0046). Null on a stack without it, for the same reason. */
+    automation: com.cirava.app.features.automation.AutomationHost? = null,
     auth: AuthActions = AuthActions(),
     codeFailure: AuthFailure? = null,
     navController: NavHostController = rememberNavController(),
@@ -272,6 +274,7 @@ fun CiravaNavHost(
                         onOpenSafety = { navController.navigate(CiravaDestinations.Main.SAFETY) },
                         safetyStatus = safetyStatusLine(safetyOverview, circles.now()),
                         onOpenDriving = { navController.navigate(CiravaDestinations.Main.DRIVING) },
+                        onOpenAutomations = automation?.let { { navController.navigate(CiravaDestinations.Main.AUTOMATIONS) } },
                         drivingStatus = drivingStatusLine(drivingOverview),
                         onOpenMessages = { navController.navigate(CiravaDestinations.Main.CONVERSATIONS) },
                         messagesStatus = messagesStatusLine(conversationsOverview)
@@ -642,6 +645,57 @@ fun CiravaNavHost(
 
                 composable(CiravaDestinations.Main.DRIVING_SETTINGS) {
                     DrivingSettingsScreen(host = driving, onBack = { navController.popBackStack() })
+                }
+
+                // Automation (docs/adr/0046). Null on a stack without it, like the planner: the
+                // routes then do not exist rather than existing and failing.
+                if (automation != null) {
+                    composable(CiravaDestinations.Main.AUTOMATIONS) {
+                        val ui = automation.list.collectAsStateWithLifecycle().value
+                        val working = automation.busy.collectAsStateWithLifecycle().value
+                        LaunchedEffect(Unit) { automation.refresh() }
+                        com.cirava.app.features.automation.AutomationsScreen(
+                            state = ui,
+                            busy = working,
+                            onBack = { navController.popBackStack(CiravaDestinations.Main.CIRCLES, inclusive = false) },
+                            onNew = { automation.startNew(); navController.navigate(CiravaDestinations.Main.AUTOMATION_NEW) },
+                            onOpen = { id -> automation.openHistory(id); navController.navigate(CiravaDestinations.Main.automationHistory(id)) },
+                            onSetEnabled = automation::setEnabled,
+                            onDelete = automation::delete,
+                            onRetry = automation::refresh
+                        )
+                    }
+
+                    composable(CiravaDestinations.Main.AUTOMATION_NEW) {
+                        val draft = automation.builder.collectAsStateWithLifecycle().value
+                        val ui = automation.list.collectAsStateWithLifecycle().value
+                        val working = automation.busy.collectAsStateWithLifecycle().value
+                        // The builder closes itself once the draft is cleared, which the view model
+                        // does only on a confirmed save — so a failed save keeps the person's work.
+                        LaunchedEffect(draft.trigger, draft.action, draft.editing) {
+                            if (draft.trigger == null && draft.action == null && draft.editing == null && !draft.saving) Unit
+                        }
+                        com.cirava.app.features.automation.AutomationBuilderScreen(
+                            state = draft,
+                            circles = (ui as? com.cirava.app.features.automation.AutomationListState.Content)?.circles ?: emptyList(),
+                            busy = working,
+                            onChooseCircle = automation::chooseCircle,
+                            onChooseTrigger = automation::chooseTrigger,
+                            onAddCondition = automation::addCondition,
+                            onRemoveCondition = automation::removeCondition,
+                            onChooseAction = automation::chooseAction,
+                            onSave = { automation.save(); navController.popBackStack() },
+                            onCancel = { automation.cancelBuilding(); navController.popBackStack() }
+                        )
+                    }
+
+                    composable(CiravaDestinations.Main.AUTOMATION_HISTORY) {
+                        val ui = automation.history.collectAsStateWithLifecycle().value
+                        com.cirava.app.features.automation.AutomationHistoryScreen(
+                            state = ui,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
                 }
 
                 composable(CiravaDestinations.Main.CONVERSATIONS) {

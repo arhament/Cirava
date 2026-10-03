@@ -60,6 +60,16 @@ object CiravaDestinations {
         const val DRIVING = "main/driving"
         const val DRIVING_SETTINGS = "main/driving/settings"
 
+        // Automation (docs/adr/0046). A control centre, so it has a list, a builder and a history —
+        // and the history is a route of its own because "what did this rule do" is a question people
+        // ask about one rule, not about all of them.
+        const val AUTOMATIONS = "main/automations"
+        const val AUTOMATION_NEW = "main/automations/new"
+        const val AUTOMATION_ID_ARG = "automationId"
+        const val AUTOMATION_HISTORY = "main/automations/{$AUTOMATION_ID_ARG}/history"
+
+        fun automationHistory(automationId: String): String = "main/automations/${encode(automationId)}/history"
+
         const val CONVERSATIONS = "main/conversations"
         const val CONVERSATION_NEW = "main/conversations/new"
         const val MESSAGING_SETTINGS = "main/conversations/settings"

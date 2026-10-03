@@ -1021,6 +1021,39 @@ would rebuild the context the golden case already carries and pass without testi
 exactly how messaging and safety went unverified for four phases. It fails the moment somebody adds
 them to `circleActions` without doing the work, and has to be deleted when they do.
 
+## Automation on Android (Phase 17 Checkpoint G)
+
+`AutomationCopyTest` — 14 cases in `app`. The hard copy here is the execution history, because the
+rows worth reading are the ones where **nothing happened**, and a person reading "nothing happened"
+needs to know which nothing it was without a vocabulary lesson.
+
+So: every engine skip reason has a sentence and **none of them is the enum name** — showing
+`TriggerMismatch` raw would be the equivalent of "Passkey failed", technically accurate and useless.
+A denial says *Cirava isn't allowed to do that any more* and deliberately contains neither "error" nor
+"failed", because the rule was fine and the permission had gone; somebody told "something went wrong"
+goes looking for a bug instead of a consent. Only a denial is drawn attention to — highlighting every
+row highlights none. An outcome a newer server names that this build has never heard of still says
+"Didn't run", which is true and less wrong than an empty row. And the screen admits it keeps 30 days,
+because somebody looking for last month would otherwise conclude it never happened.
+
+The builder's blocker names **one** thing to fix, in the order a person builds: the action is not
+mentioned until the trigger exists, since a list of everything missing is a worse prompt than the next
+step. The device-only constraint — battery, charging and saved places cannot be part of a circle rule —
+explains itself and offers the way out rather than quoting a rule, because it is the constraint that
+most surprises people. And the builder states that **a rule is not a grant**, above the choices rather
+than in a help screen, because people assume the opposite.
+
+Every server refusal has a sentence that is not its reason code. A stale edit says somebody else
+changed it and to open it again, not that the save failed. An unreadable rule blames the app's version,
+because that is whose fault it is. A pending write is never worded as "Saved". The no-backend state
+says *why* automation needs a server rather than showing an empty list that looks like "you have none".
+And one sweep asserts that no automation sentence anywhere leaks an identifier, a brace, a `null`, a
+fact-kind name or SQL.
+
+Not tested on a device yet: the three screens compile and `compileDebugAndroidTestKotlin` is green, but
+no instrumented case drives them. That is Checkpoint I's work, and a screen nobody has opened on a
+phone is not evidence of anything.
+
 ## Passkey hardening tests (Phase 17 Checkpoint B)
 
 Full reasoning in `docs/adr/0046`. These are narrow on purpose: `PasskeyFlowTest` already proves the
