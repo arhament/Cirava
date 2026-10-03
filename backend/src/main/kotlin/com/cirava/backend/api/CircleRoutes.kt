@@ -92,7 +92,11 @@ fun Route.circleRoutes(backend: Backend) {
                 post("/{circleId}/leave") {
                     val actor = call.actor
                     val id = uuid(call.parameters["circleId"]) ?: throw notFound()
-                    call.mutation<Unit>(store, actor.accountId, null) { _ -> circles.leave(actor.accountId, id).unwrap().toDto() }
+                    call.mutation<Unit>(store, actor.accountId, null) { _ ->
+                        val view = circles.leave(actor.accountId, id).unwrap().toDto()
+                        membershipEnded(backend, id, actor.accountId)
+                        view
+                    }
                 }
                 post("/{circleId}/members/{accountId}/confirm") {
                     val actor = call.actor
@@ -102,7 +106,11 @@ fun Route.circleRoutes(backend: Backend) {
                 post("/{circleId}/members/{accountId}/remove") {
                     val actor = call.actor
                     val (id, target) = pair(call) ?: throw notFound()
-                    call.mutation<Unit>(store, actor.accountId, null) { _ -> circles.remove(actor.accountId, id, target).unwrap().toDto() }
+                    call.mutation<Unit>(store, actor.accountId, null) { _ ->
+                        val view = circles.remove(actor.accountId, id, target).unwrap().toDto()
+                        membershipEnded(backend, id, target)
+                        view
+                    }
                 }
                 post("/{circleId}/members/{accountId}/role") {
                     val actor = call.actor
@@ -216,3 +224,24 @@ private fun CircleService.View.toDto() = CircleView(
 )
 
 private fun com.cirava.backend.circles.InvitationRow.toDto() = InvitationDto(id.toString(), circleId.toString(), inviter.toString(), recipient?.toString(), createdAt, expiresAt, state.name, maxUses, uses)
+
+/**
+ * What stops belonging to somebody when their membership ends (docs/adr/0046, §53).
+ *
+ * `PlannerService.onMemberLeft` and `AutomationService.onMembershipEnded` were both written, both
+ * tested, and neither had a production caller — the same shape as the automation engine having no
+ * fact source. The visible consequence was that a person who left a circle kept a rule listed as
+ * **enabled** which could never fire again: every fact in that circle is about somebody else, so the
+ * history filled up with `WrongSubject` and the rule looked healthy. Found by the two-device gate.
+ *
+ * Deliberately **disabled rather than deleted**: somebody who comes back should find their rules
+ * where they left them, and a rule about somebody who left should stop acting rather than vanish
+ * without explanation. Failures are logged and swallowed — a person must be able to leave a circle
+ * even if the tidying up cannot be done.
+ */
+private suspend fun membershipEnded(backend: Backend, circleId: java.util.UUID, accountId: java.util.UUID) {
+    runCatching { backend.automations.onMembershipEnded(circleId, accountId) }
+        .onFailure { org.slf4j.LoggerFactory.getLogger("CircleRoutes").info("circle.membership_ended.automations_failed reason={}", it::class.simpleName) }
+    runCatching { backend.planner.onMemberLeft(circleId, accountId) }
+        .onFailure { org.slf4j.LoggerFactory.getLogger("CircleRoutes").info("circle.membership_ended.planner_failed reason={}", it::class.simpleName) }
+}

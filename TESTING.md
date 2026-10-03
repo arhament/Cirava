@@ -1679,3 +1679,69 @@ Open, owner-only: rotate the three credentials exposed in chat earlier; restrict
 for reliable sign-in mail, verify a real sending domain in Brevo with SPF and DKIM — the
 effective `From` today is Brevo's own `brevosend.com` subdomain, not the configured address,
 because a `gmail.com` sender cannot be DMARC-aligned from Brevo.
+
+## The Phase 17 gate (Checkpoint I)
+
+### The device suite
+
+163 instrumented tests on a Xiaomi 24117RN76G over Wi-Fi, `OK (163 tests)` in 397 seconds, nothing
+failed. Read from the runner's own summary in the `am instrument` output, never from the exit code —
+`am instrument` prints its first class and exits 0 with nothing run if the app cannot start.
+
+Two things had to be true first, and both have cost a run before:
+
+- **The LAN backend has to be up, and it has to be the current build.** `CircleBackendDeviceTest` and
+  its neighbours sign in for real against `http://192.168.18.50:8080`; with nothing listening they
+  fail with "the backend is not reachable, so this suite cannot run", which is the assertion doing
+  its job. Start it with `CIRAVA_EMAIL_PROVIDER=local bash infra/local/run-backend.sh` and confirm
+  the sink answers — a `brevo` run sends real email before the suite goes red.
+- **`./gradlew :backend:installDist` first.** The script runs the *installed* distribution, not the
+  source. A stale dist is how the automation gate first reported 10/16: the routes it was testing had
+  not been built yet, and four of the checks passed vacuously on the 404s.
+
+### The two-device automation gate
+
+`infra/local/automation-validation.mjs` — 19 checks, two real accounts, a real circle, a real rule
+and a real event, over HTTP against a running backend. It is **not** two Android devices, and it says
+so: it proves the server and the wire.
+
+The property it exists for is that **a rule is an intent, never a grant**. So: the rule runs while it
+is authorized; the member leaves; the trigger fires again; the rule does **not** act; and the stop is
+visible rather than silent — the rule is still listed and it is off.
+
+It found three real defects on its first green run, which is the argument for having it:
+
+1. Nothing in the running server ever called `onFact`, so the "the rule actually RAN" check failed
+   while every unit test passed.
+2. Every recipient of a gathering fact shared one `factId`, so they collided in the execution key and
+   the rule's own fact was refused as already executed.
+3. `onMembershipEnded` had no caller, so a rule stayed enabled in a circle its owner had left.
+
+A guard aborts the run if `/v1/automations` answers 404, because several checks ("nobody else can
+read it") are trivially true of an address that is not mounted.
+
+### The privacy audit
+
+`infra/local/privacy-audit-automation.sh <backend-log> <backend-err> <logcat>` — automation rules,
+execution records, driving summaries and the activity reading, which the Phase 12 and Phase 16 audits
+predate. Every rule the validation script creates carries `ZZAUTOSENTINEL` in its action text, so a
+hit is exact rather than heuristic.
+
+It counts three outcomes, not two: passed, failed, and **NOT PROVEN**. An empty logcat capture makes
+every device line read as a pass, so the scan checks first whether the capture holds any Cirava lines
+at all and reports the device checks as unproven when it does not. It also asserts the sentinel *did*
+reach `automations.definition` and that at least one rule actually ran — before Checkpoint H there
+were no executions to audit, so every leak check would have passed over a feature that did not exist.
+
+Result for this phase: the server half is clean (no rule text in the backend log, stderr, outbox,
+execution records, Redis, audit tables or circle events; no coordinate in a rule definition, an
+execution record or a driving summary; `latest_locations.activity` holds only known kinds, never a
+half-written triple and never a confident `Cycling`). The **device half is NOT PROVEN**: MIUI switched
+wireless debugging off after the instrumented suite, so no logcat could be captured. It is recorded as
+unproven rather than clean.
+
+### What the gate does not cover
+
+The offline gate and the battery measurement both need the phone, and it dropped off the network
+after the suite. Neither is claimed. The passkey hardware gate remains owner-blocked on an HTTPS
+relying-party host (§7 of the plan).

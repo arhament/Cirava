@@ -229,8 +229,27 @@ class RemoteLocationRepository(
      */
     override fun observe(subject: AccountId): Flow<List<MemberLocation>> = combine(circles, ticker()) { m, _ ->
         val now = clock.instant()
-        m.values.flatMap { it.visible.values }.filter { it.subject != subject }.distinctBy { it.subject }.map { r -> MemberLocation(r.subject, present(r, now), Decision.Allowed(Basis.LocationGrant)) }
+        m.values.flatMap { it.visible.values }.filter { it.subject != subject }.distinctBy { it.subject }.map { r -> MemberLocation(r.subject, present(r, now), Decision.Allowed(Basis.LocationGrant), readingOf(r)) }
     }.distinctUntilChanged()
+
+
+    /**
+     * Their activity as a reading, or null when the server sent none.
+     *
+     * Built here rather than in the presenter because the three columns travel together or not at
+     * all (V014's own CHECK), and the domain refuses the two pairs that would be a lie — a confident
+     * `Cycling`, and an `Unknown` that claims to be more than a guess. A reading the domain will not
+     * accept is dropped rather than coerced: no activity is a true statement, and a corrected one
+     * would not be.
+     */
+    private fun readingOf(r: RemoteLocation): com.cirava.app.domain.activity.ActivityReading? {
+        val kind = r.activity ?: return null
+        val certainty = r.activityCertainty ?: return null
+        val at = r.activityAt ?: return null
+        return runCatching {
+            com.cirava.app.domain.activity.ActivityReading(kind, certainty, at, speedMps = r.speedMps)
+        }.getOrNull()
+    }
 
     private fun ticker(): Flow<Long> = flow { var i = 0L; while (true) { emit(i++); delay(15_000) } }
 

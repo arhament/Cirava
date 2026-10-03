@@ -73,7 +73,7 @@ class GatheringCreationTest {
 
     private fun savedPlace(name: String, address: String?) = Place(
         id = PlaceId("place_1"), owner = AccountId("acct_me"), scope = PlaceScope.Private,
-        name = name, coordinate = point, address = address, source = PlaceSource.Manual,
+        name = name, coordinate = point, address = address, source = PlaceSource.UserCreated,
         createdAt = Instant.parse("2026-09-01T00:00:00Z"), updatedAt = Instant.parse("2026-09-01T00:00:00Z"),
         kind = PlaceKind.Custom
     )

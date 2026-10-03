@@ -642,6 +642,18 @@ class PlannerService(
         return emitted
     }
 
+    /**
+     * One fact per person, each with **its own** id.
+     *
+     * The subject is part of the id because a gathering fact is per person (decision 58), and the
+     * execution key is `(automation_id, version, fact_id)`. Sharing one id across recipients made
+     * those facts collide in that key: a circle rule is a candidate for every member's fact and
+     * skips the ones that are not about its own subject, so the first arrival recorded
+     * `WrongSubject` and the rule's own fact was then refused as already executed. The rule never
+     * ran, and the history said "WrongSubject" — true of the fact it recorded and misleading about
+     * the rule. Found by the two-device gate, which is the only thing that sees more than one
+     * recipient at a time.
+     */
     private suspend fun emit(
         g: Gathering,
         recipients: Set<UUID>,
@@ -653,7 +665,7 @@ class PlannerService(
         recipients.forEach { who ->
             facts.publish(
                 ActivityFact(
-                    factId = factId, kind = kind, subject = AccountId(who.toString()),
+                    factId = "$factId:$who", kind = kind, subject = AccountId(who.toString()),
                     circleId = g.circleId, at = now, referenceId = g.id.value
                 ),
                 untilSubject = until

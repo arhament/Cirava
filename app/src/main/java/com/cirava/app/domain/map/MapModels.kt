@@ -53,7 +53,15 @@ data class MapMarker(
     /** For a location marker: the reading's age in words, as the presentation carried it. */
     val ageLabel: String? = null,
     /** When the reading was captured. Carried so a destination made from it knows its own age. */
-    val capturedAt: java.time.Instant? = null
+    val capturedAt: java.time.Instant? = null,
+    /**
+     * What the person was doing, when the phone concluded anything (docs/adr/0046).
+     *
+     * Null is the ordinary case and means **not known** — a tunnel, a flat battery, a closed app, or
+     * simply a build without the classifier. It is never rendered as "stationary": inventing a claim
+     * about somebody's body from the absence of data is the one thing this model exists to prevent.
+     */
+    val activity: com.cirava.app.domain.activity.ActivityReading? = null
 )
 
 /** Where the camera looks. Owned by the ViewModel; the renderer follows it and reports gestures back. */
@@ -82,7 +90,9 @@ data class MapViewport(val center: Coordinate, val zoom: Float) {
 data class MemberLocation(
     val account: AccountId,
     val presentation: LocationPresentationModel,
-    val decision: Decision
+    val decision: Decision,
+    /** Their activity, if they published one and this viewer may see their location at all. */
+    val activity: com.cirava.app.domain.activity.ActivityReading? = null
 )
 
 /** Why a person the viewer knows about is not drawn. Each is a fact the viewer is entitled to, and nothing more. */

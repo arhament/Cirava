@@ -414,6 +414,19 @@ What the work then found, beyond the audit, and fixed rather than noted:
   there is no ingest path for a device-observed fact. The builder no longer offers the three it used
   to, since a rule that looks like it is working is worse than one that is absent.
 
+
+What the gate proved, and what it did not:
+
+- **Device suite:** 163 instrumented tests on a Xiaomi 24117RN76G, `OK (163 tests)`, nothing failed.
+- **Two-device automation gate:** 19/19 over HTTP with two real accounts — a rule runs while it is
+  authorized, stops when the member leaves, and is visibly off rather than silently inert. It found
+  three real defects on its first green run, all fixed.
+- **Privacy audit:** the server half is clean; the **device half is NOT PROVEN**, because MIUI
+  switched wireless debugging off after the suite and no logcat could be captured. The scan reports
+  that as unproven rather than clean.
+- **Not claimed:** the offline gate and the battery measurement, both of which need the phone. The
+  passkey hardware gate stays owner-blocked on an HTTPS relying-party host.
+
 Carried **out** of this phase and into Phase 18, so they are not lost: trip **monitoring** with
 deviation and escalation, the emergency-contact model (people who may not be Cirava users), and
 geofence-based arrival for check-ins — the rest of what was called Safety 2.0.

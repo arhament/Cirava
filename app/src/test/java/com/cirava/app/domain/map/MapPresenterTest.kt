@@ -209,4 +209,99 @@ class MapPresenterTest {
         val h = MapPresenter.hidden(emptyList(), listOf(sara to com.cirava.app.domain.location.cloud.RemoteLocationUnavailableReason.Offline))
         assertEquals(HiddenReason.Unknown, h.single().reason)
     }
+
+    // ---- the activity line (Phase 17 Checkpoint I, docs/adr/0046) --------------------------------
+
+    private fun reading(
+        kind: com.cirava.app.domain.activity.ActivityKind,
+        certainty: com.cirava.app.domain.activity.ActivityCertainty = com.cirava.app.domain.activity.ActivityCertainty.High,
+        at: Instant = now
+    ) = com.cirava.app.domain.activity.ActivityReading(kind, certainty, at)
+
+    private fun member(
+        activity: com.cirava.app.domain.activity.ActivityReading? = null,
+        freshness: LocationFreshness = LocationFreshness.Live,
+        age: String? = "8s ago"
+    ) = MemberLocation(sara, presentation(freshness = freshness, age = age), Decision.Allowed(Basis.LocationGrant), activity)
+
+    @Test
+    fun `a member's activity is appended to the label, after the freshness and the age`() {
+        val marker = MapPresenter.memberMarker(member(reading(com.cirava.app.domain.activity.ActivityKind.Driving)), now)!!
+        // The position is what the marker is for, so its freshness and age keep their place and the
+        // activity goes last. "Driving" first would read as the headline fact about a person.
+        assertEquals("acct_sara · Live · 8s ago · Driving", marker.label)
+        assertEquals(com.cirava.app.domain.activity.ActivityKind.Driving, marker.activity?.kind)
+    }
+
+    @Test
+    fun `no reading renders no activity at all, and never Stationary`() {
+        val marker = MapPresenter.memberMarker(member(activity = null), now)!!
+        assertEquals("acct_sara · Live · 8s ago", marker.label)
+        assertNull(marker.activity)
+        // The distinction the whole model protects: a tunnel, a flat battery and a closed app all
+        // produce no reading, and "Stationary" for any of them is Cirava inventing a claim about
+        // somebody's body out of missing data.
+        assertFalse(marker.accessibleDescription, marker.accessibleDescription.contains("stationary", ignoreCase = true))
+    }
+
+    @Test
+    fun `an Unknown reading is the absence of a claim, so it renders as nothing`() {
+        val unknown = reading(
+            com.cirava.app.domain.activity.ActivityKind.Unknown,
+            com.cirava.app.domain.activity.ActivityCertainty.Low
+        )
+        val marker = MapPresenter.memberMarker(member(unknown), now)!!
+        assertEquals("acct_sara · Live · 8s ago", marker.label)
+    }
+
+    @Test
+    fun `a reading older than two minutes says when rather than what`() {
+        // An activity ages faster than a position. "Driving" beside a four-minute-old dot reads as
+        // current, and is the one thing this must not do.
+        val stale = reading(com.cirava.app.domain.activity.ActivityKind.Driving, at = now.minusSeconds(240))
+        val marker = MapPresenter.memberMarker(member(stale), now)!!
+        assertTrue(marker.label, marker.label.contains("Driving"))
+        assertTrue(marker.label, marker.label.contains("ago"))
+    }
+
+    @Test
+    fun `cycling carries its reason, because the hedge is permanent rather than temporary`() {
+        val cycling = reading(
+            com.cirava.app.domain.activity.ActivityKind.Cycling,
+            com.cirava.app.domain.activity.ActivityCertainty.Medium
+        )
+        val marker = MapPresenter.memberMarker(member(cycling), now)!!
+        assertTrue(marker.accessibleDescription, marker.accessibleDescription.contains("brisk walk"))
+    }
+
+    @Test
+    fun `the activity never replaces what a position has to carry`() {
+        val marker = MapPresenter.memberMarker(member(reading(com.cirava.app.domain.activity.ActivityKind.Walking)), now)!!
+        // Freshness, age, accuracy mode and the consent sentence all survive the new line.
+        listOf("Live", "8s ago", "precise", "shared with you by their choice").forEach {
+            assertTrue(marker.accessibleDescription, marker.accessibleDescription.contains(it, ignoreCase = true))
+        }
+        assertEquals(LocationFreshness.Live, marker.freshness)
+        assertEquals(20f, marker.accuracyRadiusMeters)
+    }
+
+    @Test
+    fun `an activity does not rescue a member who may not be drawn at all`() {
+        // Denial first: a reading is not a reason to show somebody, and a stale position still
+        // hides them whatever they were doing.
+        val denied = MemberLocation(
+            sara, presentation(), Decision.Denied(DenialReason.NoLocationGrant),
+            reading(com.cirava.app.domain.activity.ActivityKind.Driving)
+        )
+        assertNull(MapPresenter.memberMarker(denied, now))
+        assertNull(MapPresenter.memberMarker(member(reading(com.cirava.app.domain.activity.ActivityKind.Driving), freshness = LocationFreshness.Stale), now))
+    }
+
+    @Test
+    fun `no coordinate reaches the label or the spoken description`() {
+        val marker = MapPresenter.memberMarker(member(reading(com.cirava.app.domain.activity.ActivityKind.Driving)), now)!!
+        listOf(marker.label, marker.accessibleDescription).forEach { text ->
+            assertFalse(text, Regex("""-?\d{1,3}\.\d{3,}""").containsMatchIn(text))
+        }
+    }
 }

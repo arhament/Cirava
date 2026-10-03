@@ -381,14 +381,27 @@ class AutomationFlowTest {
         automations.onFact(fact(you.accountId, circleId = circle))
         assertEquals(1, performed.size, "the rule did not fire while it was authorized")
 
-        // Now they leave. The rule still exists and its trigger still fires.
+        // Now they leave, and the trigger fires again.
         assertEquals(HttpStatusCode.OK, client.post("/v1/circles/$circle/leave") { auth(you); headers.append("Idempotency-Key", UUID.randomUUID().toString()) }.status)
         automations.onFact(fact(you.accountId, circleId = circle))
 
-        // It must not have acted, and the refusal must be a record rather than a silence.
+        // It must not have acted. That is the property, and it holds whichever way the server stops
+        // it.
         assertEquals(1, performed.size, "a rule acted after its authorization was gone")
+
+        // *How* it is stopped changed at Checkpoint H, and the change is the honest one. Until the
+        // leave route called `onMembershipEnded`, the rule stayed **enabled** and each later fact was
+        // recorded against it as `Denied` — so this test passed while a person's rule list showed a
+        // rule that was on and could never fire again. Now leaving disables it (§53, disabled rather
+        // than deleted), a disabled rule is not a candidate, and nothing further is recorded.
+        //
+        // So the assertion is on what a person can actually see: the rule is off, it is still there,
+        // and the history stops at the run that was authorized.
+        val mine = client.get("/v1/automations") { auth(you) }.bodyAsText()
+        assertTrue(mine.contains(id), "the rule was deleted rather than disabled: $mine")
+        assertFalse(mine.contains("\"enabled\":true"), "a rule stayed enabled in a circle its owner had left: $mine")
         val outcomes = client.get("/v1/automations/$id/executions") { auth(you) }.parse(AutomationExecutionsResponse.serializer()).executions.map { it.outcome }
-        assertTrue(outcomes.contains(AutomationOutcomes.DENIED), outcomes.toString())
+        assertEquals(listOf(AutomationOutcomes.EXECUTED), outcomes, "the history gained a record after the rule was switched off")
     }
 
     @Test

@@ -167,9 +167,18 @@ class AutomationFactSourcesTest {
             // A cancellation has no lead: it already happened.
             assertNull(lead)
         }
-        // The fact id is the event rather than the moment, so a retried cancel is the same fact and
+        // One id per person, not one for the event.
+        //
+        // This assertion used to require a single shared id, and that encoded a bug the two-device
+        // gate found: a circle rule is a candidate for every member's fact and skips the ones that
+        // are not about its own subject, so with a shared id the first arrival recorded
+        // `WrongSubject` under the execution key and the rule's own fact was then refused as already
+        // executed. The rule never ran and its history blamed the subject.
+        val ids = cancelled.map { it.first.factId }
+        assertEquals(ids.size, ids.toSet().size, "two recipients shared one fact id: $ids")
+        // Still the occurrence rather than the moment, so a retried cancel produces the same ids and
         // the execution key — not a memory of having checked — is what makes it idempotent.
-        assertEquals(1, cancelled.map { it.first.factId }.toSet().size)
+        cancelled.forEach { (fact, _) -> assertTrue(fact.factId.endsWith(fact.subject.value), fact.factId) }
     }
 
     @Test
@@ -542,5 +551,34 @@ class AutomationFactSourcesTest {
         clock.advance(1_800)
         wired.cancelGathering(UUID.fromString(ana.accountId), UUID.fromString(id))
         assertEquals(emptyList<String>(), performed)
+    }
+
+    @Test
+    fun `leaving a circle disables the rules you had there, rather than leaving them listed as enabled`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana")
+        val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+
+        val ruleId = UUID.randomUUID().toString()
+        val created = client.mutate(
+            "/v1/automations", ben, CreateAutomationRequest.serializer(),
+            CreateAutomationRequest(
+                automationId = ruleId, circleId = family,
+                trigger = TriggerDto.GatheringCancelled, conditions = emptyList(),
+                action = ActionDto.NotifyCircle, cooldownSeconds = 0L
+            )
+        )
+        assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+        assertTrue(client.get("/v1/automations") { auth(ben) }.bodyAsText().contains("\"enabled\":true"), "the rule was not enabled to begin with")
+
+        client.mutate<Unit>("/v1/circles/$family/leave", ben)
+
+        // `AutomationService.onMembershipEnded` and `PlannerService.onMemberLeft` were both written,
+        // both tested and neither called. The visible consequence: a rule still listed as enabled
+        // that could never fire, because every fact in that circle is about somebody else.
+        val after = client.get("/v1/automations") { auth(ben) }.bodyAsText()
+        assertFalse(after.contains("\"enabled\":true"), "a rule stayed enabled in a circle its owner had left: $after")
+        // Disabled rather than deleted, so somebody who comes back finds it where they left it.
+        assertTrue(after.contains(ruleId), "the rule was deleted rather than disabled: $after")
     }
 }

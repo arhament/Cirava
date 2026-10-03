@@ -690,38 +690,101 @@ This is deliberately not a new consent surface. The read is the rule subject's o
 the subject's own location screen reads — and the action's permission is still checked separately at
 execution (§34).
 
-## Open after Checkpoint H
+## Settled at Checkpoint I
 
-- **Activity is not yet rendered in any screen.** The model, the wire and the copy exist and are
-  tested; threading a reading into the member rows means going through `LocationPresentationModel`,
-  which is the presentation pipeline the map and the location screen share. Deliberately left to be
-  done with the hardware validation, since a label nobody has seen on a phone is not evidence of
-  anything.
-- **Battery measurement and the §60 hardware gate.** Classification runs inside the existing
-  foreground service on samples it already had, so the expected cost is arithmetic per sample and no
-  additional wake-ups — but expected is not measured, and the brief is explicit that battery-friendly
-  behaviour is not to be claimed without a measurement.
-- **The automation actions are not yet replayed against rows, and the reason has changed.** At
-  Checkpoint E there was no `automations` table, so a replay would have rebuilt the context the golden
-  case already carries and passed without testing anything. Checkpoint F created the table, so the
-  replay is now possible and simply has not been written — which is a weaker excuse than the one it
-  replaces. `CircleAuthorityParityTest` carries a test whose only job is to date that gap and fail if
-  somebody closes it without doing the work.
-- **This app has no source of member display names.** It now blocks two things rather than one: the
-  automation builder offers no member picker (decision 42), and the create-gathering screen offers no
-  invitations (decision 50). Neither is worked around with identifiers. The honest fix is a name
+### 60. The two-device gate found two more unwired hooks, which is now a pattern worth naming
+
+Checkpoint H found that the automation engine had no fact source. The gate written to prove the
+engine then found that **`AutomationService.onMembershipEnded` and `PlannerService.onMemberLeft` had
+no production caller either** — both written, both unit-tested, neither invoked by any route.
+
+The visible consequence was specific and bad: somebody who left a circle kept a rule listed as
+**enabled** that could never fire again, because every fact in that circle is about somebody else.
+Its history filled with `WrongSubject` and the rule looked healthy. The existing backend test
+asserted a `Denied` outcome and passed, because `Denied` is exactly what the wrong behaviour
+produced.
+
+Both hooks are now called from the leave and remove routes. Leaving **disables** the rule rather than
+deleting it (§53), so a person who comes back finds it where they left it, and a disabled rule is not
+a candidate — which is why the history now simply stops rather than accumulating refusals. The test
+was rewritten to assert what somebody can actually see: the rule is still listed, it is off, and the
+history ends at the run that was authorized.
+
+Three hooks in two checkpoints, all of the same shape. The rule this phase ends with: **a method
+whose only callers are tests is not wired, whatever its coverage says.**
+
+### 61. A fact is per person, so its id is per person
+
+The first emitter gave every recipient of a gathering fact the same `factId`. The execution key is
+`(automation_id, version, fact_id)`, and a circle rule is a candidate for **every** member's fact and
+skips the ones that are not about its own subject — so the first arrival recorded `WrongSubject`
+under that key and the rule's own fact was then refused as already executed. The rule never ran, and
+its history blamed the subject.
+
+Only a test with more than one recipient could see this, which is why it survived 18 unit tests and
+was caught by the two-device gate on its first green run. The id now carries the subject.
+
+### 62. A check that could not be run is not a check that passed
+
+`privacy-audit-automation.sh` counts three outcomes, not two: passed, failed, and **not proven**. The
+device capture is the case that matters — an empty logcat file makes every device line read as a pass,
+and a scan that reports "all clear" over a file with nothing in it is worse than no scan, because it
+is believed.
+
+It also asserts the sentinel **did** reach `automations.definition` and that at least one rule
+actually ran, for the same reason the messaging audit asserts its sentinel reached `messages.body`:
+before Checkpoint H there were no executions to audit at all, so every leak check would have passed
+while the feature did not exist.
+
+### 63. Activity is rendered on the marker, beside the position rather than instead of it
+
+A member's activity is appended to the label after the freshness and the age, and spoken after the
+position in the accessible description. The position is what a marker is for; "Driving" first would
+read as the headline fact about a person.
+
+Past two minutes the label says **when** rather than **what**, because an activity ages faster than a
+position: somebody having been at a junction four minutes ago is useful, and their having been
+"driving" four minutes ago reads as current and is nearly worthless. No reading renders nothing at
+all — never `Stationary`, which is the distinction the whole model exists to protect.
+
+## Open after Checkpoint I
+
+- **Three device checks are outstanding, and the phone is why.** The instrumented suite passed in
+  full — 163 tests on a Xiaomi 24117RN76G over Wi-Fi, 397 seconds, nothing failed — and then MIUI
+  switched wireless debugging off. What that leaves unproven: the **device half of the privacy
+  audit** (the scan reports it as NOT PROVEN rather than clean, decision 62), the **offline gate**,
+  and the **battery measurement**. None is claimed here. The server half of the privacy audit is
+  clean, and the two-device automation gate is 19/19.
+- **Battery is still unmeasured.** Classification runs inside the existing foreground service on
+  samples it already had, so the expected cost is arithmetic per sample and no additional wake-ups —
+  but expected is not measured, and the brief is explicit that battery-friendly behaviour is not to
+  be claimed without a measurement. Activity rendering changed nothing about collection, so the
+  measurement is the same one the phase has owed since Checkpoint D.
+- **The automation actions are not yet replayed against rows.** Checkpoint F created the
+  `automations` table, so the replay is now possible and simply has not been written.
+  `CircleAuthorityParityTest` carries a test whose only job is to date that gap and fail if somebody
+  closes it without doing the work.
+- **This app has no source of member display names.** It blocks three things now: the automation
+  builder offers no member picker (decision 42), the create-gathering screen offers no invitations
+  (decision 50), and a member marker is labelled with an account id rather than a name — which the
+  activity line sits next to and makes more obviously wrong, not less. The honest fix is a name
   source, and it is a feature rather than a label.
 - **Device-originated facts have no ingest path.** `DrivingStarted`, `DrivingEnded`,
   `WalkingStarted`, `CyclingStarted`, `StationaryDetected`, `PlaceEntered` and `PlaceLeft` are all
   observed on the phone — place evaluation deliberately so, since a place's coordinate never leaves
   the device that owns it. The server has no endpoint that accepts one, so those seven triggers are
-  still rules that cannot fire. Not wired here because the honest version is a consent-checked ingest
-  endpoint plus the device half that decides what is worth sending, and inventing a shortcut — a
-  driving summary's arrival standing in for "started driving", hours after the drive ended — would
-  fire rules at the wrong moment, which is worse than not firing them.
+  still rules that cannot fire, and the builder does not offer the three it used to. Not wired here
+  because the honest version is a consent-checked ingest endpoint plus the device half that decides
+  what is worth sending; a shortcut — a driving summary's arrival standing in for "started driving",
+  hours after the drive ended — would fire rules at the wrong moment, which is worse than not firing
+  them.
 - **A recurring gathering's occurrences are not expanded for facts.** The scan matches the reminder
   query's `recur_freq IS NULL`, so a weekly dinner emits nothing. Stated rather than approximated,
   because "the first occurrence only" would look like it worked.
+- **A circle that expires does not disable its rules.** Leaving and being removed now do (decision
+  60); an expired circle does not, because expiry ends the circle rather than one membership. Those
+  rules are refused at the authorization step and recorded as `Denied`, which is correct but is a
+  refusal rather than an off switch. Named so the asymmetry is a decision rather than an oversight.
 - **The passkey hardware gate.** Nothing in Checkpoint B could be proven on the phone, because every
   path ends at a credential provider that must fetch asset links over HTTPS from a host that does not
   exist. That is owner-run and unchanged; what Checkpoint B adds is that the exact values are now

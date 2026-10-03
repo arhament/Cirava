@@ -1,6 +1,8 @@
 package com.cirava.app.domain.map
 
 import com.cirava.app.domain.location.LocationAccuracyMode
+import com.cirava.app.features.location.ActivityCopy
+import java.time.Instant
 import com.cirava.app.domain.location.LocationFreshness
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.LocationPresentationModel
@@ -33,11 +35,13 @@ object MapPresenter {
     fun markers(
         own: LocationPresentationModel,
         places: List<Place>,
-        members: List<MemberLocation>
+        members: List<MemberLocation>,
+        /** Passed in so a test can pin the staleness of an activity reading rather than race a clock. */
+        now: Instant = Instant.now()
     ): List<MapMarker> = buildList {
         ownMarker(own)?.let(::add)
         places.forEach { add(placeMarker(it)) }
-        members.forEach { member -> memberMarker(member)?.let(::add) }
+        members.forEach { member -> memberMarker(member, now)?.let(::add) }
     }
 
     fun ownMarker(own: LocationPresentationModel): MapMarker? {
@@ -86,18 +90,36 @@ object MapPresenter {
         placeKind = place.kind
     )
 
-    fun memberMarker(member: MemberLocation): MapMarker? {
+    /**
+     * One person as the viewer is allowed to see them.
+     *
+     * The activity line is added here rather than in the screen so the map, the location list and a
+     * marker's accessible description all say the same thing. It is **appended** to the existing
+     * label rather than replacing any of it: a position still has to carry its freshness and its age
+     * whatever somebody is doing, and "Driving" next to a four-minute-old dot would read as current.
+     * `ActivityCopy.labelAt` is what decides that, and it says *when* rather than *what* past two
+     * minutes.
+     */
+    fun memberMarker(member: MemberLocation, now: Instant = Instant.now()): MapMarker? {
         if (member.decision !is Decision.Allowed) return null
         val p = member.presentation
         val coordinate = p.coordinate ?: return null
         val freshness = p.freshness ?: return null
         if (freshness == LocationFreshness.Stale) return null
-        val label = "${member.account.value} · ${freshnessLabel(freshness)}" + (p.ageLabel?.let { " · $it" } ?: "")
+        val activity = ActivityCopy.labelAt(member.activity, now)
+        val label = "${member.account.value} · ${freshnessLabel(freshness)}" +
+            (p.ageLabel?.let { " · $it" } ?: "") +
+            (activity?.let { " · $it" } ?: "")
         val description = buildString {
             append(member.account.value)
             p.ageLabel?.let { append(", updated ").append(it) }
             append(", ").append(freshnessLabel(freshness).lowercase())
             p.accuracyMode?.let { append(", ").append(modeLabel(it)) }
+            // Spoken after the position, because the position is what the marker is for, and with the
+            // hedge attached: "probably cycling" without its reason reads as vagueness rather than as
+            // the specific, permanent limit it is.
+            activity?.let { append(", ").append(it.lowercase()) }
+            ActivityCopy.certaintyNote(member.activity)?.let { append(" ").append(it) }
             append(", shared with you by their choice.")
         }
         return MapMarker(
@@ -112,7 +134,8 @@ object MapPresenter {
             accessibleDescription = description,
             account = member.account,
             ageLabel = p.ageLabel,
-            capturedAt = p.capturedAt
+            capturedAt = p.capturedAt,
+            activity = member.activity
         )
     }
 
