@@ -482,3 +482,117 @@ and the server has no endpoint that accepts one. The builder no longer offers th
 because a rule that looks like it is working is worse than a capability that is visibly absent. A
 recurring gathering's occurrences are not expanded for facts either; the scan matches the reminder
 query's scope and says so.
+
+## 17. The passkey hardware gate, measured at closeout
+
+Still **blocked**, and this is the measurement rather than a restatement. Taken from the backend's own
+diagnostic endpoint against the running LAN deployment, which computes these rather than asserting
+them:
+
+```
+GET /v1/auth/passkeys/configuration
+{"rpId":"localhost","rpName":"Cirava","rpIsUsable":false,"webOrigins":[],
+ "androidOriginCount":0,"androidPackage":"com.cirava.app","certificateFingerprints":[],
+ "assetLinksPublished":false,
+ "problems":["RpIdNotAPublicHost","OriginNotHttps","NoAndroidOrigin","NoCertificateFingerprint"]}
+
+GET /.well-known/assetlinks.json  ->  404
+```
+
+The 404 is correct behaviour, not a second fault: `Route.assetLinks` returns without registering the
+route when no signing certificate is configured, so a misconfigured deployment serves nothing rather
+than an empty or wrong statement.
+
+### The exact remaining external dependency
+
+One thing, with four consequences. **An HTTPS host for the backend** — a public DNS name with a
+valid certificate. Everything else is configuration that follows from it:
+
+| What | Variable | Needed value |
+|---|---|---|
+| Relying-party id | `CIRAVA_WEBAUTHN_RP_ID` | the HTTPS host, bare — no scheme, no port |
+| Accepted origins | `CIRAVA_WEBAUTHN_ORIGINS` | `android:apk-key-hash:98ExUcMvGK1eUKFejRVshOpuN8-IAlu8WXShJUheoGk` for this machine's debug key, plus `https://<host>` if a web client is ever added |
+| Asset links | `CIRAVA_ANDROID_CERT_SHA256` | `F7:C1:31:51:C3:2F:18:AD:5E:50:A1:5E:8D:15:6C:84:EA:6E:37:CF:88:02:5B:BC:59:74:A1:25:48:5E:A0:69` (debug), plus the release or Play App Signing fingerprint |
+| Package | `CIRAVA_ANDROID_PACKAGE` | `com.cirava.app` (already correct) |
+| App's server | `CIRAVA_BACKEND_BASE_URL` | `https://<host>` |
+
+Setting `CIRAVA_ANDROID_CERT_SHA256` is also what makes `/.well-known/assetlinks.json` serve, so the
+asset-links half needs no separate hosting.
+
+**Release signing is a second, smaller dependency.** `app/build.gradle.kts` declares no
+`signingConfigs`, so the release build is unsigned and there is no release fingerprint to publish. For
+a Play distribution the fingerprint to use is Play App Signing's, which only exists after the first
+upload; for sideloading, a locally generated keystore's. Either way it is a keystore this session
+cannot create.
+
+### The ten device steps, unrun
+
+Email sign-in, create passkey, sign out, sign in with passkey, sign out, sign in again, revoke,
+verify the revoked passkey fails, verify the email-code fallback still works, verify Credential
+Manager signal behaviour. **None has been run**, and none is claimed. They need the HTTPS host above
+and the phone, and neither was available.
+
+### Nothing was weakened to get here
+
+Re-verified against the source at closeout, not assumed:
+
+- RP id and origin are both passed to webauthn4j as `ServerProperty(origins, rpId, challenge)` on
+  **both** ceremonies (`PasskeyService` registration and authentication).
+- The challenge is consumed inside the transaction before verification, with `Expired` distinguished
+  from `Invalid`, and is bound to its `(kind, accountId)` — a challenge minted for one account cannot
+  complete for another.
+- `UserVerificationRequirement.REQUIRED` on both option sets, and `true, true` for user verification
+  and user presence in both verification parameter objects.
+- Credential binding: the user handle is compared against the stored account, and a duplicate
+  credential id is refused.
+- A search for a bypass — `skipOrigin`, `anyOrigin`, `disableValidation`, `insecure`, `trustAll`, or
+  an `isProduction` branch around origin handling — returns nothing.
+
+The RP id is still `localhost`, which is the point: no localhost or `http://192.168.x.x` origin was
+accepted as a workaround, so the gate stays honestly red rather than artificially green.
+
+## 18. The three device gates, and why they are open rather than passed
+
+The instrumented suite passed in full at Checkpoint I — 163 tests on a Xiaomi 24117RN76G over Wi-Fi,
+`OK (163 tests)`, 397 seconds. MIUI then switched wireless debugging off. At closeout the phone
+answers ICMP on `192.168.18.142` and refuses TCP 5555, and no USB device is attached either:
+
+```
+ping 192.168.18.142  ->  reply
+adb connect 192.168.18.142:5555  ->  failed (10060)
+adb devices  ->  (empty)
+```
+
+So three gates are **not run**. None is partially credited, and none of the three has a result in this
+document that could be mistaken for one.
+
+### The offline gate — not run
+
+Needs the phone and the LAN backend. The eight steps are: create a supported offline operation;
+confirm the pending state is encrypted at rest; kill and restart the app; confirm the operation is
+still there; restore the network; confirm the server applied it exactly once; confirm the recipient's
+realtime state; confirm no duplicate message or execution.
+
+What exists already and is *not* a substitute: `StoredMessagingCodecTest` covers the encrypted
+pending record on a JVM, `MessagingFlowTest` covers exactly-once application server-side through the
+V011 constraint, and the two-account validation covers the realtime recipient over a socket. The part
+no test replaces is the process death between them, which is the whole point of the gate.
+
+### The battery measurement — not run
+
+Needs the phone, and needs it undisturbed for long enough per condition to exceed the measurement
+resolution. The five conditions are baseline idle, continuous location sharing, automatic activity
+classification, navigation/trip, and automation idle plus evaluation.
+
+Nothing in this phase claims battery-friendly behaviour. The expectation — that classification is
+arithmetic per sample inside a foreground service that was already running, adding no wake-ups — is
+written down as an expectation and is still unmeasured. A phone's own battery readout moves in whole
+percent, so a run has to be long enough that a one-percent step is small against the change; a
+twenty-minute run reporting "1% per hour" would be inventing precision the instrument does not have.
+
+### The device half of the privacy audit — not proven
+
+The server half is clean and was re-run at closeout with populated data (below). Both audit scripts
+now report a third outcome, **NOT PROVEN**, for every check that reads the device log, because an
+empty capture otherwise reads as a pass — and in the Phase 16 script it read as a *failure*, which is
+just as misleading in the other direction.

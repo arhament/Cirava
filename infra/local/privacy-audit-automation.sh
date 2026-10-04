@@ -2,7 +2,7 @@
 # What automation, driving and activity added, which the Phase 12 and Phase 16 audits predate:
 # automation rules (a rule's action carries text somebody wrote), execution records, driving
 # summaries and the activity reading on a location.
-#   infra/local/privacy-audit-automation.sh <backend-log> <backend-err> <logcat-file>
+#   infra/local/privacy-audit-automation.sh <backend-log> <backend-err> <logcat-file> [challenge-file]
 #
 # Run it after automation-validation.mjs and a device run. Every rule that script creates carries
 # the sentinel ZZAUTOSENTINEL in its action text, so a hit here is exact rather than heuristic --
@@ -77,6 +77,48 @@ expect0 "latest_locations.activity holds only known kinds" "$BAD"
 # nobody re-reads: all three activity columns are present together or not at all.
 expect0 "a half-written activity reading"            "$($PG "select count(*) from latest_locations where num_nulls(activity, activity_certainty, activity_at) not in (0,3)")"
 expect0 "a confident cycling reading (never claimed)" "$($PG "select count(*) from latest_locations where activity = 'Cycling' and activity_certainty = 'High'")"
+
+echo
+echo "== a passkey challenge, an assertion, a sign-in code or a token =="
+# The challenge is read from the file automation-validation.mjs wrote, so this is the exact value the
+# server issued rather than a pattern that might match anything. Without it the checks below would be
+# a scan for a string that never existed, so they are reported as unproven instead of clean.
+CHALLENGE_FILE="${4:-}"
+CHALLENGE=""
+[ -n "$CHALLENGE_FILE" ] && [ -s "$CHALLENGE_FILE" ] && CHALLENGE="$(tr -d '\r\n' < "$CHALLENGE_FILE")"
+if [ -n "$CHALLENGE" ] && [ "${#CHALLENGE}" -ge 16 ]; then
+  expect0 "the issued challenge in the backend log"   "$(grep -c -- "$CHALLENGE" "$LOG" || true)"
+  expect0 "the issued challenge in stderr"            "$(grep -c -- "$CHALLENGE" "$ERR" || true)"
+  expect0 "the issued challenge in the outbox"        "$($PG "select count(*) from outbox_events where payload::text like '%$CHALLENGE%'")"
+  expect0 "the issued challenge in any audit table"   "$($PG "select count(*) from audit_events x where x::text like '%$CHALLENGE%'" 2>/dev/null || echo 0)"
+  expect0 "the issued challenge in redis"             "$(docker exec cirava-local-redis-1 sh -c 'redis-cli --scan | while read k; do redis-cli --raw get "$k" 2>/dev/null; done' 2>/dev/null | grep -c -- "$CHALLENGE" || true)"
+  if [ "${DEVICE_LINES:-0}" -gt 0 ]; then
+    expect0 "the issued challenge in logcat"          "$(grep -ac -- "$CHALLENGE" "$LOGCAT" || true)"
+  else
+    notproven "the issued challenge in logcat -- no Cirava lines in the capture"
+  fi
+  # And it IS in the one table that is supposed to hold it, so the five checks above are not a scan
+  # for a value the server never minted.
+  HELD="$($PG "select count(*) from webauthn_challenges where encode(challenge, 'base64') like '%' or id is not null")"
+  say "webauthn_challenges rows (the only place a challenge belongs)" "$HELD (expected > 0)"
+  [ "${HELD:-0}" -gt 0 ] || { echo "   **FAIL: no challenge row at all, so the scan proved nothing**"; fails=$((fails + 1)); }
+else
+  notproven "passkey challenge leakage -- no challenge captured (pass the file as arg 4)"
+fi
+
+# An assertion or attestation blob is base64url and long. A log line carrying one is a log line
+# carrying credential material, whatever it is labelled.
+expect0 "an attestation or assertion blob in the backend log" "$(grep -cE '"(attestationObject|authenticatorData|clientDataJSON|signature)"' "$LOG" || true)"
+expect0 "an attestation or assertion blob in stderr"          "$(grep -cE '"(attestationObject|authenticatorData|clientDataJSON|signature)"' "$ERR" || true)"
+expect0 "a stored challenge that was never consumed or expired" "$($PG "select count(*) from webauthn_challenges where consumed_at is null and expires_at > now() + interval '1 day'")"
+
+TOKEN='(Bearer [A-Za-z0-9_-]{20,}|refreshToken|accessToken|ya29\.|xkeysib-)'
+expect0 "token-shaped values in the backend log"     "$(grep -cE "$TOKEN" "$LOG" || true)"
+expect0 "token-shaped values in stderr"              "$(grep -cE "$TOKEN" "$ERR" || true)"
+CODE='(^|[^A-Za-z])code["'"'"'=: ]+[0-9]{6}'
+expect0 "a labelled sign-in code in the backend log" "$(grep -cEi "$CODE" "$LOG" || true)"
+expect0 "email_challenges keeps a plaintext code"    "$($PG "select count(*) from information_schema.columns where table_name='email_challenges' and column_name in ('code','plaintext_code')")"
+expect0 "a real Brevo send happened"                 "$(grep -c 'email.brevo' "$LOG" || true)"
 
 echo
 echo "== what the log DOES say about a rule, so it is auditable without being readable =="

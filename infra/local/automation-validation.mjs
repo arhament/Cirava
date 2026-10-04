@@ -205,6 +205,25 @@ async function main() {
   const peeking = await req('GET', `/v1/automations/${personalId}/executions`, { token: member.token });
   check("somebody else cannot read a personal rule's history", peeking.status === 403 || peeking.status === 404, `HTTP ${peeking.status}`);
 
+
+  // ---- a real passkey challenge, so the privacy audit has something to look for ----------------
+
+  // Registration options store a challenge server-side. No credential is created and nothing on a
+  // phone is involved: the point is to put a genuine challenge in `webauthn_challenges` so the audit
+  // can assert it appears there and nowhere else. The RP host does not exist yet, so a ceremony
+  // cannot be completed — a challenge can still be issued and burned.
+  const options = await req('POST', '/v1/auth/passkeys/register/options', { token: owner.token, idem: randomUUID(), body: {} });
+  check('passkey registration options can be requested', options.status === 200 || options.status === 201, `HTTP ${options.status} ${options.text.slice(0, 160)}`);
+  const challengeB64 = options.json?.optionsJson
+    ? (JSON.parse(options.json.optionsJson).challenge || '')
+    : (options.text.match(/"challenge":"([^"]+)"/) || [])[1] || '';
+  check('the options carry a challenge', challengeB64.length > 16, `${challengeB64.length} chars`);
+  // Written where the audit will read it. The value never leaves this file otherwise.
+  if (challengeB64) {
+    const fs = await import('fs');
+    fs.writeFileSync(process.env.CIRAVA_CHALLENGE_OUT || 'cirava-challenge.txt', challengeB64);
+  }
+
   // ---- the history says nothing it should not --------------------------------------------------
 
   const historyRes = await req('GET', `/v1/automations/${ruleId}/executions`, { token: member.token });

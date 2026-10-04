@@ -1745,3 +1745,66 @@ unproven rather than clean.
 The offline gate and the battery measurement both need the phone, and it dropped off the network
 after the suite. Neither is claimed. The passkey hardware gate remains owner-blocked on an HTTPS
 relying-party host (§7 of the plan).
+
+## Closeout re-run (after the Phase 17 milestone)
+
+Everything below was re-run against the tree at closeout, with the data each check needs actually
+present, because a privacy scan over an empty database passes for the wrong reason.
+
+### The harness, in the order it has to run
+
+```bash
+./gradlew :backend:installDist                       # the script runs the INSTALLED dist, not source
+docker compose -f infra/local/docker-compose.yml up -d
+CIRAVA_EMAIL_PROVIDER=local bash infra/local/run-backend.sh
+
+CIRAVA_CHALLENGE_OUT=/tmp/challenge.txt \
+  CIRAVA_BASE=http://127.0.0.1:8080 node infra/local/automation-validation.mjs   # 21 checks
+bash infra/local/automation-revocation-gate.sh                                   # 10 row checks
+CIRAVA_BASE=http://127.0.0.1:8080 node infra/local/two-account-validation.mjs    # 50 checks
+
+bash infra/local/privacy-audit.sh            <log> <logcat>
+bash infra/local/privacy-audit-messaging.sh  <log> <err> <logcat>
+bash infra/local/privacy-audit-automation.sh <log> <err> <logcat> /tmp/challenge.txt
+```
+
+### Results
+
+| Gate | Result |
+|---|---|
+| `shared:test` | **416**, 0 failures |
+| `app:testDebugUnitTest` | **413**, 0 failures |
+| `backend:test` | **290**, 0 failures |
+| `automation-validation.mjs` | **21/21** |
+| `automation-revocation-gate.sh` | **10/10** row checks |
+| `two-account-validation.mjs` | **50**, 0 failed |
+| Phase 12 privacy audit | clean — 0 coordinate pairs and 0 tokens in the backend log, 0 in outbox payloads, Redis holds only `rl:*` rate-limit keys, and `geography` columns exist only on `latest_locations` and `location_history` |
+| Phase 16 privacy audit | no leak; **3 device checks NOT PROVEN**. Non-vacuous: 12 sentinel bodies in `messages.body`, 1 in `safety_sessions.note` |
+| Phase 17 privacy audit | no leak; **2 device checks NOT PROVEN**. Non-vacuous: 1 sentinel rule in `automations.definition`, 6 `Executed` rows, 1 row in `webauthn_challenges` |
+| lint | no errors or warnings |
+| release / R8 | release APK built |
+| instrumented Xiaomi | **not re-run** — wireless debugging is off (see the plan, §18) |
+
+### What the closeout added to the audits
+
+- **Passkey material.** The Phase 17 audit now takes the challenge the server actually issued (written
+  out by the validation script) and looks for that exact value in the backend log, stderr, the outbox,
+  the audit tables, Redis and logcat. It also checks for `attestationObject`, `authenticatorData`,
+  `clientDataJSON` and `signature` keys in the logs, for a stored challenge with no expiry, for
+  token-shaped values, for a labelled six-digit code, for a plaintext code column on
+  `email_challenges`, and that no real Brevo send happened. All clean.
+- **A third outcome.** Both the Phase 16 and Phase 17 scripts now report **NOT PROVEN** for a device
+  check when the capture holds no Cirava lines, and exit non-zero for it. Before this, the Phase 17
+  script read an empty capture as a pass and the Phase 16 script read it as a leak — opposite errors,
+  both of which teach a reader to ignore the scan.
+- **Row-level revocation.** `automation-revocation-gate.sh` reads Postgres rather than the API:
+  the rule row still exists, `enabled` is false, the version did not move, there is exactly one
+  `Executed` row and none after the rule was disabled, the owner has no active membership, and
+  re-inserting an execution row is refused by the primary key. Its first version flagged
+  `36.661980800` — the fractional seconds of an ISO timestamp — as a coordinate, so it now strips
+  timestamps and requires a *pair* of decimals, which is the project's definition.
+- **The pass itself.** `AutomationFactSourcesTest` gained a case that drives the real five-minute
+  maintenance pass rather than calling `publishGatheringFacts` directly, because the wiring between
+  the two was the last uncovered link of exactly the kind this phase kept finding. It needs two
+  `TestInfra.app` blocks: the first request of a block starts the application, so data created inside
+  a block is always too late for that block's own first pass.

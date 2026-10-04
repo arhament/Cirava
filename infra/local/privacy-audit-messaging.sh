@@ -17,11 +17,22 @@ say() { printf '%-72s %s\n' "$1" "$2"; }
 expect0() { # name, count
   if [ "${2:-x}" = "0" ]; then say "$1" "OK (0)"; else say "$1" "**FAIL ($2)**"; fails=$((fails + 1)); fi
 }
+# A check that could not be run is not a check that passed, and it is not a leak either. An empty
+# logcat capture makes `grep -ac` return nothing, which `expect0` read as a count it could not
+# recognise and reported as a **FAIL** — so a missing device log looked exactly like the sentinel
+# having been found on the device. Counted separately, so the distinction is legible.
+unproven=0
+notproven() { say "$1" "** NOT PROVEN **"; unproven=$((unproven + 1)); }
+DEVICE_LINES=0
+[ -s "$LOGCAT" ] && DEVICE_LINES="$(grep -acE 'cirava|Cirava' "$LOGCAT" || true)"
+if_device() { # name, already-evaluated count
+  if [ "${DEVICE_LINES:-0}" -gt 0 ]; then expect0 "$1" "$2"; else notproven "$1 -- no Cirava lines in the capture"; fi
+}
 
 echo "== a message body or a safety note, wherever it could have leaked =="
 expect0 "backend log (stdout)"                      "$(grep -c "$SENTINEL" "$LOG" || true)"
 expect0 "backend log (stderr)"                      "$(grep -c "$SENTINEL" "$ERR" || true)"
-expect0 "device logcat"                             "$(grep -ac "$SENTINEL" "$LOGCAT" || true)"
+if_device "device logcat"                             "$(grep -ac "$SENTINEL" "$LOGCAT" || true)"
 expect0 "outbox payloads"                           "$($PG "select count(*) from outbox_events where payload::text like '%$SENTINEL%'")"
 expect0 "conversation_changes (the sync spine)"     "$($PG "select count(*) from conversation_changes c where c::text like '%$SENTINEL%'")"
 expect0 "redis values"                              "$(docker exec cirava-local-redis-1 sh -c 'redis-cli --scan | while read k; do redis-cli --raw get "$k" 2>/dev/null; redis-cli --raw lrange "$k" 0 -1 2>/dev/null; done' 2>/dev/null | grep -c "$SENTINEL" || true)"
@@ -41,7 +52,7 @@ echo "== tokens, codes and credentials =="
 TOKEN='(Bearer [A-Za-z0-9_-]{20,}|refreshToken|accessToken|ya29\.|xkeysib-)'
 expect0 "token-shaped values in the backend log"    "$(grep -cE "$TOKEN" "$LOG" || true)"
 expect0 "token-shaped values in stderr"             "$(grep -cE "$TOKEN" "$ERR" || true)"
-expect0 "token-shaped values in logcat (cirava)"    "$(grep -aE 'cirava|Cirava' "$LOGCAT" | grep -cE "$TOKEN" || true)"
+if_device "token-shaped values in logcat (cirava)"    "$(grep -aE 'cirava|Cirava' "$LOGCAT" | grep -cE "$TOKEN" || true)"
 # A sign-in code is six digits. `code=123456` is what a careless log line looks like, but MIUI's own
 # launcher spam prints `mHashCode=155062186` and `hashCode : 40812603` on lines that mention Cirava
 # by intent component, so "code" must not be preceded by a letter — otherwise every device run
@@ -49,7 +60,7 @@ expect0 "token-shaped values in logcat (cirava)"    "$(grep -aE 'cirava|Cirava' 
 # the very thing being looked for into this output.
 CODE='(^|[^A-Za-z])code["'"'"'=: ]+[0-9]{6}'
 expect0 "a labelled sign-in code in the backend log" "$(grep -cEi "$CODE" "$LOG" || true)"
-expect0 "a labelled sign-in code in logcat"          "$(grep -acEi "$CODE" "$LOGCAT" || true)"
+if_device "a labelled sign-in code in logcat"          "$(grep -acEi "$CODE" "$LOGCAT" || true)"
 expect0 "email_challenges keeps a plaintext code"    "$($PG "select count(*) from information_schema.columns where table_name='email_challenges' and column_name in ('code','plaintext_code')")"
 expect0 "the Brevo API key anywhere in a log"        "$(grep -c 'xkeysib-' "$LOG" "$ERR" 2>/dev/null | awk -F: '{s+=$2} END{print s+0}')"
 expect0 "a real Brevo send happened"                 "$(grep -c 'email.brevo' "$LOG" || true)"
@@ -68,5 +79,11 @@ echo "== what the log DOES say about a message, so it is auditable without being
 $PG "select count(*) from conversation_changes" | sed 's/^/   conversation_changes rows: /'
 grep -o '"message":"http POST /v1/conversations/[^"]*"' "$LOG" | sort | uniq -c | head -5
 echo
-if [ "$fails" -eq 0 ]; then echo "PHASE 16 PRIVACY SCAN: all checks passed"; else echo "PHASE 16 PRIVACY SCAN: $fails check(s) FAILED"; fi
-exit "$fails"
+if [ "$fails" -eq 0 ] && [ "$unproven" -eq 0 ]; then
+  echo "PHASE 16 PRIVACY SCAN: all checks passed"
+elif [ "$fails" -eq 0 ]; then
+  echo "PHASE 16 PRIVACY SCAN: no leak found, but $unproven check(s) could NOT be proven -- capture the device log and run it again"
+else
+  echo "PHASE 16 PRIVACY SCAN: $fails check(s) FAILED, $unproven could not be proven"
+fi
+exit "$((fails + unproven))"

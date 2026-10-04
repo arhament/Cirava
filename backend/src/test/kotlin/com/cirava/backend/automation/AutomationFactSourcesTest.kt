@@ -39,6 +39,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.KSerializer
 import org.junit.jupiter.api.AfterAll
@@ -580,5 +581,48 @@ class AutomationFactSourcesTest {
         assertFalse(after.contains("\"enabled\":true"), "a rule stayed enabled in a circle its owner had left: $after")
         // Disabled rather than deleted, so somebody who comes back finds it where they left it.
         assertTrue(after.contains(ruleId), "the rule was deleted rather than disabled: $after")
+    }
+
+    @Test
+    fun `the five-minute maintenance pass is what actually emits the gathering facts`() {
+        // The last instance of this phase's recurring defect, checked rather than assumed.
+        // `publishGatheringFacts` is called from `Application.kt`'s maintenance block, and every other
+        // test here calls it directly — so the wiring between the pass and the scan was the one link
+        // nothing covered. Delete that line and this is what notices.
+        //
+        // Two app blocks, because the pass runs once on start-up and then sleeps for five minutes:
+        // the first request of a block is what starts the application, so data created inside a block
+        // is always too late for that block's own pass. The first block sets the rule and the
+        // gathering up; the second starts a fresh application whose first pass sees them.
+        val ruleId = UUID.randomUUID().toString()
+        TestInfra.app(backend) {
+            val ana = signIn(client, "ana")
+            val family = client.family(ana)
+            val created = client.mutate(
+                "/v1/automations", ana, CreateAutomationRequest.serializer(),
+                CreateAutomationRequest(
+                    automationId = ruleId, circleId = family,
+                    trigger = TriggerDto.GatheringSoon(1_800), conditions = emptyList(),
+                    action = ActionDto.Announce("Leaving soon"), cooldownSeconds = 0L
+                )
+            )
+            assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+            // Inside the rule's own half-hour lead, so the scan's measurement satisfies the threshold.
+            client.gathering(ana, family, startsIn = 600)
+        }
+
+        TestInfra.app(backend) {
+            client.get("/health/live")
+            // A poll rather than a sleep, so a slow machine does not turn this into a flake.
+            var executions = 0
+            repeat(200) {
+                executions = backend.db.read { tx ->
+                    tx.queryOne("SELECT count(*) FROM automation_executions WHERE automation_id = ?::uuid", ruleId) { rs -> rs.getInt(1) } ?: 0
+                }
+                if (executions > 0) return@repeat
+                delay(50)
+            }
+            assertTrue(executions > 0, "no execution row appeared: the maintenance pass did not emit the gathering facts")
+        }
     }
 }

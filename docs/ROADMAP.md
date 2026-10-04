@@ -1,6 +1,6 @@
 # Cirava — Master Product & Production Architecture Roadmap
 
-**Status:** ADOPTED 2026-09-18 — decisions D1–D6 taken (§6); Phases 11–16 done, Phase 17 in progress
+**Status:** ADOPTED 2026-09-18 — decisions D1–D6 taken (§6); Phases 11–16 done; Phase 17 built and not closed — four gates outstanding (docs/plans/phase-17-plan.md §17-18)
 **Date:** 2026-09-18 (status line updated 2026-09-26)
 **Supersedes:** the 12-phase list in `PRODUCT.md` (rows 11–13 there are replaced by §5)
 
@@ -374,7 +374,7 @@ arrival — the rest of what was called Safety 2.0. These were to join Driving 2
 automation and passkey hardening took that slot they moved on to **Phase 18**, still wanting one ADR
 between them because all three turn on background location.
 
-### Phase 17 — Driving intelligence, smart automation and passkey hardening — IN PROGRESS
+### Phase 17 — Driving intelligence, smart automation and passkey hardening — BUILT, GATES OUTSTANDING
 
 **Former Phases 17 and 18 combined**, and passkey hardening added, because passkeys do not work in the
 real app. Audit and plan: `docs/plans/phase-17-plan.md`. Draft ADR: `docs/adr/0046`.
@@ -414,6 +414,27 @@ What the work then found, beyond the audit, and fixed rather than noted:
   there is no ingest path for a device-observed fact. The builder no longer offers the three it used
   to, since a rule that looks like it is working is worse than one that is absent.
 
+
+
+**Why it is not closed.** The code is built and every automated suite passes; four acceptance gates
+are open, and three of them need hardware or a host rather than more code:
+
+1. **Passkey hardware gate** — blocked on an HTTPS relying-party host. The backend's own diagnostic
+   endpoint reports `rpIsUsable: false` with `RpIdNotAPublicHost`, `OriginNotHttps`, `NoAndroidOrigin`
+   and `NoCertificateFingerprint`, and `/.well-known/assetlinks.json` correctly 404s because no
+   signing certificate is configured. Owner-run; the exact variables and values are in the plan §17.
+2. **Offline gate** — not run; needs the phone.
+3. **Battery measurement** — not run; needs the phone, undisturbed, for long enough per condition to
+   beat the one-percent resolution of its own battery readout.
+4. **Five of the thirteen automation triggers are not implemented** — `EntersPlace`, `LeavesPlace`,
+   `StartsDriving`, `StopsDriving` and `BecomesActivity`. The plan asked for them (§9.2 lists the
+   place facts, §9.3 specifies device-side evaluation), so they are recorded as *missing* rather than
+   deferred. What is absent is a consent-checked ingest endpoint for a device-observed fact plus the
+   device half that produces one. None of the five is offered in the builder, so nothing in the
+   product shows a control that cannot work.
+
+The device half of the privacy audit is also unproven rather than clean, for the same reason as 2
+and 3.
 
 What the gate proved, and what it did not:
 

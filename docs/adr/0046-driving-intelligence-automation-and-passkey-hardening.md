@@ -747,6 +747,72 @@ position: somebody having been at a junction four minutes ago is useful, and the
 "driving" four minutes ago reads as current and is nearly worthless. No reading renders nothing at
 all — never `Stationary`, which is the distinction the whole model exists to protect.
 
+
+## Trigger completeness at closeout
+
+All thirteen `AutomationTrigger` types, each in exactly one state. The test applied is **does a
+production caller in `src/main` ever publish the fact this trigger listens to** — not whether the
+type exists, not whether a unit test can construct one.
+
+### A — implemented, with a production emitter, and verified through that emitter (8)
+
+| Trigger | Fact | Emitted by | Verified by |
+|---|---|---|---|
+| `TripStarts` | `TripStarted` | `TripService.start` | `AutomationFactSourcesTest` |
+| `TripWithin(eta)` | `TripApproaching` | `TripService.update` (Active, with remaining time) | `AutomationFactSourcesTest`, `AutomationEngineTest` (threshold) |
+| `TripArrives` | `TripArrived` | `TripService.update` (Arriving) | `AutomationFactSourcesTest` |
+| `TripCompletes` | `TripCompleted` | `TripService.update` (Completed) | `AutomationFactSourcesTest` |
+| `GatheringCancelled` | `GatheringCancelled` | `PlannerService.cancelGathering` | `AutomationFactSourcesTest`, the two-device gate, and the row gate |
+| `GatheringSoon(lead)` | `GatheringStartingSoon` | `PlannerService.publishGatheringFacts`, on the five-minute pass | `AutomationFactSourcesTest`, including one case that drives the **pass** rather than the scan |
+| `GatheringBegins` | `GatheringBegan` | `PlannerService.publishGatheringFacts` | `AutomationFactSourcesTest` |
+| `AtTime(time, days, zone)` | `TimeReached` | `AutomationService.runDue`, on the same pass | `AutomationFlowTest` |
+
+These are server-side triggers: the server observes the event, matches it and acts. The phone's part
+is creating the rule and reading the history, and the instrumented suite covers those screens. So
+"hardware-unverified" is not the right axis for the trigger mechanism, and none is claimed as B on
+that basis.
+
+### D — missing, and the plan asked for them (5)
+
+`EntersPlace`, `LeavesPlace`, `StartsDriving`, `StopsDriving`, `BecomesActivity(kind)`.
+
+Each is fully modelled, serialisable, matched by the engine and refused-or-accepted correctly at the
+API — and **nothing anywhere publishes its fact**. The five kinds `PlaceEntered`, `PlaceLeft`,
+`DrivingStarted`, `DrivingEnded`, `WalkingStarted`, `CyclingStarted` and `StationaryDetected` appear
+in `src/main` only inside the enum, the `ActivityFacts` mapper and the trigger's own `factKinds`
+declaration. There is no publishing call site.
+
+They are **D rather than C**, deliberately: §9.2 of the plan lists `PlaceEntered` and `PlaceLeft` in
+the fact vocabulary, and §9.3 specifies that "place triggers are evaluated on the device that owns the
+place … and only the resulting `PlaceEntered` fact — a place id and a time, never a coordinate — goes
+to the server". §15, "What this phase will not do", does not exclude any of them. So the phase planned
+a device-to-server fact path and did not build it; calling that an intentional deferral would be
+rewriting the plan after the fact.
+
+What is missing is one endpoint and the device half that decides what to send: a consent-checked
+ingest for a device-observed fact, and the classifier/geofence evaluator that produces one. The
+shortcut — treating a driving summary's arrival as "started driving" — was rejected because it would
+fire rules hours after the drive ended, which is worse than not firing them.
+
+### C — intentionally deferred (0)
+
+None. No trigger is being parked under a deferral it does not have.
+
+### The UI invariant
+
+The builder offers exactly seven: `TripStarts`, `TripArrives`, `TripWithin`, `GatheringSoon`,
+`GatheringBegins`, `GatheringCancelled` and `AtTime`. Every one is in category A, so **nothing shown
+in the UI is non-functional**. The three activity chips that used to be offered were removed at
+Checkpoint H for this reason.
+
+`TripCompletes` works and is not offered — a gap in the builder's choices, not a broken trigger, and
+the opposite failure from the one that matters.
+
+The **wire** still accepts all thirteen, which is deliberate: the device client that will emit those
+facts has to be able to create rules for them, and refusing them at the API would have to be undone
+in the same commit that adds the ingest. A rule carrying an unfireable trigger can therefore still be
+created by a direct API call; it simply never fires, and nothing in the product offers to make one.
+
 ## Open after Checkpoint I
 
 - **Three device checks are outstanding, and the phone is why.** The instrumented suite passed in
