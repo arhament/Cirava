@@ -47,6 +47,17 @@ class CircleSync @Inject constructor(
         if (job != null) return
         if (api == null) { cache.markLocalOnly(); return }
         job = scope.launch {
+            // Settle the stored session first, for the reason `MessagingService.start` records at
+            // length: `sessionState` begins at the `Unauthenticated` placeholder and the stored
+            // session is restored asynchronously, so a collector that starts reacting at once sees
+            // "nobody is signed in" before anyone has looked. Here that reached `cache.clear()`,
+            // which deletes the Keystore cache record — so every cold start threw away this phone's
+            // circles and left the app with nothing to show until a network refresh succeeded.
+            //
+            // The same defect, in the same shape, as the one the Phase 17 offline gate found in
+            // messaging; found by grepping the other `sessionState` collectors for a destructive
+            // branch rather than by it being reported.
+            identity.awaitSessionState()
             combine(identity.sessionState, foreground.isForeground) { s, f -> s to f }.distinctUntilChanged().collectLatest { (state, inForeground) ->
                 when (state) {
                     is SessionState.Authenticated -> if (inForeground) refresh()

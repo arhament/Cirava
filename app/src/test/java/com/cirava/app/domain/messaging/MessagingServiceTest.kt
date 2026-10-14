@@ -904,4 +904,52 @@ class MessagingServiceTest {
             assertEquals("still honestly waiting", DeliveryState.AwaitingRemote, stored.delivery)
         }
     }
+    /**
+     * An identity repository that behaves like the real one at a cold start: `sessionState` begins at
+     * the `Unauthenticated` **placeholder**, and the stored session only becomes visible when
+     * `awaitSessionState` reads the store. The shared [Identity] double cannot model this, because its
+     * `awaitSessionState` just returns whatever the flow already holds — so with it, "Unauthenticated
+     * at start" is indistinguishable from a genuine sign-out, and a test using it passes either way.
+     */
+    private class RestoringIdentity(private val restored: SessionState) : IdentityRepository {
+        val state = MutableStateFlow<SessionState>(SessionState.Unauthenticated)
+        var reads = 0
+        override val sessionState: StateFlow<SessionState> = state.asStateFlow()
+        override suspend fun awaitSessionState(): SessionState { reads++; state.value = restored; return restored }
+        override suspend fun startEmailSignIn(email: String) = AuthAttemptState.Unavailable(UnavailableReason.NoBackend)
+        override suspend fun verifyEmailCode(code: String) = AuthAttemptState.Unavailable(UnavailableReason.NoBackend)
+        override suspend fun cancelSignIn() = Unit
+        override suspend fun startPasskeySignIn() = com.cirava.app.domain.identity.PasskeyCeremonyStart.NotStarted(AuthAttemptState.Unavailable(UnavailableReason.NoBackend))
+        override suspend fun completePasskeySignIn(challengeId: String, credentialJson: String) = AuthAttemptState.Unavailable(UnavailableReason.NoBackend)
+        override suspend fun signOut() { state.value = SessionState.Unauthenticated }
+    }
+
+    @Test
+    fun `a cold start does not wipe the store before the stored session has been read`() = runTest {
+        // The Phase 17 offline gate's finding, as a unit test.
+        //
+        // On the phone: a message queued with the network down survived being force-stopped, and then
+        // vanished the moment the app was launched again. The encrypted record was on disk the whole
+        // time — the app deleted it, because the collector saw the `Unauthenticated` placeholder
+        // before the stored session had been read and treated it as a sign-out.
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        try {
+            val identity = RestoringIdentity(SessionState.Authenticated(session(me)))
+            val store = MemoryMessagingRepository()
+            val service = MessagingService(
+                store, LocalCircleRepository(), identity, Optional.empty(), Optional.empty(),
+                MessagePolicy.InitialDefaults, RetryPolicy.InitialDefaults, clock, scope
+            )
+            service.start()
+            advanceUntilIdle()
+
+            // Nothing was destroyed on the way to finding out there was a session.
+            assertEquals("the store was wiped while the session was still unknown", 0, store.wipes)
+            assertEquals(me, store.owner.value)
+            // And the store was consulted, so this is not passing because `start` did nothing at all.
+            assertEquals(1, identity.reads)
+        } finally {
+            scope.cancel()
+        }
+    }
 }

@@ -553,6 +553,11 @@ accepted as a workaround, so the gate stays honestly red rather than artificiall
 
 ## 18. The three device gates, and why they are open rather than passed
 
+> **Superseded, and kept because it is the record of what was true when it was written.** The phone
+> came back after this section was written. §19 reports the offline gate (five of eight steps, two
+> defects), §20 the battery measurement, and the device half of the privacy audit is now clean over a
+> 41,948-line Cirava capture. Nothing below was retro-edited into a pass; read §19–§21 for results.
+
 The instrumented suite passed in full at Checkpoint I — 163 tests on a Xiaomi 24117RN76G over Wi-Fi,
 `OK (163 tests)`, 397 seconds. MIUI then switched wireless debugging off. At closeout the phone
 answers ICMP on `192.168.18.142` and refuses TCP 5555, and no USB device is attached either:
@@ -596,3 +601,252 @@ The server half is clean and was re-run at closeout with populated data (below).
 now report a third outcome, **NOT PROVEN**, for every check that reads the device log, because an
 empty capture otherwise reads as a pass — and in the Phase 16 script it read as a *failure*, which is
 just as misleading in the other direction.
+
+## 19. The offline gate: five of eight steps proven, and two defects found
+
+`OfflineGateTest` is four phases run as four separate `am instrument` invocations, orchestrated by
+`infra/local/offline-gate.sh`, which turns the phone's Wi-Fi off and on and force-stops the app
+between them. A single test cannot prove that a queued send survives the app dying, because the thing
+it would have to survive is its own process.
+
+### What passed, on the Xiaomi
+
+| Step | Result |
+|---|---|
+| 1. create/send a supported offline operation | **PASS** — a message typed with Wi-Fi off |
+| 2. confirm encrypted pending state | **PASS** — the body is not readable in `files/messaging/c-*.bin` |
+| 3. kill/restart app | **PASS** — `am force-stop`, then a new process |
+| 4. confirm the operation remains | **PASS** — same id, same body, still not claiming to be sent |
+| 5. restore network | **PASS** |
+| 6. exactly-once server application | **BLOCKED** — see defect 2 |
+| 7. realtime recipient state | **BLOCKED** — same cause |
+| 8. no duplicate execution/message | **BLOCKED** — same cause |
+
+### Defect 1 — the app wiped its own message store at every cold start. Fixed.
+
+`BackendIdentityRepository.sessionState` is a `StateFlow` whose initial value is `Unauthenticated`,
+and `ensureLoaded()` restores the stored session **asynchronously**. `MessagingService.start()`
+collected that flow immediately, so the first value it saw was the placeholder — and
+`onSessionLocked` treats `Unauthenticated` as a sign-out and calls `repository.wipe()`.
+
+So every cold start destroyed this phone's conversation cache *and its queued-but-unsent messages*,
+before anything knew whether there was a session at all.
+
+Observed, not inferred:
+
+```
+after phase A        -rw------- 475 files/messaging/index.bin
+after am force-stop  -rw------- 475 files/messaging/index.bin
+after launching the app   ls: files/messaging/index.bin: No such file or directory
+```
+
+The fix is one line — `identity.awaitSessionState()` before collecting, so the flow holds a verdict
+rather than a placeholder. `MessagingServiceTest` gains a regression case, and that case needed its
+own identity double: the shared one returns whatever the flow already holds, which makes
+"Unauthenticated at start" indistinguishable from a real sign-out, and a test written against it
+passes with or without the fix. Verified by removing the fix and watching the test fail.
+
+### Defect 2 — the Android app cannot create a conversation on the server. Not fixed.
+
+With the wipe fixed, phases A–C pass and phase D fails: the drained message is refused with
+`Failed(reason=ConversationUnavailable)`, and so is a message sent while **online**.
+
+The cause is a missing call, not a bug in the send:
+
+- the server opens a circle conversation at `POST /v1/circles/{circleId}/conversation` and a direct
+  one at `POST /v1/conversations/direct/{accountId}`, each returning the server's conversation id;
+- `MessagingSyncGateway` has exactly three operations — `send`, `pull`, `acknowledge` — and
+  `BackendMessagingSyncGateway` only ever addresses `/v1/conversations/{id}/…`;
+- a search of the whole app for either endpoint returns nothing;
+- so `MessagingService.openCircleConversation` invents a local id, the server never hears of the
+  conversation, and every message sent into it is correctly refused.
+
+Circle messaging from the phone has therefore never worked end to end. Nothing noticed because no
+test crosses that seam: the app's messaging screen tests use `FakeMessagingSyncGateway`, the
+backend's messaging tests drive HTTP directly, and the two-account validation drives HTTP directly.
+It is the same shape as the automation engine having no fact source and the three unwired lifecycle
+hooks — a seam with a test on each side of it and none across it.
+
+**Left unfixed deliberately.** Wiring an open-conversation operation through the gateway, the service
+and the DI graph is a Phase 16 feature repair, and the closeout brief for this phase is explicit that
+no new product work is to be started. It is recorded here, and the gate is reported as blocked rather
+than passed.
+
+### Defect 3 — the same wipe, in the circle cache. Fixed.
+
+Defect 1 was a shape, not an incident, so the other `sessionState` collectors in `src/main` were read
+for a destructive branch rather than waited on. `CircleSync.start` had the identical one:
+
+```kotlin
+SessionState.Unauthenticated, SessionState.Revoked, SessionState.RecoveryRequired, SessionState.Locked -> cache.clear()
+```
+
+`CachedCircleRepository.clear` empties the in-memory store *and* deletes the Keystore cache record, and
+`CircleSync.start` is called from `Application.onCreate` one line after `messaging.start()` — so every
+cold start also threw away this phone's circles, memberships, invitations and events, leaving the app
+with nothing to show until a network refresh succeeded. Offline, that is the whole feature missing.
+
+Fixed the same way, with the same one line, and `CircleSyncTest` is new: one case says a cold start
+must not clear, and a second says a real sign-out still must. The pair matters — either case alone
+would also pass against a `CircleSync` that had simply stopped clearing anything, which is the easy
+wrong fix.
+
+The three other collectors are clean and were checked rather than assumed. `PushGateway` reports
+`SignedOut`, `LocationCloudService` sets an in-memory `grants` field to null, and the UI's session gate
+already calls `awaitSessionState` itself — the reason that method existed before any of this.
+
+## 20. The battery measurement: three conditions measured, and the fourth measured the wrong thing
+
+All four conditions got a full twelve-minute window. Three of them measure what they claim to;
+the fourth, which is the one the phase's battery statement would rest on, does not — and says so
+rather than being quietly quoted. The gate is therefore **partly met**: idle, foreground use and
+foreground collection are measured, and **the cost of continuous sharing by a moving phone is not**.
+
+What follows is every number that was observed, and nothing else.
+
+### What the numbers are, and are not
+
+`infra/local/battery-probe.sh` with `BatteryHoldTest`. The figure is the per-uid estimate from
+`dumpsys batterystats`: Android's own power model over this uid's measured CPU, sensor and radio
+time. It is **modelled**, not an observed battery-level delta — the phone is on USB power for adb, so
+its level cannot fall, and `dumpsys battery unplug` only makes the framework accumulate as though it
+had. **No percent-per-hour figure is reported here, and none was measured.**
+
+**The per-uid figure includes the display, and that is not what it was first assumed to do.** This
+document and `TESTING.md` both claimed, three times, that `batterystats` attributes the screen
+globally and so none of these numbers include it. Condition B's twelve-minute window disproved it:
+
+```
+UID u0a403: 45.9 fg: 0.0579 ( screen=45.9 (12m 0s 367ms) cpu=0.0668 (3s 384ms) cpu:fg=0.0579 (1s 38ms) )
+```
+
+The display energy is charged to whichever uid is in front. So the headline 45.9 mAh — 229.5 mAh/h —
+is the *screen*, and this app's own work over the same twelve minutes is `cpu=0.0668` mAh, about
+0.33 mAh/h. Every figure below is therefore given as **total, screen, and the app's own cost**, and
+only the last of the three is comparable between a foreground condition and a backgrounded one. The
+one-minute pilots hid this: their uid lines carried no `screen=` term at all, so the error survived
+until a window long enough to accrue one.
+
+### Condition A — the floor. Measured.
+
+```
+duration                   12 min 0 s
+battery level start/end    73% / 73%   (on USB power: a level that did not fall proves nothing)
+screen on start/end        true / true
+network                    Wifi is enabled
+major active features      none -- the process is force-stopped
+modelled uid cost          below the per-uid reporting cut-off
+batterystats uid line      (this uid is not in the estimate block)
+```
+
+The uid is absent from the estimate block entirely, which is the floor being genuinely zero rather
+than small. That is the one thing this gate can now say without qualification.
+
+### Conditions B and C — measured
+
+Each is one twelve-minute window, screen on, Wi-Fi, phone on USB power. "The app's own cost" is the
+sum of the non-`screen` component terms, which is the only figure comparable across conditions.
+
+| Condition | End state (asserted, not assumed) | Total | Display | **The app's own cost** |
+|---|---|---|---|---|
+| B — foreground, collecting nothing | `app still resumed` | 45.9 mAh | 45.9 mAh | **0.0668 mAh ≈ 0.33 mAh/h** |
+| C — `ForegroundUse` collection | `phase=Running hasFix=true mode=ForegroundUse` | 46.0 mAh | 45.9 mAh | **0.164 mAh ≈ 0.82 mAh/h** |
+
+```
+B  UID u0a403: 45.9 fg: 0.0579 ( screen=45.9 (12m 0s 367ms) cpu=0.0668 (3s 384ms) cpu:fg=0.0579 (1s 38ms) )
+C  UID u0a403: 46.0 fg: 0.0668 ( screen=45.9 (12m 0s 333ms) cpu=0.0678 (3s 175ms) cpu:fg=0.0668 (667ms)
+                                 gnss=0.0896 (12s 484ms) wifi=0.00629 )
+```
+
+So **collection at the production sampling plan costs about 0.5 mAh/h more than a foreground app
+doing nothing** — and the GNSS radio accrued 12.5 seconds in twelve minutes, which is the duty cycle
+in `SamplingPolicy` appearing as a measurement instead of a claim. C is the navigation and trip
+cadence too, since `ForegroundUse` and `ContinuousSharing` share a plan.
+
+The app's own cost must be summed from the component terms, never taken as total minus screen:
+`batterystats` prints the total to three significant figures, so for C the subtraction gives
+`46.0 - 45.9 = 0.1` where the components give `0.164` — a 40% error on precisely the number this
+gate exists to produce.
+
+### Condition D — ran, and does not measure what it was supposed to
+
+```
+state at the end   service=true publication=Preparing activity=Unknown/Low
+                   UID u0a403: 0.0966 fg: 0.0000544 fgs: 0.0133
+                   ( screen=0.0824 (1s 296ms) cpu=0.0142 (9s 200ms) cpu:fg=0.0000544 cpu:fgs=0.0133 (181ms) )
+```
+
+0.0966 mAh over twelve minutes, 0.483 mAh/h, and it would be a flattering headline for continuous
+sharing. **It is not one.** `publication=Preparing` and the complete absence of a `gnss=` term say
+that no fix arrived and nothing was uploaded during the window. The service was genuinely up
+(`service=true`) and publication *had* reached `Sharing` before the hold began, which the test
+asserts — it regressed once the window started.
+
+The cause is the power policy doing its job, not a defect. `LocationPowerPolicy.InitialDefaults`
+gives the stationary plan `minDisplacementMeters = 25f`, and the phone was flat on a desk, so the
+platform owed it no fixes at all. What D therefore measured is **continuous sharing by a stationary
+phone: 0.0142 mAh of CPU in twelve minutes, about 0.07 mAh/h, and no GPS whatever.** That is a real
+and reassuring number — an idle sharer costs almost nothing — but it is *not* the cost of sharing by
+a phone that is moving, and the phase may not use it as one. Measuring that needs the phone carried
+25 m repeatedly for twelve minutes, which needs a person.
+
+**The probe printed "all requested conditions produced a measurement" for this run, and was wrong to.**
+It checked only that a report arrived, not that the condition held, so the end state it had faithfully
+recorded went unenforced. `battery-probe.sh` now takes a required end-state substring per condition —
+`publication=Sharing` for D, `hasFix=true` for C, `app still resumed` for B — and reports
+**CONDITION NOT ESTABLISHED** otherwise. The same oversight in a quieter form would have published
+0.483 mAh/h as the cost of continuous sharing.
+
+### What is structural rather than unmeasured
+
+Two of the five conditions the brief names are not separable, and saying so is not an excuse for not
+measuring them:
+
+- **Automatic activity classification.** `LocationCloudService.send` calls `classify(sample)` inline,
+  on a sample the upload already held. There is no timer, sensor, wake-up or request of its own.
+  Condition D would include it; switching it off means removing it from the product.
+- **Automation idle and evaluation.** The app schedules nothing periodic at all. No `WorkManager` or
+  `AlarmManager` dependency in the version catalog or `app/build.gradle.kts`, no `JobScheduler`, no
+  `setExact`/`setInexactRepeating`, no receiver in the manifest — checked, not assumed. Rules are
+  evaluated server-side; the phone creates one and reads its history from a screen somebody has open.
+
+Navigation and an active trip are not separate either: `SamplingPolicy` gives `ForegroundUse` and
+`ContinuousSharing` the same plan, so condition C *is* the navigation cadence.
+
+### What the phase may and may not say about battery
+
+It **may** say, with a measurement behind each one:
+
+- a stopped Cirava costs nothing at all — its uid does not appear in the estimate block;
+- the app in front, collecting nothing, costs about **0.33 mAh/h** of its own;
+- location collection at the production plan adds about **0.5 mAh/h** on top of that, with the GNSS
+  radio awake 12.5 seconds in twelve minutes;
+- a stationary phone sharing continuously costs about **0.07 mAh/h** and wakes no GPS, because the
+  plan's 25 m displacement threshold means it asks for nothing.
+
+It may **not** say that continuous sharing is battery-friendly in use. The only condition that would
+support that is a moving phone, and condition D could not produce one on a desk. Nor may any figure
+here be restated as a percentage of battery per hour: none was measured, and the phone was on USB
+power throughout, so no battery level in this section ever fell.
+
+The remaining measurement needs a person carrying the phone — 25 m of displacement, repeatedly, for
+twelve minutes — and is recorded as owner-run rather than as a result.
+
+### Two mistakes this harness cost, both recorded so they are not repeated
+
+- A one-line edit to `battery-probe.sh`, applied ten minutes into a fifty-minute run, killed it with
+  `syntax error near unexpected token ';;'`. Bash reads a script incrementally; shifting the byte
+  offsets under a running interpreter breaks it. Three of four conditions were lost to that.
+- `ActivityScenario.launch` never returns on this phone, and three wrong diagnoses were published
+  before that was established. The symptom: a run sits well past `TestRunner: started:` with the
+  launcher still `topResumedActivity`, never reaching a marker the test logs two lines in, and
+  `am instrument` reports nothing either way. It was blamed first on a detached run killing
+  `UiAutomation`'s binder, then on a stale app process from an aborted run — both plausible, both
+  asserted too confidently, neither true: the hang survived re-attaching `-w` and survived a
+  force-stop. What settled it was evidence rather than reasoning. `am start -W -n
+  com.cirava.app/.MainActivity` brought the activity up cold in 3.8 s with `Status: ok`, and a
+  screenshot showed it rendering the circle list normally — so the app was never the problem.
+  `ActivityScenario.launch` waits on `Instrumentation.waitForIdleSync` as well as the lifecycle, and
+  this gate needs the app *visible*, not lifecycle control over it. `BatteryHoldTest` now calls
+  `startActivity` and polls `dumpsys activity activities` until Cirava is the resumed activity,
+  which is both smaller and checkable.

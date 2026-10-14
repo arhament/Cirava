@@ -120,6 +120,23 @@ class MessagingService @Inject constructor(
         if (started) return
         started = true
         scope.launch {
+            // Settle the stored session **before** reacting to any state.
+            //
+            // `sessionState` is a StateFlow whose initial value is `Unauthenticated`, and the
+            // identity repository restores the stored session asynchronously. Collecting straight
+            // away therefore delivered `Unauthenticated` first — and `onSessionLocked` treats that
+            // as a sign-out and calls `repository.wipe()`. So every cold start destroyed this
+            // phone's conversation cache *and its queued-but-unsent messages* before anyone knew
+            // whether there was a session at all.
+            //
+            // Found by the Phase 17 offline gate: a message queued with the network down survived
+            // being force-stopped, and then vanished the moment the app was launched again. The
+            // encrypted record was on disk the whole time; the app deleted it.
+            //
+            // `awaitSessionState` reads the store under the repository's own lock and returns the
+            // evaluated state, so by the time it returns the flow holds a verdict rather than a
+            // placeholder, and the first value this collector sees is that verdict.
+            identity.awaitSessionState()
             identity.sessionState.collect { state -> onSession(state) }
         }
         scope.launch {

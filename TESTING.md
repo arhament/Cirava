@@ -1808,3 +1808,82 @@ bash infra/local/privacy-audit-automation.sh <log> <err> <logcat> /tmp/challenge
   the two was the last uncovered link of exactly the kind this phase kept finding. It needs two
   `TestInfra.app` blocks: the first request of a block starts the application, so data created inside
   a block is always too late for that block's own first pass.
+
+## Second closeout pass: the device gates, run (2026-10-05)
+
+The phone came back on the network, so the three gates §18 of the plan recorded as unrunnable were
+run. Nothing in the earlier sections was edited into a pass; this is a separate record.
+
+### The offline gate
+
+```bash
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+adb -s <wifi> install -r -t app/build/outputs/apk/debug/app-debug.apk          # install over Wi-Fi
+adb -s <wifi> install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+bash infra/local/offline-gate.sh <serial>        # four phases, Wi-Fi off and on between them
+bash infra/local/offline-gate-rows.sh            # the server half: exactly-once, in rows
+```
+
+`OfflineGateTest` is four `@Test` methods run as four separate `am instrument` invocations, because
+the thing being proved is that a queued send survives the app's process dying and a single test
+cannot survive its own process. The script is the part that has to happen between them — Wi-Fi off,
+`am force-stop`, Wi-Fi on — and it waits for a **validated** network rather than an associated one,
+since MIUI reports Wi-Fi "enabled" well before it has a route and a phase that starts in that window
+fails on backend reachability, which looks exactly like the offline behaviour being tested.
+
+Steps 1–5 pass. Steps 6–8 are **blocked, not failed**: nothing in the app ever calls
+`POST /v1/circles/{id}/conversation`, so the server has never heard of a conversation the phone
+opened and every message into one is correctly refused. See plan §19.
+
+### The battery measurement
+
+```bash
+bash infra/local/battery-probe.sh <serial> <minutes-per-condition> [A B C D]
+```
+
+Four conditions: **A** the app force-stopped, **B** the app in the foreground collecting nothing,
+**C** `ForegroundUse` collection, **D** real continuous sharing with the app in the background. B, C
+and D are held by `BatteryHoldTest`, which is skipped unless the run passes `-e holdMinutes N`, so
+the ordinary suite's count does not move.
+
+Three things about this harness are deliberate and a reader should not have to reverse-engineer them.
+
+- **The counters are reset inside the app's process**, through `UiAutomation`'s shell, once the
+  condition is established. Resetting from the script instead would have counted condition D's two
+  sign-ins, circle, invitation, confirmation and grant — all HTTP, all this uid — as the cost of
+  sharing.
+- **The run is detached** (`am instrument -r`, no `-w`) and its report read back from logcat. `-w`
+  blocks on the adb transport for the whole hold, and a Wi-Fi drop at minute nine threw away a
+  twelve-minute measurement that had already finished on the phone. `BatteryHoldTest` therefore logs
+  a `begin` marker, because otherwise "the log says nothing yet" and "the run never started" are the
+  same observation and `am instrument` exits 0 for both.
+- **The number is modelled, per-uid, and not a percentage.** It is Android's own power model over
+  this uid's measured CPU, sensor and radio time. The phone is on USB power for adb, so its level
+  cannot fall; `dumpsys battery unplug` only makes the framework accumulate as though it had. A
+  percent-per-hour figure needs the phone physically unplugged for long enough that a whole percent
+  is small against the change, and that needs a person.
+- **The per-uid number includes the display.** `batterystats` charges screen energy to whichever uid
+  is in front, which is the opposite of what this document first said. Over twelve minutes condition
+  B reported `UID u0a403: 45.9 ( screen=45.9 … cpu=0.0668 … )` — so the headline figure is the
+  screen and the app's own work is the `cpu=` term. Read the three-way split the report prints
+  (total, screen, app's own); only the app's own cost compares a foreground condition with a
+  backgrounded one. One-minute pilots carry no `screen=` term at all, which is how the mistake
+  survived until a long enough window.
+
+The screen is left **on** for all four conditions: turning it off takes wireless debugging with it on
+this device. Doze and app standby are therefore in none of the measurements, and the overnight cost
+of continuous sharing is bounded below by condition D rather than measured by it.
+
+Two of the five conditions the brief names are not separate measurements, and the reason is
+structural rather than a shortage of time:
+
+- **Automatic activity classification.** `LocationCloudService.send` calls `classify(sample)` inline,
+  on a sample the upload already held. There is no separate timer, sensor, wake-up or request to
+  measure; condition D includes it, and switching it off would mean removing it from the product.
+- **Automation idle and evaluation.** The app schedules nothing periodic at all — no `WorkManager` or
+  `AlarmManager` dependency, no `JobScheduler`, no `setExact`/`setInexactRepeating`, no receiver in
+  the manifest. Rules are evaluated server-side; the phone's part is creating one and reading its
+  history from a screen a person has open. Its idle cost is condition B.
+
+Navigation and an active trip are not a separate condition either: `SamplingPolicy` gives
+`ForegroundUse` and `ContinuousSharing` the same plan, so condition C *is* the navigation cadence.
