@@ -120,5 +120,9 @@ object MessagingCopy {
         MessagingError.NotSignedIn -> "Sign in first."
         MessagingError.NothingToRetry -> "There's nothing to retry."
         MessagingError.RetriesExhausted -> "That message couldn't be sent after several tries."
+        // Says what is true and what to do, rather than "something went wrong". Opening a
+        // conversation needs the network because only the server can name a new one; a conversation
+        // already open keeps accepting messages offline, so this never appears for one of those.
+        MessagingError.ConversationUnavailableOffline -> "A new conversation needs a connection. Messages in conversations you've already opened will still send when you're back."
     }
 }

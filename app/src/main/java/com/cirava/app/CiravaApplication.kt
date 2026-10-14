@@ -8,6 +8,7 @@ import com.cirava.app.domain.driving.service.DrivingService
 import com.cirava.app.domain.messaging.service.MessagingService
 import com.cirava.app.domain.safety.service.SafetyService
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -20,6 +21,10 @@ class CiravaApplication : Application() {
     @Inject lateinit var circleSync: CircleSync
     @Inject lateinit var push: PushGateway
     @Inject lateinit var locationCloud: com.cirava.app.data.location.cloud.LocationCloudService
+    @Inject lateinit var engine: com.cirava.app.data.location.DeviceLocationRepository
+    @Inject lateinit var geofences: com.cirava.app.data.automation.PlaceGeofenceWatcher
+    @Inject lateinit var deviceFacts: com.cirava.app.data.automation.DeviceFactPublisher
+    @Inject lateinit var appScope: kotlinx.coroutines.CoroutineScope
 
     override fun onCreate() {
         super.onCreate()
@@ -34,5 +39,13 @@ class CiravaApplication : Application() {
         push.start()
         // The location cloud: publishes only when the person's switch and the server's grants say so; views while in front (docs/adr/0038).
         locationCloud.start()
+
+        // This phone's own observations, carried to the server so the five device-observed triggers
+        // can fire (docs/adr/0046, gap C). Wired here, in the open, because the defect this repairs
+        // was precisely a producer nobody consumed: `locationCloud.transitions` has existed since
+        // Phase 17 and had no subscriber in `src/main` at all. The geofence watcher is given the
+        // engine's own state flow rather than opening a collector of its own -- one location system.
+        appScope.launch { geofences.follow(engine.state) }
+        deviceFacts.start(locationCloud.transitions, geofences.transitions)
     }
 }

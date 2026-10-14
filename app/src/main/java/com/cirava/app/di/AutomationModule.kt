@@ -1,6 +1,9 @@
 package com.cirava.app.di
 
 import com.cirava.app.data.automation.BackendAutomationGateway
+import com.cirava.app.data.automation.BackendDeviceFactGateway
+import com.cirava.app.data.automation.DeviceFactGateway
+import com.cirava.app.data.automation.NoDeviceFactGateway
 import com.cirava.app.data.identity.SessionAccess
 import com.cirava.app.domain.automation.AutomationGateway
 import dagger.Module
@@ -33,4 +36,18 @@ object AutomationModule {
     @Singleton
     fun provideAutomationGateway(session: SessionAccess): Optional<AutomationGateway> =
         Optional.ofNullable(BackendAddress.configured()?.let { BackendAutomationGateway(it, session) })
+
+    /**
+     * Where this phone's own observations go.
+     *
+     * `NoDeviceFactGateway` with no address, for the same reason as above and with one extra
+     * consequence worth stating: the device still *evaluates* its geofences and classifies its
+     * activity, and the facts simply go nowhere. That is deliberate. The evaluation is also what a
+     * local surface would read to say "you are at home", so switching it off with the backend would
+     * remove a device-only capability to punish a missing server.
+     */
+    @Provides
+    @Singleton
+    fun provideDeviceFactGateway(session: SessionAccess): DeviceFactGateway =
+        BackendAddress.configured()?.let { BackendDeviceFactGateway(it, session) } ?: NoDeviceFactGateway
 }

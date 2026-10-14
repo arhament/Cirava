@@ -185,3 +185,69 @@ object AutomationOutcomes {
     /** The engine allowed it and the evaluator refused: the consent it needed was not there. */
     const val DENIED = "Denied"
 }
+
+// ---- device-observed facts (Phase 17, gap C) ---------------------------------------------------
+
+/**
+ * A fact this phone observed about **its own** account.
+ *
+ * The subject is deliberately absent. It is the authenticated actor, taken from the session and never
+ * from the body: a device that could name its own subject could fire rules about somebody else.
+ *
+ * No coordinate ever appears here. A place fact carries the place's id in [referenceId] and nothing
+ * about where that place is, which is what lets a rule say "when Mum gets home" without the server
+ * learning where home is (docs/adr/0046 §9.3).
+ *
+ * There is no `circleId` either, and that is deliberate rather than an omission: the server expands
+ * the fact over the subject's *Active* memberships, because membership is its authority and a device
+ * that chose which circles its own movements reached could quietly withhold itself from one.
+ */
+@Serializable
+data class PublishFactRequest(
+    /** Idempotency. The same id twice is the same observation, and the execution PK refuses it. */
+    val factId: String,
+    /** One of [DeviceFactKinds]. Server-produced kinds are refused. */
+    val kind: String,
+    @Serializable(InstantIso::class) val at: Instant,
+    /** The place id, for a place fact. Never a coordinate. */
+    val referenceId: String? = null
+)
+
+@Serializable
+data class PublishFactResponse(
+    /** How many of the subject's rules ran. Zero is an ordinary answer, not a failure. */
+    val executed: Int,
+    @Serializable(InstantIso::class) val serverTime: Instant
+)
+
+/**
+ * The only fact kinds a device may publish.
+ *
+ * This set exists to be *exclusive*. `TripArrived`, `GatheringBegan` and `TimeReached` are produced
+ * by the server from state it already holds, and a device that could post them could make somebody
+ * else's rule believe a trip ended or a gathering started. Accepting the whole `FactKind` enum here
+ * would have been the easy wiring and a forgery surface.
+ */
+object DeviceFactKinds {
+    const val DRIVING_STARTED = "DrivingStarted"
+    const val DRIVING_ENDED = "DrivingEnded"
+    const val WALKING_STARTED = "WalkingStarted"
+    const val CYCLING_STARTED = "CyclingStarted"
+    const val STATIONARY_DETECTED = "StationaryDetected"
+    const val PLACE_ENTERED = "PlaceEntered"
+    const val PLACE_LEFT = "PlaceLeft"
+
+    val all = setOf(
+        DRIVING_STARTED, DRIVING_ENDED, WALKING_STARTED, CYCLING_STARTED,
+        STATIONARY_DETECTED, PLACE_ENTERED, PLACE_LEFT
+    )
+
+    /** A place fact names a place; an activity fact names nothing. */
+    val needingReference = setOf(PLACE_ENTERED, PLACE_LEFT)
+}
+
+object FactReasons {
+    /** A kind the server produces, or one that is not a fact kind at all. */
+    const val KIND_NOT_PUBLISHABLE = "FactKindNotPublishable"
+    const val MALFORMED = "FactMalformed"
+}

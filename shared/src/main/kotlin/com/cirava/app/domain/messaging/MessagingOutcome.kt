@@ -29,6 +29,14 @@ sealed interface MessagingError {
     data object NotSignedIn : MessagingError
     data object NothingToRetry : MessagingError
     data object RetriesExhausted : MessagingError
+
+    /**
+     * A conversation that does not exist yet cannot be opened without the server, because the server
+     * is what names it. Distinct from [StorageUnavailable]: nothing is wrong, and the same action
+     * will succeed when there is a route. An already-open conversation is not affected — messages
+     * into one still queue offline, which is what the offline gate proves.
+     */
+    data object ConversationUnavailableOffline : MessagingError
 }
 
 sealed interface MessagingOutcome<out T> {

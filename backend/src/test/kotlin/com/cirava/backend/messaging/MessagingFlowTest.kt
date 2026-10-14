@@ -8,6 +8,7 @@ import com.cirava.backend.testing.IdentityClient.parse
 import com.cirava.backend.testing.MutableClock
 import com.cirava.backend.testing.TestInfra
 import com.cirava.contract.v1.AcknowledgeRequest
+import com.cirava.contract.v1.ConversationResponseBody
 import com.cirava.contract.v1.ConversationSyncPage
 import com.cirava.contract.v1.ConversationsResponse
 import com.cirava.contract.v1.CreateCircleRequest
@@ -97,7 +98,7 @@ class MessagingFlowTest {
     private suspend fun HttpClient.circleConversation(grant: SessionGrant, circle: String): String {
         val r = post("/v1/circles/$circle/conversation") { auth(grant); idempotent() }
         assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
-        return r.parse(com.cirava.backend.api.ConversationResponseBody.serializer()).conversation.conversationId
+        return r.parse(ConversationResponseBody.serializer()).conversation.conversationId
     }
 
     private suspend fun HttpClient.send(
@@ -404,12 +405,12 @@ class MessagingFlowTest {
 
         assertEquals(HttpStatusCode.NoContent, read(share = false).status)
         suspend fun anaSeesBensPosition(): String? = client.get("/v1/conversations/$conversation") { auth(ana) }
-            .parse(com.cirava.backend.api.ConversationResponseBody.serializer())
+            .parse(ConversationResponseBody.serializer())
             .conversation.members.single { it.accountId == ben.accountId }.lastReadMessageId
         assertNull(anaSeesBensPosition(), "read receipts are off by default and the server keeps them off")
 
         suspend fun bensOwnPosition(): String? = client.get("/v1/conversations/$conversation") { auth(ben) }
-            .parse(com.cirava.backend.api.ConversationResponseBody.serializer()).conversation.myLastReadMessageId
+            .parse(ConversationResponseBody.serializer()).conversation.myLastReadMessageId
         assertEquals(clientId, bensOwnPosition(), "his own position is his to see")
 
         assertEquals(HttpStatusCode.NoContent, read(share = true).status)
@@ -435,7 +436,7 @@ class MessagingFlowTest {
         // A phone draining a queue after a tunnel is not making a mistake; it is simply behind.
         assertEquals(HttpStatusCode.NoContent, read(firstId).status)
         val position = client.get("/v1/conversations/$conversation") { auth(ben) }
-            .parse(com.cirava.backend.api.ConversationResponseBody.serializer()).conversation.myLastReadMessageId
+            .parse(ConversationResponseBody.serializer()).conversation.myLastReadMessageId
         assertEquals(secondId, position, "and the position never moves backwards")
     }
 
@@ -448,16 +449,16 @@ class MessagingFlowTest {
 
         val mine = client.post("/v1/conversations/direct/${ben.accountId}") { auth(ana); idempotent() }
         assertEquals(HttpStatusCode.OK, mine.status, mine.bodyAsText())
-        val id = mine.parse(com.cirava.backend.api.ConversationResponseBody.serializer()).conversation.conversationId
+        val id = mine.parse(ConversationResponseBody.serializer()).conversation.conversationId
 
         val theirs = client.post("/v1/conversations/direct/${ana.accountId}") { auth(ben); idempotent() }
         assertEquals(HttpStatusCode.OK, theirs.status, theirs.bodyAsText())
-        assertEquals(id, theirs.parse(com.cirava.backend.api.ConversationResponseBody.serializer()).conversation.conversationId,
+        assertEquals(id, theirs.parse(ConversationResponseBody.serializer()).conversation.conversationId,
             "order-free: one key, one conversation")
         assertEquals(1, client.get("/v1/conversations") { auth(ana) }.parse(ConversationsResponse.serializer()).conversations.count { it.kind == "Direct" })
 
         // And it has no circle, so it does not end when the circle that introduced them does.
-        assertNull(theirs.parse(com.cirava.backend.api.ConversationResponseBody.serializer()).conversation.circleId)
+        assertNull(theirs.parse(ConversationResponseBody.serializer()).conversation.circleId)
     }
 
     @Test
@@ -602,7 +603,7 @@ class MessagingFlowTest {
         val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
         client.family(ana, ben)
         val direct = client.post("/v1/conversations/direct/${ben.accountId}") { auth(ana); idempotent() }
-            .parse(com.cirava.backend.api.ConversationResponseBody.serializer()).conversation.conversationId
+            .parse(ConversationResponseBody.serializer()).conversation.conversationId
 
         // This is the case the existing realtime path could not express: delivery everywhere else is
         // addressed to a circle a connection subscribed to, and a direct conversation has none.
@@ -891,7 +892,7 @@ class MessagingFlowTest {
             val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
             client.family(ana, ben)
             val direct = client.post("/v1/conversations/direct/${ben.accountId}") { auth(ana); idempotent() }
-                .parse(com.cirava.backend.api.ConversationResponseBody.serializer()).conversation.conversationId
+                .parse(ConversationResponseBody.serializer()).conversation.conversationId
             client.send(ana, direct, "just between us")
 
             client.delete("/v1/conversations/$direct/membership") { auth(ana); idempotent() }
@@ -991,7 +992,7 @@ class MessagingFlowTest {
         // Neither the conversation read nor the change feed may disclose it. Two ways of asking, one
         // answer: "not read" and "not telling" are indistinguishable from outside, on purpose.
         val conversationRead = client.get("/v1/conversations/$conversation") { auth(ana) }
-            .parse(com.cirava.backend.api.ConversationResponseBody.serializer())
+            .parse(ConversationResponseBody.serializer())
         assertNull(conversationRead.conversation.members.single { it.accountId == ben.accountId }.lastReadMessageId)
         assertTrue(client.syncOf(ana, conversation).reads.isEmpty(), "and no receipt in the change feed either")
     }
@@ -1001,7 +1002,7 @@ class MessagingFlowTest {
         val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val stranger = signIn(client, "stranger")
         client.family(ana, ben)
         val direct = client.post("/v1/conversations/direct/${ben.accountId}") { auth(ana); idempotent() }
-            .parse(com.cirava.backend.api.ConversationResponseBody.serializer()).conversation.conversationId
+            .parse(ConversationResponseBody.serializer()).conversation.conversationId
 
         // Absent, not forbidden. A 403 on a direct conversation's id would confirm that those two
         // people have one, which is a disclosure about both of them.

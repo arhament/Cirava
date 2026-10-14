@@ -1,5 +1,6 @@
 package com.cirava.app.domain.messaging
 
+import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AccountId
 import java.time.Instant
 
@@ -100,6 +101,39 @@ interface MessagingSyncGateway {
     suspend fun send(operation: SendOperation): SyncAck
     suspend fun pull(cursor: MessagingSyncCursor?): RemoteBatch
     suspend fun acknowledge(messageIds: Set<MessageId>)
+
+    /**
+     * Opens — or finds — the circle's one conversation **on the server**, and returns the id the
+     * server uses for it.
+     *
+     * This exists because its absence was a defect, not a simplification. The server has always
+     * exposed `POST /v1/circles/{circleId}/conversation`, and nothing in the app ever called it, so
+     * `MessagingService` minted a local `ConversationId` the server had never heard of and every
+     * message sent into that conversation was correctly refused with `ConversationUnavailable`.
+     * Circle messaging from a phone had therefore never worked end to end. Found by the Phase 17
+     * offline gate, which could prove steps 1–5 and then could not send anything at all.
+     *
+     * The server owns conversation identity, so this is the one messaging operation that cannot be
+     * queued offline: there is no correct local answer to "what is this conversation called".
+     */
+    suspend fun openCircleConversation(circleId: CircleId): ConversationHandle
+
+    /** The same, for the one direct conversation with [other]. Created by the server on first ask. */
+    suspend fun openDirectConversation(other: AccountId): ConversationHandle
+}
+
+/**
+ * What the server said a conversation is. [serverId] is authoritative and replaces whatever the
+ * phone would have guessed.
+ */
+sealed interface ConversationHandle {
+    data class Open(val serverId: ConversationId, val createdAt: Instant, val lastSequence: Long) : ConversationHandle
+
+    /** No route to the server. The caller must not invent an id; an existing conversation still works. */
+    data object Offline : ConversationHandle
+
+    /** The server refused — not a member, circle dissolved, session ended. Carries its own reason. */
+    data class Refused(val error: MessagingError) : ConversationHandle
 }
 
 /**

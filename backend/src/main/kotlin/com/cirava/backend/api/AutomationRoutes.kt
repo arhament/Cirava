@@ -9,6 +9,13 @@ import com.cirava.contract.v1.AutomationReasons
 import com.cirava.contract.v1.AutomationResponseBody
 import com.cirava.contract.v1.AutomationsResponse
 import com.cirava.contract.v1.CreateAutomationRequest
+import com.cirava.contract.v1.DeviceFactKinds
+import com.cirava.contract.v1.FactReasons
+import com.cirava.contract.v1.PublishFactRequest
+import com.cirava.contract.v1.PublishFactResponse
+import com.cirava.app.domain.activity.ActivityFact
+import com.cirava.app.domain.activity.FactKind
+import com.cirava.app.domain.identity.AccountId
 import com.cirava.contract.v1.SetAutomationEnabledRequest
 import com.cirava.contract.v1.UpdateAutomationRequest
 import io.ktor.http.HttpStatusCode
@@ -39,6 +46,16 @@ fun Route.automationRoutes(backend: Backend) {
     // the path an automation itself takes — a rule firing writes through the services it calls.
     val writePolicy = RateLimitPolicy("automation-write", 120, Duration.ofMinutes(10))
     val readPolicy = RateLimitPolicy("automation-read", 300, Duration.ofMinutes(10))
+
+    /**
+     * Facts are published by a device reacting to the world, not by a person tapping, so the shape of
+     * the traffic is different from the other two. The activity classifier's hysteresis already keeps
+     * transitions rare — it exists so a rule does not fire per sample — and a geofence evaluator with
+     * hysteresis is the same. This ceiling is therefore generous for a phone behaving correctly and
+     * still bounds one that is not: a device stuck in a transition loop costs the server a bounded
+     * amount, and its own rules stop firing rather than the server slowing down for everybody.
+     */
+    val factPolicy = RateLimitPolicy("automation-fact", 240, Duration.ofMinutes(10))
     val bySubject: (ApplicationCall) -> String = { it.attributes[ActorKeyAttribute] }
 
     authenticated(sessions) {
@@ -130,6 +147,55 @@ fun Route.automationRoutes(backend: Backend) {
                     is AutomationService.Outcome.Ok ->
                         call.respond(AutomationsResponse(outcome.value, backend.clock.instant()))
                     is AutomationService.Outcome.Refused -> throw outcome.failure.toApi()
+                }
+            }
+        }
+
+        // ---- the device's own observations (Phase 17, gap C) ----------------------------------
+        //
+        // Five triggers -- EntersPlace, LeavesPlace, StartsDriving, StopsDriving, BecomesActivity --
+        // were modelled, matched by the engine, accepted at creation, and could never fire, because
+        // nothing published their facts and there was no endpoint to publish them to. This is that
+        // endpoint. The device half observes; the server remains the only thing that decides what a
+        // fact means for a rule.
+        route("/facts") {
+            rateLimited(limiter, factPolicy, bySubject) {
+                post {
+                    val actor = call.actor
+                    val request = decodeAutomation(PublishFactRequest.serializer(), call.receiveText())
+
+                    // The subject is the session's, never the body's. A device that could name its
+                    // own subject could fire rules about somebody else's whereabouts.
+                    if (request.kind !in DeviceFactKinds.all) {
+                        throw ApiException(
+                            ErrorCode.Forbidden,
+                            "A device can't publish that kind of fact.",
+                            reason = FactReasons.KIND_NOT_PUBLISHABLE
+                        )
+                    }
+                    if (request.factId.isBlank() || request.factId.length > 200) {
+                        throw ApiException(ErrorCode.ValidationFailed, "That fact isn't valid.", reason = FactReasons.MALFORMED)
+                    }
+                    val needsReference = request.kind in DeviceFactKinds.needingReference
+                    if (needsReference != (request.referenceId != null)) {
+                        // A place fact without its place would match every place rule; an activity
+                        // fact carrying one is a device sending something it was not asked for.
+                        throw ApiException(ErrorCode.ValidationFailed, "That fact isn't valid.", reason = FactReasons.MALFORMED)
+                    }
+
+                    // `circleId` is not taken from the body: the server expands the fact over the
+                    // subject's *Active* memberships, because it is the only side that knows them.
+                    val handled = automations.onDeviceFact(
+                        ActivityFact(
+                            factId = request.factId,
+                            kind = enumValueOf<FactKind>(request.kind),
+                            subject = AccountId(actor.accountId.toString()),
+                            circleId = null,
+                            at = request.at,
+                            referenceId = request.referenceId
+                        )
+                    )
+                    call.respond(PublishFactResponse(handled.ran.size, backend.clock.instant()))
                 }
             }
         }

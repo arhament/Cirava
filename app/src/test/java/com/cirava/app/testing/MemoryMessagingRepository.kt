@@ -1,6 +1,8 @@
 package com.cirava.app.testing
 
+import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.messaging.ConversationHandle
 import com.cirava.app.domain.messaging.ConversationId
 import com.cirava.app.domain.messaging.ConversationRecord
 import com.cirava.app.domain.messaging.MessageId
@@ -221,4 +223,37 @@ class FakeMessagingSyncGateway : MessagingSyncGateway {
     }
 
     override suspend fun acknowledge(messageIds: Set<MessageId>) { acknowledged += messageIds }
+
+    // ---- conversations the server names -----------------------------------------------------------
+
+    /** Every conversation this fake has been asked to open, so a test can assert it was asked at all. */
+    val opened = mutableListOf<String>()
+
+    /**
+     * The ids this fake hands out, which are deliberately **not** the ones the caller would invent.
+     *
+     * A fake that echoed back whatever id it was given would let `MessagingService` keep minting its
+     * own and every test would still pass — which is exactly how the missing call went unnoticed. A
+     * distinguishable prefix means a conversation addressed with a locally-minted id is visible in an
+     * assertion.
+     */
+    private var conversations = 0
+    fun nextServerId(): ConversationId = ConversationId("srv-conv-${++conversations}")
+
+    override suspend fun openCircleConversation(circleId: CircleId): ConversationHandle {
+        opened += "circle:${circleId.value}"
+        return handle()
+    }
+
+    override suspend fun openDirectConversation(other: AccountId): ConversationHandle {
+        opened += "direct:${other.value}"
+        return handle()
+    }
+
+    private fun handle(): ConversationHandle = when (script) {
+        Script.Accept -> ConversationHandle.Open(nextServerId(), serverClock, lastSequence = 0)
+        Script.Unavailable -> ConversationHandle.Offline
+        Script.Unauthorized -> ConversationHandle.Refused(com.cirava.app.domain.messaging.MessagingError.NotSignedIn)
+        is Script.Reject -> ConversationHandle.Refused(com.cirava.app.domain.messaging.MessagingError.ConversationNotFound)
+    }
 }

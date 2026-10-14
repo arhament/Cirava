@@ -237,6 +237,42 @@ class AutomationService(
         onFact(fact, untilSubject)
     }
 
+    /**
+     * A fact a device observed about its own account, fanned out over the circles that may see it.
+     *
+     * The expansion is here rather than on the phone on purpose. `AutomationStore.candidates` matches
+     * a circle's rules only when it is told the circle, so somebody had to turn "Ali started driving"
+     * into "evaluate Ali's own rules, and the rules in each circle Ali is in". Doing that on the
+     * device would mean the device enumerating its own memberships and trusting its own list —
+     * membership is server authority, and a device that chose which circles a fact reached could
+     * quietly withhold itself from one.
+     *
+     * Only **Active** memberships count. Invited, Pending and Suspended are not consent: a rule in a
+     * circle somebody has been invited to must not fire on their movements before they join.
+     *
+     * The same `factId` reaches several circles, which is correct and safe — the execution primary
+     * key is `(automation_id, version, fact_id)`, so each rule still runs at most once for it.
+     */
+    suspend fun onDeviceFact(fact: ActivityFact): Handled {
+        val subject = uuid(fact.subject.value) ?: return Handled()
+        val circles: List<CircleId> = db.read { tx ->
+            com.cirava.backend.circles.CircleStore.circlesFor(tx, subject).mapNotNull { circle ->
+                val id = uuid(circle.id.value) ?: return@mapNotNull null
+                val state = com.cirava.backend.circles.CircleStore.getMembership(tx, id, subject)?.state
+                if (state == com.cirava.app.domain.circle.MembershipState.Active) circle.id else null
+            }
+        }
+        // The subject's own rules first (circleId null), then each circle's.
+        var ran = emptyList<UUID>()
+        var skipped = emptyMap<UUID, String>()
+        for (circleId in listOf<CircleId?>(null) + circles) {
+            val handled = onFact(fact.copy(circleId = circleId))
+            ran = ran + handled.ran
+            skipped = skipped + handled.skipped
+        }
+        return Handled(ran, skipped)
+    }
+
     suspend fun onFact(fact: ActivityFact, untilSubject: java.time.Duration? = null): Handled {
         val now = clock.instant()
         val subject = uuid(fact.subject.value) ?: return Handled()

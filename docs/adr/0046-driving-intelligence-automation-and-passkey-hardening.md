@@ -855,3 +855,80 @@ created by a direct API call; it simply never fires, and nothing in the product 
   path ends at a credential provider that must fetch asset links over HTTPS from a host that does not
   exist. That is owner-run and unchanged; what Checkpoint B adds is that the exact values are now
   computed and testable rather than guessed.
+
+## Gap C closed — the device-observed fact path
+
+The five triggers in category D had no producer. This is the path that was missing, end to end:
+
+```
+device observation      activity classifier (existing) | PlaceGeofence (new, shared)
+  -> transitions        LocationCloudService.transitions | PlaceGeofenceWatcher.transitions
+  -> DeviceFactPublisher
+  -> POST /v1/facts
+  -> AutomationService.onDeviceFact   (fan-out over Active memberships)
+  -> onFact -> engine -> authorization re-check -> execution row
+```
+
+Four decisions in it are load-bearing and would look arbitrary without the reasoning.
+
+### `DeviceFactKinds` is an allowlist, and it is exclusive
+
+A device may publish `DrivingStarted`, `DrivingEnded`, `WalkingStarted`, `CyclingStarted`,
+`StationaryDetected`, `PlaceEntered` and `PlaceLeft`. It is refused `TripStarted`, `TripApproaching`,
+`TripArrived`, `TripCompleted`, `GatheringStartingSoon`, `GatheringCancelled`, `GatheringBegan` and
+`TimeReached`, which the server derives from state it already holds.
+
+Accepting the whole `FactKind` enum was one line shorter and would have been a forgery surface: a
+phone could tell somebody else's rule that a trip had ended, and "tell me when she arrives" is exactly
+the rule worth forging. `DeviceFactRoutesTest` asserts a 403 per refused kind rather than trusting the
+reading of one branch.
+
+### The subject is the session's, never the body's
+
+There is no `subject` field in `PublishFactRequest`. A device that could name its own subject could
+fire rules about where somebody else is, which is the whole product in reverse.
+
+### The server expands over circles, and only Active ones
+
+There is no `circleId` field either. `AutomationStore.candidates` matches a circle's rules only when
+told the circle, so something had to turn "Ali started driving" into "evaluate Ali's rules, and the
+rules in each circle Ali is in". Doing it on the device would mean the device enumerating its own
+memberships and trusting its own list — and a device that chose which circles its movements reached
+could quietly withhold itself from one. Membership is server authority.
+
+Invited, Pending and Suspended are not consent. A rule in a circle somebody has been *asked* to join
+must not fire on their movements before they join, and there is a test for exactly that.
+
+The same `factId` reaches several circles, which is safe because the execution primary key is
+`(automation_id, version, fact_id)`: each rule still runs at most once per observation.
+
+### No platform geofencing, and no second location system
+
+`GeofencingClient` was considered and rejected. It re-registers fences on every saved-place edit, it
+reports transitions through a broadcast the app cannot authenticate against a session, and on this
+project's own target phone MIUI drops its registrations. More decisively, it would be a second
+location system — the thing this architecture forbids — and would cost again what the measured one
+already costs.
+
+`PlaceGeofence` is pure shared logic over the existing stream, whose cost was measured at closeout:
+condition C, `ForegroundUse` collection, about **0.82 mAh/h** of the app's own against **0.33 mAh/h**
+for the app in front doing nothing. The evaluator adds arithmetic per sample and no wake-ups.
+
+Hysteresis is the whole difficulty and is why there are two radii (120 m in, 220 m out) plus a refusal
+to judge a fix whose own accuracy exceeds the band. Without it GPS wander produces the "it told me Dad
+arrived home fourteen times" failure. A dwell requirement was deliberately **not** added: it delays
+every arrival by its length, and the two radii already remove the storm. `PlaceGeofenceTest` proves
+the negative cases — a 150/130/180/125 m drift inside an occupied place yields no transition at all,
+which a single-radius evaluator fails.
+
+Occupancy is **not** persisted across process death, so a cold start adopts its first state silently
+and the first crossing reported is one the phone witnessed. Reconstructing it would let a phone killed
+at home and launched at work announce a departure it never saw, and a person reading "Dad left home"
+cannot tell that it was inferred.
+
+### What is still not done
+
+The five triggers remain **hidden in the builder**. The UI invariant in this ADR says a trigger is
+offered only when it has a real production caller, and "the caller now exists in `src/main`" is not the
+same as "a fact crossed this path on a phone". They are exposed when the device gate says so, not
+before — which is the same discipline that kept the three activity chips out at Checkpoint H.

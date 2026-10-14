@@ -15,6 +15,7 @@ import com.cirava.backend.messaging.SyncPage
 import com.cirava.contract.v1.AcknowledgeRequest
 import com.cirava.contract.v1.AcknowledgementDto
 import com.cirava.contract.v1.CircleReasons
+import com.cirava.contract.v1.ConversationResponseBody
 import com.cirava.contract.v1.ConversationDto
 import com.cirava.contract.v1.ConversationMemberDto
 import com.cirava.contract.v1.ConversationSyncPage
@@ -236,12 +237,10 @@ fun Route.messagingRoutes(backend: Backend) {
     }
 }
 
-/** One conversation, and the server's clock at the moment it was read. */
-@kotlinx.serialization.Serializable
-data class ConversationResponseBody(
-    val conversation: ConversationDto,
-    @kotlinx.serialization.Serializable(com.cirava.contract.v1.InstantIso::class) val serverTime: Instant
-)
+// `ConversationResponseBody` moved to `com.cirava.contract.v1`. It is the response shape of two
+// public endpoints, and defining it only in the backend meant the Android client could not decode
+// what the server sent — which is part of how `openCircleConversation` came to be missing from the
+// client at all. One definition, both sides.
 
 // ---- parameters --------------------------------------------------------------------------------
 

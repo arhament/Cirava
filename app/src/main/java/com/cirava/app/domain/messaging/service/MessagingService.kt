@@ -35,6 +35,7 @@ import com.cirava.app.domain.messaging.MessagingPreferences
 import com.cirava.app.domain.messaging.MessagingRepository
 import com.cirava.app.domain.messaging.MessagingStorageException
 import com.cirava.app.domain.messaging.MessagingStoreStatus
+import com.cirava.app.domain.messaging.ConversationHandle
 import com.cirava.app.domain.messaging.MessagingSyncGateway
 import com.cirava.app.domain.messaging.OperationId
 import com.cirava.app.domain.messaging.PendingOperation
@@ -325,6 +326,27 @@ class MessagingService @Inject constructor(
 
     // ---- conversations -------------------------------------------------------------------------
 
+    /**
+     * Asks the server to name a conversation this phone is opening for the first time.
+     *
+     * Returns `Ok(id)` with the server's id, `Ok(null)` when there is no gateway on this build at
+     * all — the local-only configuration, where a local id is the honest answer because nothing will
+     * ever be addressed to a server — and `Err` when a server exists and would not open it.
+     *
+     * Offline is an error here rather than a local id, and that is the whole point of the method:
+     * the alternative is a conversation whose id no server will recognise when the network returns,
+     * which is the defect this repairs. An *existing* conversation is unaffected and still queues
+     * offline exactly as before.
+     */
+    private suspend fun openOnServer(ask: suspend (MessagingSyncGateway) -> ConversationHandle): MessagingOutcome<ConversationId?> {
+        val gw = gateway.orElse(null) ?: return MessagingOutcome.Ok(null)
+        return when (val handle = ask(gw)) {
+            is ConversationHandle.Open -> MessagingOutcome.Ok(handle.serverId)
+            ConversationHandle.Offline -> MessagingOutcome.Err(MessagingError.ConversationUnavailableOffline)
+            is ConversationHandle.Refused -> MessagingOutcome.Err(handle.error)
+        }
+    }
+
     /** The circle's one conversation, created on first use; membership reconciled now. */
     suspend fun openCircleConversation(me: AccountId, circleId: CircleId): MessagingOutcome<Conversation> = mutex.withLock {
         val now = clock.instant()
@@ -334,7 +356,15 @@ class MessagingService @Inject constructor(
         val gate = PermissionEvaluator.evaluate(me, Action.ViewCircle, Resource.CircleResource(circleId), AuthorizationContext(circle, mine, now = now))
         if (gate is Decision.Denied) return MessagingOutcome.Err(MessagingError.Denied(gate.reason))
         val existing = index.circleIndex[circleId]?.let(index::conversation)
-        val conversation = existing ?: Conversation(newId(), ConversationKind.Circle, circleId, me, now)
+        // A conversation this phone has not opened yet must be named by the server, because the
+        // server is what every message is addressed to. Minting a local id here is what made circle
+        // messaging fail end to end: the id went into `POST /v1/conversations/{id}/messages`, the
+        // server had never issued it, and the send was correctly refused. An id already held is
+        // reused without asking, so an opened conversation keeps working with no route.
+        val opened = if (existing == null) openOnServer { it.openCircleConversation(circleId) } else null
+        if (opened is MessagingOutcome.Err) return opened
+        val serverId = (opened as? MessagingOutcome.Ok)?.value
+        val conversation = existing ?: Conversation(serverId ?: newId(), ConversationKind.Circle, circleId, me, now)
         val withConversation = if (existing == null) index.withConversation(conversation).copy(circleIndex = index.circleIndex + (circleId to conversation.id)) else index
         val reconciled = reconcileCircleLocked(withConversation, conversation, circle, now)
         write { reconciled }?.let { return it }
@@ -358,7 +388,10 @@ class MessagingService @Inject constructor(
             decision.isAllowed
         }
         if (!allowed) return MessagingOutcome.Err(MessagingError.NoSharedCircle)
-        val conversation = Conversation(newId(), ConversationKind.Direct, null, me, now)
+        // Named by the server, for the reason `openCircleConversation` records.
+        val opened = openOnServer { it.openDirectConversation(other) }
+        if (opened is MessagingOutcome.Err) return opened
+        val conversation = Conversation((opened as? MessagingOutcome.Ok)?.value ?: newId(), ConversationKind.Direct, null, me, now)
         val next = index.withConversation(conversation)
             .withMembership(ConversationMembership(conversation.id, me, ConversationMembershipState.Active, now))
             .withMembership(ConversationMembership(conversation.id, other, ConversationMembershipState.Active, now))

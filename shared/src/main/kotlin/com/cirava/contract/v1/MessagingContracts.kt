@@ -333,3 +333,17 @@ object MessagingChangeKinds {
     const val MEMBERSHIP = "membership"
     val all = setOf(MESSAGE, EDIT, DELETION, REACTION, READ, ACKNOWLEDGEMENT, MEMBERSHIP)
 }
+
+/**
+ * One conversation, and the server's clock at the moment it was read.
+ *
+ * Lives here rather than in the backend because it is the answer to two public endpoints —
+ * `POST /v1/circles/{circleId}/conversation` and `POST /v1/conversations/direct/{accountId}` — and a
+ * client that cannot decode the answer cannot use them. It was backend-only until the Phase 17
+ * offline gate found that the Android app had never called either.
+ */
+@Serializable
+data class ConversationResponseBody(
+    val conversation: ConversationDto,
+    @Serializable(InstantIso::class) val serverTime: Instant
+)

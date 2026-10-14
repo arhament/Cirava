@@ -952,4 +952,84 @@ class MessagingServiceTest {
             scope.cancel()
         }
     }
+
+    // ---- the server names a conversation (gap B) -------------------------------------------------
+
+    @Test
+    fun `opening a circle conversation asks the server for its id, and uses the one it gives`() {
+        val gateway = FakeMessagingSyncGateway()
+        world(gateway) { w ->
+            val family = w.circleOwnedBy(me, listOf(sara))
+            val conversation = w.service.openCircleConversation(me, family.id).getOrNull()!!
+
+            // The defect this repairs: `MessagingService` minted a local UUID, the server had never
+            // issued it, and every message addressed to it was correctly refused with
+            // ConversationUnavailable. Circle messaging from a phone had never worked end to end.
+            assertEquals(listOf("circle:${family.id.value}"), gateway.opened)
+            assertTrue(
+                "the conversation carries the server's id, not one this phone invented: ${conversation.id.value}",
+                conversation.id.value.startsWith("srv-conv-")
+            )
+
+            // And a second open reuses it without asking again -- an id already held is authoritative.
+            val again = w.service.openCircleConversation(me, family.id).getOrNull()!!
+            assertEquals(conversation.id, again.id)
+            assertEquals("asked exactly once", 1, gateway.opened.size)
+        }
+    }
+
+    @Test
+    fun `a direct conversation is named by the server too`() {
+        val gateway = FakeMessagingSyncGateway()
+        world(gateway) { w ->
+            w.circleOwnedBy(me, listOf(sara))
+            val conversation = w.service.startDirect(me, sara).getOrNull()!!
+            assertEquals(listOf("direct:${sara.value}"), gateway.opened)
+            assertTrue(conversation.id.value, conversation.id.value.startsWith("srv-conv-"))
+        }
+    }
+
+    @Test
+    fun `with no route, a new conversation is not opened and no local id is invented`() {
+        val gateway = FakeMessagingSyncGateway().apply { script = FakeMessagingSyncGateway.Script.Unavailable }
+        world(gateway) { w ->
+            val family = w.circleOwnedBy(me, listOf(sara))
+            val outcome = w.service.openCircleConversation(me, family.id)
+
+            // The whole point. Inventing an id here is what produced a conversation no server would
+            // ever recognise; refusing is the honest answer, and the same tap succeeds once there is
+            // a route. Nothing is written, so there is no half-made conversation to reconcile later.
+            assertEquals(MessagingError.ConversationUnavailableOffline, outcome.errorOrNull())
+            assertEquals(0, w.store.getIndex().conversations.size)
+            assertTrue("no ConversationCreated event for a conversation that was not created", w.events.none { it is MessagingEvent.ConversationCreated })
+        }
+    }
+
+    @Test
+    fun `a conversation already open still accepts messages with no route`() {
+        val gateway = FakeMessagingSyncGateway()
+        world(gateway) { w ->
+            val family = w.circleOwnedBy(me, listOf(sara))
+            val conversation = w.service.openCircleConversation(me, family.id).getOrNull()!!
+
+            // Offline only blocks *naming* a new conversation. The offline gate's steps 1-5 prove a
+            // queued send survives a dead process, and that must keep working -- a fix that made
+            // messaging need the network would be a regression dressed as a repair.
+            gateway.script = FakeMessagingSyncGateway.Script.Unavailable
+            val sent = w.service.send(me, conversation.id, "still queues").getOrNull()
+            assertNotNull("the message was accepted into the queue", sent)
+            assertEquals("asked only for the original open", 1, gateway.opened.size)
+        }
+    }
+
+    @Test
+    fun `a server refusal is reported as its own reason, not as a storage failure`() {
+        val gateway = FakeMessagingSyncGateway().apply { script = FakeMessagingSyncGateway.Script.Unauthorized }
+        world(gateway) { w ->
+            val family = w.circleOwnedBy(me, listOf(sara))
+            // A refusal is final and an offline is temporary; a caller that conflated them would
+            // retry forever on one and give up on the other.
+            assertEquals(MessagingError.NotSignedIn, w.service.openCircleConversation(me, family.id).errorOrNull())
+        }
+    }
 }

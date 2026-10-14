@@ -4,9 +4,13 @@ import com.cirava.app.core.security.Secret
 import com.cirava.app.data.identity.ApiResult
 import com.cirava.app.data.identity.KtorIdentityApi
 import com.cirava.app.data.identity.SessionAccess
+import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.AccountOutcome
+import com.cirava.app.domain.messaging.ConversationHandle
 import com.cirava.app.domain.messaging.ConversationId
+import com.cirava.app.domain.messaging.MessagingError
+import com.cirava.app.domain.permission.DenialReason
 import com.cirava.app.domain.messaging.FailureReason
 import com.cirava.app.domain.messaging.MessageId
 import com.cirava.app.domain.messaging.MessagingSyncCursor
@@ -18,6 +22,7 @@ import com.cirava.app.domain.messaging.RemoteChange
 import com.cirava.app.domain.messaging.SendOperation
 import com.cirava.app.domain.messaging.SyncAck
 import com.cirava.contract.v1.AcknowledgeRequest
+import com.cirava.contract.v1.ConversationResponseBody
 import com.cirava.contract.v1.ConversationSyncPage
 import com.cirava.contract.v1.ConversationsResponse
 import com.cirava.contract.v1.EditMessageRequest
@@ -297,6 +302,59 @@ class BackendMessagingSyncGateway(
             wanted -= here.toSet()
         }
         return out
+    }
+
+    // ---- conversations, which only the server may name ---------------------------------------------
+
+    override suspend fun openCircleConversation(circleId: CircleId): ConversationHandle =
+        open("/v1/circles/${circleId.value}/conversation")
+
+    override suspend fun openDirectConversation(other: AccountId): ConversationHandle =
+        open("/v1/conversations/direct/${other.value}")
+
+    /**
+     * Both endpoints are create-or-find and answer with the same body, so one helper serves both.
+     *
+     * A refusal is mapped to the domain's own error rather than to a generic failure, because the
+     * caller has to tell "you are not in this circle" from "the network is down": the first is final
+     * and the second must leave the conversation unopened for a later attempt.
+     */
+    private suspend fun open(path: String): ConversationHandle {
+        val outcome = session.withAccess { access ->
+            val response = try {
+                client.post(url(path)) { bearer(access); contentType(ContentType.Application.Json) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@withAccess ApiResult.Unreachable(e)
+            }
+            if (!response.status.isSuccess()) {
+                return@withAccess ApiResult.Ok(
+                    ConversationHandle.Refused(
+                        when (response.status) {
+                            HttpStatusCode.NotFound -> MessagingError.ConversationNotFound
+                            HttpStatusCode.Forbidden -> MessagingError.Denied(DenialReason.NotAMember)
+                            HttpStatusCode.Gone -> MessagingError.ConversationClosed
+                            else -> MessagingError.StorageUnavailable
+                        }
+                    )
+                )
+            }
+            val dto = json.decodeFromString(ConversationResponseBody.serializer(), response.bodyAsText()).conversation
+            ApiResult.Ok(
+                ConversationHandle.Open(
+                    serverId = ConversationId(dto.conversationId),
+                    createdAt = dto.createdAt,
+                    lastSequence = dto.lastSequence
+                )
+            )
+        }
+        return when (outcome) {
+            is AccountOutcome.Ok -> outcome.value
+            AccountOutcome.Offline -> ConversationHandle.Offline
+            AccountOutcome.SignedOut -> ConversationHandle.Refused(MessagingError.NotSignedIn)
+            is AccountOutcome.Failed -> ConversationHandle.Refused(MessagingError.StorageUnavailable)
+        }
     }
 
     // ---- plumbing ----------------------------------------------------------------------------------
