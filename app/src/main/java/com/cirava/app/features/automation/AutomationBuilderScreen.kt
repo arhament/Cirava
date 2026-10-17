@@ -49,6 +49,8 @@ import java.time.LocalTime
 fun AutomationBuilderScreen(
     state: AutomationBuilderState,
     circles: List<Circle>,
+    /** This phone's saved places, for the two triggers that name one. Empty offers no place chips. */
+    places: List<com.cirava.app.domain.place.Place> = emptyList(),
     busy: Boolean,
     onChooseCircle: (String?) -> Unit,
     onChooseTrigger: (AutomationTrigger) -> Unit,
@@ -95,15 +97,15 @@ fun AutomationBuilderScreen(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                     // Offered: exactly the triggers something in the product actually emits.
                     //
-                    // "I start driving", "I stop driving" and "I start walking" were offered here and
-                    // are not any more, because nothing emits those facts: they are observed on the
-                    // phone, and there is no ingest path for a device-observed fact yet (docs/adr/0046,
-                    // "Open after Checkpoint H"). A chip that can be chosen, saved and shown as enabled
-                    // while being unable to ever fire is the thing decision 43 exists to prevent — and
-                    // it is worse here than elsewhere, because the rule looks like it is working.
+                    // The activity and place chips were removed at Checkpoint H because nothing
+                    // published their facts — a chip that can be chosen, saved and shown as enabled
+                    // while being unable to fire is what decision 43 exists to prevent, and it is
+                    // worse here than elsewhere because the rule looks like it is working.
                     //
-                    // They come back when the ingest does, and the domain, the wire and the engine all
-                    // carry them already, so that is a screen change and nothing else.
+                    // They are back, and the bar they had to clear was not "the code exists". It was
+                    // `DeviceFactDeviceTest`: the real `DeviceFactPublisher` and
+                    // `BackendDeviceFactGateway` on a Xiaomi, publishing over real HTTP, with the
+                    // rule's own server-side execution history recording `Executed`. OK (5 tests).
                     Chip("A trip starts", state.trigger == AutomationTrigger.TripStarts) { onChooseTrigger(AutomationTrigger.TripStarts) }
                     Chip("I arrive", state.trigger == AutomationTrigger.TripArrives) { onChooseTrigger(AutomationTrigger.TripArrives) }
                     Chip("10 minutes from arriving", state.trigger == AutomationTrigger.TripWithin(Duration.ofMinutes(10))) {
@@ -119,6 +121,26 @@ fun AutomationBuilderScreen(
                     val everyDay = DayOfWeek.entries.toSet()
                     val eightAm = AutomationTrigger.AtTime(LocalTime.of(8, 0), everyDay, zone)
                     Chip("Every day at 8:00", state.trigger == eightAm) { onChooseTrigger(eightAm) }
+
+                    // Observed on this phone and published to the server (docs/adr/0046, "Gap C
+                    // closed"). `BecomesActivity(Walking)` rather than every kind: Cycling is offered
+                    // nowhere because the classifier will not claim it with confidence from location
+                    // alone, and a chip for a state the product refuses to assert would fire rarely
+                    // and look broken.
+                    Chip("I start driving", state.trigger == AutomationTrigger.StartsDriving) { onChooseTrigger(AutomationTrigger.StartsDriving) }
+                    Chip("I stop driving", state.trigger == AutomationTrigger.StopsDriving) { onChooseTrigger(AutomationTrigger.StopsDriving) }
+                    val walking = AutomationTrigger.BecomesActivity(ActivityKind.Walking)
+                    Chip("I start walking", state.trigger == walking) { onChooseTrigger(walking) }
+
+                    // One pair per saved place. Offered only for places that exist, so a chip always
+                    // names something real — and nothing is offered at all to somebody with no saved
+                    // places, rather than a chip that opens an empty chooser.
+                    for (place in places) {
+                        val arrive = AutomationTrigger.EntersPlace(place.id.value)
+                        val leave = AutomationTrigger.LeavesPlace(place.id.value)
+                        Chip("I get to ${place.name}", state.trigger == arrive) { onChooseTrigger(arrive) }
+                        Chip("I leave ${place.name}", state.trigger == leave) { onChooseTrigger(leave) }
+                    }
                 }
             }
 

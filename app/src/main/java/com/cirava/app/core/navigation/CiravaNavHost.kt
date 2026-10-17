@@ -732,6 +732,11 @@ fun CiravaNavHost(
                         com.cirava.app.features.automation.AutomationBuilderScreen(
                             state = draft,
                             circles = (ui as? com.cirava.app.features.automation.AutomationListState.Content)?.circles ?: emptyList(),
+                            // The places this phone holds, so "when I get to …" can name one. The
+                            // coordinate never leaves the device: a place rule travels as an id
+                            // (docs/adr/0046). An empty list simply offers no place chips, which is
+                            // the honest state for somebody who has saved none.
+                            places = places.list.collectAsStateWithLifecycle().value.places,
                             busy = working,
                             onChooseCircle = automation::chooseCircle,
                             onChooseTrigger = automation::chooseTrigger,

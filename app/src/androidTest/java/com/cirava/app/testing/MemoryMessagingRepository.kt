@@ -1,6 +1,8 @@
 package com.cirava.app.testing
 
+import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.messaging.ConversationHandle
 import com.cirava.app.domain.messaging.ConversationId
 import com.cirava.app.domain.messaging.ConversationRecord
 import com.cirava.app.domain.messaging.MessageId
@@ -221,4 +223,31 @@ class FakeMessagingSyncGateway : MessagingSyncGateway {
     }
 
     override suspend fun acknowledge(messageIds: Set<MessageId>) { acknowledged += messageIds }
+
+    // ---- conversations the server names -----------------------------------------------------------
+    //
+    // The twin of the double in `app/src/test`. Two fakes of one interface is a duplicate this
+    // project would normally refuse, but the source sets cannot see each other and merging them means
+    // a shared module for test doubles; recorded here so the next person knows they travel in pairs.
+
+    val opened = mutableListOf<String>()
+    private var conversations = 0
+
+    /** Distinguishable on purpose: a fake that echoed the caller's id would hide a regression to local minting. */
+    override suspend fun openCircleConversation(circleId: CircleId): ConversationHandle {
+        opened += "circle:${circleId.value}"
+        return handle()
+    }
+
+    override suspend fun openDirectConversation(other: AccountId): ConversationHandle {
+        opened += "direct:${other.value}"
+        return handle()
+    }
+
+    private fun handle(): ConversationHandle = when (script) {
+        Script.Accept -> ConversationHandle.Open(ConversationId("srv-conv-${++conversations}"), serverClock, lastSequence = 0)
+        Script.Unavailable -> ConversationHandle.Offline
+        Script.Unauthorized -> ConversationHandle.Refused(com.cirava.app.domain.messaging.MessagingError.NotSignedIn)
+        is Script.Reject -> ConversationHandle.Refused(com.cirava.app.domain.messaging.MessagingError.ConversationNotFound)
+    }
 }
