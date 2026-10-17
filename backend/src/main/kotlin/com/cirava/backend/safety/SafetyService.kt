@@ -179,6 +179,33 @@ class SafetyService(
     }
 
     /**
+     * The subject's trip arrived, so any session watching that trip ends (Phase 18, 18-A).
+     *
+     * The trip system stays the authority on whether somebody arrived — this does not re-derive it
+     * from positions, and could not: the trip holds the destination, the route and the ETA, and a
+     * second opinion here would be a second trip system.
+     *
+     * Looked up by trip **and** checked against the subject, because a session is only ever ended by
+     * the arrival of the person it is about.
+     */
+    suspend fun onTripArrived(subject: UUID, tripId: String): List<SafetySession> = db.transaction { tx ->
+        val trip = uuid(tripId) ?: return@transaction emptyList()
+        SafetyStore.activeSessionsAwaitingTrip(tx, trip, SafetyLimits.MAX_SWEEP).mapNotNull { session ->
+            if (session.subject.value != subject.toString()) return@mapNotNull null
+            if (!SafetySessionTransitions.canTransition(session.state, SafetySessionState.Completed)) return@mapNotNull null
+            val now = clock.instant()
+            val ended = session.copy(state = SafetySessionState.Completed, endedAt = now)
+            SafetyStore.upsertSession(tx, ended, now)
+            val circleId = uuid(session.audience.value)!!
+            outbox.append(
+                tx, AGGREGATE_SESSION, session.id.value, "SafetySessionEnded",
+                """{"sessionId":"${session.id.value}","circleId":"$circleId","subjectId":"${session.subject.value}","state":"Completed","reason":"Arrived"}"""
+            )
+            ended
+        }
+    }
+
+    /**
      * Records an alert the subject raised, or the one their missed check-in produced.
      *
      * The delivery row per audience member is written here and says `Sent`: the server has accepted

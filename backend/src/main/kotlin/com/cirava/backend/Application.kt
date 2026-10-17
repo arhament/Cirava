@@ -128,7 +128,10 @@ class Backend(
      */
     val facts = com.cirava.backend.automation.FactBus()
 
-    val trips = com.cirava.backend.trips.TripService(db, clock, facts = facts)
+    /** Trips tell safety when somebody arrived; connected below, once safety exists (Phase 18). */
+    val arrivals = com.cirava.backend.trips.ArrivalBus()
+
+    val trips = com.cirava.backend.trips.TripService(db, clock, facts = facts, arrivals = arrivals)
 
     /**
      * The family planner (docs/adr/0044): gatherings and who was invited, tasks, shopping,
@@ -147,7 +150,16 @@ class Backend(
      * Safety on the server (docs/adr/0045): the real implementation behind `SafetySyncGateway`, so an
      * alert reaches the audience and an acknowledgement reaches the subject. Holds no coordinate.
      */
-    val safety = com.cirava.backend.safety.SafetyService(db, outboxWriter, clock)
+    val safety = com.cirava.backend.safety.SafetyService(db, outboxWriter, clock).also { s ->
+        // The other half of `arrivals`: a trip reaching Arriving or Completed ends a session that
+        // was watching it, rather than leaving it to time out and alarm everybody about somebody
+        // who has already arrived.
+        arrivals.connect(object : com.cirava.backend.trips.TripArrivals {
+            override suspend fun onTripArrived(subject: com.cirava.app.domain.identity.AccountId, tripId: String) {
+                java.util.UUID.fromString(subject.value).let { s.onTripArrived(it, tripId) }
+            }
+        })
+    }
 
     /**
      * Driving summaries (docs/adr/0046). Self-scoped: every read is the actor's own, because the

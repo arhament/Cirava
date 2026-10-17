@@ -483,6 +483,67 @@ class SafetyFlowTest {
     }
 
     @Test
+    fun `a trip arriving completes the session watching it`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val tripId = UUID.randomUUID().toString()
+
+        // A journey session watching a real trip, started through the real trip route.
+        client.post("/v1/trips") {
+            auth(ana); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(com.cirava.contract.v1.StartTripRequest.serializer(),
+                com.cirava.contract.v1.StartTripRequest(tripId = tripId, destinationLabel = "The clinic", startedAt = clock.instant())))
+        }
+        client.post("/v1/circles/$family/safety/sessions") {
+            auth(ana); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(StartSafetySessionRequest.serializer(), StartSafetySessionRequest(
+                sessionId = UUID.randomUUID().toString(), kind = SafetySessionKinds.CHECK_IN,
+                createdAt = clock.instant(), expectedUntil = clock.instant().plusSeconds(3600), tripId = tripId
+            )))
+        }
+        assertEquals(SafetySessionState.Active, serverSafety(family).first.single().state)
+
+        // The trip arrives, through the trip system -- not by telling safety directly. This is the
+        // assertion that the seam is actually connected: `ArrivalBus` is wired in `Application`, and
+        // a wiring nobody crosses in a test is the defect this project keeps finding.
+        val arrived = client.post("/v1/trips/$tripId/progress") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(com.cirava.contract.v1.UpdateTripRequest.serializer(),
+                com.cirava.contract.v1.UpdateTripRequest(state = "Arriving", updatedAt = clock.instant().plusSeconds(300))))
+        }
+        assertEquals(HttpStatusCode.OK, arrived.status, arrived.bodyAsText())
+
+        val (sessions, alerts) = serverSafety(family)
+        assertEquals(SafetySessionState.Completed, sessions.single().state, "arriving ended the session that was watching the trip")
+        assertTrue(alerts.isEmpty(), "arriving raises nothing")
+    }
+
+    @Test
+    fun `another person's trip arriving does not end this session`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val tripId = UUID.randomUUID().toString()
+        client.post("/v1/circles/$family/safety/sessions") {
+            auth(ana); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(StartSafetySessionRequest.serializer(), StartSafetySessionRequest(
+                sessionId = UUID.randomUUID().toString(), kind = SafetySessionKinds.CHECK_IN,
+                createdAt = clock.instant(), expectedUntil = clock.instant().plusSeconds(3600), tripId = tripId
+            )))
+        }
+
+        // Ben starts a trip carrying the same id and arrives. The lookup checks the subject as well
+        // as the trip, so Ana's session is untouched.
+        client.post("/v1/trips") {
+            auth(ben); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(com.cirava.contract.v1.StartTripRequest.serializer(),
+                com.cirava.contract.v1.StartTripRequest(tripId = tripId, destinationLabel = "Elsewhere", startedAt = clock.instant())))
+        }
+        backend.safety.onTripArrived(UUID.fromString(ben.accountId), tripId)
+
+        assertEquals(SafetySessionState.Active, serverSafety(family).first.single().state)
+    }
+
+    @Test
     fun `a session watching both a place and a trip is refused`() = TestInfra.app(backend) {
         val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
         val family = client.family(ana, ben)

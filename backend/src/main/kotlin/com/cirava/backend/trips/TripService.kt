@@ -59,6 +59,8 @@ data class TripFanOut<T>(val value: T, val viewers: Map<UUID, Set<UUID>>)
  * any location (that is the device's own foreground service, publishing to the location cloud
  * under its own grant), or keep any journey history. It never sees a coordinate.
  */
+private val tripLog = org.slf4j.LoggerFactory.getLogger(TripService::class.java)
+
 class TripService(
     private val db: Db,
     private val clock: Clock,
@@ -67,7 +69,16 @@ class TripService(
      * Where a trip's state changes become automation facts (docs/adr/0046). Defaulted to the no-op,
      * so a deployment or a test without automation behaves exactly as it did before.
      */
-    private val facts: com.cirava.backend.automation.AutomationFacts = com.cirava.backend.automation.AutomationFacts.None
+    private val facts: com.cirava.backend.automation.AutomationFacts = com.cirava.backend.automation.AutomationFacts.None,
+    /**
+     * Where a trip's arrival reaches safety (Phase 18, 18-A). Defaulted to the no-op for the same
+     * reason [facts] is: a deployment or a test without safety behaves exactly as it did before.
+     *
+     * A seam rather than a direct call to `SafetyService`, because trips must not know what safety
+     * is — the same shape `AutomationFacts` already uses for the same problem, and the reason both
+     * are connected in one visible place in `Application`.
+     */
+    private val arrivals: TripArrivals = TripArrivals.None
 ) {
 
     // ---- the traveller's own writes --------------------------------------------------------------------------------
@@ -323,6 +334,18 @@ class TripService(
         val fanOut = (outcome as? TripOutcome.Ok)?.value ?: return
         val trip = fanOut.value
         val now = clock.instant()
+
+        // Safety first, and only for the two states that mean the journey is over. A session
+        // watching this trip ends here rather than waiting for its deadline and alarming everybody
+        // about somebody who has arrived.
+        //
+        // `Arriving` counts as well as `Completed`: the state machine draws the line at arrival
+        // being confirmed, and a traveller who has arrived but not yet tapped Finish is not somebody
+        // a check-in should still be waiting on.
+        if (trip.state == TripState.Arriving || trip.state == TripState.Completed) {
+            runCatching { arrivals.onTripArrived(trip.accountId, trip.id.value) }
+                .onFailure { tripLog.info("trip.safety_arrival_failed reason={}", it::class.simpleName) }
+        }
         val remaining = trip.remainingSeconds?.let { Duration.ofSeconds(it.toLong()) }
             ?: trip.etaAt?.let { Duration.between(now, it).takeIf { d -> !d.isNegative } }
 
