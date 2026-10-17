@@ -58,6 +58,32 @@ enum class SafetySessionState {
  * backend there is no other clock that could notice, so the gap between
  * [expectedUntil] and [missedObservedAt] is real and is shown, not hidden.
  */
+/**
+ * What a session watches for its own completion. At most one thing, because two sources of truth for
+ * "did they get there" means the first to answer silently wins.
+ */
+sealed interface SafetyWatch {
+    /**
+     * A saved place on the subject's own phone, named by id.
+     *
+     * The id and nothing else. The device owns the coordinate, evaluates its own geofence and
+     * publishes `PlaceEntered` naming the place (docs/adr/0046, gap C) — so a session can say "she is
+     * heading home" without anything outside her phone learning where home is.
+     */
+    data class ArrivingAtPlace(val placeId: String) : SafetyWatch {
+        init { require(placeId.isNotBlank()) { "A watched place needs an id" } }
+    }
+
+    /**
+     * A Phase 14 trip. The trip already holds the destination, the ETA, the ETA's honesty and the
+     * progress, so a monitored journey reuses all of it instead of growing a second idea of where
+     * somebody was going.
+     */
+    data class Trip(val tripId: String) : SafetyWatch {
+        init { require(tripId.isNotBlank()) { "A watched trip needs an id" } }
+    }
+}
+
 data class SafetySession(
     val id: SafetySessionId,
     val subject: AccountId,
@@ -68,7 +94,16 @@ data class SafetySession(
     val expectedUntil: Instant,
     val state: SafetySessionState = SafetySessionState.Active,
     val endedAt: Instant? = null,
-    val missedObservedAt: Instant? = null
+    val missedObservedAt: Instant? = null,
+    /**
+     * What ends this session by itself, if anything (Phase 18).
+     *
+     * Before this there were three ways out — the person says they are fine, they cancel, or the
+     * deadline passes and the sweep calls it Missed — and no way to end by *arriving*. That is the
+     * one that matters most: a check-in still open after somebody gets home is a check-in about to
+     * raise an alert about nothing.
+     */
+    val watching: SafetyWatch? = null
 ) {
     init {
         require(expectedUntil.isAfter(createdAt)) { "A safety session must end after it starts" }

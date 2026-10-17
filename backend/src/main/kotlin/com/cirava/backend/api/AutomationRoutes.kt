@@ -195,6 +195,20 @@ fun Route.automationRoutes(backend: Backend) {
                             referenceId = request.referenceId
                         )
                     )
+                    // Safety consumes the same fact (Phase 18, 18-B). Arriving where you said you
+                    // were going ends the check-in that was waiting for it — otherwise the deadline
+                    // passes and an alert goes out about somebody who is already home.
+                    //
+                    // After the automation fan-out, not before: a rule that fires on PlaceEntered
+                    // should fire whether or not a safety session was also waiting, and ordering it
+                    // this way means a failure here cannot swallow the automation.
+                    if (request.kind == DeviceFactKinds.PLACE_ENTERED && request.referenceId != null) {
+                        runCatching { backend.safety.onArrivedAtPlace(actor.accountId, request.referenceId!!) }
+                            .onFailure {
+                                org.slf4j.LoggerFactory.getLogger("FactRoutes")
+                                    .info("fact.safety_arrival_failed reason={}", it::class.simpleName)
+                            }
+                    }
                     call.respond(PublishFactResponse(handled.ran.size, backend.clock.instant()))
                 }
             }

@@ -11,6 +11,7 @@ import com.cirava.app.domain.safety.SafetySession
 import com.cirava.app.domain.safety.SafetySessionId
 import com.cirava.app.domain.safety.SafetySessionKind
 import com.cirava.app.domain.safety.SafetySessionState
+import com.cirava.app.domain.safety.SafetyWatch
 import com.cirava.backend.Backend
 import com.cirava.backend.auth.actor
 import com.cirava.backend.auth.authenticated
@@ -192,7 +193,22 @@ private fun StartSafetySessionRequest.toSession(actor: UUID, circleId: UUID): Sa
         },
         note = note,
         createdAt = createdAt,
-        expectedUntil = expectedUntil
+        expectedUntil = expectedUntil,
+        // Bound to locals: these are properties of a class in another module, so Kotlin will not
+        // smart-cast them even inside a null check.
+        watching = run {
+            val place = destinationPlaceId
+            val trip = tripId
+            when {
+                place != null && trip != null ->
+                    // Refused rather than picking one. A session with two ideas of "arrived" would
+                    // end on whichever answered first, which is not what either of them asked for.
+                    throw IllegalArgumentException("a session watches a place or a trip, not both")
+                place != null -> SafetyWatch.ArrivingAtPlace(place)
+                trip != null -> SafetyWatch.Trip(trip)
+                else -> null
+            }
+        }
     )
 }.getOrElse {
     // The domain's own `require`s are the validation. Reporting them as a 400 keeps one definition of

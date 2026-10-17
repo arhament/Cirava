@@ -19,9 +19,12 @@ import com.cirava.contract.v1.SafetyAlertCauses
 import com.cirava.contract.v1.SafetyAlertResponse
 import com.cirava.contract.v1.SafetyDeliveryStatuses
 import com.cirava.contract.v1.SafetyLimits
+import com.cirava.contract.v1.DeviceFactKinds
+import com.cirava.contract.v1.PublishFactRequest
 import com.cirava.contract.v1.SafetySessionKinds
 import com.cirava.contract.v1.SafetySessionResponse
 import com.cirava.contract.v1.SafetyStateResponse
+import com.cirava.app.domain.safety.SafetyAlertState
 import com.cirava.app.domain.safety.SafetySessionState
 import com.cirava.contract.v1.SessionGrant
 import com.cirava.contract.v1.StartSafetySessionRequest
@@ -363,5 +366,134 @@ class SafetyFlowTest {
         for (forbidden in listOf("latitude", "longitude", "coordinate", "polyline", "accuracy", "\"lat\"", "\"lon\"")) {
             assertFalse(body.contains(forbidden, ignoreCase = true), "safety response contains $forbidden: $body")
         }
+    }
+
+    // ---- arriving ends the session (Phase 18, 18-B) -------------------------------------------------
+
+    private suspend fun HttpClient.startCheckInWatching(
+        grant: SessionGrant,
+        circle: String,
+        placeId: String,
+        minutes: Long = 30,
+        id: String = UUID.randomUUID().toString()
+    ): HttpResponse = post("/v1/circles/$circle/safety/sessions") {
+        auth(grant); idempotent(); contentType(ContentType.Application.Json)
+        setBody(json.encodeToString(StartSafetySessionRequest.serializer(), StartSafetySessionRequest(
+            sessionId = id, kind = SafetySessionKinds.CHECK_IN, createdAt = clock.instant(),
+            expectedUntil = clock.instant().plusSeconds(minutes * 60), destinationPlaceId = placeId
+        )))
+    }
+
+    /** The subject's own phone saying it arrived, through the real fact endpoint. */
+    private suspend fun HttpClient.arriveAt(grant: SessionGrant, placeId: String): HttpResponse =
+        post("/v1/facts") {
+            auth(grant); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(PublishFactRequest.serializer(), PublishFactRequest(
+                factId = UUID.randomUUID().toString(), kind = DeviceFactKinds.PLACE_ENTERED,
+                at = clock.instant(), referenceId = placeId
+            )))
+        }
+
+    @Test
+    fun `arriving where you said you were going completes the check-in`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val home = UUID.randomUUID().toString()
+
+        val started = client.startCheckInWatching(ana, family, home)
+        assertEquals(HttpStatusCode.Created, started.status, started.bodyAsText())
+
+        val arrived = client.arriveAt(ana, home)
+        assertEquals(HttpStatusCode.OK, arrived.status, arrived.bodyAsText())
+
+        // The persisted row, not the response body: this is the state a watcher's screen reads.
+        val (sessions, alerts) = serverSafety(family)
+        assertEquals(SafetySessionState.Completed, sessions.single().state)
+        assertNotNull(sessions.single().endedAt)
+        assertTrue(alerts.isEmpty(), "arriving raises nothing")
+    }
+
+    @Test
+    fun `arriving somewhere else leaves the check-in running`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val home = UUID.randomUUID().toString()
+        client.startCheckInWatching(ana, family, home)
+
+        // The shop, not home. A session that ended on *any* arrival would be worse than one that
+        // never ended by itself: it would quietly stop watching while the person was still out.
+        client.arriveAt(ana, UUID.randomUUID().toString())
+
+        assertEquals(SafetySessionState.Active, serverSafety(family).first.single().state)
+    }
+
+    @Test
+    fun `one person arriving does not end another person's session`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val home = UUID.randomUUID().toString()
+        client.startCheckInWatching(ana, family, home)
+
+        // Ben's phone reaching a place with the same id must not end Ana's session. The lookup is by
+        // subject for exactly this reason -- a fact names no session, and could not be made to.
+        client.arriveAt(ben, home)
+
+        assertEquals(SafetySessionState.Active, serverSafety(family).first.single().state)
+    }
+
+    @Test
+    fun `arriving after the alert closes the session and leaves the alert for a person`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val home = UUID.randomUUID().toString()
+        client.startCheckInWatching(ana, family, home, minutes = 10)
+
+        // The deadline passes and the sweep tells everybody.
+        clock.advance(20 * 60)
+        backend.safety.runUpkeep(Duration.ofHours(SafetyLimits.RETENTION_HOURS))
+        assertEquals(1, serverSafety(family).second.size)
+
+        // Now she gets home. The session closes; the alert does **not** evaporate -- people were
+        // told, they are owed an answer from a person, and an alert that withdrew itself would
+        // teach them that alerts mean nothing.
+        backend.safety.onArrivedAtPlace(UUID.fromString(ana.accountId), home)
+
+        val (sessions, alerts) = serverSafety(family)
+        assertEquals(SafetySessionState.Missed, sessions.single().state, "a missed session stays missed; arriving is not a time machine")
+        assertEquals(1, alerts.size)
+        assertEquals(SafetyAlertState.Open, alerts.single().state)
+    }
+
+    @Test
+    fun `the same arrival twice ends the session once`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val home = UUID.randomUUID().toString()
+        client.startCheckInWatching(ana, family, home)
+
+        client.arriveAt(ana, home)
+        val endedAt = serverSafety(family).first.single().endedAt
+        // A phone that re-sends, or crosses the boundary again, must not move the ending time or
+        // emit a second event. Completed is terminal and the transition table refuses it.
+        client.arriveAt(ana, home)
+
+        val session = serverSafety(family).first.single()
+        assertEquals(SafetySessionState.Completed, session.state)
+        assertEquals(endedAt, session.endedAt, "the first arrival is the one that counts")
+    }
+
+    @Test
+    fun `a session watching both a place and a trip is refused`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val r = client.post("/v1/circles/$family/safety/sessions") {
+            auth(ana); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(StartSafetySessionRequest.serializer(), StartSafetySessionRequest(
+                sessionId = UUID.randomUUID().toString(), kind = SafetySessionKinds.CHECK_IN,
+                createdAt = clock.instant(), expectedUntil = clock.instant().plusSeconds(600),
+                destinationPlaceId = UUID.randomUUID().toString(), tripId = UUID.randomUUID().toString()
+            )))
+        }
+        assertEquals(HttpStatusCode.BadRequest, r.status, r.bodyAsText())
     }
 }

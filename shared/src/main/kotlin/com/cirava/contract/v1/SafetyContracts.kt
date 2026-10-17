@@ -80,7 +80,21 @@ data class StartSafetySessionRequest(
     val journeyLabel: String? = null,
     val note: String? = null,
     @Serializable(InstantIso::class) val createdAt: Instant,
-    @Serializable(InstantIso::class) val expectedUntil: Instant
+    @Serializable(InstantIso::class) val expectedUntil: Instant,
+    /**
+     * A saved place on the subject's own phone that ends this session on arrival (Phase 18).
+     *
+     * The **id only**: the device keeps the coordinate, evaluates its own geofence and publishes
+     * `PlaceEntered` naming the place, so a session can watch "home" without the server ever holding
+     * where home is. Absent means the session ends only the old ways — confirmed, cancelled, or the
+     * deadline passing.
+     */
+    val destinationPlaceId: String? = null,
+    /**
+     * A Phase 14 trip to watch instead. At most one of this and [destinationPlaceId]; two sources of
+     * truth for "did they arrive" means the first to answer silently wins.
+     */
+    val tripId: String? = null
 )
 
 /** End one's own session: confirmed, or withdrawn. [SafetySessionStates], terminal values only. */

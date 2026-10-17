@@ -13,6 +13,7 @@ import com.cirava.app.domain.safety.SafetySession
 import com.cirava.app.domain.safety.SafetySessionId
 import com.cirava.app.domain.safety.SafetySessionKind
 import com.cirava.app.domain.safety.SafetySessionState
+import com.cirava.app.domain.safety.SafetyWatch
 import com.cirava.backend.persistence.Tx
 import com.cirava.backend.persistence.instant
 import com.cirava.backend.persistence.instantOrNull
@@ -44,17 +45,60 @@ object SafetyStore {
         tx.execute(
             """
             INSERT INTO safety_sessions (id, subject_id, circle_id, kind, journey_label, note, created_at,
-                                         expected_until, state, ended_at, missed_observed_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                         expected_until, state, ended_at, missed_observed_at, updated_at,
+                                         destination_place_id, trip_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 state = excluded.state, ended_at = excluded.ended_at,
                 missed_observed_at = excluded.missed_observed_at, updated_at = excluded.updated_at
             WHERE safety_sessions.updated_at <= excluded.updated_at
             """.trimIndent(),
             UUID.fromString(s.id.value), UUID.fromString(s.subject.value), UUID.fromString(s.audience.value),
-            kindName(s.kind), journeyLabel(s.kind), s.note, s.createdAt, s.expectedUntil, s.state.name, s.endedAt, s.missedObservedAt, updatedAt
+            kindName(s.kind), journeyLabel(s.kind), s.note, s.createdAt, s.expectedUntil, s.state.name, s.endedAt, s.missedObservedAt, updatedAt,
+            // What it watches is set when the session is created and never updated afterwards: the
+            // ON CONFLICT list above moves state only. Changing a session's destination mid-flight
+            // would change what "arrived" means for a session somebody is already relying on.
+            (s.watching as? SafetyWatch.ArrivingAtPlace)?.let { uuidOrNull(it.placeId) },
+            (s.watching as? SafetyWatch.Trip)?.let { uuidOrNull(it.tripId) }
         )
     }
+
+    /**
+     * Live sessions this subject is running that are waiting on [placeId].
+     *
+     * `FOR UPDATE SKIP LOCKED` for the same reason the deadline sweep uses it: an arrival and the
+     * sweep can reach the same row in the same instant, and the loser should move on rather than
+     * block or double-end it.
+     */
+    fun activeSessionsAwaitingPlace(tx: Tx, subject: UUID, placeId: UUID, limit: Int): List<SafetySession> =
+        tx.query(
+            """SELECT * FROM safety_sessions
+               WHERE state = 'Active' AND subject_id = ? AND destination_place_id = ?
+               ORDER BY created_at LIMIT ? FOR UPDATE SKIP LOCKED""",
+            subject, placeId, limit
+        ) { it.toSession() }
+
+    /** Live sessions watching [tripId]. */
+    fun activeSessionsAwaitingTrip(tx: Tx, tripId: UUID, limit: Int): List<SafetySession> =
+        tx.query(
+            "SELECT * FROM safety_sessions WHERE state = 'Active' AND trip_id = ? ORDER BY created_at LIMIT ? FOR UPDATE SKIP LOCKED",
+            tripId, limit
+        ) { it.toSession() }
+
+    /** A text id that is not a uuid is stored as absent rather than throwing: it can never match a row. */
+    private fun uuidOrNull(value: String): UUID? = runCatching { UUID.fromString(value) }.getOrNull()
+
+    /**
+     * The alert a session already raised, if any.
+     *
+     * The sweep's idempotency. It can run repeatedly — on a retry, on another instance, after a
+     * restart — and one missed check-in must tell everybody exactly once. Returns the id only,
+     * because the caller is deciding whether to create and does not need the rest.
+     */
+    fun alertForSession(tx: Tx, sessionId: UUID): UUID? =
+        tx.queryOne("SELECT id FROM safety_alerts WHERE session_id = ? LIMIT 1", sessionId) {
+            it.getObject("id", UUID::class.java)
+        }
 
     /** Sessions in this circle, newest first, bounded. The caller has already decided who may see them. */
     fun sessionsIn(tx: Tx, circleId: UUID, limit: Int): List<SafetySession> =
@@ -226,7 +270,9 @@ object SafetyStore {
         expectedUntil = instant("expected_until"),
         state = SafetySessionState.valueOf(getString("state")),
         endedAt = instantOrNull("ended_at"),
-        missedObservedAt = instantOrNull("missed_observed_at")
+        missedObservedAt = instantOrNull("missed_observed_at"),
+        watching = getObject("destination_place_id", UUID::class.java)?.let { SafetyWatch.ArrivingAtPlace(it.toString()) }
+            ?: getObject("trip_id", UUID::class.java)?.let { SafetyWatch.Trip(it.toString()) }
     )
 
     private fun ResultSet.toAlert(

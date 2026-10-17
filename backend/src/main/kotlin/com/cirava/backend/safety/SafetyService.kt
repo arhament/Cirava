@@ -9,6 +9,8 @@ import com.cirava.app.domain.permission.PermissionEvaluator
 import com.cirava.app.domain.permission.Resource
 import com.cirava.app.domain.safety.DeliveryStatus
 import com.cirava.app.domain.safety.SafetyAlert
+import com.cirava.app.domain.safety.SafetyAlertCause
+import com.cirava.app.domain.safety.SafetyAlertId
 import com.cirava.app.domain.safety.SafetyAlertState
 import com.cirava.app.domain.safety.SafetySession
 import com.cirava.app.domain.safety.SafetySessionState
@@ -133,6 +135,48 @@ class SafetyService(
             )
             SafetyOutcome.Ok(SafetyFanOut(SafetyStore.getSession(tx, sessionId)!!, circleId, audience(tx, circleId, actor)))
         }
+
+    /**
+     * The subject arrived somewhere, so any session that was waiting for exactly that ends.
+     *
+     * ### Why this is driven by a fact rather than by a tap
+     *
+     * The alternative is the person remembering to press "I'm fine" after they get home, and the
+     * failure of that alternative is not neutral: an unclosed check-in raises an alert about nothing,
+     * at which point everybody learns that Cirava's alerts mean nothing. Arrival is the completion
+     * the product always needed and never had.
+     *
+     * ### Authorization
+     *
+     * There is no actor to authorize and that is deliberate — this is the **subject's own** device
+     * reporting the subject's own arrival, through `POST /v1/facts`, which already proved who it is
+     * and already refuses a kind a device may not publish. The only things this may do are end the
+     * subject's own sessions, and it looks them up by subject rather than taking an id from anybody.
+     * Nothing here can touch a session belonging to somebody else.
+     *
+     * ### What it will not do
+     *
+     * It never resolves an **alert**. If a deadline already passed and somebody was told, arriving
+     * closes the session but a person still has to say they are fine — the alert was seen by humans
+     * and is theirs to answer. Quietly withdrawing it would teach watchers that alerts evaporate.
+     */
+    suspend fun onArrivedAtPlace(subject: UUID, placeId: String): List<SafetySession> = db.transaction { tx ->
+        val now = clock.instant()
+        val place = uuid(placeId) ?: return@transaction emptyList()
+        SafetyStore.activeSessionsAwaitingPlace(tx, subject, place, SafetyLimits.MAX_SWEEP).mapNotNull { session ->
+            if (!SafetySessionTransitions.canTransition(session.state, SafetySessionState.Completed)) return@mapNotNull null
+            val ended = session.copy(state = SafetySessionState.Completed, endedAt = now)
+            SafetyStore.upsertSession(tx, ended, now)
+            val circleId = uuid(session.audience.value)!!
+            // The same event the manual path emits, with its own reason, so a watcher's screen
+            // updates identically whether somebody tapped or walked through their own front door.
+            outbox.append(
+                tx, AGGREGATE_SESSION, session.id.value, "SafetySessionEnded",
+                """{"sessionId":"${session.id.value}","circleId":"$circleId","subjectId":"${session.subject.value}","state":"Completed","reason":"Arrived"}"""
+            )
+            ended
+        }
+    }
 
     /**
      * Records an alert the subject raised, or the one their missed check-in produced.
@@ -272,6 +316,41 @@ class SafetyService(
                 tx, AGGREGATE_SESSION, session.id.value, "SafetyCheckInMissed",
                 """{"sessionId":"${session.id.value}","circleId":"$circleId","subjectId":"${session.subject.value}"}"""
             )
+
+            // **And raise the alert here, on the server.**
+            //
+            // This was missing, and its absence was the whole feature failing in the case the
+            // feature exists for. `SafetyCheckInMissed` was appended to the outbox and *nothing
+            // consumed it*; the only thing that ever created a `MissedCheckIn` alert was the
+            // subject's own device, in `SafetyService.reconcileLocked`. So a missed check-in
+            // escalated only while the subject's phone was awake and running Cirava — and a phone
+            // that is off, flat, or in a pocket somewhere its owner cannot reach is not an edge
+            // case here, it is the reason somebody started a check-in.
+            //
+            // The same shape this project keeps finding: a producer with no consumer. Found by a
+            // Phase 18 test that expected the alert a watcher would obviously expect.
+            //
+            // Idempotent by the session: the sweep can run again, and a second alert for one miss
+            // would tell everybody twice.
+            if (SafetyStore.alertForSession(tx, uuid(session.id.value)!!) == null) {
+                val alertId = UUID.randomUUID()
+                val alert = SafetyAlert(
+                    id = SafetyAlertId(alertId.toString()),
+                    subject = session.subject,
+                    audience = session.audience,
+                    cause = SafetyAlertCause.MissedCheckIn(session.id),
+                    createdAt = now
+                )
+                SafetyStore.upsertAlert(tx, alert, now)
+                // Sent, never Delivered. The server has accepted responsibility for carrying it and
+                // nothing has said it arrived; claiming otherwise is the one thing safety must not do.
+                audience(tx, circleId, uuid(session.subject.value)!!)
+                    .forEach { SafetyStore.setDelivery(tx, alertId, it, DeliveryStatus.Sent, now) }
+                outbox.append(
+                    tx, AGGREGATE_ALERT, alertId.toString(), "SafetyAlertOpened",
+                    """{"alertId":"$alertId","circleId":"$circleId","subjectId":"${session.subject.value}"}"""
+                )
+            }
             session
         }
         val dropped = SafetyStore.deleteSessionsEndedBefore(tx, now.minus(retention)) +
