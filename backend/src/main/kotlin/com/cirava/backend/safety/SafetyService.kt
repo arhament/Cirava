@@ -65,10 +65,20 @@ data class SafetyFanOut<T>(val value: T, val circleId: UUID, val recipients: Set
  * What it deliberately does not do: escalate, call anybody, decide anything about an emergency, or
  * keep a history of somebody's days. Phase 16 synchronises the workflows that exist and invents none.
  */
+private val safetyLog = org.slf4j.LoggerFactory.getLogger(SafetyService::class.java)
+
 class SafetyService(
     private val db: Db,
     private val outbox: OutboxWriter,
-    private val clock: Clock
+    private val clock: Clock,
+    /**
+     * Where an alert reaches the subject's emergency contacts (Phase 18, 18-C).
+     *
+     * Nullable and defaulted so a deployment or a test without contacts behaves exactly as it did
+     * before — the same courtesy `AutomationFacts` and `TripArrivals` are given, and the reason none
+     * of these three integrations can break the service that existed before them.
+     */
+    private val contacts: EmergencyContactService? = null
 ) {
 
     // ---- the subject's own writes -------------------------------------------------------------------
@@ -237,6 +247,30 @@ class SafetyService(
             """{"alertId":"$id","circleId":"$circleId","subjectId":"$actor"}"""
         )
         SafetyOutcome.Ok(SafetyFanOut(SafetyStore.getAlert(tx, id)!!, circleId, recipients))
+    }.also { outcome ->
+        // Emergency contacts, **after** the alert is committed (Phase 18, 18-C).
+        //
+        // After, not inside: carrying a message to a carrier is a network call, and holding a
+        // database transaction open across one is how a slow provider becomes a locked table. The
+        // commit is the durable part; `escalate` writes its own Pending rows first so a crash
+        // between the two is recoverable rather than silent.
+        //
+        // The circle fan-out above is untouched and still happens first. Contacts are an addition to
+        // circle escalation, never a replacement for it.
+        escalateToContacts(outcome)
+    }
+
+    /**
+     * Carries a committed alert to the subject's emergency contacts, if any are eligible.
+     *
+     * Failure here never fails the alert. The circle has already been told and the record is already
+     * durable; an SMS provider having a bad afternoon must not undo that.
+     */
+    private suspend fun escalateToContacts(outcome: SafetyOutcome<SafetyFanOut<SafetyAlert>>) {
+        val service = contacts ?: return
+        val alert = (outcome as? SafetyOutcome.Ok)?.value?.value ?: return
+        runCatching { service.escalate(alert, subjectName = null) }
+            .onFailure { safetyLog.info("safety.contact_escalation_failed alert={} reason={}", alert.id.value, it::class.simpleName) }
     }
 
     /** The subject says how it ended. Theirs alone: the audience acknowledges, the subject resolves. */
@@ -383,6 +417,26 @@ class SafetyService(
         val dropped = SafetyStore.deleteSessionsEndedBefore(tx, now.minus(retention)) +
             SafetyStore.deleteAlertsResolvedBefore(tx, now.minus(retention))
         Upkeep(missed, dropped)
+    }.also { upkeep ->
+        // The contacts half of the missed-check-in escalation (Phase 18, 18-C).
+        //
+        // This is the case emergency contacts exist for and the one a circle alone does not cover: a
+        // phone that is off, flat, or out of reach cannot tell anybody its owner is overdue, and
+        // until the sweep raised the alert itself nobody was told at all. Now the sweep tells the
+        // circle *and* the people the subject nominated.
+        //
+        // Outside the transaction for the same reason as `raiseAlert`: a provider call does not
+        // belong inside a database lock. `escalate` is idempotent on the alert, so a sweep that runs
+        // again -- which it does, every pass -- re-sends nothing.
+        val service = contacts
+        if (service != null) {
+            for (session in upkeep.missed) {
+                val alertId = db.read { tx -> SafetyStore.alertForSession(tx, UUID.fromString(session.id.value)) } ?: continue
+                val alert = db.read { tx -> SafetyStore.getAlert(tx, alertId) } ?: continue
+                runCatching { service.escalate(alert, subjectName = null) }
+                    .onFailure { safetyLog.info("safety.contact_escalation_failed alert={} reason={}", alertId, it::class.simpleName) }
+            }
+        }
     }
 
     data class Upkeep(val missed: List<SafetySession>, val dropped: Int)

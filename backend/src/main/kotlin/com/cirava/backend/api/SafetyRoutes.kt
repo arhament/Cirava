@@ -28,12 +28,22 @@ import com.cirava.contract.v1.SafetyReasons
 import com.cirava.contract.v1.SafetySessionDto
 import com.cirava.contract.v1.SafetySessionKinds
 import com.cirava.contract.v1.SafetySessionResponse
+import com.cirava.contract.v1.AddEmergencyContactRequest
+import com.cirava.contract.v1.AnswerEmergencyContactRequest
+import com.cirava.contract.v1.EditEmergencyContactRequest
+import com.cirava.contract.v1.EmergencyContactDto
+import com.cirava.contract.v1.EmergencyContactResponse
+import com.cirava.contract.v1.EmergencyContactsResponse
+import com.cirava.contract.v1.ReorderEmergencyContactsRequest
+import com.cirava.backend.safety.EmergencyContactReasons
+import com.cirava.backend.safety.EmergencyContactService
 import com.cirava.contract.v1.SafetyStateResponse
 import com.cirava.contract.v1.StartSafetySessionRequest
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
@@ -59,6 +69,7 @@ fun Route.safetyRoutes(backend: Backend) {
     val sessions = backend.sessions
     val limiter = backend.rateLimiter
     val safety = backend.safety
+    val contacts = backend.emergencyContacts
 
     // Generous on purpose. Somebody in trouble may tap twice, and a retry after a lost response is
     // ordinary; being rate-limited out of asking for help is not a trade this product makes.
@@ -147,7 +158,126 @@ fun Route.safetyRoutes(backend: Backend) {
                 }
             }
         }
+
+        // ---- emergency contacts (Phase 18, 18-C) --------------------------------------------
+        //
+        // Not under `/circles/{circleId}`: a contact list belongs to a person, not a circle. These
+        // are the only routes in the API that answer with somebody's phone number, and every one is
+        // scoped to `actor.accountId` so there is no path that could read another account's list.
+        route("/safety/contacts") {
+            rateLimited(limiter, readPolicy, bySubject) {
+                get {
+                    val actor = call.actor
+                    call.respond(
+                        EmergencyContactsResponse(
+                            contacts = contacts.list(actor.accountId).map { it.toDto() },
+                            // So the app never offers a channel this deployment has no provider for.
+                            smsAvailable = backend.smsAvailable,
+                            serverTime = backend.clock.instant()
+                        )
+                    )
+                }
+            }
+
+            rateLimited(limiter, writePolicy, bySubject) {
+                post {
+                    val actor = call.actor
+                    val request = decode(AddEmergencyContactRequest.serializer(), call.receiveText())
+                    when (val r = contacts.add(actor.accountId, request.contactId, request.displayName, request.phone, request.email, request.accountId)) {
+                        is EmergencyContactService.Outcome.Ok ->
+                            call.respond(HttpStatusCode.Created, EmergencyContactResponse(r.value.toDto(), backend.clock.instant()))
+                        is EmergencyContactService.Outcome.Refused -> throw r.failure.toApi()
+                    }
+                }
+
+                post("/order") {
+                    val actor = call.actor
+                    val request = decode(ReorderEmergencyContactsRequest.serializer(), call.receiveText())
+                    when (val r = contacts.reorder(actor.accountId, request.orderedIds)) {
+                        is EmergencyContactService.Outcome.Ok ->
+                            call.respond(EmergencyContactsResponse(r.value.map { it.toDto() }, backend.smsAvailable, backend.clock.instant()))
+                        is EmergencyContactService.Outcome.Refused -> throw r.failure.toApi()
+                    }
+                }
+
+                post("/{contactId}") {
+                    val actor = call.actor
+                    val request = decode(EditEmergencyContactRequest.serializer(), call.receiveText())
+                    val id = call.parameters["contactId"] ?: ""
+                    when (val r = contacts.edit(actor.accountId, id, request.displayName, request.phone, request.email)) {
+                        is EmergencyContactService.Outcome.Ok ->
+                            call.respond(EmergencyContactResponse(r.value.toDto(), backend.clock.instant()))
+                        is EmergencyContactService.Outcome.Refused -> throw r.failure.toApi()
+                    }
+                }
+
+                delete("/{contactId}") {
+                    val actor = call.actor
+                    when (val r = contacts.remove(actor.accountId, call.parameters["contactId"] ?: "")) {
+                        is EmergencyContactService.Outcome.Ok -> call.respond(HttpStatusCode.NoContent)
+                        is EmergencyContactService.Outcome.Refused -> throw r.failure.toApi()
+                    }
+                }
+
+                /** Ask a contact who uses Cirava to confirm. Only the owner may ask. */
+                post("/{contactId}/verify") {
+                    val actor = call.actor
+                    when (val r = contacts.requestVerification(actor.accountId, call.parameters["contactId"] ?: "")) {
+                        is EmergencyContactService.Outcome.Ok ->
+                            call.respond(EmergencyContactResponse(r.value.toDto(), backend.clock.instant()))
+                        is EmergencyContactService.Outcome.Refused -> throw r.failure.toApi()
+                    }
+                }
+
+                /**
+                 * The contact's own answer, sent by **them**, naming whose list it is.
+                 *
+                 * The actor here is the contact, not the owner — which is the whole point of
+                 * verification, and why the service checks the linked account rather than the caller's
+                 * ownership of the row.
+                 */
+                post("/{contactId}/answer") {
+                    val actor = call.actor
+                    val request = decode(AnswerEmergencyContactRequest.serializer(), call.receiveText())
+                    val owner = uuid(request.ownerId)
+                        ?: throw ApiException(ErrorCode.NotFound, "That contact isn't here.", reason = EmergencyContactReasons.NOT_FOUND)
+                    when (val r = contacts.answerVerification(actor.accountId, owner, call.parameters["contactId"] ?: "", request.accept)) {
+                        is EmergencyContactService.Outcome.Ok ->
+                            call.respond(EmergencyContactResponse(r.value.toDto(), backend.clock.instant()))
+                        is EmergencyContactService.Outcome.Refused -> throw r.failure.toApi()
+                    }
+                }
+            }
+        }
     }
+}
+
+private fun com.cirava.app.domain.safety.EmergencyContact.toDto() = EmergencyContactDto(
+    contactId = id.value,
+    accountId = account?.value,
+    displayName = displayName,
+    phone = phone,
+    email = email,
+    position = position,
+    verification = verification.name,
+    verifiedAt = verifiedAt,
+    createdAt = createdAt,
+    updatedAt = updatedAt
+)
+
+/**
+ * How a contact failure reaches a client.
+ *
+ * `NotFound` for anything that means "not yours", including somebody else's contact: a 403 on a
+ * guessed id confirms the id exists and whose it is, which ADR 0045 already settled for conversations
+ * and which matters more here — the row would be a person's phone number.
+ */
+private fun EmergencyContactService.Failure.toApi(): ApiException = when (this) {
+    is EmergencyContactService.Failure.Invalid -> ApiException(ErrorCode.ValidationFailed, message, reason = reason)
+    EmergencyContactService.Failure.NotFound -> ApiException(ErrorCode.NotFound, "That contact isn't here.", reason = EmergencyContactReasons.NOT_FOUND)
+    is EmergencyContactService.Failure.TooMany -> ApiException(
+        ErrorCode.ValidationFailed, "You can have up to $max emergency contacts.", reason = EmergencyContactReasons.TOO_MANY
+    )
 }
 
 // ---- parameters --------------------------------------------------------------------------------

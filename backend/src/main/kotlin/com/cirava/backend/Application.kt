@@ -86,7 +86,15 @@ class Backend(
     /** The push platform: the local recorder, FCM, or none (registrations kept, wake-ups counted and dropped). */
     val pushSender: PushSender? = LocalPushSender(),
     /** The routing provider, where this deployment holds a Routes key. Null plans no routes and says so. */
-    private val routesProvider: com.cirava.backend.routing.RoutesProvider? = null
+    private val routesProvider: com.cirava.backend.routing.RoutesProvider? = null,
+    /**
+     * The SMS boundary, for emergency contacts who are not Cirava users (Phase 18, 18-C).
+     *
+     * Null is the honest default and the current state of every deployment: no SMS provider is
+     * configured anywhere in this repository, so a contact with only a phone number is recorded as
+     * `AwaitingRemoteCapability` rather than as anything having been attempted.
+     */
+    private val smsProvider: com.cirava.backend.notifications.TransactionalSmsProvider? = null
 ) : AutoCloseable {
     // Declared first: members below register themselves here during construction.
     private val closers = ArrayDeque<AutoCloseable>()
@@ -150,7 +158,13 @@ class Backend(
      * Safety on the server (docs/adr/0045): the real implementation behind `SafetySyncGateway`, so an
      * alert reaches the audience and an acknowledgement reaches the subject. Holds no coordinate.
      */
-    val safety = com.cirava.backend.safety.SafetyService(db, outboxWriter, clock).also { s ->
+    /** Emergency contacts, and the SMS channel that reaches the ones who are not Cirava users. */
+    /** Whether this deployment can actually send an SMS, so no screen offers a channel it lacks. */
+    val smsAvailable: Boolean = smsProvider != null
+
+    val emergencyContacts = com.cirava.backend.safety.EmergencyContactService(db, clock, smsProvider ?: com.cirava.backend.notifications.NoSmsProvider)
+
+    val safety = com.cirava.backend.safety.SafetyService(db, outboxWriter, clock, emergencyContacts).also { s ->
         // The other half of `arrivals`: a trip reaching Arriving or Completed ends a session that
         // was watching it, rather than leaving it to time out and alarm everybody about somebody
         // who has already arrived.

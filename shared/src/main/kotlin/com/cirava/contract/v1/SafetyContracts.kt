@@ -204,3 +204,80 @@ object SafetyLimits {
      */
     const val RETENTION_HOURS = 72L
 }
+
+// ---- emergency contacts (Phase 18, 18-C) -------------------------------------------------------
+
+/**
+ * One emergency contact as the owner sees it.
+ *
+ * [phone] and [email] are the owner's own note of how to reach somebody, returned only to the owner —
+ * these routes are the only place in the API that answers with them, and no other account can read
+ * this shape for anybody else.
+ */
+@Serializable
+data class EmergencyContactDto(
+    val contactId: String,
+    /** The contact's Cirava account, when they have one. Absent for somebody who does not use Cirava. */
+    val accountId: String? = null,
+    val displayName: String,
+    val phone: String? = null,
+    val email: String? = null,
+    val position: Int,
+    /** [EmergencyContactVerifications]. */
+    val verification: String,
+    @Serializable(InstantIso::class) val verifiedAt: Instant? = null,
+    @Serializable(InstantIso::class) val createdAt: Instant,
+    @Serializable(InstantIso::class) val updatedAt: Instant
+)
+
+@Serializable
+data class EmergencyContactsResponse(
+    val contacts: List<EmergencyContactDto>,
+    /** What this deployment can actually do, so the app never offers a channel it has no provider for. */
+    val smsAvailable: Boolean,
+    @Serializable(InstantIso::class) val serverTime: Instant
+)
+
+@Serializable
+data class EmergencyContactResponse(
+    val contact: EmergencyContactDto,
+    @Serializable(InstantIso::class) val serverTime: Instant
+)
+
+/** Idempotent on the client's own [contactId], like every other create in this API. */
+@Serializable
+data class AddEmergencyContactRequest(
+    val contactId: String,
+    val displayName: String,
+    val phone: String? = null,
+    val email: String? = null,
+    /** Their Cirava account, if the owner picked somebody who uses it. Grants only the possibility of verification. */
+    val accountId: String? = null
+)
+
+/** Absent fields are left alone; an explicitly empty string clears a channel. */
+@Serializable
+data class EditEmergencyContactRequest(
+    val displayName: String? = null,
+    val phone: String? = null,
+    val email: String? = null
+)
+
+/** Exactly the owner's contacts, once each, in the order they want them tried. */
+@Serializable
+data class ReorderEmergencyContactsRequest(val orderedIds: List<String>)
+
+/** The contact's own answer. Only the linked account may send it. */
+@Serializable
+data class AnswerEmergencyContactRequest(val accept: Boolean, val ownerId: String)
+
+object EmergencyContactVerifications {
+    const val UNVERIFIED = "Unverified"
+    const val PENDING = "Pending"
+    const val VERIFIED = "Verified"
+    const val DECLINED = "Declined"
+}
+
+object EmergencyContactLimits {
+    const val MAX_CONTACTS = 20
+}

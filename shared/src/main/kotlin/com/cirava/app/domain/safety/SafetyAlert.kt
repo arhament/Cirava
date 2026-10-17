@@ -52,7 +52,19 @@ enum class DeliveryStatus {
     Sent,
     Delivered,
     Failed,
-    Acknowledged
+    Acknowledged,
+
+    /**
+     * Recorded, not yet attempted (Phase 18, 18-C).
+     *
+     * Written before an emergency-contact send so that a process dying mid-escalation leaves the
+     * intent behind: a send with no row is indistinguishable from never having tried. It is not a
+     * claim that anything was carried, and it must never be presented as one.
+     *
+     * **Appended at the end on purpose.** `StoredSafetyCodec` persists this enum by ordinal, so
+     * inserting a value anywhere else would silently reinterpret every delivery already on a phone.
+     */
+    Pending
 }
 
 /**
