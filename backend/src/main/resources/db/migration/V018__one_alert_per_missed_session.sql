@@ -1,0 +1,15 @@
+-- One missed check-in, one alert (Phase 18 recovery audit, 2026-10-28).
+--
+-- Two writers raise `MissedCheckIn` alerts: the server's upkeep sweep, under a server id, and the
+-- subject's own phone, under a device id, when it next evaluates the same deadline. `raiseAlert`
+-- was idempotent on the alert id only, so whichever arrived second became a second alert for the
+-- same miss — the circle and every emergency contact were told twice about one event.
+--
+-- `SafetyService.raiseAlert` now returns the existing alert for the session. This index is the
+-- same rule where it cannot be raced: two transactions that both see "no alert yet" cannot both
+-- commit one. The loser rolls back and its caller reads the winner on retry.
+--
+-- No de-duplication step precedes it. If a database already holds two alerts for one session this
+-- migration fails, deliberately: which of two alerts people may already have answered is not a
+-- choice a migration should make silently.
+CREATE UNIQUE INDEX safety_alerts_one_per_session ON safety_alerts (session_id) WHERE session_id IS NOT NULL;

@@ -237,6 +237,27 @@ class SafetyService(
             if (existing.subject != alert.subject) return@transaction SafetyOutcome.Err(SafetyFailure.Denied(SafetyReasons.NOT_THE_SUBJECT))
             return@transaction SafetyOutcome.Ok(SafetyFanOut(existing, circleId, audience(tx, circleId, actor)))
         }
+        // One miss, one alert — whoever noticed it first. The sweep in `runUpkeep` raises its own
+        // MissedCheckIn alert under a server id, and the subject's phone, evaluating the same deadline
+        // when it next wakes, raises one under *its* id. Idempotency on the alert id alone let both in,
+        // so the circle and every emergency contact were told twice about one missed check-in. The
+        // phone gets the alert that already exists, and adopts its id when it next reads state.
+        (alert.cause as? SafetyAlertCause.MissedCheckIn)?.let { cause ->
+            val sessionId = uuid(cause.sessionId.value) ?: return@transaction invalid(SafetyReasons.MALFORMED, "A session id is a UUID.")
+            SafetyStore.alertForSession(tx, sessionId)?.let { existingId ->
+                val existing = SafetyStore.getAlert(tx, existingId, forUpdate = true)!!
+                if (existing.subject != alert.subject) return@transaction SafetyOutcome.Err(SafetyFailure.Denied(SafetyReasons.NOT_THE_SUBJECT))
+                return@transaction SafetyOutcome.Ok(SafetyFanOut(existing, circleId, audience(tx, circleId, actor)))
+            }
+            // A phone that was offline judges the deadline by its own record. If the server already
+            // knows the session ended well — she confirmed, cancelled, or arrived and the arrival
+            // completed it — then nothing was missed, and raising it would alarm a family about a
+            // person who is home. The phone adopts the server's ending when it next reads state.
+            val known = SafetyStore.getSession(tx, sessionId)
+            if (known != null && (known.state == SafetySessionState.Completed || known.state == SafetySessionState.Cancelled)) {
+                return@transaction SafetyOutcome.Err(SafetyFailure.Conflict(SafetyReasons.INVALID_TRANSITION))
+            }
+        }
         SafetyStore.upsertAlert(tx, alert, now)
         val recipients = audience(tx, circleId, actor)
         // Sent, because the server now holds it and will carry it. Not Delivered: nobody has said

@@ -111,6 +111,10 @@ class KeystoreSafetyRepository @Inject constructor(
         )
     }
 
+    override suspend fun replaceAlert(old: SafetyAlertId, replacement: SafetyAlert) = mutate { s ->
+        s.copy(alerts = s.alerts.filterNot { it.id == old || it.id == replacement.id } + replacement)
+    }
+
     override suspend fun appendEvent(event: SafetyEvent) {
         eventFlow.emit(event)
     }

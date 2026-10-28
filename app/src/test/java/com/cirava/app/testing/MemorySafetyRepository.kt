@@ -64,6 +64,11 @@ class MemorySafetyRepository : SafetyRepository {
         alerts.value = alerts.value.filterNot { it.id == alert.id } + alert
     }
 
+    override suspend fun replaceAlert(old: SafetyAlertId, replacement: SafetyAlert) {
+        writeGate()
+        alerts.value = alerts.value.filterNot { it.id == old || it.id == replacement.id } + replacement
+    }
+
     override suspend fun appendEvent(event: SafetyEvent) {
         appended += event
         eventFlow.emit(event)

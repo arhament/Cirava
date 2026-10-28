@@ -45,4 +45,14 @@ object PushKeys {
      * a crash report or a platform service discloses that something happened and not what.
      */
     const val TARGET_CONVERSATION = "conversation"
+
+    /**
+     * `targetType` for a circle's safety state: the phone reads `GET /v1/circles/{id}/safety` and
+     * shows what it is entitled to (a request for help, a missed check-in, an acknowledgement).
+     *
+     * Its own target rather than [TARGET_CIRCLE] because the two refreshes are different reads and
+     * the safety one must never be skipped: a help request that waited for the next circle refresh
+     * is a help request nobody saw. The id is the circle; nothing about the person travels.
+     */
+    const val TARGET_SAFETY = "safety"
 }

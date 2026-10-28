@@ -13,6 +13,7 @@ import com.cirava.app.domain.safety.SafetySession
 import com.cirava.app.domain.safety.SafetySessionId
 import com.cirava.app.domain.safety.SafetySessionKind
 import com.cirava.app.domain.safety.SafetySessionState
+import com.cirava.app.domain.safety.SafetyWatch
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -43,7 +44,9 @@ data class StoredSafety(val sessions: List<SafetySession>, val alerts: List<Safe
  */
 internal object StoredSafetyCodec {
 
-    const val VERSION: Byte = 1
+    /** 2 adds what a session watches for its own completion (Phase 18). 1 is still read: it watched nothing. */
+    const val VERSION: Byte = 2
+    private const val VERSION_1: Byte = 1
 
     fun encode(stored: StoredSafety): ByteArray {
         val bytes = ByteArrayOutputStream()
@@ -65,6 +68,11 @@ internal object StoredSafetyCodec {
                 out.writeByte(s.state.ordinal)
                 out.writeOptionalInstant(s.endedAt)
                 out.writeOptionalInstant(s.missedObservedAt)
+                when (val watch = s.watching) {
+                    null -> out.writeByte(0)
+                    is SafetyWatch.ArrivingAtPlace -> { out.writeByte(1); out.writeUTF(watch.placeId) }
+                    is SafetyWatch.Trip -> { out.writeByte(2); out.writeUTF(watch.tripId) }
+                }
             }
             out.writeInt(stored.alerts.size)
             stored.alerts.forEach { a ->
@@ -91,7 +99,7 @@ internal object StoredSafetyCodec {
     fun decode(bytes: ByteArray): StoredSafety = try {
         DataInputStream(ByteArrayInputStream(bytes)).use { input ->
             val version = input.readByte()
-            if (version != VERSION) throw StoredSafetyCorruptException(IllegalStateException("Unsupported stored safety version $version"))
+            if (version != VERSION && version != VERSION_1) throw StoredSafetyCorruptException(IllegalStateException("Unsupported stored safety version $version"))
             val sessionCount = input.readInt()
             if (sessionCount < 0 || sessionCount > MAX_RECORDS) throw StoredSafetyCorruptException(IllegalStateException("Implausible session count"))
             val sessions = List(sessionCount) {
@@ -103,14 +111,20 @@ internal object StoredSafetyCodec {
                     1 -> SafetySessionKind.Journey(input.readUTF())
                     else -> throw StoredSafetyCorruptException(IllegalStateException("Unknown session kind"))
                 }
-                val note = if (input.readBoolean()) input.readUTF() else null
+                val note = if (input.readFlag()) input.readUTF() else null
                 val createdAt = Instant.ofEpochMilli(input.readLong())
                 val expectedUntil = Instant.ofEpochMilli(input.readLong())
                 val state = SafetySessionState.entries.getOrNull(input.readByte().toInt())
                     ?: throw StoredSafetyCorruptException(IllegalStateException("Unknown session state"))
                 val endedAt = input.readOptionalInstant()
                 val missedObservedAt = input.readOptionalInstant()
-                SafetySession(id, subject, audience, kind, note, createdAt, expectedUntil, state, endedAt, missedObservedAt)
+                val watching = if (version == VERSION_1) null else when (input.readByte().toInt()) {
+                    0 -> null
+                    1 -> SafetyWatch.ArrivingAtPlace(input.readUTF())
+                    2 -> SafetyWatch.Trip(input.readUTF())
+                    else -> throw StoredSafetyCorruptException(IllegalStateException("Unknown session watch"))
+                }
+                SafetySession(id, subject, audience, kind, note, createdAt, expectedUntil, state, endedAt, missedObservedAt, watching)
             }
             val alertCount = input.readInt()
             if (alertCount < 0 || alertCount > MAX_RECORDS) throw StoredSafetyCorruptException(IllegalStateException("Implausible alert count"))
@@ -169,7 +183,18 @@ internal object StoredSafetyCodec {
         instant?.let { writeLong(it.toEpochMilli()) }
     }
 
-    private fun DataInputStream.readOptionalInstant(): Instant? = if (readBoolean()) Instant.ofEpochMilli(readLong()) else null
+    private fun DataInputStream.readOptionalInstant(): Instant? = if (readFlag()) Instant.ofEpochMilli(readLong()) else null
+
+    /**
+     * A boolean written by [DataOutputStream.writeBoolean]: exactly 0 or 1. `readBoolean` reads any
+     * non-zero byte as true, so a corrupted flag decoded to the same record and the corruption went
+     * unnoticed — the one outcome this codec exists to prevent.
+     */
+    private fun DataInputStream.readFlag(): Boolean = when (readByte().toInt()) {
+        0 -> false
+        1 -> true
+        else -> throw StoredSafetyCorruptException(IllegalStateException("Malformed flag"))
+    }
 
     /** A sanity bound, not a product limit: a count above it can only be corruption (retention keeps far fewer). */
     const val MAX_RECORDS = 10_000

@@ -77,6 +77,10 @@ object TestSafety {
             sessions.value = sessions.value.filterNot { it.id == session.id } + session
             alerts.value = alerts.value.filterNot { it.id == alert.id } + alert
         }
+        override suspend fun replaceAlert(old: SafetyAlertId, replacement: SafetyAlert) {
+            if (mutableStatus.value != SafetyStoreStatus.Ready) throw SafetyStorageException()
+            alerts.value = alerts.value.filterNot { it.id == old || it.id == replacement.id } + replacement
+        }
         override suspend fun appendEvent(event: SafetyEvent) { eventFlow.emit(event) }
         override suspend fun reset() {
             sessions.value = emptyList()
@@ -98,6 +102,18 @@ object TestSafety {
         val viewModel: SafetyViewModel
     )
 
+    /** The local safety workflow under test offers no arrival places; place watching has its own tests. */
+    private object NoPlaces : com.cirava.app.domain.place.PlaceRepository {
+        override val status: StateFlow<com.cirava.app.domain.place.PlaceStoreStatus> =
+            MutableStateFlow<com.cirava.app.domain.place.PlaceStoreStatus>(com.cirava.app.domain.place.PlaceStoreStatus.Ready)
+        override fun observePlacesFor(owner: com.cirava.app.domain.identity.AccountId): Flow<List<com.cirava.app.domain.place.Place>> =
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        override suspend fun getPlace(id: com.cirava.app.domain.place.PlaceId): com.cirava.app.domain.place.Place? = null
+        override suspend fun savePlace(place: com.cirava.app.domain.place.Place) = Unit
+        override suspend fun deletePlace(id: com.cirava.app.domain.place.PlaceId) = Unit
+        override suspend fun reset() = Unit
+    }
+
     fun stack(
         identity: IdentityRepository,
         clock: Clock,
@@ -118,7 +134,7 @@ object TestSafety {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         )
         service.start()
-        val viewModel = SafetyViewModel(identity, repository, circles.repository, service, preferences, clock)
+        val viewModel = SafetyViewModel(identity, repository, circles.repository, service, preferences, clock, NoPlaces)
         return Stack(repository, preferences, service, viewModel)
     }
 }

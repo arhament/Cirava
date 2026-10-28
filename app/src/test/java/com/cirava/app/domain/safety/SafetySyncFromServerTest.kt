@@ -1,0 +1,210 @@
+﻿package com.cirava.app.domain.safety
+
+import com.cirava.app.data.circle.LocalCircleRepository
+import com.cirava.app.domain.circle.Circle
+import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.circle.CircleKind
+import com.cirava.app.domain.circle.getOrNull
+import com.cirava.app.domain.circle.service.CircleAuthorization
+import com.cirava.app.domain.circle.service.CircleService
+import com.cirava.app.domain.circle.service.InvitationService
+import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.notification.AppForegroundState
+import com.cirava.app.domain.safety.service.SafetyService
+import com.cirava.app.testing.MemorySafetyRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.Optional
+
+/**
+ * The phone adopting the server's safety state (recovery audit R1). Before this, nothing in the app
+ * read `SafetySyncGateway.state` at all; every case below is something a person could not see.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SafetySyncFromServerTest {
+
+    private val start = Instant.parse("2026-10-28T12:00:00Z")
+    private var now = start
+    private val clock = object : Clock() {
+        override fun instant(): Instant = now
+        override fun getZone() = ZoneOffset.UTC
+        override fun withZone(zone: ZoneId?): Clock = this
+    }
+
+    private val me = AccountId("acct_me")
+    private val sara = AccountId("acct_sara")
+    private val hour: Duration = Duration.ofHours(1)
+
+    /** The server, scripted: what [state] answers is the test's to set; every write is recorded. */
+    private class ScriptedServer : SafetySyncGateway {
+        var answer: RemoteSafetyState? = RemoteSafetyState(emptyList(), emptyList())
+        val publishedSessions = mutableListOf<SafetySession>()
+        val publishedAlerts = mutableListOf<SafetyAlert>()
+        val ended = mutableListOf<SafetySession>()
+        override suspend fun publish(alert: SafetyAlert, recipients: Set<AccountId>): Map<AccountId, DeliveryStatus> {
+            publishedAlerts += alert; return emptyMap()
+        }
+        override suspend fun publishSession(session: SafetySession): Boolean { publishedSessions += session; return true }
+        override suspend fun publishSessionEnd(session: SafetySession): Boolean { ended += session; return true }
+        override suspend fun acknowledge(alertId: SafetyAlertId) = true
+        override suspend fun resolve(alertId: SafetyAlertId, resolution: SafetyAlertResolution) = true
+        override suspend fun state(circleId: CircleId): RemoteSafetyState? = answer
+    }
+
+    private inner class World(scope: CoroutineScope) {
+        val repo = LocalCircleRepository()
+        val authz = CircleAuthorization(repo, clock)
+        val circles = CircleService(repo, authz, clock)
+        val invitations = InvitationService(repo, authz, clock)
+        val safetyRepo = MemorySafetyRepository()
+        val server = ScriptedServer()
+        val service = SafetyService(safetyRepo, repo, authz, AppForegroundState(), Optional.of(server), clock, scope).also { it.start() }
+
+        suspend fun family(): Circle {
+            val c = circles.create(me, "Family", CircleKind.Permanent).getOrNull()!!
+            val inv = invitations.create(me, c.id, recipient = sara).getOrNull()!!
+            assertTrue(invitations.accept(sara, inv.token).isOk)
+            return c
+        }
+    }
+
+    private fun world(block: suspend TestScope.(World) -> Unit) = runTest {
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val w = World(scope)
+        advanceUntilIdle()
+        try { block(w) } finally { scope.cancel() }
+    }
+
+    @Test
+    fun `somebody else's request for help reaches this phone, and is announced as one`() = world { w ->
+        val c = w.family()
+        val help = SafetyAlert(SafetyAlertId("srv-a1"), sara, c.id, SafetyAlertCause.HelpRequested, start, deliveries = mapOf(me to DeliveryStatus.Sent))
+        w.server.answer = RemoteSafetyState(emptyList(), listOf(help))
+
+        assertTrue(w.service.syncFromServer(me, c.id))
+
+        assertEquals(help, w.safetyRepo.getAlert(help.id))
+        assertEquals(listOf(SafetyEvent.HelpRequested(sara, c.id, start, help.id)), w.safetyRepo.appended)
+        assertEquals(help, w.service.alertVisibleTo(me, help.id))
+        // Reading it again is not news.
+        w.service.syncFromServer(me, c.id)
+        assertEquals(1, w.safetyRepo.appended.size)
+    }
+
+    @Test
+    fun `a check-in the server completed on arrival ends here too, and keeps what it was watching`() = world { w ->
+        val c = w.family()
+        val watch = SafetyWatch.ArrivingAtPlace("place-home")
+        val mine = w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour, watch).getOrNull()!!
+        assertEquals("the server is told what ends it", watch, w.server.publishedSessions.single().watching)
+        w.safetyRepo.appended.clear()
+
+        now = start.plusSeconds(600)
+        w.server.answer = RemoteSafetyState(listOf(mine.copy(watching = null, state = SafetySessionState.Completed, endedAt = now)), emptyList())
+        assertTrue(w.service.syncFromServer(me, c.id))
+
+        val local = w.safetyRepo.getSession(mine.id)!!
+        assertEquals(SafetySessionState.Completed, local.state)
+        assertEquals(watch, local.watching)
+        assertEquals(listOf(SafetyEvent.SessionCompleted(me, c.id, now, mine.id)), w.safetyRepo.appended)
+
+        // And the deadline passing afterwards raises nothing.
+        now = start.plus(hour).plusSeconds(60)
+        assertTrue(w.service.evaluateDeadlines().isEmpty())
+    }
+
+    @Test
+    fun `one miss noticed by both the phone and the server becomes the server's one alert`() = world { w ->
+        val c = w.family()
+        val mine = w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour).getOrNull()!!
+        now = start.plus(hour).plusSeconds(30)
+        val phoneAlert = w.service.evaluateDeadlines().single()
+        val missed = w.safetyRepo.getSession(mine.id)!!
+        w.safetyRepo.appended.clear()
+
+        val serverAlert = SafetyAlert(SafetyAlertId("srv-miss"), me, c.id, SafetyAlertCause.MissedCheckIn(mine.id), start.plus(hour), deliveries = mapOf(sara to DeliveryStatus.Sent))
+        w.server.answer = RemoteSafetyState(listOf(missed), listOf(serverAlert))
+        assertTrue(w.service.syncFromServer(me, c.id))
+
+        assertEquals("one alert, under the server's id", listOf(serverAlert), w.safetyRepo.getAlerts())
+        assertEquals(null, w.safetyRepo.getAlert(phoneAlert.id))
+        assertTrue("already announced here; adopting the id is not news", w.safetyRepo.appended.isEmpty())
+    }
+
+    @Test
+    fun `a miss judged offline is withdrawn here when the server knows she was fine`() = world { w ->
+        val c = w.family()
+        val mine = w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour).getOrNull()!!
+        now = start.plus(hour).plusSeconds(30)
+        val phoneAlert = w.service.evaluateDeadlines().single()
+        w.server.publishedAlerts.clear()
+
+        // She confirmed from another device before the deadline; the server refused this phone's miss.
+        val completed = mine.copy(state = SafetySessionState.Completed, endedAt = start.plusSeconds(1200))
+        w.server.answer = RemoteSafetyState(listOf(completed), emptyList())
+        assertTrue(w.service.syncFromServer(me, c.id))
+
+        assertEquals(SafetySessionState.Completed, w.safetyRepo.getSession(mine.id)!!.state)
+        val closed = w.safetyRepo.getAlert(phoneAlert.id)!!
+        assertEquals(SafetyAlertState.Resolved, closed.state)
+        assertEquals(SafetyAlertResolution.ConfirmedOkay, closed.resolution)
+        assertTrue("never re-sent as an alarm", w.server.publishedAlerts.isEmpty())
+    }
+
+    @Test
+    fun `an acknowledgement made on somebody else's phone reaches the subject`() = world { w ->
+        val c = w.family()
+        val help = w.service.requestHelp(me, c.id).getOrNull()!!
+        w.safetyRepo.appended.clear()
+        val seen = help.copy(
+            state = SafetyAlertState.Acknowledged,
+            acknowledgements = listOf(Acknowledgement(sara, start.plusSeconds(40))),
+            deliveries = mapOf(sara to DeliveryStatus.Acknowledged)
+        )
+        w.server.answer = RemoteSafetyState(emptyList(), listOf(seen))
+
+        assertTrue(w.service.syncFromServer(me, c.id))
+
+        assertEquals(seen, w.safetyRepo.getAlert(help.id))
+        assertEquals(listOf(SafetyEvent.AlertAcknowledged(me, c.id, start.plusSeconds(40), help.id, sara)), w.safetyRepo.appended)
+    }
+
+    @Test
+    fun `what never reached the server is sent again, and nothing is deleted for being absent there`() = world { w ->
+        val c = w.family()
+        val session = w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour).getOrNull()!!
+        w.server.publishedSessions.clear()
+        w.server.answer = RemoteSafetyState(emptyList(), emptyList())
+
+        assertTrue(w.service.syncFromServer(me, c.id))
+
+        assertEquals(listOf(session), w.server.publishedSessions)
+        assertEquals(session, w.safetyRepo.getSession(session.id))
+    }
+
+    @Test
+    fun `a server that cannot be reached changes nothing and says so`() = world { w ->
+        val c = w.family()
+        w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour)
+        val before = w.safetyRepo.getSessions() to w.safetyRepo.getAlerts()
+        w.server.answer = null
+
+        assertFalse(w.service.syncFromServer(me, c.id))
+        assertEquals(before, w.safetyRepo.getSessions() to w.safetyRepo.getAlerts())
+    }
+}

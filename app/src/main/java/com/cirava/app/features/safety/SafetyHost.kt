@@ -2,6 +2,7 @@ package com.cirava.app.features.safety
 
 import com.cirava.app.domain.circle.Circle
 import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.place.PlaceId
 import com.cirava.app.domain.safety.SafetyAlert
 import com.cirava.app.domain.safety.SafetyAlertId
 import com.cirava.app.domain.safety.SafetyAlertResolution
@@ -58,8 +59,16 @@ sealed interface SafetyAlertDetailState {
 
 data class SafetySettingsState(
     val preferences: SafetyPreferences,
-    val audiences: List<AudienceOption>
+    val audiences: List<AudienceOption>,
+    /** The person's saved places, any of which can end a check-in on arrival (Phase 18). */
+    val places: List<ArrivalPlace> = emptyList()
 )
+
+/**
+ * A saved place offered as "end this when I get there". The name is for the person choosing; only
+ * the id leaves the phone, and the coordinate never does (the device evaluates its own geofence).
+ */
+data class ArrivalPlace(val id: PlaceId, val name: String)
 
 sealed interface SafetyMessage {
     data class Success(val text: String) : SafetyMessage
@@ -92,7 +101,8 @@ interface SafetyHost {
     fun screenStarted()
     fun screenStopped()
 
-    fun start(audience: CircleId, kind: SafetySessionKind, note: String?, duration: Duration)
+    /** [arriveAt]: a saved place whose geofence entry ends the check-in by itself. */
+    fun start(audience: CircleId, kind: SafetySessionKind, note: String?, duration: Duration, arriveAt: PlaceId? = null)
 
     /** "I'm okay" on a running check-in: completes exactly that session. */
     fun completeSession(id: SafetySessionId)

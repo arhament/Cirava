@@ -59,6 +59,20 @@ class PushFanOut(
             if (accounts.isEmpty()) return null
             return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_CONVERSATION, conversationId.toString()), accounts)
         }
+        // Safety (Phase 18 recovery audit, R6). Every safety event was appended to the outbox and
+        // reached nobody's phone: this planner only knew conversations, circles and invitations, so a
+        // request for help or a missed check-in was recorded, marked `Sent`, and woke no device. The
+        // audience is the circle's *active* members, as `SafetyService.audience` defines it — plus the
+        // subject, whose own phone must learn what the server decided (an arrival that completed her
+        // check-in, a miss the sweep observed, somebody acknowledging her alert).
+        if (event.aggregateType == "SafetyAlert" || event.aggregateType == "SafetySession") {
+            val circleId = id("circleId") ?: return null
+            val accounts = db.read { tx ->
+                tx.query("SELECT account_id FROM memberships WHERE circle_id = ? AND state = 'Active'", circleId) { rs -> rs.getObject("account_id", UUID::class.java) }
+            }.toMutableSet().apply { addAll(listOfNotNull(id("subjectId"))) }
+            if (accounts.isEmpty()) return null
+            return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_SAFETY, circleId.toString()), accounts)
+        }
         val circleId = when (event.aggregateType) {
             "Circle" -> runCatching { UUID.fromString(event.aggregateId) }.getOrNull()
             "Invitation" -> id("circleId")

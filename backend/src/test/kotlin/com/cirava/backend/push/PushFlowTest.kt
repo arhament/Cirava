@@ -148,6 +148,34 @@ class PushFlowTest {
     }
 
     @Test
+    fun `a request for help wakes the circle's phones, and nobody outside it`() = TestInfra.app(backend) {
+        val ana = signIn(client, "push-ana@example.com", "device-ana-00001")
+        val ben = signIn(client, "push-ben@example.com", "device-ben-00001")
+        val cy = signIn(client, "push-cy@example.com", "device-cy-000001")
+        for ((grant, token) in listOf(ana to "tok-ana", ben to "tok-ben", cy to "tok-cy")) client.register(grant, token)
+        val circleId = client.createCircle(ana)
+        val inv = client.mutate("/v1/circles/$circleId/invitations", ana, CreateInvitationRequest.serializer(), CreateInvitationRequest(ben.accountId))
+            .parse(com.cirava.contract.v1.CreateInvitationResponse.serializer())
+        assertEquals(HttpStatusCode.OK, client.mutate("/v1/invitations/accept", ben, com.cirava.contract.v1.InvitationTokenRequest.serializer(), com.cirava.contract.v1.InvitationTokenRequest(inv.token)).status)
+        drain(); sender.clear()
+
+        // Before the recovery audit (R6) this event was planned for nobody: the help request was
+        // stored and marked Sent, and no phone was ever woken to read it.
+        val help = client.mutate(
+            "/v1/circles/$circleId/safety/alerts", ana, com.cirava.contract.v1.RaiseSafetyAlertRequest.serializer(),
+            com.cirava.contract.v1.RaiseSafetyAlertRequest(UUID.randomUUID().toString(), com.cirava.contract.v1.SafetyAlertCauses.HELP_REQUESTED, createdAt = clock.instant())
+        )
+        assertEquals(HttpStatusCode.Created, help.status, help.bodyAsText())
+        assertEquals(1, drain())
+
+        assertEquals(setOf("tok-ana", "tok-ben"), sender.tokens().toSet(), "her circle, and her own phone; never Cy")
+        val wakeUp = sender.sent.first().wakeUp
+        assertEquals(PushKeys.TARGET_SAFETY, wakeUp.targetType)
+        assertEquals(circleId, wakeUp.targetId)
+        assertEquals(setOf(PushKeys.EVENT_ID, PushKeys.TARGET_TYPE, PushKeys.TARGET_ID), wakeUp.toData().keys, "identifiers only")
+    }
+
+    @Test
     fun `the person who leaves is woken about it, then never again`() = TestInfra.app(backend) {
         val ana = signIn(client, "push-ana@example.com", "device-ana-00001")
         val ben = signIn(client, "push-ben@example.com", "device-ben-00001")

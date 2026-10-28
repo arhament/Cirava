@@ -14,6 +14,7 @@ import com.cirava.app.domain.safety.SafetySession
 import com.cirava.app.domain.safety.SafetySessionId
 import com.cirava.app.domain.safety.SafetySessionKind
 import com.cirava.app.domain.safety.SafetySessionState
+import com.cirava.app.domain.safety.SafetyWatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -30,7 +31,8 @@ class StoredSafetyCodecTest {
 
     private val full = StoredSafety(
         sessions = listOf(
-            SafetySession(SafetySessionId("s1"), me, circle, SafetySessionKind.CheckIn, null, now, now.plusSeconds(3600)),
+            SafetySession(SafetySessionId("s1"), me, circle, SafetySessionKind.CheckIn, null, now, now.plusSeconds(3600), watching = SafetyWatch.ArrivingAtPlace("home-place")),
+            SafetySession(SafetySessionId("s4"), me, circle, SafetySessionKind.Journey("clinic"), null, now, now.plusSeconds(3600), watching = SafetyWatch.Trip("trip-1")),
             SafetySession(SafetySessionId("s2"), me, circle, SafetySessionKind.Journey("the station"), "Back by ten — ünïcode ok", now.minusSeconds(7200), now.minusSeconds(3600), SafetySessionState.Missed, now.minusSeconds(3600), now.minusSeconds(10)),
             SafetySession(SafetySessionId("s3"), sara, circle, SafetySessionKind.CheckIn, "note", now.minusSeconds(100), now.plusSeconds(100), SafetySessionState.Completed, now.minusSeconds(50))
         ),
@@ -54,7 +56,7 @@ class StoredSafetyCodecTest {
     fun `a wrong version, truncation, trailing bytes, bad ordinals and duplicate ids are all corrupt`() {
         val bytes = StoredSafetyCodec.encode(full)
         assertThrows(StoredSafetyCorruptException::class.java) { StoredSafetyCodec.decode(byteArrayOf()) }
-        assertThrows(StoredSafetyCorruptException::class.java) { StoredSafetyCodec.decode(bytes.copyOf().also { it[0] = 2 }) }
+        assertThrows(StoredSafetyCorruptException::class.java) { StoredSafetyCodec.decode(bytes.copyOf().also { it[0] = 3 }) }
         assertThrows(StoredSafetyCorruptException::class.java) { StoredSafetyCodec.decode(bytes.copyOf(bytes.size - 1)) }
         assertThrows(StoredSafetyCorruptException::class.java) { StoredSafetyCodec.decode(bytes + byteArrayOf(0)) }
         assertThrows(StoredSafetyCorruptException::class.java) { StoredSafetyCodec.decode(bytes.copyOf(20)) }
@@ -68,6 +70,27 @@ class StoredSafetyCodecTest {
         assert(rejected > 0)
         val duplicate = full.copy(sessions = full.sessions + full.sessions.first())
         assertThrows(StoredSafetyCorruptException::class.java) { StoredSafetyCodec.decode(StoredSafetyCodec.encode(duplicate)) }
+    }
+
+    @Test
+    fun `a version 1 record still reads, and its sessions watch nothing`() {
+        // Written by builds before Phase 18: no watch byte after missedObservedAt. Treating it as
+        // corrupt would discard a running check-in on upgrade, which is the opposite of safe.
+        val v1 = java.io.ByteArrayOutputStream().also { bytes ->
+            java.io.DataOutputStream(bytes).use { out ->
+                out.writeByte(1)
+                out.writeInt(1)
+                out.writeUTF("s1"); out.writeUTF(me.value); out.writeUTF(circle.value)
+                out.writeByte(0) // check-in
+                out.writeBoolean(false) // no note
+                out.writeLong(now.toEpochMilli()); out.writeLong(now.plusSeconds(3600).toEpochMilli())
+                out.writeByte(SafetySessionState.Active.ordinal)
+                out.writeBoolean(false); out.writeBoolean(false)
+                out.writeInt(0)
+            }
+        }.toByteArray()
+        val decoded = StoredSafetyCodec.decode(v1)
+        assertEquals(SafetySession(SafetySessionId("s1"), me, circle, SafetySessionKind.CheckIn, null, now, now.plusSeconds(3600)), decoded.sessions.single())
     }
 
     @Test

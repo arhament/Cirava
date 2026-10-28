@@ -1,0 +1,142 @@
+# Cirava — recovery and completion audit
+
+Started 2026-10-28, after the development machine's Windows installation was replaced. Everything
+below was established on this machine from the repository and from commands actually run; where
+something is carried from an earlier document rather than re-run, it says so.
+
+Status vocabulary: **Implemented and verified** · **Implemented, targeted tests passed** ·
+**Implemented but integration incomplete** · **Partially implemented** · **Not implemented** ·
+**Blocked by external dependency** · **Not yet verified**.
+
+---
+
+## 1. Recovery
+
+| Item | Finding | Evidence |
+|---|---|---|
+| Repository | `D:\AndroidProjects\Cirava` (the former `E:` drive is now `D:`) | directory listing |
+| Branch / HEAD | `master` at `aff09b8` — *Phase 18-C backend: emergency contacts reach people…* | `git log`, `.git/HEAD` |
+| Integrity | `git fsck --no-dangling` reports nothing; working tree clean | run 2026-10-28 |
+| Historical checkpoints | `cf72632`, `6d83538`, `1be765a`, `4ea584b`, `5cd9c6a`, `aff09b8` all present, in that order | `git log --oneline` |
+| Work after `aff09b8` | **None found.** Reflog ends at `aff09b8` (2026-10-17 16:14 +0500); no stash, no tags, no untracked source | reflog, `git status`, `git stash list` |
+| Remotes | **None configured.** The repository has never had an off-machine copy | `git remote -v` empty |
+| Backup made | `D:\CiravaBackups\cirava-aff09b8-2026-10-28.bundle` (`git bundle verify`: okay) | run 2026-10-28 |
+| Gradle cache | `D:\GradleHome` survived (2.1 GB, wrapper 9.6.0, AGP 9.4.0 artifacts) | listing |
+| Docker data | `E:\DockerData` did not survive and no `D:\DockerData` existed. The old local database held only test data; nothing to preserve | listing |
+| Stale build outputs | `build/`, `app/build`, `shared/build`, `backend/build` held incremental state with `E:\` paths and broke dexing (`this and base files have different roots`). **Moved**, not deleted, to `D:\CiravaBackups\stale-build-outputs` | build1.log |
+| JVM crash replays | 19 `replay_pid*.log` files (~80 MB) in the repo root, git-ignored, from earlier out-of-memory compiler crashes. Left in place | listing |
+| Debug signing key | **Lost** with the old `C:` profile. A new `~/.android/debug.keystore` was generated (SHA-1 `4B:E8:49:85:D5:EE:00:07:F0:5E:65:8F:A1:45:8A:11:3A:61:9A:68`). The Maps key's Android restriction must gain this fingerprint — **owner action** | keytool |
+
+**Recovery uncertainty:** none about the source. The only unrecoverable assets are the old debug
+keystore (consequence above) and whatever lived only in the old local Postgres volume (test data).
+
+**Recommendation that is not optional in spirit:** this repository has no remote. One disk failure
+loses all of it. Add a private remote (or at minimum keep refreshing the bundle in `D:\CiravaBackups`
+and copying it off the machine).
+
+## 2. Environment (rebuilt 2026-10-28)
+
+| Component | State | Evidence |
+|---|---|---|
+| Machine | i5-1135G7, 4C/8T, **7.7 GB RAM**, C: 99 GB (39 free), D: 138 GB (119 free) | CIM queries |
+| Network | ~80 KB/s download measured — the dominant constraint on setup time | timed curl |
+| Git | 2.56.0.windows.3 (winget, official) | `git --version` |
+| JDK | Android Studio JBR **25.0.3** (`JAVA_HOME`, user scope) | `java -version` |
+| Android Studio | 2026.2.1.8 (winget, official) | install log |
+| Android SDK | `D:\Android\Sdk` (`ANDROID_HOME`): cmdline-tools 23.0, platform-tools 37.0.1, `platforms;android-37.0`, `build-tools;37.0.0` | sdkmanager |
+| Gradle | wrapper 9.6.0 on JBR 25; `GRADLE_USER_HOME=D:\GradleHome` | `gradlew --version` |
+| Node | 24.22.1 (for `infra/local/*.mjs`) | `node --version` |
+| Docker Desktop | 4.97.0 installed, data root `D:\DockerData`; WSL2 and Virtual Machine Platform **enabled, pending reboot** | installer exit 0, feature state |
+| `local.properties` | `sdk.dir` repointed to `D:\Android\Sdk`; previous file kept at `D:\CiravaBackups\local.properties.bak-2026-10-28` (outside the repo — it holds the Maps key) | |
+| Firewall | Not yet configured for the new JBR path. `infra/local/README.md` documents a program-scoped rule for the JBR `java.exe` | — |
+
+## 3. Device
+
+| Check | Result |
+|---|---|
+| Connection | USB, `adb devices -l` → `cepjfe5dz9baorjn device product:tanzanite_global model:24117RN76G` — authorized |
+| OS | Android 15 / API 35, HyperOS `OS2.0.209.0.VOGMIXM` |
+| Network | `wlan0` 192.168.18.142/24, same subnet as the PC (192.168.18.50) |
+| adb reverse / forward | both empty — no USB tunnelling |
+| Backend reachability | `nc -w 3 192.168.18.50 8080` timed out — expected: backend not running yet |
+| Previous install | `com.cirava.app` from 2026-10-17, signed with the lost key. Uninstalled with the owner's approval (2026-10-28) so the new build can be installed |
+
+## 4. Build and test baseline on the recovered tree (`aff09b8`)
+
+| Gate | Result | Evidence |
+|---|---|---|
+| `:shared:compileKotlin :backend:compileKotlin :app:assembleDebug` | **BUILD SUCCESSFUL** (after moving stale outputs) | `D:\CiravaBackups\build2.log` |
+| `:shared:test` | **431 tests, 0 failures, 0 errors, 0 skipped** | JUnit XML in `shared/build/test-results/test` |
+| `:app:testDebugUnitTest` | **420 tests, 0 failures** at `aff09b8`; **428, 0 failures** after the R1/R3/R4/R7 fixes | JUnit XML in `app/build/test-results/testDebugUnitTest` |
+| `:backend:test` | **Not yet run** — needs Docker (Testcontainers) | — |
+| Instrumented (Xiaomi) | **Not yet run** on this tree | — |
+| Release / R8, lint | **Not yet run** on this tree | — |
+
+The counts exceed the Phase 17 closeout (416 / 413) by the Phase 18 tests added since.
+
+## 5. Defects found by this audit
+
+Each was found by tracing a path end to end, not by reading one method.
+
+| # | Defect | Severity | Status |
+|---|---|---|---|
+| R1 | **The phone never reads server safety state.** `SafetySyncGateway.state()` is implemented and has no caller in `app/src/main`. An audience member's Safety screen shows only alerts *their own* phone created; a push for somebody else's alert opens a detail screen that looks the alert up locally and finds nothing. Server-side outcomes — a session completed by arrival (18-A/18-B), a miss observed by the sweep — never reach the subject's phone. | High | **Fixed on Android**: `SafetyService.syncFromServer` merges server state (server ids adopted, unsent work re-sent, nothing deleted for being absent); `SafetySync` runs it on foreground and on every safety wake-up, before deadlines are evaluated. 7 JVM tests in `SafetySyncFromServerTest`. Device verification pending |
+| R2 | **One missed check-in could raise two alerts.** The sweep raises `MissedCheckIn` under a server id; the subject's phone raises one under its own id when it next evaluates the deadline. `raiseAlert` was idempotent on the alert id only and `safety_alerts.session_id` had no uniqueness, so the circle and every emergency contact were told twice. | High | **Fixed in backend** (raise is idempotent per session; `V018` partial unique index; `SafetyFlowTest` case) — backend suite run pending Docker |
+| R3 | **Arrival-watching has no Android caller.** `StartSafetySessionRequest.destinationPlaceId` / `tripId` exist and the server acts on them, but `BackendSafetySyncGateway.publishSession` never sends them, `SafetyService.start` has no parameter for them, and `StoredSafetyCodec` drops `SafetySession.watching`. 18-A and 18-B therefore cannot be reached from the app. | High | **Fixed for saved places**: the check-in form offers "End it when I arrive" with the person's saved places; the id is sent, the codec persists `watching` (version 2, version 1 still read). Watching a *trip* still has no Android entry point |
+| R4 | **A privacy statement that is false.** The check-in screen says the note "Stays on this phone"; the gateway uploads it and the server returns it to the audience. | Medium (trust) | **Fixed**: copy now says the chosen circle can read it |
+| R5 | **No Android emergency-contact surface.** `/v1/safety/contacts` (list, add, edit, reorder, delete, verify, answer) has no client and no screen. | High (18-C) | Open |
+| R6 | **Safety events woke nobody.** `PushFanOut.plan` handled only `Conversation`, `Circle` and `Invitation` aggregates, so every `SafetyAlert` / `SafetySession` outbox event was dispatched to no device: a help request was stored, marked `Sent`, and no phone was woken to read it. | Critical | **Fixed in backend**: new `PushKeys.TARGET_SAFETY`, planned for the circle's active members plus the subject; `PushFlowTest` case. Backend suite run pending Docker |
+| R7 | **A corrupted flag byte in the safety store read as valid.** `readBoolean` accepts any non-zero byte. Found by the existing flipped-byte test once fixtures moved. | Low | **Fixed**: strict 0/1 flags |
+| R8 | **A phone offline at the deadline could alarm the circle about a check-in already completed** (by arrival or from another device): the server accepted a `MissedCheckIn` for a session it knew had ended well. | High | **Fixed in backend**: such a raise is refused (409); the phone closes its unsent alert on next sync. `SafetyFlowTest` case |
+
+## 6. Phase matrix
+
+Phases 1–17 are carried from `docs/plans/phase-1-23-completion-audit.md` (taken at `4c734ef`) and the
+gap closures at `cf72632`/`6d83538`; the unit suites above re-verify their JVM tests on this tree. Device
+and backend gates for them have **not** been re-run here yet.
+
+| Phase | Area | Android | Backend | DB | Status on this tree |
+|---|---|---|---|---|---|
+| 1–2 | Foundation, UI system | built | — | V001 | Implemented, targeted tests passed |
+| 3 | Identity, email, sessions | built | built | V002 | Implemented, targeted tests passed (backend suite pending) |
+| 3/17 | Passkeys | built | built | V002 | **Blocked by external dependency** — HTTPS RP host, `assetlinks.json`, release signing |
+| 4 | Circles | built | built | V003 | Implemented, targeted tests passed |
+| 5, 12 | Location engine, cloud, realtime | built | built | V005 | Implemented, targeted tests passed |
+| 6, 13 | Maps, Places | built | — | — | Implemented; **Maps key needs the new debug SHA-1** (owner) |
+| 7 | Notifications / FCM | built | built | V004 | Implemented; FCM needs owner credentials for real push |
+| 8 | Safety foundation | built | built | V012 | Implemented but integration incomplete — **R1, R2** |
+| 9, 17 | Driving, activity | built | built | V014 | Implemented, targeted tests passed |
+| 10, 16 | Messaging + sync | built | built | V011/V013 | Implemented (gap B closed at `cf72632`); offline gate steps 6–8 **not yet verified** since the fix |
+| 11 | Backend infrastructure | — | built | all | Implemented; suite pending Docker |
+| 14 | Navigation, trips, ETA | built | built | V006/V009 | Implemented, targeted tests passed |
+| 15 | Gatherings, planner | built | built | V007/V008/V010 | Implemented, targeted tests passed |
+| 17 | Automation + fact producers | built | built | V015 | Implemented (gap C closed, hardware-verified at `6d83538`) |
+| 18 | SOS / help request | built | built | V012 | Implemented but integration incomplete — R1 |
+| 18 | Check-in arrival / trip arrival (18-A, 18-B) | **not wired** | built | V016 | Implemented but integration incomplete — R3 |
+| 18 | Emergency contacts (18-C) | **absent** | built | V017 | Partially implemented — R5; SMS **blocked by external dependency** (no provider account) |
+| 18 | Route deviation (18-D) | absent | absent | — | Not implemented |
+| 18 | Safety automation actions (18-E) | absent | absent | — | Not implemented |
+| 19 | AI assistant + tools | absent | absent | — | Not implemented; provider undecided |
+| 20 | Voice / video | absent | absent | — | Not implemented; media provider undecided |
+| 21 | Privacy centre, export, deletion | deletion *scheduling* only | `AccountDeletionScheduled` outbox event | — | Partially implemented (schedule only; no export, no propagation audit) |
+| 22 | Production / Play readiness | — | Terraform + Dockerfile exist in `infra/cloud` | — | Partially implemented; deployment **blocked** on owner accounts, domain, signing |
+| 23 | Premium / billing | absent | absent | — | Not implemented |
+
+## 7. External dependencies (owner actions)
+
+1. Add the new debug SHA-1 (above) to the Maps API key's Android restriction.
+2. An HTTPS host for the WebAuthn relying party and `/.well-known/assetlinks.json`, plus a release keystore.
+3. An SMS provider account for emergency contacts who do not use Cirava (none configured; the test provider never reports *delivered*).
+4. Firebase project values for real FCM push (`CIRAVA_FIREBASE_*` in `local.properties`; service account on the server).
+5. Brevo key for real email (local development uses the in-memory sink).
+6. AI provider (Phase 19), media provider/TURN (Phase 20), Play Console + billing sandbox (Phase 23), production GCP project (Phase 22).
+
+## 8. Order of work from here
+
+1. Reboot; start Docker; bring up `infra/local`; run `:backend:test` (verifies R2's fix and the 18-C backend).
+2. R1 — pull and merge server safety state on the phone (foreground, push wake-up, screen open), adopting server ids.
+3. R3 + R4 — arrival-watching from the check-in screen (saved place or active trip), codec persistence, honest copy.
+4. R5 — emergency-contact client and management screen.
+5. 18-D route deviation, 18-E safety automation actions.
+6. Device suite + offline gate + privacy audits on the final Phase 18 tree.
+7. Phases 19–23 in roadmap order, each with its ADR before code.

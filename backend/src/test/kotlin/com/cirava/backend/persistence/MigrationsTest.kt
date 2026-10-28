@@ -86,7 +86,7 @@ class MigrationsTest {
         val truncate = assertThrows<SQLException> { db.transaction { tx -> tx.execute("TRUNCATE outbox_events") } }
         assertEquals("42501", truncate.sqlState)
         // The migration ledger and the spatial reference catalogue are readable, never writable, by the application.
-        assertEquals(17, db.read { tx -> tx.query("SELECT version FROM flyway_schema_history") { rs -> rs.getString(1) } }.size)
+        assertEquals(18, db.read { tx -> tx.query("SELECT version FROM flyway_schema_history") { rs -> rs.getString(1) } }.size)
         val ledger = assertThrows<SQLException> { db.transaction { tx -> tx.execute("DELETE FROM flyway_schema_history") } }
         assertEquals("42501", ledger.sqlState)
         val srs = assertThrows<SQLException> { db.transaction { tx -> tx.execute("DELETE FROM spatial_ref_sys WHERE srid = 4326") } }

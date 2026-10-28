@@ -29,6 +29,7 @@ import com.cirava.app.domain.safety.SafetySessionKind
 import com.cirava.app.domain.safety.SafetySessionPolicy
 import com.cirava.app.domain.safety.SafetySessionState
 import com.cirava.app.domain.safety.SafetySyncGateway
+import com.cirava.app.domain.safety.SafetyWatch
 import com.cirava.app.domain.safety.SafetySessionTransitions
 import com.cirava.app.domain.safety.SafetyStorageException
 import kotlinx.coroutines.CoroutineScope
@@ -84,6 +85,10 @@ class SafetyService @Inject constructor(
     fun start() {
         if (started) return
         started = true
+        // With a backend, `SafetySync` owns the foreground pass: it reads the server first and then
+        // evaluates, so a check-in the server completed on arrival is adopted before this phone can
+        // call it missed by its own clock. Evaluating here as well would race that read.
+        if (gateway.isPresent) return
         scope.launch { foreground.isForeground.collect { if (it) evaluateDeadlines() } }
     }
 
@@ -92,7 +97,9 @@ class SafetyService @Inject constructor(
         audience: CircleId,
         kind: SafetySessionKind,
         note: String?,
-        duration: Duration
+        duration: Duration,
+        /** What ends it on arrival, if anything (Phase 18). The server evaluates it; the phone remembers it. */
+        watching: SafetyWatch? = null
     ): SafetyOutcome<SafetySession> = mutex.withLock {
         val trimmedNote = note?.trim()?.takeIf { it.isNotEmpty() }
         if (trimmedNote != null && trimmedNote.length > SafetySession.MAX_NOTE_LENGTH) return SafetyOutcome.Err(SafetyError.InvalidInput("That note is too long"))
@@ -112,7 +119,8 @@ class SafetyService @Inject constructor(
             kind = kind,
             note = trimmedNote,
             createdAt = now,
-            expectedUntil = now.plus(duration)
+            expectedUntil = now.plus(duration),
+            watching = watching
         )
         storage { repository.saveSession(session) }.let { if (it is SafetyOutcome.Err) return it }
         repository.appendEvent(SafetyEvent.SessionStarted(actor, audience, now, session.id))
@@ -224,6 +232,140 @@ class SafetyService @Inject constructor(
     suspend fun alertVisibleTo(account: AccountId, alertId: SafetyAlertId): SafetyAlert? {
         val alert = repository.getAlert(alertId) ?: return null
         return alert.takeIf { authorization.authorize(account, Action.ViewSafety, Resource.SafetyResource(it.audience, it.subject)).isOk }
+    }
+
+    /**
+     * Reads what the server holds for [circleId] and makes this phone agree with it (recovery audit
+     * R1). Returns false when the server could not be asked, which is not the same as "nothing
+     * changed" and is never treated as such.
+     *
+     * `SafetySyncGateway.state` was built in Phase 16 and nothing in the app called it, so this phone
+     * knew only what it had made itself: an audience member never saw anybody else's alert on their
+     * Safety screen, and the subject never learned that the server had completed her check-in on
+     * arrival, observed her miss, or that somebody had acknowledged her.
+     *
+     * The rules, all of them "the server is the authority, the phone is the record of what it did":
+     *  - A record the phone has never seen is stored, and announced as the event it is — so a help
+     *    request from somebody else reaches the notification pipeline exactly as a local one would.
+     *  - A running session the server has ended takes the server's ending.
+     *  - An alert takes the server's state, acknowledgements and per-person deliveries. A delivery
+     *    status is only ever the server's answer.
+     *  - A `MissedCheckIn` alert the phone raised under its own id, for a session the server already
+     *    raised one for, is **replaced** by the server's — one miss, one alert.
+     *  - Something the phone did that the server never received (an end, a resolution, a start or an
+     *    alert sent while offline) is sent again. Nothing is deleted because the server lacks it: the
+     *    server's answer is bounded and retained for 72 hours, so absence is not evidence.
+     */
+    suspend fun syncFromServer(actor: AccountId, circleId: CircleId): Boolean {
+        val remote = gateway.orElse(null) ?: return false
+        val state = runCatching { remote.state(circleId) }.getOrNull() ?: return false
+        val retries = mutableListOf<suspend () -> Unit>()
+        mutex.withLock {
+            val now = clock.instant()
+            val localSessions = runCatching { repository.getSessions() }.getOrElse { return false }.associateBy { it.id }
+            val localAlerts = runCatching { repository.getAlerts() }.getOrElse { return false }
+            val remoteSessionIds = state.sessions.map { it.id }.toSet()
+            val remoteAlertIds = state.alerts.map { it.id }.toSet()
+            // Local alerts this pass has already settled, so the retry sweep below leaves them alone.
+            val settled = mutableSetOf<SafetyAlertId>()
+            for (theirs in state.sessions) {
+                val mine = localSessions[theirs.id]
+                when {
+                    mine != null && mine.state == SafetySessionState.Missed &&
+                        (theirs.state == SafetySessionState.Completed || theirs.state == SafetySessionState.Cancelled) -> {
+                        // This phone judged the deadline while offline; the server knows she confirmed,
+                        // cancelled, or arrived first, and refuses the miss. The phone's alert never
+                        // reached anybody, so it is closed here as what the server says happened —
+                        // never left open to be re-sent as an alarm about a person who is fine.
+                        if (!save { repository.saveSession(theirs.copy(watching = mine.watching)) }) continue
+                        val resolution = if (theirs.state == SafetySessionState.Completed) SafetyAlertResolution.ConfirmedOkay else SafetyAlertResolution.Withdrawn
+                        localAlerts.filter { (it.cause as? SafetyAlertCause.MissedCheckIn)?.sessionId == theirs.id && it.id !in remoteAlertIds && !it.state.isTerminal }
+                            .forEach { unsent ->
+                                if (save { repository.saveAlert(unsent.copy(state = SafetyAlertState.Resolved, resolvedAt = now, resolution = resolution)) }) settled += unsent.id
+                            }
+                    }
+                    mine == null -> {
+                        if (!save { repository.saveSession(theirs) }) continue
+                        if (theirs.state == SafetySessionState.Active && theirs.subject != actor) {
+                            repository.appendEvent(SafetyEvent.SessionStarted(theirs.subject, theirs.audience, theirs.createdAt, theirs.id))
+                        }
+                    }
+                    mine.state == SafetySessionState.Active && theirs.state.isTerminal -> {
+                        // What this phone held about where they were going is its own; the wire does not carry it.
+                        if (!save { repository.saveSession(theirs.copy(watching = mine.watching)) }) continue
+                        when (theirs.state) {
+                            SafetySessionState.Completed -> repository.appendEvent(SafetyEvent.SessionCompleted(theirs.subject, theirs.audience, theirs.endedAt ?: now, theirs.id))
+                            SafetySessionState.Cancelled -> repository.appendEvent(SafetyEvent.SessionCancelled(theirs.subject, theirs.audience, theirs.endedAt ?: now, theirs.id))
+                            // A miss is announced with its alert, below, so it is never said twice.
+                            else -> Unit
+                        }
+                    }
+                    mine.subject == actor && mine.state.isTerminal && theirs.state == SafetySessionState.Active && mine.state != SafetySessionState.Missed ->
+                        retries += { runCatching { remote.publishSessionEnd(mine) } }
+                }
+            }
+            for (mine in localSessions.values) {
+                if (mine.subject == actor && mine.audience == circleId && mine.state == SafetySessionState.Active && mine.id !in remoteSessionIds) {
+                    retries += { runCatching { remote.publishSession(mine) } }
+                }
+            }
+
+            for (theirs in state.alerts) {
+                val mine = localAlerts.firstOrNull { it.id == theirs.id }
+                if (mine == null) {
+                    val sessionId = (theirs.cause as? SafetyAlertCause.MissedCheckIn)?.sessionId
+                    val duplicate = sessionId?.let { s -> localAlerts.firstOrNull { it.id != theirs.id && (it.cause as? SafetyAlertCause.MissedCheckIn)?.sessionId == s } }
+                    if (duplicate != null) {
+                        // Already announced on this phone under the phone's id; adopting the server's
+                        // record is not news, so nothing is said again.
+                        save { repository.replaceAlert(duplicate.id, theirs) }
+                        continue
+                    }
+                    if (!save { repository.saveAlert(theirs) }) continue
+                    if (theirs.state.isTerminal) continue
+                    when (val cause = theirs.cause) {
+                        SafetyAlertCause.HelpRequested -> if (theirs.subject != actor) {
+                            repository.appendEvent(SafetyEvent.HelpRequested(theirs.subject, theirs.audience, theirs.createdAt, theirs.id))
+                        }
+                        is SafetyAlertCause.MissedCheckIn -> {
+                            val deadline = state.sessions.firstOrNull { it.id == cause.sessionId }?.expectedUntil ?: theirs.createdAt
+                            repository.appendEvent(SafetyEvent.SessionMissed(theirs.subject, theirs.audience, theirs.createdAt, cause.sessionId, theirs.id, deadline))
+                        }
+                    }
+                    continue
+                }
+                if (mine.state.isTerminal && !theirs.state.isTerminal) {
+                    // Resolved here, never received there.
+                    val resolution = mine.resolution
+                    if (mine.subject == actor && resolution != null) retries += { runCatching { remote.resolve(mine.id, resolution) } }
+                    continue
+                }
+                if (mine == theirs) continue
+                if (!save { repository.saveAlert(theirs) }) continue
+                theirs.acknowledgements.filterNot { a -> mine.acknowledgedBy(a.by) }.forEach { a ->
+                    repository.appendEvent(SafetyEvent.AlertAcknowledged(theirs.subject, theirs.audience, a.at, theirs.id, a.by))
+                }
+                val resolution = theirs.resolution
+                if (theirs.state.isTerminal && !mine.state.isTerminal && resolution != null) {
+                    repository.appendEvent(SafetyEvent.AlertResolved(theirs.subject, theirs.audience, theirs.resolvedAt ?: now, theirs.id, resolution))
+                }
+            }
+            for (mine in localAlerts) {
+                if (mine.id in settled) continue
+                if (mine.subject == actor && mine.audience == circleId && !mine.state.isTerminal && mine.id !in remoteAlertIds) {
+                    retries += { runCatching { remote.publish(mine, mine.deliveries.keys) } }
+                }
+            }
+        }
+        // Outside the lock: these are network calls, and the next read picks up what they changed.
+        retries.forEach { it() }
+        return true
+    }
+
+    private suspend fun save(write: suspend () -> Unit): Boolean = try {
+        write(); true
+    } catch (_: SafetyStorageException) {
+        false
     }
 
     /**

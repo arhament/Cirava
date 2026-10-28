@@ -1,5 +1,6 @@
 package com.cirava.app.features.safety
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cirava.app.core.design.CiravaSpacing
 import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.place.PlaceId
 import com.cirava.app.domain.safety.SafetyPreferences
 import com.cirava.app.domain.safety.SafetySession
 import com.cirava.app.domain.safety.SafetySessionKind
@@ -51,8 +53,9 @@ fun StartCheckInScreen(
     StartCheckInContent(
         audiences = settings.audiences,
         preferences = settings.preferences,
-        onStart = { audience, kind, note, duration ->
-            host.start(audience, kind, note, duration)
+        places = settings.places,
+        onStart = { audience, kind, note, duration, arriveAt ->
+            host.start(audience, kind, note, duration, arriveAt)
             onStarted()
         },
         onCancel = onCancel,
@@ -67,9 +70,11 @@ fun StartCheckInContent(
     /** Whether Cirava can actually carry an alert to another phone (docs/adr/0045). */
     remoteDeliveryAvailable: Boolean,
     preferences: SafetyPreferences,
-    onStart: (CircleId, SafetySessionKind, String?, Duration) -> Unit,
+    onStart: (CircleId, SafetySessionKind, String?, Duration, PlaceId?) -> Unit,
     onCancel: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Saved places that can end the check-in on arrival. Empty hides the choice. */
+    places: List<ArrivalPlace> = emptyList()
 ) {
     // The person's choice outlives the list it was made from. Until they choose, the default
     // follows the list; once they have, it changes only if their circle disappears — then it
@@ -88,6 +93,9 @@ fun StartCheckInContent(
     var journey by remember { mutableStateOf(false) }
     var label by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var arriveAt by remember { mutableStateOf<PlaceId?>(null) }
+    // A place deleted while the form is open is not silently kept: its id would watch nothing.
+    LaunchedEffect(places) { if (arriveAt != null && places.none { it.id == arriveAt }) arriveAt = null }
 
     val labelValid = !journey || (label.isNotBlank() && label.length <= SafetySession.MAX_LABEL_LENGTH)
     val noteValid = note.length <= SafetySession.MAX_NOTE_LENGTH
@@ -166,11 +174,28 @@ fun StartCheckInContent(
                 )
             }
 
+            if (places.isNotEmpty()) {
+                Text("End it when I arrive (optional)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "Your phone notices when you reach the place and ends the check-in. Only which saved place it is goes to Cirava — never where it is.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    FilterChip(selected = arriveAt == null, onClick = { arriveAt = null }, label = { Text("No") })
+                    places.forEach { place ->
+                        FilterChip(selected = arriveAt == place.id, onClick = { arriveAt = place.id }, label = { Text(place.name) })
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
                 label = { Text("Note (optional)") },
-                supportingText = { Text("${note.length}/${SafetySession.MAX_NOTE_LENGTH}. Stays on this phone.") },
+                // It used to say "Stays on this phone", which stopped being true when Phase 16 began
+                // sending the session to the server: the note goes with it, and the circle reads it.
+                supportingText = { Text("${note.length}/${SafetySession.MAX_NOTE_LENGTH}. The circle you pick can read this.") },
                 isError = !noteValid,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -182,7 +207,7 @@ fun StartCheckInContent(
             Button(
                 onClick = {
                     val kind = if (journey) SafetySessionKind.Journey(label.trim()) else SafetySessionKind.CheckIn
-                    onStart(audience!!, kind, note.takeIf { it.isNotBlank() }, duration)
+                    onStart(audience!!, kind, note.takeIf { it.isNotBlank() }, duration, arriveAt)
                 },
                 enabled = canStart,
                 modifier = Modifier.fillMaxWidth()

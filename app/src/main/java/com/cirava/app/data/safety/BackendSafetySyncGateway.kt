@@ -20,6 +20,7 @@ import com.cirava.app.domain.safety.SafetySessionId
 import com.cirava.app.domain.safety.SafetySessionKind
 import com.cirava.app.domain.safety.SafetySessionState
 import com.cirava.app.domain.safety.SafetySyncGateway
+import com.cirava.app.domain.safety.SafetyWatch
 import com.cirava.contract.v1.EndSafetySessionRequest
 import com.cirava.contract.v1.RaiseSafetyAlertRequest
 import com.cirava.contract.v1.ResolveSafetyAlertRequest
@@ -95,7 +96,11 @@ class BackendSafetySyncGateway(
             journeyLabel = (session.kind as? SafetySessionKind.Journey)?.destinationLabel,
             note = session.note,
             createdAt = session.createdAt,
-            expectedUntil = session.expectedUntil
+            expectedUntil = session.expectedUntil,
+            // What ends it on arrival (Phase 18, 18-A/18-B). The server had this half since `1be765a`
+            // and nothing on the phone ever sent it, so arrival could not end a check-in.
+            destinationPlaceId = (session.watching as? SafetyWatch.ArrivingAtPlace)?.placeId,
+            tripId = (session.watching as? SafetyWatch.Trip)?.tripId
         )
         return post(
             SafetySessionResponse.serializer(),

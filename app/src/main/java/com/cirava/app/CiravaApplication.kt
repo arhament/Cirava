@@ -25,6 +25,7 @@ class CiravaApplication : Application() {
     @Inject lateinit var geofences: com.cirava.app.data.automation.PlaceGeofenceWatcher
     @Inject lateinit var deviceFacts: com.cirava.app.data.automation.DeviceFactPublisher
     @Inject lateinit var appScope: kotlinx.coroutines.CoroutineScope
+    @Inject lateinit var safetySync: com.cirava.app.data.safety.SafetySync
 
     override fun onCreate() {
         super.onCreate()
@@ -39,6 +40,10 @@ class CiravaApplication : Application() {
         push.start()
         // The location cloud: publishes only when the person's switch and the server's grants say so; views while in front (docs/adr/0038).
         locationCloud.start()
+        // The server's safety state, on foreground and on every safety wake-up. Before the recovery
+        // audit nothing called `SafetySyncGateway.state` at all: an audience member's phone never
+        // showed anybody else's alert, and the subject never learned what the server had decided.
+        safetySync.start()
 
         // This phone's own observations, carried to the server so the five device-observed triggers
         // can fire (docs/adr/0046, gap C). Wired here, in the open, because the defect this repairs

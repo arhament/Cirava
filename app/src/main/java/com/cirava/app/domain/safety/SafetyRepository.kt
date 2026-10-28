@@ -45,6 +45,14 @@ interface SafetyRepository {
      */
     suspend fun saveSessionAndAlert(session: SafetySession, alert: SafetyAlert)
 
+    /**
+     * [replacement] takes the place of the alert stored as [old], in one write. Used when the server
+     * already holds this phone's alert under another id — one missed check-in noticed by both the
+     * sweep and the phone — so the phone adopts the server's record instead of showing two.
+     * Throws [SafetyStorageException] with nothing changed when the store is unavailable.
+     */
+    suspend fun replaceAlert(old: SafetyAlertId, replacement: SafetyAlert)
+
     suspend fun appendEvent(event: SafetyEvent)
 
     /** Every event as it is appended, for the notification pipeline. Hot; late subscribers see only what follows. */

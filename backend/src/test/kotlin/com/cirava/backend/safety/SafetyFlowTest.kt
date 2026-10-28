@@ -319,6 +319,56 @@ class SafetyFlowTest {
     }
 
     @Test
+    fun `the phone noticing a miss the server already noticed is the same alert, not a second one`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val session = client.startCheckIn(ana, family, minutes = 30).parse(SafetySessionResponse.serializer()).session
+
+        clock.advance(31 * 60)
+        backend.safety.runUpkeep(Duration.ofHours(SafetyLimits.RETENTION_HOURS))
+        val serverAlert = serverSafety(family).second.single()
+
+        // Her phone wakes, evaluates the same deadline, and raises the miss under its own id. Before
+        // this was fixed that became a second alert: Ben, and every emergency contact, told twice.
+        val fromPhone = com.cirava.app.domain.safety.SafetyAlert(
+            id = com.cirava.app.domain.safety.SafetyAlertId(UUID.randomUUID().toString()),
+            subject = com.cirava.app.domain.identity.AccountId(ana.accountId),
+            audience = com.cirava.app.domain.circle.CircleId(family),
+            cause = com.cirava.app.domain.safety.SafetyAlertCause.MissedCheckIn(com.cirava.app.domain.safety.SafetySessionId(session.sessionId)),
+            createdAt = clock.instant()
+        )
+        val answered = backend.safety.raiseAlert(UUID.fromString(ana.accountId), fromPhone)
+
+        val alert = (answered as com.cirava.backend.safety.SafetyOutcome<com.cirava.backend.safety.SafetyFanOut<com.cirava.app.domain.safety.SafetyAlert>>).let { it as com.cirava.backend.safety.SafetyOutcome.Ok }.value.value
+        assertEquals(serverAlert.id, alert.id, "the phone is answered with the alert that already exists")
+        assertEquals(1, serverSafety(family).second.size, "one miss, one alert")
+    }
+
+    @Test
+    fun `a phone cannot declare missed a check-in the server knows ended well`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val session = client.startCheckIn(ana, family, minutes = 30).parse(SafetySessionResponse.serializer()).session
+        client.post("/v1/safety/sessions/${session.sessionId}") {
+            auth(ana); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(EndSafetySessionRequest.serializer(), EndSafetySessionRequest("Completed")))
+        }
+
+        // Her phone was offline when she confirmed from another device, and still holds the session
+        // as running. At the deadline it decides she missed it.
+        val late = client.post("/v1/circles/$family/safety/alerts") {
+            auth(ana); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(RaiseSafetyAlertRequest.serializer(), RaiseSafetyAlertRequest(
+                alertId = UUID.randomUUID().toString(), cause = SafetyAlertCauses.MISSED_CHECK_IN,
+                sessionId = session.sessionId, createdAt = clock.instant()
+            )))
+        }
+
+        assertEquals(HttpStatusCode.Conflict, late.status, late.bodyAsText())
+        assertTrue(client.safetyOf(ben, family).alerts.isEmpty(), "Ben is not told she missed a check-in she completed")
+    }
+
+    @Test
     fun `a completed check-in is never noticed as missed`() = TestInfra.app(backend) {
         val ana = signIn(client, "ana")
         val family = client.family(ana)

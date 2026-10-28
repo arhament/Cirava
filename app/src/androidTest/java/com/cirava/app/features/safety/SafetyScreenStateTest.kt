@@ -160,7 +160,7 @@ class SafetyScreenStateTest {
                     audiences = a,
                     remoteDeliveryAvailable = false,
                     preferences = SafetyPreferences(defaultAudience = family.id, defaultDuration = Duration.ofHours(1)),
-                    onStart = { id, kind, _, _ -> started = id to kind },
+                    onStart = { id, kind, _, _, _ -> started = id to kind },
                     onCancel = {}
                 )
             }
@@ -200,7 +200,7 @@ class SafetyScreenStateTest {
                     audiences = a,
                     remoteDeliveryAvailable = false,
                     preferences = SafetyPreferences(defaultAudience = work.id, defaultDuration = Duration.ofHours(1)),
-                    onStart = { _, _, _, _ -> },
+                    onStart = { _, _, _, _, _ -> },
                     onCancel = {}
                 )
             }

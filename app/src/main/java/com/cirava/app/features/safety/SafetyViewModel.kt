@@ -21,6 +21,9 @@ import com.cirava.app.domain.safety.SafetySessionKind
 import com.cirava.app.domain.safety.SafetySessionState
 import com.cirava.app.domain.safety.SafetyStoreStatus
 import com.cirava.app.domain.safety.service.SafetyService
+import com.cirava.app.domain.place.PlaceId
+import com.cirava.app.domain.place.PlaceRepository
+import com.cirava.app.domain.safety.SafetyWatch
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -56,7 +59,8 @@ class SafetyViewModel @Inject constructor(
     private val circles: CircleRepository,
     private val service: SafetyService,
     private val preferences: SafetyPreferencesStore,
-    private val clock: Clock
+    private val clock: Clock,
+    private val places: PlaceRepository
 ) : ViewModel(), SafetyHost {
 
     /**
@@ -153,8 +157,12 @@ class SafetyViewModel @Inject constructor(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SafetyAlertDetailState.Loading)
 
+    private val arrivalPlaces = subject
+        .flatMapLatest { me -> if (me == null) flowOf(emptyList()) else places.observePlacesFor(me) }
+        .map { list -> list.map { ArrivalPlace(it.id, it.name) } }
+
     override val settings: StateFlow<SafetySettingsState> =
-        combine(preferences.preferences, audiences) { p, options -> SafetySettingsState(p, options) }
+        combine(preferences.preferences, audiences, arrivalPlaces) { p, options, saved -> SafetySettingsState(p, options, saved) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SafetySettingsState(preferences.preferences.value, emptyList()))
 
     private val messageFlow = MutableStateFlow<SafetyMessage?>(null)
@@ -165,8 +173,12 @@ class SafetyViewModel @Inject constructor(
     override fun screenStarted() { visibleScreens.value += 1 }
     override fun screenStopped() { visibleScreens.value = (visibleScreens.value - 1).coerceAtLeast(0) }
 
-    override fun start(audience: CircleId, kind: SafetySessionKind, note: String?, duration: Duration) = act {
-        service.start(it, audience, kind, note, duration).report { "Check-in started. Confirm you're okay before it ends." }
+    override fun start(audience: CircleId, kind: SafetySessionKind, note: String?, duration: Duration, arriveAt: PlaceId?) = act {
+        val watching = arriveAt?.let { SafetyWatch.ArrivingAtPlace(it.value) }
+        service.start(it, audience, kind, note, duration, watching).report {
+            if (watching != null) "Check-in started. It ends by itself when you arrive, or confirm you're okay before it ends."
+            else "Check-in started. Confirm you're okay before it ends."
+        }
     }
 
     override fun completeSession(id: SafetySessionId) = act { service.complete(it, id).report { "Thanks — your check-in is complete." } }
