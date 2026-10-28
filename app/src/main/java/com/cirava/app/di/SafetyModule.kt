@@ -44,5 +44,11 @@ abstract class SafetyModule {
         @Singleton
         fun provideSafetySyncGateway(session: SessionAccess): Optional<SafetySyncGateway> =
             Optional.ofNullable(BackendAddress.configured()?.let { BackendSafetySyncGateway(it, session) })
+
+        /** Emergency contacts live on the server only; with no backend there are none to manage, and the screen says so. */
+        @Provides
+        @Singleton
+        fun provideEmergencyContactsGateway(session: SessionAccess): Optional<com.cirava.app.domain.safety.EmergencyContactsGateway> =
+            Optional.ofNullable(BackendAddress.configured()?.let { com.cirava.app.data.safety.BackendEmergencyContactsGateway(it, session) })
     }
 }

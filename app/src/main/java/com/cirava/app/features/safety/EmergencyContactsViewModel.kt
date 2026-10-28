@@ -1,0 +1,179 @@
+package com.cirava.app.features.safety
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.cirava.app.domain.circle.CircleRepository
+import com.cirava.app.domain.circle.MembershipState
+import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.identity.IdentityRepository
+import com.cirava.app.domain.identity.SessionState
+import com.cirava.app.domain.notification.RemotePushDelivery
+import com.cirava.app.domain.safety.ContactsResult
+import com.cirava.app.domain.safety.EmergencyContact
+import com.cirava.app.domain.safety.EmergencyContactId
+import com.cirava.app.domain.safety.EmergencyContactsGateway
+import com.cirava.app.domain.safety.IncomingContactRequest
+import com.cirava.contract.v1.PushKeys
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.Optional
+import java.util.UUID
+import javax.inject.Inject
+
+/** Somebody in one of my circles who could be linked to a contact, so the server can ask them to confirm. */
+data class LinkableMember(val account: AccountId, val label: String)
+
+/** A request to be somebody's emergency contact, with the best honest name this phone has for them. */
+data class RequestRow(val request: IncomingContactRequest, val askedBy: String)
+
+sealed interface EmergencyContactsState {
+    /** This build has no backend. Contacts are escalated by the server, so there is nothing to manage. */
+    data object NoBackend : EmergencyContactsState
+    data object Loading : EmergencyContactsState
+
+    /** The server could not be asked and nothing has been read yet. Never shown as an empty list. */
+    data object Unreachable : EmergencyContactsState
+
+    data class Content(
+        val contacts: List<EmergencyContact>,
+        val smsAvailable: Boolean,
+        val requests: List<RequestRow>,
+        val linkable: List<LinkableMember>,
+        /** The last refresh failed; what is shown is the last answer the server gave. */
+        val stale: Boolean = false
+    ) : EmergencyContactsState
+}
+
+/**
+ * The emergency-contact list and the requests waiting for this person (recovery audit R5, R10).
+ *
+ * Every change goes to the server and the screen shows the server's answer — never an optimistic
+ * row. A contact the phone believes exists but the server does not would be the worst kind of
+ * safety screen: one that reassures about somebody who will not be told.
+ */
+@HiltViewModel
+class EmergencyContactsViewModel @Inject constructor(
+    private val identity: IdentityRepository,
+    private val circles: CircleRepository,
+    gateway: Optional<EmergencyContactsGateway>,
+    push: RemotePushDelivery
+) : ViewModel() {
+    private val gateway: EmergencyContactsGateway? = gateway.orElse(null)
+    private val mutableState = MutableStateFlow<EmergencyContactsState>(
+        if (this.gateway == null) EmergencyContactsState.NoBackend else EmergencyContactsState.Loading
+    )
+    val state: StateFlow<EmergencyContactsState> = mutableState.asStateFlow()
+
+    private val messageFlow = MutableStateFlow<SafetyMessage?>(null)
+    val message: StateFlow<SafetyMessage?> = messageFlow.asStateFlow()
+
+    private val one = Mutex()
+
+    init {
+        if (this.gateway != null) {
+            refresh()
+            // A request arriving while the screen is open shows without leaving it.
+            viewModelScope.launch {
+                push.wakeUps.collect { if (it.targetType == PushKeys.TARGET_CONTACT_REQUEST) refresh() }
+            }
+        }
+    }
+
+    fun refresh() {
+        val gateway = gateway ?: return
+        viewModelScope.launch {
+            one.withLock {
+                val list = gateway.list()
+                val requests = gateway.incomingRequests()
+                val previous = mutableState.value as? EmergencyContactsState.Content
+                mutableState.value = when {
+                    list is ContactsResult.Ok -> EmergencyContactsState.Content(
+                        contacts = list.value.contacts,
+                        smsAvailable = list.value.smsAvailable,
+                        requests = (requests as? ContactsResult.Ok)?.value?.let { rows(it) } ?: previous?.requests.orEmpty(),
+                        linkable = linkable(list.value.contacts),
+                        stale = requests !is ContactsResult.Ok
+                    )
+                    previous != null -> previous.copy(stale = true)
+                    else -> EmergencyContactsState.Unreachable
+                }
+            }
+        }
+    }
+
+    fun add(name: String, phone: String?, email: String?, account: AccountId?) = act("Contact saved.") {
+        it.add(EmergencyContactId(UUID.randomUUID().toString()), name.trim(), phone.clean(), email.clean(), account)
+    }
+
+    fun edit(contact: EmergencyContact, name: String, phone: String?, email: String?) = act("Contact updated.") {
+        it.edit(contact.id, name.trim(), phone.clean(), email.clean())
+    }
+
+    fun remove(contact: EmergencyContact) = act("${contact.displayName} removed.") { it.remove(contact.id) }
+
+    /** Moves a contact one place earlier or later in the order they are tried. */
+    fun move(contact: EmergencyContact, by: Int) {
+        val content = mutableState.value as? EmergencyContactsState.Content ?: return
+        val order = content.contacts.map { it.id }.toMutableList()
+        val from = order.indexOf(contact.id)
+        val to = from + by
+        if (from < 0 || to !in order.indices) return
+        order.add(to, order.removeAt(from))
+        act("Order saved.") { it.reorder(order) }
+    }
+
+    fun requestVerification(contact: EmergencyContact) =
+        act("We've asked ${contact.displayName} to confirm. They'll see it in Cirava.") { it.requestVerification(contact.id) }
+
+    fun answer(row: RequestRow, accept: Boolean) =
+        act(if (accept) "You're now listed as their emergency contact." else "Declined. They'll see that you said no.") { it.answer(row.request, accept) }
+
+    fun clearMessage() { messageFlow.value = null }
+
+    private fun act(success: String, block: suspend (EmergencyContactsGateway) -> ContactsResult<*>) {
+        val gateway = gateway ?: return
+        viewModelScope.launch {
+            messageFlow.value = when (val r = block(gateway)) {
+                is ContactsResult.Ok -> SafetyMessage.Success(success)
+                is ContactsResult.Refused -> SafetyMessage.Failure(r.message)
+                ContactsResult.Unreachable -> SafetyMessage.Failure("Cirava can't be reached right now, so nothing was changed.")
+            }
+            refresh()
+        }
+    }
+
+    private fun String?.clean(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun me(): AccountId? = (identity.sessionState.value as? SessionState.Authenticated)?.session?.accountId
+
+    /** Names come from shared circles because Cirava has no profiles; an id is never shown as a name. */
+    private suspend fun sharedCircleNames(other: AccountId): List<String> {
+        val me = me() ?: return emptyList()
+        return circles.observeCirclesFor(me).first().filter { circle ->
+            circles.getMembership(circle.id, other)?.state == MembershipState.Active
+        }.map { it.displayName }
+    }
+
+    private suspend fun rows(requests: List<IncomingContactRequest>): List<RequestRow> = requests.map { r ->
+        val shared = sharedCircleNames(r.owner)
+        RequestRow(r, if (shared.isEmpty()) "Someone you don't share a circle with" else "Someone in ${shared.joinToString(", ")}")
+    }
+
+    private suspend fun linkable(existing: List<EmergencyContact>): List<LinkableMember> {
+        val me = me() ?: return emptyList()
+        val taken = existing.mapNotNull { it.account }.toSet()
+        val byAccount = linkedMapOf<AccountId, MutableList<String>>()
+        circles.observeCirclesFor(me).first().forEach { circle ->
+            circles.getMemberships(circle.id)
+                .filter { it.state == MembershipState.Active && it.accountId != me && it.accountId !in taken }
+                .forEach { byAccount.getOrPut(it.accountId) { mutableListOf() } += circle.displayName }
+        }
+        return byAccount.map { (account, names) -> LinkableMember(account, "Member of ${names.joinToString(", ")} · …${account.value.takeLast(6)}") }
+    }
+}

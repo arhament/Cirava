@@ -162,7 +162,7 @@ class Backend(
     /** Whether this deployment can actually send an SMS, so no screen offers a channel it lacks. */
     val smsAvailable: Boolean = smsProvider != null
 
-    val emergencyContacts = com.cirava.backend.safety.EmergencyContactService(db, clock, smsProvider ?: com.cirava.backend.notifications.NoSmsProvider)
+    val emergencyContacts = com.cirava.backend.safety.EmergencyContactService(db, clock, smsProvider ?: com.cirava.backend.notifications.NoSmsProvider, outboxWriter)
 
     val safety = com.cirava.backend.safety.SafetyService(db, outboxWriter, clock, emergencyContacts).also { s ->
         // The other half of `arrivals`: a trip reaching Arriving or Completed ends a session that

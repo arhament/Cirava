@@ -40,6 +40,17 @@ object EmergencyContactStore {
             owner, id
         ) { it.toContact() }
 
+    /**
+     * Requests waiting for [account]'s answer: rows in **other people's** lists that link this account
+     * and are `Pending`. The one read here not scoped by owner, and deliberately narrow — it returns
+     * who asked, which row, and when, never the name or number the owner wrote down about them.
+     */
+    fun pendingRequestsFor(tx: Tx, account: UUID): List<Triple<UUID, UUID, Instant>> =
+        tx.query(
+            "SELECT id, owner_id, updated_at FROM emergency_contacts WHERE account_id = ? AND verification = 'Pending' ORDER BY updated_at DESC",
+            account
+        ) { Triple(it.getObject("id", UUID::class.java), it.getObject("owner_id", UUID::class.java), it.getTimestamp("updated_at").toInstant()) }
+
     fun countFor(tx: Tx, owner: UUID): Int =
         tx.queryOne("SELECT count(*) FROM emergency_contacts WHERE owner_id = ?", owner) { it.getInt(1) } ?: 0
 
@@ -98,13 +109,10 @@ object EmergencyContactStore {
         }
     }
 
-    /** Clears the link when a contact's own Cirava account goes away, leaving the owner's note intact. */
-    fun unlinkAccount(tx: Tx, account: UUID, now: Instant): Int = tx.execute(
-        """UPDATE emergency_contacts
-           SET account_id = NULL, verification = 'Unverified', verified_at = NULL, updated_at = ?
-           WHERE account_id = ?""",
-        now, account
-    )
+    // What happens when a contact's own account is deleted is not here: it is the
+    // `accounts_release_emergency_contacts` trigger (V019), so every path that deletes an account gets
+    // it. An `unlinkAccount` lived here with no caller, and would have violated V017's reachability
+    // CHECK for a contact listed only by account (recovery audit R13).
 
     // ---- deliveries ---------------------------------------------------------------------------
 

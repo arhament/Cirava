@@ -46,7 +46,7 @@ and copying it off the machine).
 | Android SDK | `D:\Android\Sdk` (`ANDROID_HOME`): cmdline-tools 23.0, platform-tools 37.0.1, `platforms;android-37.0`, `build-tools;37.0.0` | sdkmanager |
 | Gradle | wrapper 9.6.0 on JBR 25; `GRADLE_USER_HOME=D:\GradleHome` | `gradlew --version` |
 | Node | 24.22.1 (for `infra/local/*.mjs`) | `node --version` |
-| Docker Desktop | 4.97.0 installed, data root `D:\DockerData`; WSL2 and Virtual Machine Platform **enabled, pending reboot** | installer exit 0, feature state |
+| Docker Desktop | 4.97.0, engine 29.9.2 running, VM disks on `D:\DockerData`. Needed `hypervisorlaunchtype auto`, the WSL runtime, and a stuck Windows cumulative update (KB5066791) to finish before the WSL component installed | `docker info`, Setup event log |
 | `local.properties` | `sdk.dir` repointed to `D:\Android\Sdk`; previous file kept at `D:\CiravaBackups\local.properties.bak-2026-10-28` (outside the repo — it holds the Maps key) | |
 | Firewall | Not yet configured for the new JBR path. `infra/local/README.md` documents a program-scoped rule for the JBR `java.exe` | — |
 
@@ -67,8 +67,8 @@ and copying it off the machine).
 |---|---|---|
 | `:shared:compileKotlin :backend:compileKotlin :app:assembleDebug` | **BUILD SUCCESSFUL** (after moving stale outputs) | `D:\CiravaBackups\build2.log` |
 | `:shared:test` | **431 tests, 0 failures, 0 errors, 0 skipped** | JUnit XML in `shared/build/test-results/test` |
-| `:app:testDebugUnitTest` | **420 tests, 0 failures** at `aff09b8`; **428, 0 failures** after the R1/R3/R4/R7 fixes | JUnit XML in `app/build/test-results/testDebugUnitTest` |
-| `:backend:test` | **Not yet run** — needs Docker (Testcontainers) | — |
+| `:app:testDebugUnitTest` | **420** at `aff09b8`; **435, 0 failures** after R1/R3/R4/R5/R7 | JUnit XML in `app/build/test-results/testDebugUnitTest` |
+| `:backend:test` | **327 tests, 0 failures, 0 errors, 0 skipped** (2026-10-28, after R2/R6/R8/R10/R12/R13; first run on this machine) | JUnit XML in `backend/build/test-results/test` |
 | Instrumented (Xiaomi) | **Not yet run** on this tree | — |
 | Release / R8, lint | **Not yet run** on this tree | — |
 
@@ -84,7 +84,12 @@ Each was found by tracing a path end to end, not by reading one method.
 | R2 | **One missed check-in could raise two alerts.** The sweep raises `MissedCheckIn` under a server id; the subject's phone raises one under its own id when it next evaluates the deadline. `raiseAlert` was idempotent on the alert id only and `safety_alerts.session_id` had no uniqueness, so the circle and every emergency contact were told twice. | High | **Fixed in backend** (raise is idempotent per session; `V018` partial unique index; `SafetyFlowTest` case) — backend suite run pending Docker |
 | R3 | **Arrival-watching has no Android caller.** `StartSafetySessionRequest.destinationPlaceId` / `tripId` exist and the server acts on them, but `BackendSafetySyncGateway.publishSession` never sends them, `SafetyService.start` has no parameter for them, and `StoredSafetyCodec` drops `SafetySession.watching`. 18-A and 18-B therefore cannot be reached from the app. | High | **Fixed for saved places**: the check-in form offers "End it when I arrive" with the person's saved places; the id is sent, the codec persists `watching` (version 2, version 1 still read). Watching a *trip* still has no Android entry point |
 | R4 | **A privacy statement that is false.** The check-in screen says the note "Stays on this phone"; the gateway uploads it and the server returns it to the audience. | Medium (trust) | **Fixed**: copy now says the chosen circle can read it |
-| R5 | **No Android emergency-contact surface.** `/v1/safety/contacts` (list, add, edit, reorder, delete, verify, answer) has no client and no screen. | High (18-C) | Open |
+| R5 | **No Android emergency-contact surface.** `/v1/safety/contacts` (list, add, edit, reorder, delete, verify, answer) has no client and no screen. | High (18-C) | **Fixed**: `BackendEmergencyContactsGateway` + `EmergencyContactsViewModel` + `EmergencyContactsScreen` (Safety settings → Emergency contacts): add, edit, remove, reorder, ask to confirm, answer requests. Only server-confirmed rows are shown; unreachable is never an empty list; "agreed" only when Verified. 7 JVM tests. Device check pending |
+| R9 | **A contact who uses Cirava but has no phone is never reached.** `escalate` records them `AwaitingRemoteCapability` and says they are "reached by push through the existing fan-out" — but that fan-out wakes only the circle, and nothing lets a non-member read the alert. | High | Open |
+| R10 | **A verification request could never be answered.** `requestVerification` set `Pending` and told nobody; no route let the contact see it. | High | **Fixed**: outbox event → `PushKeys.TARGET_CONTACT_REQUEST` wake-up for exactly the person asked; `GET /v1/safety/contact-requests`; answered from the contacts screen. Backend test |
+| R11 | **People have no names.** Accounts carry no display name; circle members are shown by raw account id. Requests are named by shared circle ("Someone in Family") until profiles exist. | Medium (product) | Open — needs a profile/name decision |
+| R12 | The `answer` route returned the owner's notes (phone, email) to the contact. | Low | **Fixed**: stripped. Backend test |
+| R13 | **Deleting an account failed if anyone had listed it as an emergency contact.** V017's `ON DELETE SET NULL` violated V017's own CHECKs; the intended `unlinkAccount` had no caller. Found by the first backend run on this machine (49 cascading failures). Blocks Phase 21 deletion. | High | **Fixed**: V019 `BEFORE DELETE` trigger removes contacts that would reach nobody and unlinks the rest to `Unverified`. Backend test |
 | R6 | **Safety events woke nobody.** `PushFanOut.plan` handled only `Conversation`, `Circle` and `Invitation` aggregates, so every `SafetyAlert` / `SafetySession` outbox event was dispatched to no device: a help request was stored, marked `Sent`, and no phone was woken to read it. | Critical | **Fixed in backend**: new `PushKeys.TARGET_SAFETY`, planned for the circle's active members plus the subject; `PushFlowTest` case. Backend suite run pending Docker |
 | R7 | **A corrupted flag byte in the safety store read as valid.** `readBoolean` accepts any non-zero byte. Found by the existing flipped-byte test once fixtures moved. | Low | **Fixed**: strict 0/1 flags |
 | R8 | **A phone offline at the deadline could alarm the circle about a check-in already completed** (by arrival or from another device): the server accepted a `MissedCheckIn` for a session it knew had ended well. | High | **Fixed in backend**: such a raise is refused (409); the phone closes its unsent alert on next sync. `SafetyFlowTest` case |
@@ -133,10 +138,16 @@ and backend gates for them have **not** been re-run here yet.
 
 ## 8. Order of work from here
 
-1. Reboot; start Docker; bring up `infra/local`; run `:backend:test` (verifies R2's fix and the 18-C backend).
-2. R1 — pull and merge server safety state on the phone (foreground, push wake-up, screen open), adopting server ids.
-3. R3 + R4 — arrival-watching from the check-in screen (saved place or active trip), codec persistence, honest copy.
-4. R5 — emergency-contact client and management screen.
-5. 18-D route deviation, 18-E safety automation actions.
-6. Device suite + offline gate + privacy audits on the final Phase 18 tree.
+Done in this recovery: Docker restored and `:backend:test` green; R1–R8, R10, R12, R13 fixed.
+
+1. **Install on the Xiaomi.** Blocked: three `adb install` attempts hung with no on-screen prompt
+   (HyperOS "Install via USB" + "Verify apps over USB" on a 125 MB debug APK), and the transport then
+   went `offline`. Needs the cable replugged / USB debugging toggled, then a fresh attempt with the
+   screen watched.
+2. R9 — reach account-only emergency contacts (wake them and let them read the one alert they were
+   named for), so no contact sits at `AwaitingRemoteCapability` for want of an SMS number.
+3. Trip watching from the trip screen (`SafetyWatch.Trip` has no Android entry point yet).
+4. 18-D route deviation, 18-E safety automation actions.
+5. Device suite + offline gate + privacy audits on the final Phase 18 tree.
+6. R11 — a profile/name decision before Phase 19 (an assistant cannot name people who have no names).
 7. Phases 19–23 in roadmap order, each with its ADR before code.

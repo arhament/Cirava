@@ -73,6 +73,11 @@ class PushFanOut(
             if (accounts.isEmpty()) return null
             return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_SAFETY, circleId.toString()), accounts)
         }
+        // A request to be somebody's emergency contact wakes exactly the person asked (R10).
+        if (event.aggregateType == "EmergencyContact") {
+            val asked = id("accountId") ?: return null
+            return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_CONTACT_REQUEST, event.aggregateId), setOf(asked))
+        }
         val circleId = when (event.aggregateType) {
             "Circle" -> runCatching { UUID.fromString(event.aggregateId) }.getOrNull()
             "Invitation" -> id("circleId")

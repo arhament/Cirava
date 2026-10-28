@@ -271,6 +271,25 @@ data class ReorderEmergencyContactsRequest(val orderedIds: List<String>)
 @Serializable
 data class AnswerEmergencyContactRequest(val accept: Boolean, val ownerId: String)
 
+/**
+ * Somebody listed you as an emergency contact and asked you to confirm (recovery audit R10).
+ *
+ * Who asked and when — never what they wrote down about you. [ownerId] is an account id: the app
+ * names them from the circles it shares with them, or says honestly that it cannot.
+ */
+@Serializable
+data class IncomingContactRequestDto(
+    val contactId: String,
+    val ownerId: String,
+    @Serializable(InstantIso::class) val askedAt: Instant
+)
+
+@Serializable
+data class IncomingContactRequestsResponse(
+    val requests: List<IncomingContactRequestDto>,
+    @Serializable(InstantIso::class) val serverTime: Instant
+)
+
 object EmergencyContactVerifications {
     const val UNVERIFIED = "Unverified"
     const val PENDING = "Pending"

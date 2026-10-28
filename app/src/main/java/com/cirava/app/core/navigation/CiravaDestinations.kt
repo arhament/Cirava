@@ -54,6 +54,7 @@ object CiravaDestinations {
         const val SAFETY = "main/safety"
         const val SAFETY_NEW = "main/safety/new"
         const val SAFETY_SETTINGS = "main/safety/settings"
+        const val EMERGENCY_CONTACTS = "main/safety/contacts"
         const val ALERT_ID_ARG = "alertId"
         const val SAFETY_ALERT = "main/safety/alerts/{$ALERT_ID_ARG}"
 

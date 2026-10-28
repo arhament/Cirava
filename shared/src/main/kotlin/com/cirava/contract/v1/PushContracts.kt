@@ -55,4 +55,10 @@ object PushKeys {
      * is a help request nobody saw. The id is the circle; nothing about the person travels.
      */
     const val TARGET_SAFETY = "safety"
+
+    /**
+     * `targetType` for "somebody asked you to be their emergency contact": the phone reads
+     * `GET /v1/safety/contact-requests`. The id is the contact row; who asked is read, not carried.
+     */
+    const val TARGET_CONTACT_REQUEST = "contact-request"
 }

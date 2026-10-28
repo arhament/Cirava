@@ -11,6 +11,7 @@ import com.cirava.backend.notifications.SmsMessage
 import com.cirava.backend.notifications.SmsSendResult
 import com.cirava.backend.notifications.TransactionalSmsProvider
 import com.cirava.backend.notifications.NoSmsProvider
+import com.cirava.backend.events.OutboxWriter
 import com.cirava.backend.persistence.Db
 import com.cirava.backend.persistence.Tx
 import org.slf4j.LoggerFactory
@@ -38,7 +39,9 @@ import java.util.UUID
 class EmergencyContactService(
     private val db: Db,
     private val clock: Clock,
-    private val sms: TransactionalSmsProvider = NoSmsProvider
+    private val sms: TransactionalSmsProvider = NoSmsProvider,
+    /** So a verification request wakes the person asked. Absent only in tests that predate it. */
+    private val outbox: OutboxWriter? = null
 ) {
     private val log = LoggerFactory.getLogger(EmergencyContactService::class.java)
 
@@ -162,7 +165,8 @@ class EmergencyContactService(
         val contactId = runCatching { UUID.fromString(id) }.getOrNull() ?: return@transaction Outcome.Refused(Failure.NotFound)
         val contact = EmergencyContactStore.get(tx, owner, contactId, forUpdate = true)
             ?: return@transaction Outcome.Refused(Failure.NotFound)
-        if (contact.account == null) {
+        val asked = contact.account
+        if (asked == null) {
             return@transaction Outcome.Refused(
                 Failure.Invalid(EmergencyContactReasons.NOT_AN_ACCOUNT, "Only a contact who uses Cirava can be asked to confirm.")
             )
@@ -170,8 +174,19 @@ class EmergencyContactService(
         if (contact.verification == EmergencyContactVerification.Verified) return@transaction Outcome.Ok(contact)
         val now = clock.instant()
         EmergencyContactStore.setVerification(tx, owner, contactId, EmergencyContactVerification.Pending, now, now)
+        // The person asked has to *learn* they were asked (recovery audit R10). Before this the row
+        // went to Pending and nothing told anybody, and no route let the contact see it: a request
+        // nobody could ever answer. Identifiers only, as every wake-up.
+        outbox?.append(
+            tx, AGGREGATE, contactId.toString(), "EmergencyContactVerificationRequested",
+            """{"contactId":"$contactId","ownerId":"$owner","accountId":"${asked.value}"}"""
+        )
         Outcome.Ok(EmergencyContactStore.get(tx, owner, contactId)!!)
     }
+
+    /** Requests to be somebody's emergency contact, waiting for [account] to answer. */
+    suspend fun pendingRequests(account: UUID): List<Triple<UUID, UUID, Instant>> =
+        db.read { tx -> EmergencyContactStore.pendingRequestsFor(tx, account) }
 
     /**
      * The contact's own answer.
@@ -286,6 +301,10 @@ class EmergencyContactService(
             is SafetyAlertCause.MissedCheckIn ->
                 "Cirava: $who did not confirm they were safe by the time they expected to. They listed you as an emergency contact."
         }.take(SmsMessage.MAX_TEXT)
+    }
+
+    companion object {
+        const val AGGREGATE = "EmergencyContact"
     }
 }
 

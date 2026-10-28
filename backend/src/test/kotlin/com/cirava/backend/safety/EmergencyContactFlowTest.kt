@@ -212,6 +212,54 @@ class EmergencyContactFlowTest {
     }
 
     @Test
+    fun `a contact deleting their own account cannot be blocked by somebody else's list`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cat = signIn(client, "cat")
+        // Ana knows Ben only through Cirava, and asked him to confirm.
+        val onlyByAccount = client.addContact(ana, name = "Ben", phone = null, accountId = ben.accountId)
+            .parse(EmergencyContactResponse.serializer()).contact
+        client.post("/v1/safety/contacts/${onlyByAccount.contactId}/verify") { auth(ana) }
+        // Cat has his number as well.
+        val withPhone = client.addContact(cat, name = "Ben", phone = "07700900333", accountId = ben.accountId)
+            .parse(EmergencyContactResponse.serializer()).contact
+        client.post("/v1/safety/contacts/${withPhone.contactId}/verify") { auth(cat) }
+
+        // Before V019 this statement failed on V017's own CHECKs, so Ben could not delete his account
+        // because other people had listed him (recovery audit R13).
+        backend.db.transaction { tx -> tx.execute("DELETE FROM accounts WHERE id = ?", UUID.fromString(ben.accountId)) }
+
+        assertTrue(client.contacts(ana).contacts.isEmpty(), "a contact only Ben's account could reach is gone, not left reaching nobody")
+        val kept = client.contacts(cat).contacts.single()
+        assertNull(kept.accountId, "unlinked")
+        assertEquals("07700900333", kept.phone, "what Cat wrote down stays")
+        assertEquals(EmergencyContactVerifications.UNVERIFIED, kept.verification, "nobody can have confirmed for an account that no longer exists")
+    }
+
+    @Test
+    fun `the person asked can see the request, and it is gone once answered`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cat = signIn(client, "cat")
+        val linked = client.addContact(ana, name = "Ben", phone = "07700900222", email = "ben-private@example.com", accountId = ben.accountId)
+            .parse(EmergencyContactResponse.serializer()).contact
+        client.post("/v1/safety/contacts/${linked.contactId}/verify") { auth(ana) }
+
+        // Before the recovery audit (R10) there was no way for Ben to learn he had been asked.
+        suspend fun requestsOf(grant: SessionGrant) = client.get("/v1/safety/contact-requests") { auth(grant) }
+            .parse(com.cirava.contract.v1.IncomingContactRequestsResponse.serializer()).requests
+        val waiting = requestsOf(ben).single()
+        assertEquals(linked.contactId, waiting.contactId)
+        assertEquals(ana.accountId, waiting.ownerId)
+        assertTrue(requestsOf(cat).isEmpty(), "nobody else sees it")
+        assertTrue(requestsOf(ana).isEmpty(), "the owner's own list is not a request to her")
+
+        val answered = client.post("/v1/safety/contacts/${linked.contactId}/answer") {
+            auth(ben); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(AnswerEmergencyContactRequest.serializer(), AnswerEmergencyContactRequest(accept = true, ownerId = ana.accountId)))
+        }.bodyAsText()
+        // What Ana wrote down about him stays hers (R12).
+        assertFalse(answered.contains("07700900222") || answered.contains("ben-private@example.com"), "the owner's notes are not returned to the contact")
+        assertTrue(requestsOf(ben).isEmpty())
+    }
+
+    @Test
     fun `an edit cannot make a contact look verified`() = TestInfra.app(backend) {
         val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
         val linked = client.addContact(ana, name = "Ben", phone = null, accountId = ben.accountId)

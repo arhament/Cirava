@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -32,7 +33,7 @@ import java.time.Duration
  * explanations a person should read before relying on any of this.
  */
 @Composable
-fun SafetySettingsScreen(host: SafetyHost, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun SafetySettingsScreen(host: SafetyHost, onBack: () -> Unit, modifier: Modifier = Modifier, onEmergencyContacts: (() -> Unit)? = null) {
     val state by host.settings.collectAsStateWithLifecycle()
     SafetySettingsContent(
         state = state,
@@ -40,6 +41,7 @@ fun SafetySettingsScreen(host: SafetyHost, onBack: () -> Unit, modifier: Modifie
         onDefaultAudience = host::setDefaultAudience,
         onDefaultDuration = host::setDefaultDuration,
         remoteDeliveryAvailable = host.remoteDeliveryAvailable,
+        onEmergencyContacts = onEmergencyContacts,
         modifier = modifier
     )
 }
@@ -52,7 +54,9 @@ fun SafetySettingsContent(
     onBack: () -> Unit,
     onDefaultAudience: (CircleId?) -> Unit,
     onDefaultDuration: (Duration) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Opens the emergency-contact list. Null hides the entry (tests, builds without the screen). */
+    onEmergencyContacts: (() -> Unit)? = null
 ) {
     val p = state.preferences
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
@@ -66,6 +70,10 @@ fun SafetySettingsContent(
         ) {
             TextButton(onClick = onBack) { Text("Safety") }
             Text("Safety settings", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+
+            onEmergencyContacts?.let { open ->
+                OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth()) { Text("Emergency contacts") }
+            }
 
             Text("Default circle for check-ins", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             if (state.audiences.isEmpty()) {

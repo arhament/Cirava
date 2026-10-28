@@ -19,6 +19,8 @@ import com.cirava.backend.safety.SafetyFailure
 import com.cirava.backend.safety.SafetyOutcome
 import com.cirava.contract.v1.CircleReasons
 import com.cirava.contract.v1.EndSafetySessionRequest
+import com.cirava.contract.v1.IncomingContactRequestDto
+import com.cirava.contract.v1.IncomingContactRequestsResponse
 import com.cirava.contract.v1.RaiseSafetyAlertRequest
 import com.cirava.contract.v1.ResolveSafetyAlertRequest
 import com.cirava.contract.v1.SafetyAcknowledgementDto
@@ -164,6 +166,21 @@ fun Route.safetyRoutes(backend: Backend) {
         // Not under `/circles/{circleId}`: a contact list belongs to a person, not a circle. These
         // are the only routes in the API that answer with somebody's phone number, and every one is
         // scoped to `actor.accountId` so there is no path that could read another account's list.
+        /** Requests to be somebody's emergency contact that wait for *my* answer (recovery audit R10). */
+        rateLimited(limiter, readPolicy, bySubject) {
+            get("/safety/contact-requests") {
+                val actor = call.actor
+                call.respond(
+                    IncomingContactRequestsResponse(
+                        contacts.pendingRequests(actor.accountId).map { (contactId, ownerId, at) ->
+                            IncomingContactRequestDto(contactId.toString(), ownerId.toString(), at)
+                        },
+                        backend.clock.instant()
+                    )
+                )
+            }
+        }
+
         route("/safety/contacts") {
             rateLimited(limiter, readPolicy, bySubject) {
                 get {
@@ -243,7 +260,9 @@ fun Route.safetyRoutes(backend: Backend) {
                         ?: throw ApiException(ErrorCode.NotFound, "That contact isn't here.", reason = EmergencyContactReasons.NOT_FOUND)
                     when (val r = contacts.answerVerification(actor.accountId, owner, call.parameters["contactId"] ?: "", request.accept)) {
                         is EmergencyContactService.Outcome.Ok ->
-                            call.respond(EmergencyContactResponse(r.value.toDto(), backend.clock.instant()))
+                            // The answer goes to the *contact*, so what the owner wrote down about them -- the
+                            // number and address in the owner's list -- is not part of it (recovery audit R12).
+                            call.respond(EmergencyContactResponse(r.value.toDto().copy(phone = null, email = null), backend.clock.instant()))
                         is EmergencyContactService.Outcome.Refused -> throw r.failure.toApi()
                     }
                 }

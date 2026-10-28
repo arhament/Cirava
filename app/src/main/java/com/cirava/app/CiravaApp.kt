@@ -44,6 +44,7 @@ fun CiravaApp(
     trip: com.cirava.app.features.navigation.TripViewModel = viewModel(),
     planner: com.cirava.app.features.planner.PlannerViewModel = viewModel(),
     automation: com.cirava.app.features.automation.AutomationViewModel = viewModel(),
+    emergencyContacts: com.cirava.app.features.safety.EmergencyContactsViewModel = viewModel(),
     pendingTargets: PendingTargetStore? = null,
     pendingJoins: PendingJoinStore? = null,
     onShareLink: (String) -> Unit = {}
@@ -82,6 +83,7 @@ fun CiravaApp(
             trip = trip,
             planner = planner,
             automation = automation,
+            emergencyContacts = emergencyContacts,
             map = map,
             places = places,
             notifications = notifications,

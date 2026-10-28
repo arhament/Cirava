@@ -122,6 +122,8 @@ fun CiravaNavHost(
     planner: com.cirava.app.features.planner.PlannerHost? = null,
     /** Automation (Phase 17, docs/adr/0046). Null on a stack without it, for the same reason. */
     automation: com.cirava.app.features.automation.AutomationHost? = null,
+    /** Null in tests that do not exercise emergency contacts; the settings screen then offers no entry. */
+    emergencyContacts: com.cirava.app.features.safety.EmergencyContactsViewModel? = null,
     auth: AuthActions = AuthActions(),
     codeFailure: AuthFailure? = null,
     navController: NavHostController = rememberNavController(),
@@ -810,7 +812,18 @@ fun CiravaNavHost(
                 }
 
                 composable(CiravaDestinations.Main.SAFETY_SETTINGS) {
-                    SafetySettingsScreen(host = safety, onBack = { navController.popBackStack() })
+                    SafetySettingsScreen(
+                        host = safety,
+                        onBack = { navController.popBackStack() },
+                        onEmergencyContacts = emergencyContacts?.let { { navController.navigate(CiravaDestinations.Main.EMERGENCY_CONTACTS) } }
+                    )
+                }
+
+                composable(CiravaDestinations.Main.EMERGENCY_CONTACTS) {
+                    emergencyContacts?.let { vm ->
+                        LaunchedEffect(Unit) { vm.refresh() }
+                        com.cirava.app.features.safety.EmergencyContactsScreen(onBack = { navController.popBackStack() }, viewModel = vm)
+                    }
                 }
 
                 composable(CiravaDestinations.Main.NOTIFICATIONS) {
