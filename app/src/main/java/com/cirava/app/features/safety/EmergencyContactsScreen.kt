@@ -120,10 +120,12 @@ fun EmergencyContactsContent(
                         Text("Couldn't refresh. This is what Cirava last said.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     Text(
-                        if (state.smsAvailable) "Contacts with a phone number are sent a text. We can tell you it was sent, not that it was read."
+                        if (state.smsAvailable) "Contacts who use Cirava are told in the app; others with a phone number are sent a text. We can tell you it was sent, not that it was read."
                         // It said contacts who use Cirava "can still be reached in the app" -- nothing reaches
                         // them yet (recovery audit R9), so the screen must not promise it.
-                        else "This deployment can't send texts yet, so Cirava doesn't reach your emergency contacts yet. When you ask for help or miss a check-in, only your circle is told.",
+                        // Since R9 a contact who uses Cirava is reached in the app, so "doesn't reach your
+                        // contacts" stopped being true; only contacts reachable solely by text or email wait.
+                        else "Contacts who use Cirava are told in the app. This deployment can't send texts yet, so contacts who don't use Cirava aren't reached until texting is set up.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
