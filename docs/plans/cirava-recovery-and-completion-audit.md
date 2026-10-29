@@ -140,10 +140,20 @@ and backend gates for them have **not** been re-run here yet.
 
 Done in this recovery: Docker restored and `:backend:test` green; R1–R8, R10, R12, R13 fixed.
 
-1. **Install on the Xiaomi.** Blocked: three `adb install` attempts hung with no on-screen prompt
-   (HyperOS "Install via USB" + "Verify apps over USB" on a 125 MB debug APK), and the transport then
-   went `offline`. Needs the cable replugged / USB debugging toggled, then a fresh attempt with the
-   screen watched.
+1. **Installed on the Xiaomi (2026-10-29 14:45).** `adb install` and `adb push` both fail on this
+   phone in a way that looks like success: `push` reports 40–77 MB/s and "1 file pushed", and the file
+   does not exist afterwards; `install` streams over the same sync channel and hangs. The shell channel
+   is intact (a 30 MB file arrived with a matching md5). What works is a staged session over the shell:
+
+   ```bash
+   S=$(stat -c %s app-debug.apk)
+   adb shell pm install-create -t -S $S                       # -> session id
+   adb exec-in "pm install-write -S $S <id> base.apk -" < app-debug.apk
+   adb shell pm install-commit <id>                           # -> Success
+   ```
+
+   Verified by `pm list packages`, `dumpsys package` (first install 14:45:25) and a cold launch with
+   no `FATAL EXCEPTION`. Next on the device: sign-in against the LAN backend and the Phase 18 screens.
 2. R9 — reach account-only emergency contacts (wake them and let them read the one alert they were
    named for), so no contact sits at `AwaitingRemoteCapability` for want of an SMS number.
 3. Trip watching from the trip screen (`SafetyWatch.Trip` has no Android entry point yet).
