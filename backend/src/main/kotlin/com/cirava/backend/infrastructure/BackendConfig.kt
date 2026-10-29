@@ -22,7 +22,8 @@ data class BackendConfig(
     val push: Push,
     val email: Email,
     val routing: Routing,
-    val location: Location
+    val location: Location,
+    val assistant: Assistant = Assistant.NONE
 ) {
     enum class Profile { Local, Test, Staging, Production }
 
@@ -82,6 +83,21 @@ data class BackendConfig(
     data class Routing(val apiKey: String?, val cacheTtl: java.time.Duration) {
         val configured: Boolean get() = apiKey != null
         override fun toString() = "Routing(configured=$configured, cacheTtl=$cacheTtl, apiKey=${if (apiKey == null) "absent" else "<redacted>"})"
+    }
+
+    /**
+     * The assistant (docs/adr/0049). `none` unless the owner has configured a provider: the key is a
+     * backend secret from the environment only, and its use costs money per question, so it is never on
+     * by default anywhere.
+     */
+    data class Assistant(val provider: String, val apiKey: String?, val model: String) {
+        val configured: Boolean get() = provider != "none"
+        override fun toString() = "Assistant(provider=$provider, model=$model, apiKey=${if (apiKey == null) "absent" else "<redacted>"})"
+
+        companion object {
+            const val DEFAULT_MODEL = "claude-opus-5-5"
+            val NONE = Assistant("none", null, DEFAULT_MODEL)
+        }
     }
 
     /** Transactional email (docs/adr/0033, 0036): `local` is the in-memory sink; `brevo` is the hosted provider. */
@@ -219,6 +235,11 @@ data class BackendConfig(
                         minSpacing = java.time.Duration.ofSeconds(int("cirava.location.historySpacingSeconds", "CIRAVA_LOCATION_HISTORY_SPACING_SECONDS", 300).toLong()),
                         maxPointsPerAccount = int("cirava.location.historyMaxPoints", "CIRAVA_LOCATION_HISTORY_MAX_POINTS", 400).toLong()
                     )
+                ),
+                assistant = Assistant(
+                    provider = str("cirava.assistant.provider", "CIRAVA_ASSISTANT_PROVIDER", "none").lowercase(),
+                    apiKey = env["ANTHROPIC_API_KEY"]?.takeIf { it.isNotBlank() },
+                    model = str("cirava.assistant.model", "CIRAVA_ASSISTANT_MODEL", Assistant.DEFAULT_MODEL)
                 )
             )
             cfg.validate()
@@ -249,6 +270,11 @@ data class BackendConfig(
             "local" -> Unit
             "brevo" -> if (email.apiKey == null || email.fromAddress == null) throw ConfigurationException("CIRAVA_EMAIL_PROVIDER=brevo needs CIRAVA_EMAIL_API_KEY and CIRAVA_EMAIL_FROM_ADDRESS")
             else -> throw ConfigurationException("CIRAVA_EMAIL_PROVIDER must be local or brevo")
+        }
+        when (assistant.provider) {
+            "none" -> Unit
+            "anthropic" -> if (assistant.apiKey == null) throw ConfigurationException("CIRAVA_ASSISTANT_PROVIDER=anthropic needs ANTHROPIC_API_KEY")
+            else -> throw ConfigurationException("CIRAVA_ASSISTANT_PROVIDER must be none or anthropic")
         }
         require(outbox.inlineTimeoutMillis in 100..30_000) { "inlineTimeoutMillis out of range" }
         require(auth.emailStartsPerClient in 3..100) { "emailStartsPerClient out of range" }

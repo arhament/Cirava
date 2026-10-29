@@ -98,3 +98,45 @@ hosting so no long-lived connection is opened where it is billed.
 Deferred, and to whom: outdoor/driving benchmark and battery-per-hour measurement (owner-run,
 harness in place); the Play foreground-service declaration (launch gate); a GiST index on
 `latest_locations.point` with a measured plan when the first geometric query exists.
+
+# Phase 19 addendum — the assistant (2026-10-29)
+
+Design: docs/adr/0049. What a model can reach is the threat here. The model itself is not
+trusted: it is an untrusted planner that can only *name* a tool, and Cirava decides everything after that.
+
+Controls, each verified by a test named in TESTING.md ("Phase 19"):
+
+- **No path around authorization.** Each of the seven tools calls the existing owning service
+  (`LocationService.circleSnapshot`, `TripService.circleTrips`, `SafetyService.circleSafety`,
+  `PlannerService.calendar/tasks`, `CircleService.viewOf`) with the authenticated account as
+  `actor`, scoped to the one circle in the request; tools take no circle or account input from
+  the model. A person who is not an active member is refused **before** the provider is called
+  (`a stranger's question never reaches the model`).
+- **Data minimisation to the provider.** Tool results sent to the model carry request-local refs,
+  labels the person sent, states, times and freshness; no coordinate, accuracy, account id,
+  phone, email, message body, contact detail or history (`…coordinates reach the cards but never
+  the model` asserts the absence of each, including the raw account ids). There is no messaging,
+  contact or history tool at all.
+- **Writes need the person.** The only write is a proposed task held in Redis for 10 minutes under
+  a key that includes the account, consumed on confirmation, executed by the planner as that
+  person (which authorizes again); another account's confirmation is a 404; a second confirmation is
+  a 404. No safety, location-grant, messaging or membership action exists for the model.
+- **Prompt injection.** Text other members wrote (titles, labels, notes) reaches the model as tool
+  data; the system prompt says it is data; the blast radius is bounded by the previous point.
+- **Cost and abuse.** 20 questions per account per hour, fail closed; at most 6 tool rounds and
+  12 turns of 2 000 characters; the route refuses before reading the body when no provider is
+  configured.
+- **Secrets.** `ANTHROPIC_API_KEY` is read from the backend environment only, redacted from the
+  configuration's `toString`, never in the app or APK; the provider's error text is truncated and
+  the key never appears in it (`a provider error becomes a provider failure that does not carry the key`).
+- **No transcripts.** No question, answer, label or card is stored or logged. `assistant_tool_calls`
+  has account, circle, tool, outcome and time only (asserted by column list), 30-day retention.
+  An unknown tool name from the model is recorded as `unknown`, never as the model's text.
+- **Honesty.** Cards carry the facts with read times; an answer that consulted nothing is
+  marked unchecked; refusals, incompleteness and provider failures are shown as such; the copy
+  never says emergency services were contacted.
+
+Not verified, and why: no real provider call has been made (no key exists; doing so costs money
+and is the owner's decision). The adapter is verified against a local stand-in speaking the
+documented Messages API shapes, which proves the request we build and the replies we parse, not
+the live service's acceptance of them.

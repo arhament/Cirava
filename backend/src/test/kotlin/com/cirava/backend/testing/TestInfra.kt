@@ -112,8 +112,10 @@ object TestInfra {
         pushSender: com.cirava.backend.push.PushSender? = com.cirava.backend.push.LocalPushSender(),
         routesProvider: com.cirava.backend.routing.RoutesProvider? = null,
         /** The SMS boundary. Null is the honest default: no deployment has one. */
-        smsProvider: com.cirava.backend.notifications.TransactionalSmsProvider? = null
-    ): Backend = Backend(config(outboxEnabled, maxBodyBytes, behindTls), openDb(), redis, OpenTelemetry.noop(), clock, email, pushSender, routesProvider, smsProvider)
+        smsProvider: com.cirava.backend.notifications.TransactionalSmsProvider? = null,
+        /** The assistant's model. Null is every deployment's default: no provider configured. */
+        assistantModel: com.cirava.backend.assistant.AssistantModel? = null
+    ): Backend = Backend(config(outboxEnabled, maxBodyBytes, behindTls), openDb(), redis, OpenTelemetry.noop(), clock, email, pushSender, routesProvider, smsProvider, assistantModel)
 
     /** Ktor's test host with the full plugin and route graph over [backend], plus any test-only [routes]. */
     fun app(backend: Backend, sink: OutboxSink = OutboxSink { }, routes: Route.() -> Unit = {}, block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {

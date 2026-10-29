@@ -58,7 +58,9 @@ fun CircleDetailScreen(
     onConfirm: (AccountId) -> Unit,
     onChangeRole: (AccountId, Role) -> Unit,
     onTransferOwnership: (AccountId) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Opens the assistant about this circle; null where this build has none, and then nothing is offered. */
+    onAskAssistant: (() -> Unit)? = null
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         when (state) {
@@ -68,7 +70,7 @@ fun CircleDetailScreen(
                 TextButton(onClick = onBack) { Text("Back to circles") }
             }
             is CircleDetailState.Content -> Content(
-                state, now, innerPadding, onBack, onInvite, onLeave, onDissolve, onRemove, onConfirm, onChangeRole, onTransferOwnership
+                state, now, innerPadding, onBack, onInvite, onLeave, onDissolve, onRemove, onConfirm, onChangeRole, onTransferOwnership, onAskAssistant
             )
         }
     }
@@ -86,7 +88,8 @@ private fun Content(
     onRemove: (AccountId) -> Unit,
     onConfirm: (AccountId) -> Unit,
     onChangeRole: (AccountId, Role) -> Unit,
-    onTransferOwnership: (AccountId) -> Unit
+    onTransferOwnership: (AccountId) -> Unit,
+    onAskAssistant: (() -> Unit)?
 ) {
     val circle = state.circle
     Column(
@@ -116,6 +119,9 @@ private fun Content(
         }
         if (state.lifecycle == CircleLifecycle.Dissolved) {
             DegradedBanner(message = "This circle was dissolved", detail = "Nothing in it is shared any more.")
+        }
+        if (onAskAssistant != null && state.lifecycle == CircleLifecycle.Active) {
+            OutlinedButton(onClick = onAskAssistant) { Text("Ask about this circle") }
         }
 
         HorizontalDivider()

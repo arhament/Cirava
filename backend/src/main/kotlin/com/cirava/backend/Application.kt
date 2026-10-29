@@ -94,7 +94,12 @@ class Backend(
      * configured anywhere in this repository, so a contact with only a phone number is recorded as
      * `AwaitingRemoteCapability` rather than as anything having been attempted.
      */
-    private val smsProvider: com.cirava.backend.notifications.TransactionalSmsProvider? = null
+    private val smsProvider: com.cirava.backend.notifications.TransactionalSmsProvider? = null,
+    /**
+     * The assistant's model (docs/adr/0049). Null is the default and the state of every deployment
+     * until the owner configures a provider: the assistant then answers that it is not set up.
+     */
+    private val assistantModel: com.cirava.backend.assistant.AssistantModel? = null
 ) : AutoCloseable {
     // Declared first: members below register themselves here during construction.
     private val closers = ArrayDeque<AutoCloseable>()
@@ -192,6 +197,18 @@ class Backend(
         com.cirava.backend.automation.BackendAutomationActions(db, planner, messaging, outboxWriter, clock, safety)
     ).also { facts.connect(it) }
 
+    /**
+     * The assistant (docs/adr/0049). Its tools call the services above **as the person asking**, so
+     * each of them authorizes the read exactly as it would for the app; the only write is a proposed
+     * task, created through the planner when that person confirms it.
+     */
+    val assistantProposals = com.cirava.backend.assistant.RedisProposalStore(redis, clock)
+    val assistant = com.cirava.backend.assistant.AssistantService(
+        assistantModel,
+        com.cirava.backend.assistant.AssistantTools(db, circles, locations, trips, safety, planner, assistantProposals),
+        planner, assistantProposals, db, clock
+    )
+
     /** The anonymous rate-limit subject for this deployment's proxy situation. */
     val anonymousSubject: (io.ktor.server.application.ApplicationCall) -> String = { it.clientAddress(config.http.behindTls) }
     fun onClose(c: AutoCloseable) = closers.addFirst(c)
@@ -222,7 +239,11 @@ fun Application.module() {
         else -> throw com.cirava.backend.infrastructure.ConfigurationException("Unknown push provider '${config.push.provider}'")
     }
     val routing = config.routing.apiKey?.let { com.cirava.backend.routing.GoogleRoutesProvider(it, outbound) }
-    val backend = Backend(config, db, redis, otel, email = email, pushSender = push, routesProvider = routing)
+    val assistantModel = when (config.assistant.provider) {
+        "anthropic" -> com.cirava.backend.assistant.AnthropicAssistantModel.create(config.assistant.apiKey!!, config.assistant.model)
+        else -> null
+    }
+    val backend = Backend(config, db, redis, otel, email = email, pushSender = push, routesProvider = routing, assistantModel = assistantModel)
         .also { it.onClose(otelCloser); it.onClose(outbound) }
     installBackend(backend, backend.pushFanOut)
     // The module created the graph, so the module closes it; installBackend never owns what it was handed.
@@ -331,10 +352,12 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
             Duration.ofDays(com.cirava.contract.v1.MessagingLimits.CHANGE_LOG_DAYS),
             Duration.ofDays(com.cirava.contract.v1.MessagingLimits.CLOSED_CONVERSATION_DAYS)
         )
+        // The assistant's audit is identifiers only, and still not kept past thirty days (docs/adr/0049).
+        backend.assistant.runUpkeep(Duration.ofDays(com.cirava.contract.v1.AssistantLimits.AUDIT_RETENTION_DAYS))
     }
     monitor.subscribe(ApplicationStopped) {
         workers.cancel()
         log.info("backend.stopped")
     }
-    log.info("backend.started profile={} port={} outbox={} inline={} push={} email={}", config.profile, config.http.port, config.outbox.enabled, config.outbox.dispatchInline, backend.pushSender?.name ?: "none", backend.email.name)
+    log.info("backend.started profile={} port={} outbox={} inline={} push={} email={} assistant={}", config.profile, config.http.port, config.outbox.enabled, config.outbox.dispatchInline, backend.pushSender?.name ?: "none", backend.email.name, backend.assistant.modelId ?: "none")
 }

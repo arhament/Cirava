@@ -1941,3 +1941,44 @@ release owner must know: the refusal is a `require`, so a release built with a d
 `local.properties` **crashes at start** rather than saying it is unconfigured; and the LAN address is
 still compiled into that APK's `BuildConfig`. A real release sets `CIRAVA_BACKEND_BASE_URL` to the HTTPS
 host (Phase 22).
+
+## Phase 19 — the assistant (2026-10-29)
+
+Design: docs/adr/0049. Counts are read from the JUnit XML reports, not from exit codes.
+
+| Suite | Result |
+|---|---|
+| Backend, whole suite (Testcontainers: PostGIS 17-3.5, Redis 8.4) | **352 / 352**, 0 skipped (was 333; +15 `AssistantFlowTest`, +4 `AnthropicAssistantModelTest`) |
+| `MigrationsTest` (now 21 migrations, V021 `assistant_tool_calls`) | 7 / 7 |
+| Shared | 443 / 443 |
+| App unit | **451 / 451** (was 440; +11 `AssistantViewModelTest`) |
+| `lintDebug` | No issues found |
+| `assembleDebug` | built |
+
+What the new suites prove:
+
+- `AssistantFlowTest` (real services, scripted model): tools read as the asker (a member who did not
+  share appears as `NotShared`); coordinates, accuracy and every raw account id are absent from what
+  the model receives while the cards carry the exact coordinates; a non-member's question never
+  reaches the model; an unknown tool is refused and audited as `unknown`/`invalid`; an answer with no
+  tool call is `grounded=false`; a proposed task exists only after its own asker confirms it, once,
+  and not after 10 minutes; a past due time is sent back to the model and nothing is stored; the loop
+  stops at 6 rounds with fixed wording; history must alternate and end with the person within limits;
+  20 questions per hour then 429; provider failure is 503 and a refusal is reported as one; the system
+  prompt and tool list are identical across people and circles; the audit table has no content column.
+- `AnthropicAssistantModelTest` (a local HTTP stand-in for the Messages API — no key exists, so **no
+  real provider call has been made**): the request carries the model, `max_tokens` 16000, effort `low`,
+  a cached system block, strict tools with `additionalProperties: false`, and no sampling parameters,
+  `tool_choice` or `thinking`; the tool turn is replayed with its reasoning block's signature
+  unchanged; tool results go back as `tool_result` blocks; `refusal` and `max_tokens` map to Refused
+  and Truncated; a 529 becomes a provider failure whose message does not contain the key.
+- `AssistantViewModelTest`: no assistant without a backend or provider and nothing sent; labels and
+  zone go with a question; only answered exchanges are sent back (turns always alternate) and within
+  the limit; a not-configured refusal switches the screen; a suggested task is added only by the tap,
+  once; the alert card says emergency services were not contacted; a location card shows age and
+  caveats and no coordinate.
+
+Live check: `node infra/local/assistant-validation.mjs` against the local backend (no provider: status
+unavailable, ask 503 `AssistantNotConfigured`, no invented text; unauthenticated 401). **Not yet run**:
+Docker Desktop's WSL engine failed to restart on 2026-10-29 after a memory-saving `wsl --shutdown`, so
+the local backend and the on-device screen check wait on it.

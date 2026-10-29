@@ -102,5 +102,9 @@ object CiravaDestinations {
 
         fun circleDetail(circleId: String): String = "main/circles/$circleId"
         fun circleInvite(circleId: String): String = "main/circles/$circleId/invite"
+
+        /** The assistant, about one circle (docs/adr/0049). */
+        const val CIRCLE_ASSISTANT = "main/circles/{$CIRCLE_ID_ARG}/assistant"
+        fun circleAssistant(circleId: String): String = "main/circles/$circleId/assistant"
     }
 }

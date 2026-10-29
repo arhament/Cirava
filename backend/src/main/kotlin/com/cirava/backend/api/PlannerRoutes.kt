@@ -413,7 +413,7 @@ private fun GatheringView.toDto(): GatheringDto {
     )
 }
 
-private fun Task.toDto() = TaskDto(
+internal fun Task.toDto() = TaskDto(
     taskId = id.value, circleId = circleId.value, creator = creator.value, title = title, notes = notes,
     assignKind = assignment.kindName(), assignee = (assignment as? Assignment.Member)?.accountId?.value,
     dueAt = dueAt, state = state.name, completedBy = completedBy?.value, completedAt = completedAt,

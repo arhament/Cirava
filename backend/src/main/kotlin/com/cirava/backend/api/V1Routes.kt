@@ -30,6 +30,7 @@ fun Route.v1Routes(backend: Backend) {
         safetyRoutes(backend)
         drivingRoutes(backend)
         automationRoutes(backend)
+        assistantRoutes(backend)
     }
 }
 

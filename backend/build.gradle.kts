@@ -52,6 +52,8 @@ dependencies {
     implementation(libs.hikaricp)
     implementation(libs.lettuce.core)
     implementation(libs.webauthn4j.core)
+    // The assistant's provider (docs/adr/0049). Used only when a deployment configures it.
+    implementation(libs.anthropic.java)
 
     implementation(libs.opentelemetry.api)
     implementation(libs.opentelemetry.sdk)

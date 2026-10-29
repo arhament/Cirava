@@ -475,6 +475,12 @@ places, safety, tasks) → authorization → truthful answer. The model never se
 the requester could not see; every answer cites freshness; no invented facts.
 Provider choice is a decision for that phase.
 
+**Recovery audit (2026-10-29):** implemented as ADR 0049 — a server-side tool loop where seven tools call the
+existing services as the person asking; facts reach the phone as cards from those services, not from the
+model's text; the model never receives coordinates, account ids, messages or contact details; the one write
+is a proposed task the person must confirm. Provider: Anthropic Claude via the official Java SDK, **off**
+until the owner supplies a key and accepts the cost and data processing. No real provider call has been made.
+
 ### Phase 20 — Voice / Video / Advanced Connection
 
 WebRTC media, signalling over the realtime gateway, call state and push, call

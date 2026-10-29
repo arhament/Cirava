@@ -124,6 +124,8 @@ fun CiravaNavHost(
     automation: com.cirava.app.features.automation.AutomationHost? = null,
     /** Null in tests that do not exercise emergency contacts; the settings screen then offers no entry. */
     emergencyContacts: com.cirava.app.features.safety.EmergencyContactsViewModel? = null,
+    /** The assistant (docs/adr/0049). Null in tests that do not exercise it; the circle screen then offers no entry. */
+    assistant: com.cirava.app.features.assistant.AssistantViewModel? = null,
     auth: AuthActions = AuthActions(),
     codeFailure: AuthFailure? = null,
     navController: NavHostController = rememberNavController(),
@@ -336,7 +338,8 @@ fun CiravaNavHost(
                         onRemove = { target -> circles.remove(id, target) },
                         onConfirm = { target -> circles.confirm(id, target) },
                         onChangeRole = { target, role -> circles.changeRole(id, target, role) },
-                        onTransferOwnership = { target -> circles.transferOwnership(id, target) }
+                        onTransferOwnership = { target -> circles.transferOwnership(id, target) },
+                        onAskAssistant = assistant?.let { { navController.navigate(CiravaDestinations.Main.circleAssistant(id.value)) } }
                     )
                 }
 
@@ -817,6 +820,25 @@ fun CiravaNavHost(
                         onBack = { navController.popBackStack() },
                         onEmergencyContacts = emergencyContacts?.let { { navController.navigate(CiravaDestinations.Main.EMERGENCY_CONTACTS) } }
                     )
+                }
+
+                composable(
+                    route = CiravaDestinations.Main.CIRCLE_ASSISTANT,
+                    arguments = listOf(navArgument(CiravaDestinations.Main.CIRCLE_ID_ARG) { type = NavType.StringType })
+                ) { entry ->
+                    assistant?.let { vm ->
+                        val id = CircleId(entry.arguments!!.getString(CiravaDestinations.Main.CIRCLE_ID_ARG)!!)
+                        LaunchedEffect(id) { vm.open(id) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        com.cirava.app.features.assistant.AssistantScreen(
+                            state = state,
+                            onBack = { navController.popBackStack() },
+                            onAsk = vm::ask,
+                            onConfirm = vm::confirm,
+                            onRetry = vm::retry,
+                            onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) }
+                        )
+                    }
                 }
 
                 composable(CiravaDestinations.Main.EMERGENCY_CONTACTS) {

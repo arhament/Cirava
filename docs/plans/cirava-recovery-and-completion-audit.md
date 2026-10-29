@@ -124,7 +124,7 @@ and backend gates for them have **not** been re-run here yet.
 | 18 | Emergency contacts (18-C) | **absent** | built | V017 | Partially implemented — R5; SMS **blocked by external dependency** (no provider account) |
 | 18 | Route deviation (18-D) | absent | absent | — | Not implemented |
 | 18 | Safety automation actions (18-E) | absent | absent | — | Not implemented |
-| 19 | AI assistant + tools | absent | absent | — | Not implemented; provider undecided |
+| 19 | AI assistant + tools | built (screen, gateway) | built (7 tools, loop, confirm, audit) | V021 | Implemented and tested (backend 352/352, app 451/451); provider **blocked by external dependency** (no key; cost needs owner approval); no real provider call made; device check pending (Docker) |
 | 20 | Voice / video | absent | absent | — | Not implemented; media provider undecided |
 | 21 | Privacy centre, export, deletion | deletion *scheduling* only | `AccountDeletionScheduled` outbox event | — | Partially implemented (schedule only; no export, no propagation audit) |
 | 22 | Production / Play readiness | — | Terraform + Dockerfile exist in `infra/cloud` | — | Partially implemented; deployment **blocked** on owner accounts, domain, signing |
