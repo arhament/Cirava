@@ -1887,3 +1887,41 @@ structural rather than a shortage of time:
 
 Navigation and an active trip are not a separate condition either: `SamplingPolicy` gives
 `ForegroundUse` and `ContinuousSharing` the same plan, so condition C *is* the navigation cadence.
+
+## Phase 18 gate — run 2026-10-29, tree `1be756e`
+
+Everything below ran against one tree, on the rebuilt machine, with the backend started from a fresh
+`:backend:installDist` and its logs in a fresh directory so the privacy scans cover exactly this run.
+
+| Gate | Result |
+|---|---|
+| `shared:test` / `app:testDebugUnitTest` / `backend:test` | **443 / 440 / 333**, 0 failures, 0 errors (JUnit XML, cleared result directories) |
+| `automation-validation.mjs` | **21/21** |
+| `two-account-validation.mjs` | **50**, 0 failed |
+| `automation-revocation-gate.sh` | **10/10** row checks |
+| `contact-alert-validation.mjs` (R9) | **4/4** |
+| `checkin-automation-validation.mjs` (18-E) | **7/7** |
+| Instrumented, Xiaomi 24117RN76G (Android 15) | **175 started: 166 passed, 0 failed, 9 skipped by assumption.** The runner prints `OK (175 tests)`, which counts assumption skips as passes; the per-test status codes are the record. Installed APK md5s matched the build outputs |
+| Offline gate (`offline-gate.sh` + `offline-gate-rows.sh`) | **all four device phases and all server row checks passed** — the first complete pass; steps 6–8 had been blocked by gap B |
+| Phase 12 privacy audit | 0 coordinate pairs / 0 tokens in backend log and app logcat; 0 in outbox; Redis only `rl:*`; coordinates only in `latest_locations` and `location_history` (1 row) |
+| Phase 16 privacy audit | no leak, **device half proven** (logcat 0); non-vacuous: 3 sentinel bodies in `messages.body`, 1 in `safety_sessions.note` |
+| Phase 17 privacy audit | no leak, **device half proven** (354 Cirava logcat lines, 0); non-vacuous: 1 sentinel rule |
+
+The nine skips, each deliberate and each with its own harness: `OfflineGateTest` ×4 (run by the
+offline gate above), `BatteryHoldTest` ×3 (`-e holdMinutes N`), `LocationProviderBenchmark` ×1
+(`-e benchmark true`), and `AndroidDeviceInteractionSourceTest.screenTurningOn…` ×1, which needs a
+person to unlock a phone with a secure keyguard.
+
+The device prerequisites were applied as this file documents (app-op 10021, permission grants,
+`stay_on_while_plugged_in 7`, restored afterwards to the phone's own `15`). Installation used
+`infra/local/install-debug.sh`: on this phone `adb install`/`adb push` report success and leave no file.
+
+**Not covered by this gate:**
+- No live scan for emergency-contact phone numbers in logs (covered only by the backend test
+  "no phone number or message body reaches the log"; this run created no phone-bearing contact).
+- `offline-gate-rows.sh`'s per-message `conversation_changes` check fell back to a total (16 rows) —
+  the column shape it expects has changed; the check needs updating to be per message again.
+- Trip watching and route deviation on the device: they need the Maps key to accept the new debug
+  SHA-1, and a real journey.
+- Real push (FCM) and SMS: no credentials on this machine.
+- Battery condition D (moving, background, continuous sharing) remains unmeasured.
