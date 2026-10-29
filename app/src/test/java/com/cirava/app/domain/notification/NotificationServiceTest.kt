@@ -460,7 +460,10 @@ class NotificationServiceTest {
         assertEquals(EventPriority.Important, mine.event.priority)
         assertEquals(NotificationChannelKind.Safety, mine.channel)
         assertEquals("Your check-in time passed", mine.title)
-        assertTrue(mine.text.contains("can't reach Family from this phone yet"))
+        // R15: it said Cirava "can't reach Family from this phone yet" -- false once a backend raises
+        // the alert itself. It now sends the person to the alert, which shows who was actually told.
+        assertTrue(mine.text.contains("see whether Family was told"))
+        assertTrue("claims nothing either way about reaching the circle", !mine.text.contains("can't reach"))
 
         // Evaluating again raises nothing new: the miss was recorded once.
         w.safetyService.evaluateDeadlines()

@@ -25,7 +25,9 @@ data class TripUi(
      */
     val audience: List<TripAudienceOption> = emptyList(),
     /** True once the trip is actually being shared, so the surface can say so plainly. */
-    val sharing: Boolean = false
+    val sharing: Boolean = false,
+    /** "Check on me if I don't arrive" for this trip (Phase 18). */
+    val watch: TripWatchState = TripWatchState.NotOffered
 )
 
 /**
@@ -58,6 +60,9 @@ interface TripHost {
      */
     fun toggleAudience(circleId: CircleId)
 
+    /** Starts a check-in that ends when this trip arrives, told to the first circle it is shared with. */
+    fun watchArrival()
+
     /** Clears a finished trip from the surface. */
     fun clear()
 
@@ -65,4 +70,23 @@ interface TripHost {
 
     /** The route as drawn on the map; empty when there is nothing to draw. */
     val routeShape: List<Coordinate>
+}
+
+/**
+ * Whether this trip can be watched for arrival, and whether it is (Phase 18, recovery audit).
+ *
+ * Only a *shared* trip can be: the server ends the check-in when the trip reports arriving, and the
+ * phone reports progress only for a trip it shares. Offering it on an unshared trip would promise an
+ * arrival nobody could observe -- and then a false "missed" alarm.
+ */
+sealed interface TripWatchState {
+    /** No backend, or no running trip. */
+    data object NotOffered : TripWatchState
+
+    /** Running, but not shared with anybody yet. */
+    data object NeedsSharing : TripWatchState
+
+    data class Offer(val circleName: String) : TripWatchState
+
+    data class Watching(val circleName: String, val until: java.time.Instant) : TripWatchState
 }

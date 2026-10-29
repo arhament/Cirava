@@ -27,6 +27,15 @@ import com.cirava.app.domain.navigation.TripEvent
 import com.cirava.app.domain.navigation.TripSharePublisher
 import com.cirava.app.domain.navigation.TripSharingGateway
 import com.cirava.app.domain.navigation.TripSnapshot
+import com.cirava.app.domain.navigation.TripState
+import com.cirava.app.domain.safety.SafetyOutcome
+import com.cirava.app.domain.safety.SafetySession
+import com.cirava.app.domain.safety.SafetySessionKind
+import com.cirava.app.domain.safety.SafetyWatch
+import com.cirava.app.domain.safety.TripWatchPolicy
+import com.cirava.app.domain.safety.service.SafetyService
+import com.cirava.app.features.safety.SafetyCopy
+import java.time.Duration
 import com.cirava.app.domain.navigation.UnavailableTripSharingGateway
 import com.cirava.app.domain.navigation.UnavailableRoutePlanningGateway
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -60,7 +69,9 @@ class TripViewModel @Inject constructor(
     private val engine: DeviceLocationRepository,
     private val sharing: TripSharingGateway,
     private val circles: CircleRepository,
-    private val clock: Clock
+    private val clock: Clock,
+    /** Arrival-watching check-ins (Phase 18). The same service the Safety screens use: one owner. */
+    private val safety: SafetyService
 ) : ViewModel(), TripHost {
 
     private val subject: StateFlow<AccountId?> = identity.sessionState
@@ -96,6 +107,7 @@ class TripViewModel @Inject constructor(
          */
         override suspend fun publish(event: TripEvent, trip: Trip, eta: EtaSnapshot?) {
             pending.value = event
+            endWatch(event)
             if (!sharingAvailable) return
             complain(publisher.onEvent(event, trip, eta, snapshots.value.progress))
         }
@@ -122,10 +134,28 @@ class TripViewModel @Inject constructor(
             .map { TripAudienceOption(it.id, it.displayName, it.id in picked) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    override val state: StateFlow<TripUi> = combine(snapshots, navigation.status, messages, audienceOptions, shared) { snapshot, guidance, message, audience, live ->
+    /** The check-in watching this trip, while there is one. */
+    private val watched = MutableStateFlow<SafetySession?>(null)
+
+    private val watchState: StateFlow<TripWatchState> = combine(snapshots, shared, watched, myCircles) { snapshot, live, session, mine ->
+        val running = snapshot.trip?.state?.let { it == TripState.Started || it == TripState.Active || it == TripState.Arriving } == true
+        fun name(id: CircleId) = mine.firstOrNull { it.id == id }?.displayName ?: "your circle"
+        when {
+            !sharingAvailable || !safety.remoteDeliveryAvailable || !running -> TripWatchState.NotOffered
+            session != null -> TripWatchState.Watching(name(session.audience), session.expectedUntil)
+            live.isEmpty() -> TripWatchState.NeedsSharing
+            else -> TripWatchState.Offer(name(live.first()))
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TripWatchState.NotOffered)
+
+    override val state: StateFlow<TripUi> = combine(snapshots, navigation.status, messages, audienceOptions, shared, watchState) { values ->
+        @Suppress("UNCHECKED_CAST")
         TripUi(
-            snapshot = snapshot, guidance = guidance, routingAvailable = routingAvailable, message = message,
-            audience = if (sharingAvailable) audience else emptyList(), sharing = live.isNotEmpty()
+            snapshot = values[0] as TripSnapshot, guidance = values[1] as GuidanceStatus, routingAvailable = routingAvailable,
+            message = values[2] as String?,
+            audience = if (sharingAvailable) values[3] as List<TripAudienceOption> else emptyList(),
+            sharing = (values[4] as Set<*>).isNotEmpty(),
+            watch = values[5] as TripWatchState
         )
     }.stateIn(
         viewModelScope,
@@ -202,11 +232,63 @@ class TripViewModel @Inject constructor(
      */
     override fun toggleAudience(circleId: CircleId) {
         if (!sharingAvailable) return
-        viewModelScope.launch { complain(publisher.toggle(circleId, snapshots.value.trip)) }
+        viewModelScope.launch {
+            complain(publisher.toggle(circleId, snapshots.value.trip))
+            // Shared with nobody, the trip's progress no longer reaches the server, so its arrival
+            // could not end the check-in and a good journey would be reported as missed.
+            val session = watched.value
+            if (session != null && shared.value.isEmpty()) {
+                subject.value?.let { safety.cancel(it, session.id) }
+                watched.value = null
+                messages.value = GuidanceCopy.WATCH_ENDED_UNSHARED
+            }
+        }
+    }
+
+    override fun watchArrival() {
+        val me = subject.value ?: return
+        val snapshot = snapshots.value
+        val trip = snapshot.trip ?: return
+        val circle = shared.value.firstOrNull() ?: return
+        if (watched.value != null) return
+        viewModelScope.launch {
+            val now = clock.instant()
+            val until = TripWatchPolicy.expectedUntil(now, snapshot.eta?.arrivalAt)
+            val outcome = safety.start(
+                me, circle, SafetySessionKind.Journey(TripWatchPolicy.label(trip.destination.label)), null,
+                Duration.between(now, until), SafetyWatch.Trip(trip.id.value)
+            )
+            when (outcome) {
+                is SafetyOutcome.Ok -> {
+                    watched.value = outcome.value
+                    messages.value = GuidanceCopy.WATCHING
+                }
+                is SafetyOutcome.Err -> messages.value = SafetyCopy.error(outcome.error)
+            }
+        }
+    }
+
+    /**
+     * The trip ended, one way or the other. Arriving completes the check-in here as well as on the
+     * server (it ends there by the trip's own progress; here so an offline phone agrees at once).
+     * Cancelling the trip cancels the check-in: a person who abandons a journey must not be reported
+     * as having failed to arrive.
+     */
+    private suspend fun endWatch(event: TripEvent) {
+        val session = watched.value ?: return
+        val me = subject.value ?: return
+        when (event) {
+            TripEvent.Arriving, TripEvent.Completed -> safety.complete(me, session.id)
+            TripEvent.Cancelled -> safety.cancel(me, session.id)
+            else -> return
+        }
+        watched.value = null
     }
 
     override fun clear() {
         viewModelScope.launch {
+            watched.value?.let { session -> subject.value?.let { safety.cancel(it, session.id) } }
+            watched.value = null
             navigation.stop()
             snapshots.value = controller.clear()
             routeShape = emptyList()

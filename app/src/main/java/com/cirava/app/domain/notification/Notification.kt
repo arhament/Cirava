@@ -67,7 +67,11 @@ object NotificationTemplates {
             is EventKind.SafetySessionCancelled -> "A check-in was cancelled" to "In $circle. Nothing more is expected."
             is EventKind.CheckInMissed ->
                 if (event.priority == EventPriority.Urgent) "Someone didn't confirm they're okay" to "In $circle. Their check-in time passed without a word. Open Cirava to see it and let them know you've seen it."
-                else "Your check-in time passed" to "You didn't confirm in time. Cirava can't reach $circle from this phone yet — tell them yourself, then confirm here."
+                // To the subject. It said Cirava "can't reach $circle from this phone yet", written before
+                // Phase 16, and false since: with a backend the server raises the alert itself (R15).
+                // The alert screen shows, per person, whether anybody was actually told -- so this
+                // sends them there instead of guessing either way.
+                else "Your check-in time passed" to "You didn't confirm in time. Open Cirava to see whether $circle was told, and confirm you're okay."
             is EventKind.HelpRequested -> "Someone asked for help" to "In $circle. Open Cirava to see it and let them know you've seen it."
             is EventKind.SafetyAlertAcknowledged -> "Someone has seen your alert" to "A member of $circle acknowledged it."
             is EventKind.SafetyAlertResolved -> "Someone is okay" to "In $circle. They resolved their alert."

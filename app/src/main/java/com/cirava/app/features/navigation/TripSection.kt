@@ -43,7 +43,9 @@ fun TripSection(
     onOverview: () -> Unit,
     onToggleAudience: (com.cirava.app.domain.circle.CircleId) -> Unit,
     modifier: Modifier = Modifier,
-    now: Instant = Instant.now()
+    now: Instant = Instant.now(),
+    /** "Check on me if I don't arrive" (Phase 18). */
+    onWatchArrival: () -> Unit = {}
 ) {
     val snapshot = ui.snapshot
     val trip = snapshot.trip
@@ -154,6 +156,29 @@ fun TripSection(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("trip.share.state")
+                )
+            }
+
+            // A check-in that ends when this trip arrives (Phase 18). Offered only for a shared trip,
+            // because only a shared trip's arrival reaches the server that ends the check-in.
+            when (val watch = ui.watch) {
+                TripWatchState.NotOffered -> Unit
+                TripWatchState.NeedsSharing -> Text(
+                    "Share this trip with a circle to have them told if you don't arrive.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("trip.watch.needsshare")
+                )
+                is TripWatchState.Offer -> OutlinedButton(onClick = onWatchArrival, modifier = Modifier.testTag("trip.watch.start")) {
+                    Text("Tell ${watch.circleName} if I don't arrive")
+                }
+                is TripWatchState.Watching -> Text(
+                    "${watch.circleName} will be told if you haven't arrived by " +
+                        java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault()).format(watch.until) +
+                        ". It ends by itself when you arrive.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("trip.watch.active")
                 )
             }
 

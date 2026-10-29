@@ -29,6 +29,9 @@ object GuidanceCopy {
     // Sharing failures are said plainly rather than swallowed: a person who believes their family
     // can see them, when nobody can, has been misled about the one thing they asked for.
     const val SHARING_FAILED = "Cirava couldn't share this trip. Nobody has been told about it."
+
+    const val WATCHING = "Your circle will be told if you don't arrive. It ends by itself when you get there."
+    const val WATCH_ENDED_UNSHARED = "You stopped sharing this trip, so Cirava can't see you arrive. The check-in was cancelled."
     const val REVOKE_FAILED = "Cirava couldn't stop the sharing. It's still shared — try again."
 
     private val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
