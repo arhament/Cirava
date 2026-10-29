@@ -1,6 +1,7 @@
 package com.cirava.app.data.safety
 
 import android.content.Context
+import androidx.core.content.edit
 import com.cirava.app.domain.event.CiravaEvent
 import com.cirava.app.domain.event.EventCategory
 import com.cirava.app.domain.event.EventId
@@ -105,7 +106,7 @@ class SharedPreferencesAnnouncedContactAlerts @Inject constructor(
     override fun add(alertId: String) {
         // Bounded: the server only ever returns the most recent fifty.
         val next = (ids() + alertId).toList().takeLast(MAX)
-        prefs.edit().putString(KEY, next.joinToString(",")).apply()
+        prefs.edit { putString(KEY, next.joinToString(",")) }
     }
 
     private fun ids(): LinkedHashSet<String> =

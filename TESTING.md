@@ -1925,3 +1925,19 @@ The device prerequisites were applied as this file documents (app-op 10021, perm
   SHA-1, and a real journey.
 - Real push (FCM) and SMS: no credentials on this machine.
 - Battery condition D (moving, background, continuous sharing) remains unmeasured.
+
+### Lint and release, same day (tree `7bf63be` + the two lint fixes below)
+
+| Gate | Result |
+|---|---|
+| `:app:lintDebug` | first run **0 errors, 2 warnings**: `ModifierParameter` in `AutomationBuilderScreen` (from Phase 17, an optional `places` ahead of `modifier`) and `UseKtx` in `ContactAlertSync` (this recovery). Both fixed; re-run **"No issues found."** |
+| `:app:assembleRelease` | **`minifyReleaseWithR8` ran; `app-release-unsigned.apk` 58.8 MB** (debug: 126 MB). Unsigned: no release keystore on this machine |
+
+Docker, the backend and every JVM daemon were stopped first, per "Memory" above; the run took 34 minutes.
+
+What keeps a release build off the developer's LAN backend: the release `network_security_config`
+forbids cleartext, and `BackendAddress` refuses a non-HTTPS URL outside a debug build. Two caveats a
+release owner must know: the refusal is a `require`, so a release built with a developer
+`local.properties` **crashes at start** rather than saying it is unconfigured; and the LAN address is
+still compiled into that APK's `BuildConfig`. A real release sets `CIRAVA_BACKEND_BASE_URL` to the HTTPS
+host (Phase 22).

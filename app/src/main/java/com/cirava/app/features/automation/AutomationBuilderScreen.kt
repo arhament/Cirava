@@ -49,8 +49,6 @@ import java.time.LocalTime
 fun AutomationBuilderScreen(
     state: AutomationBuilderState,
     circles: List<Circle>,
-    /** This phone's saved places, for the two triggers that name one. Empty offers no place chips. */
-    places: List<com.cirava.app.domain.place.Place> = emptyList(),
     busy: Boolean,
     onChooseCircle: (String?) -> Unit,
     onChooseTrigger: (AutomationTrigger) -> Unit,
@@ -60,6 +58,8 @@ fun AutomationBuilderScreen(
     onSave: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    /** This phone's saved places, for the two triggers that name one. Empty offers no place chips. */
+    places: List<com.cirava.app.domain.place.Place> = emptyList(),
     zone: String = java.time.ZoneId.systemDefault().id
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { inner ->

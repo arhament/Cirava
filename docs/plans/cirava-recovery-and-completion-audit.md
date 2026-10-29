@@ -70,7 +70,7 @@ and copying it off the machine).
 | `:app:testDebugUnitTest` | **420** at `aff09b8`; **435, 0 failures** after R1/R3/R4/R5/R7 | JUnit XML in `app/build/test-results/testDebugUnitTest` |
 | `:backend:test` | **327 tests, 0 failures, 0 errors, 0 skipped** (2026-10-28, after R2/R6/R8/R10/R12/R13; first run on this machine) | JUnit XML in `backend/build/test-results/test` |
 | Instrumented (Xiaomi) | **175 started, 166 passed, 0 failed, 9 skipped by design** at `1be756e` (2026-10-29); offline gate fully passed | TESTING.md "Phase 18 gate" |
-| Release / R8, lint | **Not yet run** on this tree | — |
+| Release / R8, lint | lint **No issues found** (after fixing 2 warnings); release **R8-minified, 58.8 MB, unsigned** (no release keystore) — 2026-10-29 | TESTING.md "Lint and release" |
 
 The counts exceed the Phase 17 closeout (416 / 413) by the Phase 18 tests added since.
 
