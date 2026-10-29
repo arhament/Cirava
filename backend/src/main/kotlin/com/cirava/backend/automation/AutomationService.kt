@@ -319,7 +319,12 @@ class AutomationService(
                     }
                     is AutomationEngine.Decision.Run -> {
                         val denial = decision.requires?.let { required ->
-                            val resource = rule.circleId?.let { Resource.CircleResource(it) }
+                            // The resource the evaluator defines the action against: a check-in is asked
+                            // about the circle *and* the person checked on (docs/adr/0048); everything
+                            // else about the circle. Asking StartSafetySession of a bare circle is denied.
+                            val resource = rule.circleId?.let { circle ->
+                                if (required == Action.StartSafetySession) Resource.SafetyResource(circle, rule.owner) else Resource.CircleResource(circle)
+                            }
                             if (resource == null) null else authorize(tx, uuid(rule.owner.value)!!, required, resource, now)
                         }
                         if (denial != null) {

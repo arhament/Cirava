@@ -372,6 +372,23 @@ class SafetyFlowTest {
     }
 
     @Test
+    fun `a watch the server cannot store is refused, never silently dropped`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana")
+        val family = client.family(ana)
+        // Before this the store turned a malformed id into "watches nothing": the check-in started,
+        // arrival could never end it, and she would be reported missed after getting home.
+        val r = client.post("/v1/circles/$family/safety/sessions") {
+            auth(ana); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(StartSafetySessionRequest.serializer(), StartSafetySessionRequest(
+                sessionId = UUID.randomUUID().toString(), kind = SafetySessionKinds.CHECK_IN, createdAt = clock.instant(),
+                expectedUntil = clock.instant().plusSeconds(1800), destinationPlaceId = "home"
+            )))
+        }
+        assertEquals(HttpStatusCode.BadRequest, r.status, r.bodyAsText())
+        assertTrue(client.safetyOf(ana, family).sessions.isEmpty())
+    }
+
+    @Test
     fun `a deviation needs a journey that is still under way, and an unknown cause is refused`() = TestInfra.app(backend) {
         val ana = signIn(client, "ana")
         val family = client.family(ana)

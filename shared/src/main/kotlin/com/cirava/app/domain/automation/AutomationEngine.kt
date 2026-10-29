@@ -149,6 +149,8 @@ object AutomationEngine {
         is AutomationAction.CreateTask -> Action.ManageTask
         is AutomationAction.Announce -> Action.CreateAnnouncement
         is AutomationAction.SendMessage -> Action.SendMessage
+        // The check-in is the owner's own act on the rule's circle, asked again inside SafetyService.
+        is AutomationAction.StartCheckIn -> Action.StartSafetySession
     }
 
     /** The identity an execution is recorded under. Rule, version and fact — the uniqueness key. */

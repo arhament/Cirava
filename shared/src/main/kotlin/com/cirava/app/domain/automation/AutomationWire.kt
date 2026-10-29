@@ -94,6 +94,7 @@ object AutomationWire {
         is AutomationAction.CreateTask -> ActionDto.CreateTask(action.title)
         is AutomationAction.Announce -> ActionDto.Announce(action.text)
         is AutomationAction.SendMessage -> ActionDto.SendMessage(action.body)
+        is AutomationAction.StartCheckIn -> ActionDto.StartCheckIn(action.duration.toMinutes(), action.arriveAtPlaceId)
     }
 
     // ---- decode -----------------------------------------------------------------------------------
@@ -198,6 +199,7 @@ object AutomationWire {
             is ActionDto.CreateTask -> AutomationAction.CreateTask(dto.title)
             is ActionDto.Announce -> AutomationAction.Announce(dto.text)
             is ActionDto.SendMessage -> AutomationAction.SendMessage(dto.body)
+            is ActionDto.StartCheckIn -> AutomationAction.StartCheckIn(java.time.Duration.ofMinutes(dto.minutes), dto.arriveAtPlaceId)
         }
     }.getOrNull()
 

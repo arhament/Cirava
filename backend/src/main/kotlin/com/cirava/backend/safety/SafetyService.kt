@@ -89,6 +89,9 @@ class SafetyService(
      * Records a session the subject started. Idempotent on the device's own id, so a retried start
      * finds the session it already made rather than beginning a second check-in.
      */
+    /** Whether [subject] has a check-in running (docs/adr/0048: a rule never starts a second). */
+    suspend fun hasActiveSession(subject: UUID): Boolean = db.read { tx -> SafetyStore.hasActiveSession(tx, subject) }
+
     suspend fun startSession(actor: UUID, session: SafetySession): SafetyOutcome<SafetyFanOut<SafetySession>> = db.transaction { tx ->
         val now = clock.instant()
         val circleId = uuid(session.audience.value) ?: return@transaction invalid(SafetyReasons.MALFORMED, "A circle id is a UUID.")
@@ -101,6 +104,17 @@ class SafetyService(
         if (gate != null) return@transaction SafetyOutcome.Err(gate)
 
         val id = uuid(session.id.value) ?: return@transaction invalid(SafetyReasons.MALFORMED, "A session id is a UUID.")
+        // What it watches must be storable, or it is refused -- never silently dropped. The store
+        // keeps place and trip ids as UUIDs; a malformed one used to become "watches nothing", so a
+        // person told their check-in ends on arrival would instead be reported missed after arriving.
+        val watchId = when (val w = session.watching) {
+            is com.cirava.app.domain.safety.SafetyWatch.ArrivingAtPlace -> w.placeId
+            is com.cirava.app.domain.safety.SafetyWatch.Trip -> w.tripId
+            null -> null
+        }
+        if (watchId != null && uuid(watchId) == null) {
+            return@transaction invalid(SafetyReasons.MALFORMED, "A watched place or trip is named by its id.")
+        }
         val existing = SafetyStore.getSession(tx, id, forUpdate = true)
         if (existing != null) {
             if (existing.subject != session.subject) return@transaction SafetyOutcome.Err(SafetyFailure.Denied(SafetyReasons.NOT_THE_SUBJECT))

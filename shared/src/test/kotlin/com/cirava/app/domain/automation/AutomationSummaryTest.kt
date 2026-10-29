@@ -254,4 +254,30 @@ class AutomationSummaryTest {
             assertFalse("$action leaked a class name: $phrase", phrase.contains("Action"))
         }
     }
+
+    // ---- a check-in action (docs/adr/0048) --------------------------------------------------------
+
+    @Test
+    fun `when I leave work, check on me until I reach Home`() {
+        val r = rule(
+            trigger = AutomationTrigger.LeavesPlace("p_school"),
+            action = AutomationAction.StartCheckIn(java.time.Duration.ofMinutes(90), arriveAtPlaceId = "p_home"),
+            scope = AutomationScope.Circle(circle)
+        )
+        assertEquals("When I leave School, check on me for 1 hour 30 minutes or until I reach Home.", summary(r))
+        val back = AutomationWire.decodeAction(AutomationWire.encode(r.action))
+        assertEquals("a check-in survives the wire exactly", r.action, back)
+    }
+
+    @Test
+    fun `a check-in rule is a circle rule about its own author, within the check-in bounds`() {
+        val checkIn = AutomationAction.StartCheckIn(java.time.Duration.ofHours(1))
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { rule(AutomationTrigger.StartsDriving, action = checkIn) }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            rule(AutomationTrigger.StartsDriving, action = checkIn, scope = AutomationScope.Circle(circle), subject = mum)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { AutomationAction.StartCheckIn(java.time.Duration.ofMinutes(1)) }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { AutomationAction.StartCheckIn(java.time.Duration.ofHours(25)) }
+        org.junit.Assert.assertEquals(com.cirava.app.domain.permission.Action.StartSafetySession, AutomationEngine.permissionFor(checkIn))
+    }
 }

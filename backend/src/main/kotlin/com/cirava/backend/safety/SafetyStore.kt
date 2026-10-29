@@ -98,6 +98,10 @@ object SafetyStore {
      * restart — and one missed check-in must tell everybody exactly once. Returns the id only,
      * because the caller is deciding whether to create and does not need the rest.
      */
+    /** Whether [subject] has a check-in running now. One at a time, as the phone has always held. */
+    fun hasActiveSession(tx: Tx, subject: UUID): Boolean =
+        tx.queryOne("SELECT 1 FROM safety_sessions WHERE subject_id = ? AND state = 'Active' LIMIT 1", subject) { true } ?: false
+
     fun alertForSession(tx: Tx, sessionId: UUID, cause: String = SafetyAlertCauses.MISSED_CHECK_IN): UUID? =
         // By cause as well as session since V020: one watched journey can have both a deviation and
         // a miss, and finding the deviation must not make the sweep believe the miss was raised.

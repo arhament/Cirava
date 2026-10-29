@@ -38,7 +38,9 @@ class BackendAutomationActions(
     private val planner: PlannerService,
     private val messaging: MessagingService,
     private val outbox: OutboxWriter,
-    private val clock: Clock
+    private val clock: Clock,
+    /** Check-ins (docs/adr/0048). Optional only so tests that predate it construct as before. */
+    private val safety: com.cirava.backend.safety.SafetyService? = null
 ) : AutomationActions {
 
     private val log = LoggerFactory.getLogger(BackendAutomationActions::class.java)
@@ -87,6 +89,31 @@ class BackendAutomationActions(
                     )
                 )
                 recordRefusal(rule, outcome.refusalOrNull())
+            }
+
+            is AutomationAction.StartCheckIn -> {
+                val circle = rule.circleId ?: return
+                val safety = safety ?: run { log.info("automation.checkin_unavailable rule={}", rule.id.value); return }
+                // One running check-in per person: a rule never stacks a second deadline on one the
+                // person is already keeping (docs/adr/0048).
+                if (safety.hasActiveSession(owner)) {
+                    recordRefusal(rule, "CheckInAlreadyRunning")
+                    return
+                }
+                val session = com.cirava.app.domain.safety.SafetySession(
+                    // From the execution's identity, so a retry is the same check-in, as for messages.
+                    id = com.cirava.app.domain.safety.SafetySessionId(UUID.nameUUIDFromBytes("checkin:${rule.id.value}:${rule.version}:${fact.factId}".toByteArray()).toString()),
+                    subject = rule.owner,
+                    audience = circle,
+                    kind = com.cirava.app.domain.safety.SafetySessionKind.CheckIn,
+                    note = null,
+                    createdAt = now,
+                    expectedUntil = now.plus(action.duration),
+                    watching = action.arriveAtPlaceId?.let { com.cirava.app.domain.safety.SafetyWatch.ArrivingAtPlace(it) }
+                )
+                // Authorized again inside: StartSafetySession for the owner on this circle, now.
+                val outcome = safety.startSession(owner, session)
+                recordRefusal(rule, (outcome as? com.cirava.backend.safety.SafetyOutcome.Err)?.failure?.let { it::class.simpleName })
             }
 
             is AutomationAction.SendMessage -> {

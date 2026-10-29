@@ -110,6 +110,15 @@ object AutomationSummary {
         is AutomationAction.CreateTask -> "add the task “${action.title}”"
         is AutomationAction.Announce -> "announce “${action.text}”"
         is AutomationAction.SendMessage -> "send “${action.body}”"
+        is AutomationAction.StartCheckIn -> "check on me for ${durationWords(action.duration)}" +
+            (action.arriveAtPlaceId?.let { " or until I reach ${names.place(it)}" } ?: "")
+    }
+
+    private fun durationWords(d: java.time.Duration): String {
+        val h = d.toHours(); val m = d.toMinutes() % 60
+        val hours = if (h == 0L) "" else if (h == 1L) "1 hour" else "$h hours"
+        val minutes = if (m == 0L) "" else "$m minutes"
+        return listOf(hours, minutes).filter { it.isNotEmpty() }.joinToString(" ")
     }
 
     private fun activityVerb(activity: ActivityKind): String = when (activity) {

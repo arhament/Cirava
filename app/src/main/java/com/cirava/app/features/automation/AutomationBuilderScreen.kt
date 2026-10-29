@@ -172,6 +172,12 @@ fun AutomationBuilderScreen(
                         Chip("Post an announcement", state.action == announce) { onChooseAction(announce) }
                         val message = AutomationAction.SendMessage("On my way")
                         Chip("Send a message", state.action == message) { onChooseAction(message) }
+                        // Only about yourself: nobody can start a check-in for somebody else
+                        // (docs/adr/0048). A rule about another member never offers it.
+                        if (state.subjectId == null || state.action is AutomationAction.StartCheckIn) {
+                            val checkIn = AutomationAction.StartCheckIn(java.time.Duration.ofHours(1))
+                            Chip("Check on me for an hour", state.action == checkIn) { onChooseAction(checkIn) }
+                        }
                     }
                 }
             }

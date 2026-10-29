@@ -461,6 +461,13 @@ still wanting one ADR between them because all three turn on background location
 
 Automation itself moved **into** Phase 17.
 
+**Recovery audit (2026-10-29):** 18-A…18-E are implemented — arrival ending a check-in (saved place or
+shared trip), emergency contacts (management, verification, in-app reach; SMS awaits a provider), route
+deviation on a watched journey (ADR 0047), and one safety automation action. "Raise or resolve a safety
+state" was deliberately narrowed to **starting a check-in** (ADR 0048): a rule never raises an alert and
+never resolves one. Device verification of trips and deviation waits on the Maps key; see
+`docs/plans/cirava-recovery-and-completion-audit.md`.
+
 ### Phase 19 — AI Assistant + Intelligence
 
 Intent understanding → permission-aware tool planner → Cirava tools (location, events,

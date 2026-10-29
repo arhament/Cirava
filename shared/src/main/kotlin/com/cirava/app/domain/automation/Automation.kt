@@ -252,6 +252,20 @@ sealed interface AutomationAction {
         }
     }
 
+    /**
+     * Start a check-in for the rule's owner, told to the rule's circle (docs/adr/0048). Ends by the
+     * owner's "I'm okay", or on arriving at [arriveAtPlaceId] when given; misses its deadline as any
+     * check-in does. Never raises or resolves an alert itself.
+     */
+    data class StartCheckIn(val duration: Duration, val arriveAtPlaceId: String? = null) : AutomationAction {
+        init {
+            require(duration >= com.cirava.app.domain.safety.SafetySession.MIN_DURATION && duration <= com.cirava.app.domain.safety.SafetySession.MAX_DURATION) {
+                "a check-in runs between five minutes and a day"
+            }
+            require(arriveAtPlaceId == null || arriveAtPlaceId.isNotBlank()) { "a watched place needs an id" }
+        }
+    }
+
     /** A message into the circle's conversation, through the existing messaging system. */
     data class SendMessage(val body: String) : AutomationAction {
         init {
@@ -313,6 +327,11 @@ data class Automation(
         }
         require(scope is AutomationScope.Circle || subject == owner) {
             "a personal rule is about its own owner"
+        }
+        // "Nobody can start a check-in for you" (docs/adr/0048): the circle is its audience, and the
+        // person checked on is the person who wrote the rule.
+        require(action !is AutomationAction.StartCheckIn || (scope is AutomationScope.Circle && subject == owner)) {
+            "a check-in rule is a circle rule about its own owner"
         }
     }
 

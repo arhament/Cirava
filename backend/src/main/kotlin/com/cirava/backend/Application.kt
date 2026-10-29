@@ -189,7 +189,7 @@ class Backend(
      */
     val automations = com.cirava.backend.automation.AutomationService(
         db, outboxWriter, clock,
-        com.cirava.backend.automation.BackendAutomationActions(db, planner, messaging, outboxWriter, clock)
+        com.cirava.backend.automation.BackendAutomationActions(db, planner, messaging, outboxWriter, clock, safety)
     ).also { facts.connect(it) }
 
     /** The anonymous rate-limit subject for this deployment's proxy situation. */

@@ -72,6 +72,8 @@ sealed interface ActionDto {
     @Serializable @SerialName("createTask") data class CreateTask(val title: String) : ActionDto
     @Serializable @SerialName("announce") data class Announce(val text: String) : ActionDto
     @Serializable @SerialName("sendMessage") data class SendMessage(val body: String) : ActionDto
+    /** A check-in for the rule's owner (docs/adr/0048). Minutes, and a saved-place id to end it on arrival. */
+    @Serializable @SerialName("startCheckIn") data class StartCheckIn(val minutes: Long, val arriveAtPlaceId: String? = null) : ActionDto
 }
 
 /** A rule as the client sends it. The server supplies id, version and timestamps. */

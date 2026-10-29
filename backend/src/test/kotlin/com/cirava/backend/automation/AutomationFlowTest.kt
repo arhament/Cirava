@@ -527,4 +527,50 @@ class AutomationFlowTest {
         assertFalse(text.contains("p_home_secret"), text)
         assertFalse(text.contains("entersPlace"), text)
     }
+
+    // ---- safety: a rule may start a check-in, and nothing more (docs/adr/0048) -------------------
+
+    /** The real executor, not the recording one above: these tests are about what actually happens. */
+    private val real = AutomationService(
+        backend.db, backend.outboxWriter, clock,
+        com.cirava.backend.automation.BackendAutomationActions(backend.db, backend.planner, backend.messaging, backend.outboxWriter, clock, backend.safety)
+    )
+
+    private suspend fun sessionsOf(circle: String) = backend.db.read { tx ->
+        com.cirava.backend.safety.SafetyStore.sessionsIn(tx, UUID.fromString(circle), 10)
+    }
+
+    @Test
+    fun `a rule can start my own check-in, once, and never a second on top of one running`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val home = UUID.randomUUID().toString() // a saved place id, as the phone mints them
+        val created = client.create(ana, circleId = family, action = ActionDto.StartCheckIn(minutes = 60, arriveAtPlaceId = home))
+        assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+
+        val f = fact(ana.accountId, circleId = family)
+        real.onFact(f)
+        real.onFact(f)
+        val session = sessionsOf(family).single()
+        assertEquals(com.cirava.app.domain.safety.SafetySessionState.Active, session.state)
+        assertEquals(ana.accountId, session.subject.value)
+        assertEquals(clock.instant().plusSeconds(3600), session.expectedUntil)
+        assertEquals(com.cirava.app.domain.safety.SafetyWatch.ArrivingAtPlace(home), session.watching)
+
+        // A second, different trigger while the first check-in runs: nothing stacks on it.
+        real.onFact(fact(ana.accountId, circleId = family))
+        assertEquals(1, sessionsOf(family).size)
+        assertTrue(backend.db.read { tx -> com.cirava.backend.safety.SafetyStore.alertsIn(tx, UUID.fromString(family), 10) }.isEmpty(),
+            "starting a check-in alarms nobody")
+    }
+
+    @Test
+    fun `a check-in rule is only ever about its own author, in a circle`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        assertEquals(HttpStatusCode.BadRequest, client.create(ana, action = ActionDto.StartCheckIn(60)).status, "a personal rule has no audience")
+        assertEquals(HttpStatusCode.BadRequest, client.create(ana, circleId = family, subjectId = ben.accountId, action = ActionDto.StartCheckIn(60)).status,
+            "nobody can start a check-in for somebody else")
+        assertEquals(HttpStatusCode.BadRequest, client.create(ana, circleId = family, action = ActionDto.StartCheckIn(1)).status, "inside every check-in's bounds")
+    }
 }
