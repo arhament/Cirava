@@ -1,5 +1,6 @@
 package com.cirava.app.domain.notification
 
+import com.cirava.app.domain.safety.SafetyAlertReason
 import com.cirava.app.domain.event.CiravaEvent
 import com.cirava.app.domain.event.EventCategory
 import com.cirava.app.domain.event.EventKind
@@ -77,9 +78,17 @@ object NotificationTemplates {
             is EventKind.SafetyAlertResolved -> "Someone is okay" to "In $circle. They resolved their alert."
             // To an emergency contact (R9): no circle, no name -- Cirava has neither to give them --
             // and never a claim that anybody else has been reached.
-            is EventKind.EmergencyContactAlert ->
-                if (kind.missedCheckIn) "Someone who listed you didn't confirm they're okay" to "You're one of their emergency contacts. Their check-in time passed. Open Cirava to see it."
-                else "Someone who listed you asked for help" to "You're one of their emergency contacts. Open Cirava to see it, and try to reach them."
+            is EventKind.EmergencyContactAlert -> when (kind.reason) {
+                SafetyAlertReason.MissedCheckIn -> "Someone who listed you didn't confirm they're okay" to "You're one of their emergency contacts. Their check-in time passed. Open Cirava to see it."
+                SafetyAlertReason.HelpRequested -> "Someone who listed you asked for help" to "You're one of their emergency contacts. Open Cirava to see it, and try to reach them."
+                SafetyAlertReason.RouteDeviation -> "Someone who listed you is off their route" to "You're one of their emergency contacts. They've gone well off the way they set out. They may be fine — open Cirava to see it."
+            }
+            // Route deviation (docs/adr/0047). To the subject (no actor): what happened and that the
+            // circle was asked to look, with the way to say they're fine. To the circle: information,
+            // explicitly not a verdict -- a detour is not an emergency.
+            is EventKind.RouteDeviation ->
+                if (event.actor == null) "You're off your route" to "$circle may be told you've gone well off the way you set out. If you're okay, say so in Cirava."
+                else "Someone is off their route" to "In $circle. They've gone well off the way they set out. They may be fine — open Cirava to see it."
             // Driving: the fact and the circle, never a duration, a speed or a place (docs/adr/0025).
             is EventKind.DrivingStarted -> "Someone started driving mode" to "In $circle. They chose to let this circle know."
             is EventKind.DrivingEnded -> "Someone ended driving mode" to "In $circle."
@@ -140,6 +149,7 @@ object NotificationTemplates {
             is EventKind.SafetyAlertAcknowledged -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             is EventKind.SafetyAlertResolved -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             is EventKind.EmergencyContactAlert -> NotificationTarget.OpenEmergencyContacts
+            is EventKind.RouteDeviation -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             else -> NotificationTarget.OpenSafety
         }
     }

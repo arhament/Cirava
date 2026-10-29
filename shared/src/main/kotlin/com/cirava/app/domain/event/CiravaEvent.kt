@@ -84,7 +84,10 @@ sealed interface EventKind {
      * (recovery audit R9). The only safety event with no circle: a contact is usually not in it, and
      * naming a circle they cannot open would only lead them to a screen that correctly refuses them.
      */
-    data class EmergencyContactAlert(val alertId: SafetyAlertId, val missedCheckIn: Boolean) : EventKind
+    data class EmergencyContactAlert(val alertId: SafetyAlertId, val reason: com.cirava.app.domain.safety.SafetyAlertReason) : EventKind
+
+    /** A watched journey left its route (docs/adr/0047). Important, never Urgent: information, not a verdict. */
+    data class RouteDeviation(val alertId: SafetyAlertId) : EventKind
 
     // Driving (docs/adr/0023): to the people a driving grant allows. Identifiers only; never a duration, speed or place.
     data class DrivingStarted(val sessionId: DrivingSessionId) : EventKind
@@ -93,7 +96,7 @@ sealed interface EventKind {
     val isSafety: Boolean
         get() = this is SafetySessionStarted || this is SafetySessionCompleted || this is SafetySessionCancelled ||
             this is CheckInMissed || this is HelpRequested || this is SafetyAlertAcknowledged || this is SafetyAlertResolved ||
-            this is EmergencyContactAlert
+            this is EmergencyContactAlert || this is RouteDeviation
 
     // Messaging (docs/adr/0030): identifiers only — never a body, never a name.
     data class MessageReceived(val conversationId: ConversationId, val messageId: MessageId) : EventKind

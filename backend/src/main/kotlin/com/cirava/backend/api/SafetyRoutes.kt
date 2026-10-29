@@ -4,6 +4,7 @@ import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.safety.SafetyAlert
 import com.cirava.app.domain.safety.SafetyAlertCause
+import com.cirava.app.domain.safety.sessionId
 import com.cirava.app.domain.safety.SafetyAlertId
 import com.cirava.app.domain.safety.SafetyAlertResolution
 import com.cirava.app.domain.safety.SafetyAlertState
@@ -178,8 +179,7 @@ fun Route.safetyRoutes(backend: Backend) {
                             ContactAlertDto(
                                 alertId = a.id.value,
                                 subjectId = a.subject.value,
-                                cause = if (a.cause is SafetyAlertCause.MissedCheckIn) com.cirava.contract.v1.SafetyAlertCauses.MISSED_CHECK_IN
-                                else com.cirava.contract.v1.SafetyAlertCauses.HELP_REQUESTED,
+                                cause = com.cirava.contract.v1.SafetyCauseWire.name(a.cause),
                                 createdAt = a.createdAt,
                                 state = a.state.name,
                                 resolvedAt = a.resolvedAt
@@ -395,11 +395,10 @@ private fun RaiseSafetyAlertRequest.toAlert(actor: UUID, circleId: UUID): Safety
         id = SafetyAlertId(alertId),
         subject = AccountId(actor.toString()),
         audience = CircleId(circleId.toString()),
-        cause = if (cause == com.cirava.contract.v1.SafetyAlertCauses.MISSED_CHECK_IN) {
-            SafetyAlertCause.MissedCheckIn(SafetySessionId(sessionId ?: throw IllegalArgumentException("a missed check-in names its session")))
-        } else {
-            SafetyAlertCause.HelpRequested
-        },
+        // Unknown, or a session-bound cause without its session, is refused -- the old parser read
+        // anything it did not recognise as a request for help.
+        cause = com.cirava.contract.v1.SafetyCauseWire.parse(cause, sessionId)
+            ?: throw IllegalArgumentException("not a cause this server accepts, or missing its session"),
         createdAt = createdAt,
         state = SafetyAlertState.Open
     )
@@ -425,12 +424,8 @@ private fun SafetyAlert.toDto() = SafetyAlertDto(
     alertId = id.value,
     subjectId = subject.value,
     circleId = audience.value,
-    cause = if (cause is SafetyAlertCause.MissedCheckIn) {
-        com.cirava.contract.v1.SafetyAlertCauses.MISSED_CHECK_IN
-    } else {
-        com.cirava.contract.v1.SafetyAlertCauses.HELP_REQUESTED
-    },
-    sessionId = (cause as? SafetyAlertCause.MissedCheckIn)?.sessionId?.value,
+    cause = com.cirava.contract.v1.SafetyCauseWire.name(cause),
+    sessionId = cause.sessionId?.value,
     createdAt = createdAt,
     state = state.name,
     resolvedAt = resolvedAt,

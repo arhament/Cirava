@@ -198,6 +198,42 @@ class SafetySyncFromServerTest {
     }
 
     @Test
+    fun `a deviation is raised once per watched journey, and only for one`() = world { w ->
+        val c = w.family()
+        val plain = w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour).getOrNull()!!
+        assertTrue("a check-in that watches no trip has no route to leave", w.service.raiseDeviation(me, plain.id) is SafetyOutcome.Err)
+        w.service.cancel(me, plain.id)
+
+        val journey = w.service.start(me, c.id, SafetySessionKind.Journey("The clinic"), null, hour, SafetyWatch.Trip("trip-1")).getOrNull()!!
+        w.safetyRepo.appended.clear()
+        val first = w.service.raiseDeviation(me, journey.id).getOrNull()!!
+        val again = w.service.raiseDeviation(me, journey.id).getOrNull()!!
+
+        assertEquals(first.id, again.id)
+        assertEquals(SafetyAlertCause.RouteDeviation(journey.id), first.cause)
+        assertEquals(listOf(SafetyEvent.RouteDeviated(me, c.id, start, journey.id, first.id)), w.safetyRepo.appended)
+        assertEquals("sent to the server like any alert", first.id, w.server.publishedAlerts.last().id)
+        assertTrue("the journey keeps running: a deviation is not a verdict", w.safetyRepo.getSession(journey.id)!!.state == SafetySessionState.Active)
+        assertTrue("somebody else cannot raise it", w.service.raiseDeviation(sara, journey.id) is SafetyOutcome.Err)
+    }
+
+    @Test
+    fun `a server deviation alert for somebody else is announced, and does not stand in for their miss`() = world { w ->
+        val c = w.family()
+        val journey = SafetySession(SafetySessionId("srv-s1"), sara, c.id, SafetySessionKind.Journey("Home"), null, start, start.plus(hour))
+        val deviation = SafetyAlert(SafetyAlertId("srv-dev"), sara, c.id, SafetyAlertCause.RouteDeviation(journey.id), start.plusSeconds(600), deliveries = mapOf(me to DeliveryStatus.Sent))
+        w.server.answer = RemoteSafetyState(listOf(journey), listOf(deviation))
+
+        assertTrue(w.service.syncFromServer(me, c.id))
+        assertTrue(w.safetyRepo.appended.contains(SafetyEvent.RouteDeviated(sara, c.id, deviation.createdAt, journey.id, deviation.id)))
+
+        val miss = SafetyAlert(SafetyAlertId("srv-miss"), sara, c.id, SafetyAlertCause.MissedCheckIn(journey.id), start.plus(hour), deliveries = mapOf(me to DeliveryStatus.Sent))
+        w.server.answer = RemoteSafetyState(listOf(journey), listOf(deviation, miss))
+        assertTrue(w.service.syncFromServer(me, c.id))
+        assertEquals("both kept: one per session per cause", setOf(deviation.id, miss.id), w.safetyRepo.getAlerts().map { it.id }.toSet())
+    }
+
+    @Test
     fun `a server that cannot be reached changes nothing and says so`() = world { w ->
         val c = w.family()
         w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour)

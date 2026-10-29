@@ -30,6 +30,7 @@ import com.cirava.app.domain.safety.SafetySessionPolicy
 import com.cirava.app.domain.safety.SafetySessionState
 import com.cirava.app.domain.safety.SafetySyncGateway
 import com.cirava.app.domain.safety.SafetyWatch
+import com.cirava.app.domain.safety.sessionId
 import com.cirava.app.domain.safety.SafetySessionTransitions
 import com.cirava.app.domain.safety.SafetyStorageException
 import kotlinx.coroutines.CoroutineScope
@@ -182,6 +183,40 @@ class SafetyService @Inject constructor(
         SafetyOutcome.Ok(published)
     }
 
+    /**
+     * The phone found that [sessionId]'s journey has left its route (docs/adr/0047). Only for the
+     * subject's own running session that watches a trip; one alert per session, so a second episode
+     * returns the first alert rather than telling the circle again.
+     */
+    suspend fun raiseDeviation(actor: AccountId, sessionId: SafetySessionId): SafetyOutcome<SafetyAlert> = mutex.withLock {
+        val session = repository.getSession(sessionId) ?: return SafetyOutcome.Err(SafetyError.SessionNotFound)
+        if (session.subject != actor || session.state != SafetySessionState.Active || session.watching !is SafetyWatch.Trip) {
+            return SafetyOutcome.Err(SafetyError.SessionNotFound)
+        }
+        val context = when (val auth = authorize(actor, Action.StartSafetySession, Resource.SafetyResource(session.audience, actor))) {
+            is SafetyOutcome.Ok -> auth.value
+            is SafetyOutcome.Err -> return auth
+        }
+        val alerts = storage { repository.getAlerts() }.let { if (it is SafetyOutcome.Err) return it; it.getOrThrow() }
+        alerts.firstOrNull { (it.cause as? SafetyAlertCause.RouteDeviation)?.sessionId == sessionId }?.let { return SafetyOutcome.Ok(it) }
+        val now = clock.instant()
+        val alert = SafetyAlert(
+            id = SafetyAlertId(UUID.randomUUID().toString()),
+            subject = actor,
+            audience = session.audience,
+            cause = SafetyAlertCause.RouteDeviation(sessionId),
+            createdAt = now,
+            deliveries = audienceDeliveries(context.circle!!.id, actor)
+        )
+        storage { repository.saveAlert(alert) }.let { if (it is SafetyOutcome.Err) return it }
+        repository.appendEvent(SafetyEvent.RouteDeviated(actor, session.audience, now, sessionId, alert.id))
+        // Delivery statuses are only ever the server's answer, exactly as for a request for help.
+        val carried = gateway.orElse(null)?.let { remote -> runCatching { remote.publish(alert, alert.deliveries.keys) }.getOrNull() }
+        val published = carried?.let { alert.copy(deliveries = alert.deliveries + it) } ?: alert
+        if (published !== alert) storage { repository.saveAlert(published) }
+        SafetyOutcome.Ok(published)
+    }
+
     /** An audience member says "I've seen this". Repeating it changes nothing and raises no event. */
     suspend fun acknowledge(actor: AccountId, alertId: SafetyAlertId): SafetyOutcome<SafetyAlert> = mutex.withLock {
         val alert = repository.getAlert(alertId) ?: return SafetyOutcome.Err(SafetyError.AlertNotFound)
@@ -313,8 +348,9 @@ class SafetyService @Inject constructor(
             for (theirs in state.alerts) {
                 val mine = localAlerts.firstOrNull { it.id == theirs.id }
                 if (mine == null) {
-                    val sessionId = (theirs.cause as? SafetyAlertCause.MissedCheckIn)?.sessionId
-                    val duplicate = sessionId?.let { s -> localAlerts.firstOrNull { it.id != theirs.id && (it.cause as? SafetyAlertCause.MissedCheckIn)?.sessionId == s } }
+                    // One alert per session *and cause* (V020): a deviation never stands in for a miss.
+                    val sessionId = theirs.cause.sessionId
+                    val duplicate = sessionId?.let { s -> localAlerts.firstOrNull { it.id != theirs.id && it.cause.sessionId == s && it.cause::class == theirs.cause::class } }
                     if (duplicate != null) {
                         // Already announced on this phone under the phone's id; adopting the server's
                         // record is not news, so nothing is said again.
@@ -330,6 +366,10 @@ class SafetyService @Inject constructor(
                         is SafetyAlertCause.MissedCheckIn -> {
                             val deadline = state.sessions.firstOrNull { it.id == cause.sessionId }?.expectedUntil ?: theirs.createdAt
                             repository.appendEvent(SafetyEvent.SessionMissed(theirs.subject, theirs.audience, theirs.createdAt, cause.sessionId, theirs.id, deadline))
+                        }
+                        // Only the subject's own phone raises a deviation, and it announced it then.
+                        is SafetyAlertCause.RouteDeviation -> if (theirs.subject != actor) {
+                            repository.appendEvent(SafetyEvent.RouteDeviated(theirs.subject, theirs.audience, theirs.createdAt, cause.sessionId, theirs.id))
                         }
                     }
                     continue

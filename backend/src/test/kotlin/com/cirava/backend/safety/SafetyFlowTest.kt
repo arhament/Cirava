@@ -344,6 +344,50 @@ class SafetyFlowTest {
         assertEquals(1, serverSafety(family).second.size, "one miss, one alert")
     }
 
+    private suspend fun HttpClient.raise(grant: SessionGrant, circle: String, cause: String, sessionId: String?, id: String = UUID.randomUUID().toString()): HttpResponse =
+        post("/v1/circles/$circle/safety/alerts") {
+            auth(grant); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(RaiseSafetyAlertRequest.serializer(), RaiseSafetyAlertRequest(alertId = id, cause = cause, sessionId = sessionId, createdAt = clock.instant())))
+        }
+
+    @Test
+    fun `a journey off its route raises one deviation, and a later miss is still its own alert`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val session = client.startCheckIn(ana, family, minutes = 30).parse(SafetySessionResponse.serializer()).session
+
+        val first = client.raise(ana, family, SafetyAlertCauses.ROUTE_DEVIATION, session.sessionId)
+        assertEquals(HttpStatusCode.Created, first.status, first.bodyAsText())
+        val again = client.raise(ana, family, SafetyAlertCauses.ROUTE_DEVIATION, session.sessionId)
+        assertEquals(first.parse(SafetyAlertResponse.serializer()).alert.alertId, again.parse(SafetyAlertResponse.serializer()).alert.alertId, "one deviation per journey")
+
+        val seen = client.safetyOf(ben, family).alerts.single()
+        assertEquals(SafetyAlertCauses.ROUTE_DEVIATION, seen.cause, "never reported to Ben as a request for help")
+        assertEquals(session.sessionId, seen.sessionId)
+
+        clock.advance(31 * 60)
+        backend.safety.runUpkeep(Duration.ofHours(SafetyLimits.RETENTION_HOURS))
+        val causes = serverSafety(family).second.map { it.cause::class.simpleName }.toSet()
+        assertEquals(setOf("RouteDeviation", "MissedCheckIn"), causes, "the deviation did not stand in for the miss")
+    }
+
+    @Test
+    fun `a deviation needs a journey that is still under way, and an unknown cause is refused`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana")
+        val family = client.family(ana)
+        assertEquals(HttpStatusCode.NotFound, client.raise(ana, family, SafetyAlertCauses.ROUTE_DEVIATION, UUID.randomUUID().toString()).status)
+        assertEquals(HttpStatusCode.BadRequest, client.raise(ana, family, SafetyAlertCauses.ROUTE_DEVIATION, null).status, "a deviation names its journey")
+        // The old parser read any unrecognised cause as a request for help.
+        assertEquals(HttpStatusCode.BadRequest, client.raise(ana, family, "Earthquake", null).status)
+
+        val session = client.startCheckIn(ana, family, minutes = 30).parse(SafetySessionResponse.serializer()).session
+        client.post("/v1/safety/sessions/${session.sessionId}") {
+            auth(ana); idempotent(); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(EndSafetySessionRequest.serializer(), EndSafetySessionRequest("Completed")))
+        }
+        assertEquals(HttpStatusCode.Conflict, client.raise(ana, family, SafetyAlertCauses.ROUTE_DEVIATION, session.sessionId).status, "a finished journey cannot deviate")
+    }
+
     @Test
     fun `a phone cannot declare missed a check-in the server knows ended well`() = TestInfra.app(backend) {
         val ana = signIn(client, "ana"); val ben = signIn(client, "ben")

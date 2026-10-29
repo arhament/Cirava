@@ -55,7 +55,7 @@ sealed interface ContactsResult<out T> {
 data class ContactAlert(
     val alertId: SafetyAlertId,
     val subject: AccountId,
-    val missedCheckIn: Boolean,
+    val reason: SafetyAlertReason,
     val createdAt: Instant,
     val resolved: Boolean
 )

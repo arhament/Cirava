@@ -32,6 +32,7 @@ object GuidanceCopy {
 
     const val WATCHING = "Your circle will be told if you don't arrive. It ends by itself when you get there."
     const val WATCH_ENDED_UNSHARED = "You stopped sharing this trip, so Cirava can't see you arrive. The check-in was cancelled."
+    const val DEVIATED = "You're well off the route you set out on, so your circle has been asked to look. If you're okay, say so in Safety."
     const val REVOKE_FAILED = "Cirava couldn't stop the sharing. It's still shared — try again."
 
     private val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)

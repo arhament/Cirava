@@ -15,6 +15,8 @@ import com.cirava.app.domain.safety.SafetyAlertState
 import com.cirava.app.domain.safety.SafetySession
 import com.cirava.app.domain.safety.SafetySessionState
 import com.cirava.app.domain.safety.SafetySessionTransitions
+import com.cirava.app.domain.safety.sessionId
+import com.cirava.contract.v1.SafetyCauseWire
 import com.cirava.backend.circles.CircleAuthority
 import com.cirava.backend.circles.CircleStore
 import com.cirava.backend.events.OutboxWriter
@@ -242,9 +244,11 @@ class SafetyService(
         // when it next wakes, raises one under *its* id. Idempotency on the alert id alone let both in,
         // so the circle and every emergency contact were told twice about one missed check-in. The
         // phone gets the alert that already exists, and adopts its id when it next reads state.
-        (alert.cause as? SafetyAlertCause.MissedCheckIn)?.let { cause ->
-            val sessionId = uuid(cause.sessionId.value) ?: return@transaction invalid(SafetyReasons.MALFORMED, "A session id is a UUID.")
-            SafetyStore.alertForSession(tx, sessionId)?.let { existingId ->
+        // The same rule for a route deviation (docs/adr/0047): one per watched journey, by cause, so a
+        // journey can still have both a deviation and, later, a miss.
+        alert.cause.sessionId?.let { bound ->
+            val sessionId = uuid(bound.value) ?: return@transaction invalid(SafetyReasons.MALFORMED, "A session id is a UUID.")
+            SafetyStore.alertForSession(tx, sessionId, SafetyCauseWire.name(alert.cause))?.let { existingId ->
                 val existing = SafetyStore.getAlert(tx, existingId, forUpdate = true)!!
                 if (existing.subject != alert.subject) return@transaction SafetyOutcome.Err(SafetyFailure.Denied(SafetyReasons.NOT_THE_SUBJECT))
                 return@transaction SafetyOutcome.Ok(SafetyFanOut(existing, circleId, audience(tx, circleId, actor)))
@@ -256,6 +260,12 @@ class SafetyService(
             val known = SafetyStore.getSession(tx, sessionId)
             if (known != null && (known.state == SafetySessionState.Completed || known.state == SafetySessionState.Cancelled)) {
                 return@transaction SafetyOutcome.Err(SafetyFailure.Conflict(SafetyReasons.INVALID_TRANSITION))
+            }
+            // A deviation is about a journey under way: it names a session the server holds, of this
+            // subject, still running. Anything else is not a deviation from anything.
+            if (alert.cause is SafetyAlertCause.RouteDeviation) {
+                if (known == null || known.subject != alert.subject) return@transaction SafetyOutcome.Err(SafetyFailure.NotFound(SafetyReasons.SESSION_NOT_FOUND))
+                if (known.state != SafetySessionState.Active) return@transaction SafetyOutcome.Err(SafetyFailure.Conflict(SafetyReasons.INVALID_TRANSITION))
             }
         }
         SafetyStore.upsertAlert(tx, alert, now)

@@ -27,6 +27,8 @@ class SafetyEventAdapter @Inject constructor(
             when (event) {
                 is SafetyEvent.SessionMissed -> Triple(EventKind.CheckInMissed(event.alertId), EventPriority.Important, null)
                 is SafetyEvent.AlertAcknowledged -> Triple(EventKind.SafetyAlertAcknowledged(event.alertId), EventPriority.Important, event.by)
+                // Their own phone noticed; they are told so they can say they're fine (docs/adr/0047).
+                is SafetyEvent.RouteDeviated -> Triple(EventKind.RouteDeviation(event.alertId), EventPriority.Important, null)
                 else -> return null
             }
         } else {
@@ -39,6 +41,8 @@ class SafetyEventAdapter @Inject constructor(
                 is SafetyEvent.SessionMissed -> Triple(EventKind.CheckInMissed(event.alertId), EventPriority.Urgent, event.subject)
                 is SafetyEvent.HelpRequested -> Triple(EventKind.HelpRequested(event.alertId), EventPriority.Urgent, event.subject)
                 is SafetyEvent.AlertResolved -> Triple(EventKind.SafetyAlertResolved(event.alertId), EventPriority.Normal, event.subject)
+                // Important, not Urgent: a deviation is information, not a request for help (docs/adr/0047).
+                is SafetyEvent.RouteDeviated -> Triple(EventKind.RouteDeviation(event.alertId), EventPriority.Important, event.subject)
                 // The subject is told; the rest of the audience sees it on the alert itself.
                 is SafetyEvent.AlertAcknowledged -> return null
             }

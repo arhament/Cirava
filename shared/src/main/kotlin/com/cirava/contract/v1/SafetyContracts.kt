@@ -156,7 +156,10 @@ object SafetySessionStates {
 object SafetyAlertCauses {
     const val MISSED_CHECK_IN = "MissedCheckIn"
     const val HELP_REQUESTED = "HelpRequested"
-    val all = setOf(MISSED_CHECK_IN, HELP_REQUESTED)
+    const val ROUTE_DEVIATION = "RouteDeviation"
+    val all = setOf(MISSED_CHECK_IN, HELP_REQUESTED, ROUTE_DEVIATION)
+    /** Causes that name the session they came from. */
+    val withSession = setOf(MISSED_CHECK_IN, ROUTE_DEVIATION)
 }
 
 object SafetyAlertStates {
@@ -324,4 +327,30 @@ object EmergencyContactVerifications {
 
 object EmergencyContactLimits {
     const val MAX_CONTACTS = 20
+}
+
+/**
+ * The one translation between a domain [com.cirava.app.domain.safety.SafetyAlertCause] and the wire
+ * (docs/adr/0047). Every reader and writer -- routes, store, gateways -- goes through here. Before it
+ * each site had its own `if (MissedCheckIn) ... else HelpRequested`, which is how a third cause would
+ * have been silently reported to a family as a request for help.
+ */
+object SafetyCauseWire {
+    fun name(cause: com.cirava.app.domain.safety.SafetyAlertCause): String = when (cause) {
+        is com.cirava.app.domain.safety.SafetyAlertCause.MissedCheckIn -> SafetyAlertCauses.MISSED_CHECK_IN
+        com.cirava.app.domain.safety.SafetyAlertCause.HelpRequested -> SafetyAlertCauses.HELP_REQUESTED
+        is com.cirava.app.domain.safety.SafetyAlertCause.RouteDeviation -> SafetyAlertCauses.ROUTE_DEVIATION
+    }
+
+    /** Null for an unknown name, or a session-bound cause without its session: never a guess. */
+    fun parse(name: String, sessionId: String?): com.cirava.app.domain.safety.SafetyAlertCause? = when (name) {
+        SafetyAlertCauses.HELP_REQUESTED -> com.cirava.app.domain.safety.SafetyAlertCause.HelpRequested
+        SafetyAlertCauses.MISSED_CHECK_IN -> sessionId?.takeIf { it.isNotBlank() }?.let {
+            com.cirava.app.domain.safety.SafetyAlertCause.MissedCheckIn(com.cirava.app.domain.safety.SafetySessionId(it))
+        }
+        SafetyAlertCauses.ROUTE_DEVIATION -> sessionId?.takeIf { it.isNotBlank() }?.let {
+            com.cirava.app.domain.safety.SafetyAlertCause.RouteDeviation(com.cirava.app.domain.safety.SafetySessionId(it))
+        }
+        else -> null
+    }
 }

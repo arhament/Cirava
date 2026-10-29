@@ -34,6 +34,7 @@ import com.cirava.app.core.design.CiravaSpacing
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.safety.EmergencyContact
 import com.cirava.app.domain.safety.EmergencyContactVerification
+import com.cirava.app.domain.safety.SafetyAlertReason
 
 @Composable
 fun EmergencyContactsScreen(onBack: () -> Unit, viewModel: EmergencyContactsViewModel, modifier: Modifier = Modifier) {
@@ -244,10 +245,10 @@ private fun ContactAlertCard(row: ContactAlertRow) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             Text(
-                when {
-                    a.resolved -> "${row.from} is okay — they resolved it."
-                    a.missedCheckIn -> "${row.from} didn't confirm they were okay."
-                    else -> "${row.from} asked for help."
+                if (a.resolved) "${row.from} is okay — they resolved it." else when (a.reason) {
+                    SafetyAlertReason.MissedCheckIn -> "${row.from} didn't confirm they were okay."
+                    SafetyAlertReason.HelpRequested -> "${row.from} asked for help."
+                    SafetyAlertReason.RouteDeviation -> "${row.from} went well off their route. They may be fine."
                 },
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (a.resolved) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error

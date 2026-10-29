@@ -14,6 +14,9 @@ import com.cirava.app.domain.safety.SafetySessionId
 import com.cirava.app.domain.safety.SafetySessionKind
 import com.cirava.app.domain.safety.SafetySessionState
 import com.cirava.app.domain.safety.SafetyWatch
+import com.cirava.app.domain.safety.sessionId
+import com.cirava.contract.v1.SafetyAlertCauses
+import com.cirava.contract.v1.SafetyCauseWire
 import com.cirava.backend.persistence.Tx
 import com.cirava.backend.persistence.instant
 import com.cirava.backend.persistence.instantOrNull
@@ -95,8 +98,10 @@ object SafetyStore {
      * restart — and one missed check-in must tell everybody exactly once. Returns the id only,
      * because the caller is deciding whether to create and does not need the rest.
      */
-    fun alertForSession(tx: Tx, sessionId: UUID): UUID? =
-        tx.queryOne("SELECT id FROM safety_alerts WHERE session_id = ? LIMIT 1", sessionId) {
+    fun alertForSession(tx: Tx, sessionId: UUID, cause: String = SafetyAlertCauses.MISSED_CHECK_IN): UUID? =
+        // By cause as well as session since V020: one watched journey can have both a deviation and
+        // a miss, and finding the deviation must not make the sweep believe the miss was raised.
+        tx.queryOne("SELECT id FROM safety_alerts WHERE session_id = ? AND cause = ? LIMIT 1", sessionId, cause) {
             it.getObject("id", UUID::class.java)
         }
 
@@ -245,20 +250,14 @@ object SafetyStore {
         else -> SafetySessionKind.CheckIn
     }
 
-    private fun causeName(cause: SafetyAlertCause) = when (cause) {
-        is SafetyAlertCause.MissedCheckIn -> "MissedCheckIn"
-        SafetyAlertCause.HelpRequested -> "HelpRequested"
-    }
+    private fun causeName(cause: SafetyAlertCause) = SafetyCauseWire.name(cause)
 
-    private fun causeSession(cause: SafetyAlertCause) =
-        (cause as? SafetyAlertCause.MissedCheckIn)?.let { UUID.fromString(it.sessionId.value) }
+    private fun causeSession(cause: SafetyAlertCause) = cause.sessionId?.let { UUID.fromString(it.value) }
 
-    private fun readCause(name: String, sessionId: UUID?): SafetyAlertCause = when (name) {
-        "MissedCheckIn" -> SafetyAlertCause.MissedCheckIn(
-            SafetySessionId((sessionId ?: error("a stored missed check-in names no session")).toString())
-        )
-        else -> SafetyAlertCause.HelpRequested
-    }
+    // A stored cause the code cannot read is an error, never a request for help by default: the old
+    // `else -> HelpRequested` would have shown a family the wrong emergency (docs/adr/0047).
+    private fun readCause(name: String, sessionId: UUID?): SafetyAlertCause =
+        SafetyCauseWire.parse(name, sessionId?.toString()) ?: error("a stored alert has an unreadable cause")
 
     private fun ResultSet.toSession() = SafetySession(
         id = SafetySessionId(getObject("id", UUID::class.java).toString()),

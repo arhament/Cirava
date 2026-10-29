@@ -71,4 +71,13 @@ sealed interface SafetyEvent {
         val alertId: SafetyAlertId,
         val resolution: SafetyAlertResolution
     ) : SafetyEvent
+
+    /** A watched journey left its route (docs/adr/0047). [at] is when the phone was sure, not when it first drifted. */
+    data class RouteDeviated(
+        override val subject: AccountId,
+        override val audience: CircleId,
+        override val at: Instant,
+        val sessionId: SafetySessionId,
+        val alertId: SafetyAlertId
+    ) : SafetyEvent
 }

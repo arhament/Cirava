@@ -82,6 +82,7 @@ internal object StoredSafetyCodec {
                 when (val cause = a.cause) {
                     is SafetyAlertCause.MissedCheckIn -> { out.writeByte(0); out.writeUTF(cause.sessionId.value) }
                     SafetyAlertCause.HelpRequested -> out.writeByte(1)
+                    is SafetyAlertCause.RouteDeviation -> { out.writeByte(2); out.writeUTF(cause.sessionId.value) }
                 }
                 out.writeLong(a.createdAt.toEpochMilli())
                 out.writeByte(a.state.ordinal)
@@ -135,6 +136,7 @@ internal object StoredSafetyCodec {
                 val cause = when (input.readByte().toInt()) {
                     0 -> SafetyAlertCause.MissedCheckIn(SafetySessionId(input.readUTF()))
                     1 -> SafetyAlertCause.HelpRequested
+                    2 -> SafetyAlertCause.RouteDeviation(SafetySessionId(input.readUTF()))
                     else -> throw StoredSafetyCorruptException(IllegalStateException("Unknown alert cause"))
                 }
                 val createdAt = Instant.ofEpochMilli(input.readLong())

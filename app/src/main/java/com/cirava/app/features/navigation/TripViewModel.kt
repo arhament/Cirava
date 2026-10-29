@@ -28,6 +28,8 @@ import com.cirava.app.domain.navigation.TripSharePublisher
 import com.cirava.app.domain.navigation.TripSharingGateway
 import com.cirava.app.domain.navigation.TripSnapshot
 import com.cirava.app.domain.navigation.TripState
+import com.cirava.app.domain.navigation.TripProgressCalculator
+import com.cirava.app.domain.safety.RouteDeviationPolicy
 import com.cirava.app.domain.safety.SafetyOutcome
 import com.cirava.app.domain.safety.SafetySession
 import com.cirava.app.domain.safety.SafetySessionKind
@@ -171,6 +173,7 @@ class TripViewModel @Inject constructor(
         viewModelScope.launch {
             engine.state.map { it.latest }.filterNotNull().distinctUntilChanged().collect { sample ->
                 if (snapshots.value.isLive) snapshots.value = controller.onLocation(sample)
+                checkDeviation(sample)
             }
         }
         viewModelScope.launch { navigation.refreshAvailability() }
@@ -245,6 +248,28 @@ class TripViewModel @Inject constructor(
         }
     }
 
+    /** The route when the watch began, and how far from it the person is (docs/adr/0047). */
+    private var reference: List<Coordinate> = emptyList()
+    private var deviation: RouteDeviationPolicy.State = RouteDeviationPolicy.State.OnRoute
+
+    /**
+     * Compares each fix to the reference route while a watch is running. Only the fact leaves the
+     * phone -- an alert naming the session -- never the position or the route.
+     */
+    private fun checkDeviation(sample: com.cirava.app.domain.location.LocationSample) {
+        val session = watched.value ?: return
+        val me = subject.value ?: return
+        if (reference.size < 2) return
+        val offRoute = TripProgressCalculator.progress(sample.coordinate, reference)?.offRouteMeters ?: return
+        // No accuracy reported is treated as too coarse to count, never as perfect.
+        val accuracy = sample.accuracyMeters?.toDouble() ?: Double.MAX_VALUE
+        val step = RouteDeviationPolicy.InitialDefaults.next(deviation, offRoute.toDouble(), accuracy, sample.capturedAt)
+        deviation = step.state
+        if (step.raise) viewModelScope.launch {
+            if (safety.raiseDeviation(me, session.id) is SafetyOutcome.Ok) messages.value = GuidanceCopy.DEVIATED
+        }
+    }
+
     override fun watchArrival() {
         val me = subject.value ?: return
         val snapshot = snapshots.value
@@ -261,6 +286,10 @@ class TripViewModel @Inject constructor(
             when (outcome) {
                 is SafetyOutcome.Ok -> {
                     watched.value = outcome.value
+                    // The route as it is *now* is the reference for the whole watch: later reroutes
+                    // move the trip's route, never this (docs/adr/0047).
+                    reference = routeShape.ifEmpty { decode() }
+                    deviation = RouteDeviationPolicy.State.OnRoute
                     messages.value = GuidanceCopy.WATCHING
                 }
                 is SafetyOutcome.Err -> messages.value = SafetyCopy.error(outcome.error)

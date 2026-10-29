@@ -9,6 +9,7 @@ import com.cirava.app.domain.identity.AccountOutcome
 import com.cirava.app.domain.safety.ContactAlert
 import com.cirava.app.domain.safety.ContactList
 import com.cirava.app.domain.safety.SafetyAlertId
+import com.cirava.app.domain.safety.SafetyAlertReason
 import com.cirava.contract.v1.ContactAlertsResponse
 import com.cirava.contract.v1.SafetyAlertCauses
 import com.cirava.contract.v1.SafetyAlertStates
@@ -112,11 +113,18 @@ class BackendEmergencyContactsGateway(
     override suspend fun incomingAlerts(): ContactsResult<List<ContactAlert>> =
         call(ContactAlertsResponse.serializer(), { client.get(url("/v1/safety/contact-alerts")) { bearer(it) } }) { body ->
             body.alerts.mapNotNull { a ->
+                // A cause this phone does not know is dropped, never shown as some other emergency.
+                val reason = when (a.cause) {
+                    SafetyAlertCauses.HELP_REQUESTED -> SafetyAlertReason.HelpRequested
+                    SafetyAlertCauses.MISSED_CHECK_IN -> SafetyAlertReason.MissedCheckIn
+                    SafetyAlertCauses.ROUTE_DEVIATION -> SafetyAlertReason.RouteDeviation
+                    else -> return@mapNotNull null
+                }
                 runCatching {
                     ContactAlert(
                         alertId = SafetyAlertId(a.alertId),
                         subject = AccountId(a.subjectId),
-                        missedCheckIn = a.cause == SafetyAlertCauses.MISSED_CHECK_IN,
+                        reason = reason,
                         createdAt = a.createdAt,
                         resolved = a.state == SafetyAlertStates.RESOLVED
                     )

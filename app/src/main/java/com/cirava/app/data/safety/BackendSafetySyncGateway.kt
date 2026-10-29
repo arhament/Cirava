@@ -25,6 +25,8 @@ import com.cirava.contract.v1.EndSafetySessionRequest
 import com.cirava.contract.v1.RaiseSafetyAlertRequest
 import com.cirava.contract.v1.ResolveSafetyAlertRequest
 import com.cirava.contract.v1.SafetyAlertCauses
+import com.cirava.contract.v1.SafetyCauseWire
+import com.cirava.app.domain.safety.sessionId
 import com.cirava.contract.v1.SafetyAlertDto
 import com.cirava.contract.v1.SafetyAlertResponse
 import com.cirava.contract.v1.SafetySessionDto
@@ -71,8 +73,8 @@ class BackendSafetySyncGateway(
     override suspend fun publish(alert: SafetyAlert, recipients: Set<AccountId>): Map<AccountId, DeliveryStatus> {
         val body = RaiseSafetyAlertRequest(
             alertId = alert.id.value,
-            cause = if (alert.cause is SafetyAlertCause.MissedCheckIn) SafetyAlertCauses.MISSED_CHECK_IN else SafetyAlertCauses.HELP_REQUESTED,
-            sessionId = (alert.cause as? SafetyAlertCause.MissedCheckIn)?.sessionId?.value,
+            cause = SafetyCauseWire.name(alert.cause),
+            sessionId = alert.cause.sessionId?.value,
             createdAt = alert.createdAt
         )
         val response = post(
@@ -165,11 +167,8 @@ class BackendSafetySyncGateway(
             id = SafetyAlertId(alertId),
             subject = AccountId(subjectId),
             audience = CircleId(circleId),
-            cause = if (cause == SafetyAlertCauses.MISSED_CHECK_IN) {
-                SafetyAlertCause.MissedCheckIn(SafetySessionId(sessionId ?: return@runCatching null))
-            } else {
-                SafetyAlertCause.HelpRequested
-            },
+            // An unknown cause drops the row; it is never shown as a request for help (docs/adr/0047).
+            cause = SafetyCauseWire.parse(cause, sessionId) ?: return@runCatching null,
             createdAt = createdAt,
             state = SafetyAlertState.valueOf(state),
             acknowledgements = acknowledgements.map { Acknowledgement(AccountId(it.accountId), it.at) },

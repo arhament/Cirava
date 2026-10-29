@@ -231,8 +231,8 @@ class EmergencyContactsViewModelTest {
     fun `alerts that reached me as a contact are listed open first and named honestly`() = runTest(dispatcher) {
         val server = Server().apply {
             alerts = listOf(
-                ContactAlert(SafetyAlertId("old"), sara, missedCheckIn = false, createdAt = now.minusSeconds(3600), resolved = true),
-                ContactAlert(SafetyAlertId("open"), stranger, missedCheckIn = true, createdAt = now.minusSeconds(60), resolved = false)
+                ContactAlert(SafetyAlertId("old"), sara, reason = com.cirava.app.domain.safety.SafetyAlertReason.HelpRequested, createdAt = now.minusSeconds(3600), resolved = true),
+                ContactAlert(SafetyAlertId("open"), stranger, reason = com.cirava.app.domain.safety.SafetyAlertReason.MissedCheckIn, createdAt = now.minusSeconds(60), resolved = false)
             )
         }
         val vm = EmergencyContactsViewModel(SignedIn(me, now), circles(), Optional.of(server), NoPush())
@@ -246,7 +246,7 @@ class EmergencyContactsViewModelTest {
 
     @Test
     fun `a contact alert is an urgent safety event with no circle, and passes the event's own rules`() {
-        val alert = ContactAlert(SafetyAlertId("a1"), sara, missedCheckIn = false, createdAt = now, resolved = false)
+        val alert = ContactAlert(SafetyAlertId("a1"), sara, reason = com.cirava.app.domain.safety.SafetyAlertReason.HelpRequested, createdAt = now, resolved = false)
         // CiravaEvent's init enforces category/kind/priority/circle rules; constructing it is the test.
         val event = com.cirava.app.data.safety.ContactAlertSync.eventFor(alert, me)
         assertEquals(com.cirava.app.domain.event.EventPriority.Urgent, event.priority)

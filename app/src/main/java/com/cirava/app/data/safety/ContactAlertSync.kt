@@ -84,7 +84,7 @@ class ContactAlertSync @Inject constructor(
             recipient = me,
             actor = alert.subject,
             circleId = null,
-            kind = EventKind.EmergencyContactAlert(alert.alertId, alert.missedCheckIn)
+            kind = EventKind.EmergencyContactAlert(alert.alertId, alert.reason)
         )
     }
 }

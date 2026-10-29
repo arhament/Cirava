@@ -113,6 +113,8 @@ object SafetyCopy {
             if (row.isMine) "You didn't confirm in time" else "Someone in ${row.circleName} didn't confirm they're okay"
         SafetyAlertCause.HelpRequested ->
             if (row.isMine) "You asked ${row.circleName} for help" else "Someone in ${row.circleName} asked for help"
+        is SafetyAlertCause.RouteDeviation ->
+            if (row.isMine) "You went well off your route" else "Someone in ${row.circleName} went well off their route"
     }
 
     fun alertState(alert: SafetyAlert): String = when (alert.state) {

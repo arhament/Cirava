@@ -15,7 +15,18 @@ value class SafetyAlertId(val value: String) {
 sealed interface SafetyAlertCause {
     data class MissedCheckIn(val sessionId: SafetySessionId) : SafetyAlertCause
     data object HelpRequested : SafetyAlertCause
+
+    /** A watched journey left the route it set out on (docs/adr/0047). Names its session, like a miss. */
+    data class RouteDeviation(val sessionId: SafetySessionId) : SafetyAlertCause
 }
+
+/** The session a cause came from, for the causes that have one. One definition, not a cast per call site. */
+val SafetyAlertCause.sessionId: SafetySessionId?
+    get() = when (this) {
+        is SafetyAlertCause.MissedCheckIn -> sessionId
+        is SafetyAlertCause.RouteDeviation -> sessionId
+        SafetyAlertCause.HelpRequested -> null
+    }
 
 enum class SafetyAlertState {
     /** Nobody in the audience has acted on it yet. */
@@ -109,4 +120,22 @@ object SafetyAlertTransitions {
     )
 
     fun canTransition(from: SafetyAlertState, to: SafetyAlertState): Boolean = to in allowed.getValue(from)
+}
+
+/**
+ * Why an alert exists, without the session it names: what a person outside the circle (an emergency
+ * contact) and a notification need to say the right thing. Exhaustive over [SafetyAlertCause].
+ */
+enum class SafetyAlertReason {
+    HelpRequested,
+    MissedCheckIn,
+    RouteDeviation;
+
+    companion object {
+        fun of(cause: SafetyAlertCause): SafetyAlertReason = when (cause) {
+            SafetyAlertCause.HelpRequested -> HelpRequested
+            is SafetyAlertCause.MissedCheckIn -> MissedCheckIn
+            is SafetyAlertCause.RouteDeviation -> RouteDeviation
+        }
+    }
 }

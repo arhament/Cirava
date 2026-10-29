@@ -229,7 +229,8 @@ class EmergencyContactService(
                 // A deadline passed, which is weaker evidence: the phone may simply be flat. Only
                 // contacts who have agreed, or who were never askable because they are not users.
                 // A contact who actively Declined is never told.
-                is SafetyAlertCause.MissedCheckIn ->
+                // A deviation is weaker evidence still (docs/adr/0047): the same rule as a miss.
+                is SafetyAlertCause.MissedCheckIn, is SafetyAlertCause.RouteDeviation ->
                     contact.verification != EmergencyContactVerification.Declined
             }
         }
@@ -324,6 +325,8 @@ class EmergencyContactService(
                 "Cirava: $who asked for help just now. They listed you as an emergency contact. Please try to reach them."
             is SafetyAlertCause.MissedCheckIn ->
                 "Cirava: $who did not confirm they were safe by the time they expected to. They listed you as an emergency contact."
+            is SafetyAlertCause.RouteDeviation ->
+                "Cirava: $who has gone well off the route they set out on. They listed you as an emergency contact. They may be fine; try to reach them."
         }.take(SmsMessage.MAX_TEXT)
     }
 
