@@ -51,6 +51,24 @@ object EmergencyContactStore {
             account
         ) { Triple(it.getObject("id", UUID::class.java), it.getObject("owner_id", UUID::class.java), it.getTimestamp("updated_at").toInstant()) }
 
+    /**
+     * Alerts [account] was reached about as somebody's emergency contact (recovery audit R9), newest
+     * first. Only through a delivery row on a contact that **still** links this account: a contact
+     * removed from the list, or an account unlinked by V019, sees nothing more -- the row and its
+     * deliveries are gone, so there is no path left to the alert.
+     *
+     * Returns the alert and nothing the owner wrote about the contact.
+     */
+    fun alertIdsReaching(tx: Tx, account: UUID, limit: Int): List<UUID> =
+        tx.query(
+            """SELECT d.alert_id FROM emergency_contact_deliveries d
+               JOIN emergency_contacts c ON c.id = d.contact_id
+               JOIN safety_alerts a ON a.id = d.alert_id
+               WHERE c.account_id = ?
+               ORDER BY a.created_at DESC LIMIT ?""",
+            account, limit
+        ) { it.getObject("alert_id", UUID::class.java) }
+
     fun countFor(tx: Tx, owner: UUID): Int =
         tx.queryOne("SELECT count(*) FROM emergency_contacts WHERE owner_id = ?", owner) { it.getInt(1) } ?: 0
 

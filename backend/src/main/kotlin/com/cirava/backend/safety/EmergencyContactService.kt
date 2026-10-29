@@ -184,6 +184,11 @@ class EmergencyContactService(
         Outcome.Ok(EmergencyContactStore.get(tx, owner, contactId)!!)
     }
 
+    /** Alerts [account] was reached about as somebody's emergency contact, newest first (R9). */
+    suspend fun alertsReaching(account: UUID): List<SafetyAlert> = db.read { tx ->
+        EmergencyContactStore.alertIdsReaching(tx, account, ALERTS_READ_LIMIT).mapNotNull { SafetyStore.getAlert(tx, it) }
+    }
+
     /** Requests to be somebody's emergency contact, waiting for [account] to answer. */
     suspend fun pendingRequests(account: UUID): List<Triple<UUID, UUID, Instant>> =
         db.read { tx -> EmergencyContactStore.pendingRequestsFor(tx, account) }
@@ -257,10 +262,29 @@ class EmergencyContactService(
 
         var carried = 0
         for (contact in contacts) {
+            // A contact who uses Cirava is reached in the app (recovery audit R9). Before this they
+            // were recorded `AwaitingRemoteCapability` with a comment saying the circle fan-out would
+            // reach them -- it wakes the *circle*, which a contact is usually not in, and no route let
+            // anyone outside the circle read the alert. Now the row and the wake-up are written in one
+            // transaction: `Sent` means the server holds it for them and has asked their phone to look,
+            // the same meaning it has for the circle, and never that anybody has read it.
+            val linked = contact.account
+            if (linked != null) {
+                db.transaction { tx ->
+                    EmergencyContactStore.setDelivery(tx, alertId, UUID.fromString(contact.id.value), DeliveryStatus.Sent, null, clock.instant())
+                    outbox?.append(
+                        tx, ALERT_AGGREGATE, alertId.toString(), "EmergencyContactAlerted",
+                        """{"alertId":"$alertId","accountId":"${linked.value}"}"""
+                    )
+                }
+                carried++
+                log.info("safety.contact_delivery alert={} contact={} status={} channel=app", alertId, contact.id.value, DeliveryStatus.Sent)
+                continue
+            }
             val number = contact.phone
             val result = if (number == null) {
-                // No phone: an account-only contact is reached by push through the existing fan-out,
-                // not from here, and this row says so rather than claiming an SMS nobody could send.
+                // No phone and no account: only an email, which no channel here carries yet. The row
+                // says so rather than claiming a message nobody could send.
                 SmsSendResult.NoProvider
             } else {
                 runCatching { sms.send(SmsMessage(number, messageFor(alert, subjectName), clock.instant())) }
@@ -305,6 +329,12 @@ class EmergencyContactService(
 
     companion object {
         const val AGGREGATE = "EmergencyContact"
+
+        /** One wake-up per contact an alert reached in the app; the payload names exactly who. */
+        const val ALERT_AGGREGATE = "EmergencyContactAlert"
+
+        /** A contact's view is the recent past, not a history. */
+        const val ALERTS_READ_LIMIT = 50
     }
 }
 

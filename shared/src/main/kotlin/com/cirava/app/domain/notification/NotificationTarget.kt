@@ -15,6 +15,9 @@ sealed interface NotificationTarget {
     data object OpenSession : NotificationTarget
     data object OpenNotificationSettings : NotificationTarget
     data object OpenSafety : NotificationTarget
+
+    /** The emergency-contact screen, where alerts that reached this person as somebody's contact are listed (R9). */
+    data object OpenEmergencyContacts : NotificationTarget
     data object OpenDriving : NotificationTarget
 
     /** Re-authorized as `ViewSafety` on the alert's audience and subject at tap time (docs/adr/0018, 0019). */
@@ -47,6 +50,7 @@ object NotificationTargetCodec {
         NotificationTarget.OpenSession -> "session" to null
         NotificationTarget.OpenNotificationSettings -> "notifications" to null
         NotificationTarget.OpenSafety -> "safety" to null
+        NotificationTarget.OpenEmergencyContacts -> "emergency-contacts" to null
         NotificationTarget.OpenDriving -> "driving" to null
         is NotificationTarget.OpenSafetyAlert -> "safety-alert" to target.alertId.value
         is NotificationTarget.OpenConversation -> "conversation" to target.conversationId.value
@@ -57,6 +61,7 @@ object NotificationTargetCodec {
     fun decode(type: String?, id: String?): NotificationTarget? = when (type) {
         "circle" -> id?.takeIf { it.isNotBlank() }?.let { NotificationTarget.OpenCircle(CircleId(it)) }
         "location" -> NotificationTarget.OpenLocationSharing
+        "emergency-contacts" -> NotificationTarget.OpenEmergencyContacts
         "session" -> NotificationTarget.OpenSession
         "notifications" -> NotificationTarget.OpenNotificationSettings
         "safety" -> NotificationTarget.OpenSafety

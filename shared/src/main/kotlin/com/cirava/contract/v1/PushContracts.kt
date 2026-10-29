@@ -61,4 +61,10 @@ object PushKeys {
      * `GET /v1/safety/contact-requests`. The id is the contact row; who asked is read, not carried.
      */
     const val TARGET_CONTACT_REQUEST = "contact-request"
+
+    /**
+     * `targetType` for "somebody who listed you as an emergency contact needs you": the phone reads
+     * `GET /v1/safety/contact-alerts`. The id is the alert; who and why are read, not carried.
+     */
+    const val TARGET_CONTACT_ALERT = "contact-alert"
 }

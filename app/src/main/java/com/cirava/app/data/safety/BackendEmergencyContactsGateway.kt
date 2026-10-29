@@ -6,7 +6,12 @@ import com.cirava.app.data.identity.KtorIdentityApi
 import com.cirava.app.data.identity.SessionAccess
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.AccountOutcome
+import com.cirava.app.domain.safety.ContactAlert
 import com.cirava.app.domain.safety.ContactList
+import com.cirava.app.domain.safety.SafetyAlertId
+import com.cirava.contract.v1.ContactAlertsResponse
+import com.cirava.contract.v1.SafetyAlertCauses
+import com.cirava.contract.v1.SafetyAlertStates
 import com.cirava.app.domain.safety.ContactsResult
 import com.cirava.app.domain.safety.EmergencyContact
 import com.cirava.app.domain.safety.EmergencyContactId
@@ -103,6 +108,21 @@ class BackendEmergencyContactsGateway(
             EmergencyContactResponse.serializer(), "/v1/safety/contacts/${request.contactId.value}/answer",
             AnswerEmergencyContactRequest.serializer(), AnswerEmergencyContactRequest(accept, request.owner.value)
         ) { }
+
+    override suspend fun incomingAlerts(): ContactsResult<List<ContactAlert>> =
+        call(ContactAlertsResponse.serializer(), { client.get(url("/v1/safety/contact-alerts")) { bearer(it) } }) { body ->
+            body.alerts.mapNotNull { a ->
+                runCatching {
+                    ContactAlert(
+                        alertId = SafetyAlertId(a.alertId),
+                        subject = AccountId(a.subjectId),
+                        missedCheckIn = a.cause == SafetyAlertCauses.MISSED_CHECK_IN,
+                        createdAt = a.createdAt,
+                        resolved = a.state == SafetyAlertStates.RESOLVED
+                    )
+                }.getOrNull()
+            }
+        }
 
     // ---- mapping -----------------------------------------------------------------------------------
 

@@ -290,6 +290,31 @@ data class IncomingContactRequestsResponse(
     @Serializable(InstantIso::class) val serverTime: Instant
 )
 
+/**
+ * An alert that reached *you* because somebody listed you as an emergency contact (recovery audit R9).
+ *
+ * Deliberately smaller than [SafetyAlertDto]: no circle, no acknowledgements, no other people's
+ * delivery states. A contact is not in the circle and learns only that this person needs them, when,
+ * and whether it has since been resolved. No coordinate, as everywhere in safety.
+ */
+@Serializable
+data class ContactAlertDto(
+    val alertId: String,
+    val subjectId: String,
+    /** [SafetyAlertCauses]. */
+    val cause: String,
+    @Serializable(InstantIso::class) val createdAt: Instant,
+    /** [SafetyAlertStates]. */
+    val state: String,
+    @Serializable(InstantIso::class) val resolvedAt: Instant? = null
+)
+
+@Serializable
+data class ContactAlertsResponse(
+    val alerts: List<ContactAlertDto>,
+    @Serializable(InstantIso::class) val serverTime: Instant
+)
+
 object EmergencyContactVerifications {
     const val UNVERIFIED = "Unverified"
     const val PENDING = "Pending"

@@ -71,6 +71,11 @@ object NotificationTemplates {
             is EventKind.HelpRequested -> "Someone asked for help" to "In $circle. Open Cirava to see it and let them know you've seen it."
             is EventKind.SafetyAlertAcknowledged -> "Someone has seen your alert" to "A member of $circle acknowledged it."
             is EventKind.SafetyAlertResolved -> "Someone is okay" to "In $circle. They resolved their alert."
+            // To an emergency contact (R9): no circle, no name -- Cirava has neither to give them --
+            // and never a claim that anybody else has been reached.
+            is EventKind.EmergencyContactAlert ->
+                if (kind.missedCheckIn) "Someone who listed you didn't confirm they're okay" to "You're one of their emergency contacts. Their check-in time passed. Open Cirava to see it."
+                else "Someone who listed you asked for help" to "You're one of their emergency contacts. Open Cirava to see it, and try to reach them."
             // Driving: the fact and the circle, never a duration, a speed or a place (docs/adr/0025).
             is EventKind.DrivingStarted -> "Someone started driving mode" to "In $circle. They chose to let this circle know."
             is EventKind.DrivingEnded -> "Someone ended driving mode" to "In $circle."
@@ -130,6 +135,7 @@ object NotificationTemplates {
             is EventKind.HelpRequested -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             is EventKind.SafetyAlertAcknowledged -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             is EventKind.SafetyAlertResolved -> NotificationTarget.OpenSafetyAlert(kind.alertId)
+            is EventKind.EmergencyContactAlert -> NotificationTarget.OpenEmergencyContacts
             else -> NotificationTarget.OpenSafety
         }
     }

@@ -17,7 +17,9 @@ import com.cirava.app.domain.identity.UnavailableReason
 import com.cirava.app.domain.notification.PushState
 import com.cirava.app.domain.notification.PushWakeUp
 import com.cirava.app.domain.notification.RemotePushDelivery
+import com.cirava.app.domain.safety.ContactAlert
 import com.cirava.app.domain.safety.ContactList
+import com.cirava.app.domain.safety.SafetyAlertId
 import com.cirava.app.domain.safety.ContactsResult
 import com.cirava.app.domain.safety.EmergencyContact
 import com.cirava.app.domain.safety.EmergencyContactId
@@ -104,6 +106,8 @@ class EmergencyContactsViewModelTest {
         override suspend fun requestVerification(id: EmergencyContactId) = answer { contacts.first { it.id == id } }
         override suspend fun incomingRequests() = answer { requests }
         override suspend fun answer(request: IncomingContactRequest, accept: Boolean) = answer { answers += request to accept; Unit }
+        var alerts = listOf<ContactAlert>()
+        override suspend fun incomingAlerts() = answer { alerts }
     }
 
     private suspend fun circles(): LocalCircleRepository {
@@ -221,5 +225,35 @@ class EmergencyContactsViewModelTest {
         assertTrue(verificationLine(byPhone, smsAvailable = true).contains("Texted"))
         val emailOnly = byPhone.copy(phone = null, email = "mum@example.com")
         assertFalse("an SMS provider cannot text somebody with no number", verificationLine(emailOnly, smsAvailable = true).contains("Texted"))
+    }
+
+    @Test
+    fun `alerts that reached me as a contact are listed open first and named honestly`() = runTest(dispatcher) {
+        val server = Server().apply {
+            alerts = listOf(
+                ContactAlert(SafetyAlertId("old"), sara, missedCheckIn = false, createdAt = now.minusSeconds(3600), resolved = true),
+                ContactAlert(SafetyAlertId("open"), stranger, missedCheckIn = true, createdAt = now.minusSeconds(60), resolved = false)
+            )
+        }
+        val vm = EmergencyContactsViewModel(SignedIn(me, now), circles(), Optional.of(server), NoPush())
+        advanceUntilIdle()
+
+        val rows = (vm.state.value as EmergencyContactsState.Content).alertsForMe
+        assertEquals(listOf("open", "old"), rows.map { it.alert.alertId.value })
+        assertEquals("Someone you don't share a circle with", rows[0].from)
+        assertEquals("Someone in Family", rows[1].from)
+    }
+
+    @Test
+    fun `a contact alert is an urgent safety event with no circle, and passes the event's own rules`() {
+        val alert = ContactAlert(SafetyAlertId("a1"), sara, missedCheckIn = false, createdAt = now, resolved = false)
+        // CiravaEvent's init enforces category/kind/priority/circle rules; constructing it is the test.
+        val event = com.cirava.app.data.safety.ContactAlertSync.eventFor(alert, me)
+        assertEquals(com.cirava.app.domain.event.EventPriority.Urgent, event.priority)
+        assertEquals(null, event.circleId)
+        val shown = com.cirava.app.domain.notification.NotificationTemplates.render(event, circleName = null, groupKey = null)
+        assertEquals(com.cirava.app.domain.notification.NotificationTarget.OpenEmergencyContacts, shown.target)
+        assertFalse("never names a circle the contact cannot open", shown.text.contains("a circle"))
+        assertFalse("never claims emergency services", shown.text.contains("emergency services were"))
     }
 }

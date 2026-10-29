@@ -50,6 +50,7 @@ class NotificationTargetResolver @Inject constructor(
             NotificationTarget.OpenSession,
             NotificationTarget.OpenNotificationSettings,
             NotificationTarget.OpenSafety,
+            NotificationTarget.OpenEmergencyContacts,
             NotificationTarget.OpenDriving -> TargetResolution.Navigate(target)
         }
     }

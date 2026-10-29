@@ -128,6 +128,12 @@ fun EmergencyContactsContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
+                    // First on the screen, because a notification about one lands here (R9).
+                    if (state.alertsForMe.isNotEmpty()) {
+                        Text("People who listed you", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        state.alertsForMe.forEach { row -> ContactAlertCard(row) }
+                    }
+
                     if (state.requests.isNotEmpty()) {
                         Text("Asked to be your contact", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                         state.requests.forEach { row ->
@@ -221,6 +227,34 @@ private fun ContactCard(
             if (contact.account != null && contact.verification != EmergencyContactVerification.Verified && contact.verification != EmergencyContactVerification.Pending) {
                 OutlinedButton(onClick = onAskToConfirm) { Text("Ask them to confirm") }
             }
+        }
+    }
+}
+
+/**
+ * An alert that reached this person as somebody's contact. Says what happened and when, and that
+ * nobody else is implied to have acted: Cirava does not know whether anyone has reached them.
+ */
+@Composable
+private fun ContactAlertCard(row: ContactAlertRow) {
+    val a = row.alert
+    val time = java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm").withZone(java.time.ZoneId.systemDefault()).format(a.createdAt)
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
+            Text(
+                when {
+                    a.resolved -> "${row.from} is okay — they resolved it."
+                    a.missedCheckIn -> "${row.from} didn't confirm they were okay."
+                    else -> "${row.from} asked for help."
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (a.resolved) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+            )
+            Text(
+                if (a.resolved) "From $time." else "At $time. They listed you as an emergency contact. Try to reach them — Cirava hasn't contacted emergency services.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

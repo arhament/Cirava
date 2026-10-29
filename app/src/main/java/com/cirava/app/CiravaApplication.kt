@@ -26,6 +26,7 @@ class CiravaApplication : Application() {
     @Inject lateinit var deviceFacts: com.cirava.app.data.automation.DeviceFactPublisher
     @Inject lateinit var appScope: kotlinx.coroutines.CoroutineScope
     @Inject lateinit var safetySync: com.cirava.app.data.safety.SafetySync
+    @Inject lateinit var contactAlerts: com.cirava.app.data.safety.ContactAlertSync
 
     override fun onCreate() {
         super.onCreate()
@@ -44,6 +45,8 @@ class CiravaApplication : Application() {
         // audit nothing called `SafetySyncGateway.state` at all: an audience member's phone never
         // showed anybody else's alert, and the subject never learned what the server had decided.
         safetySync.start()
+        // Alerts that reach this person as somebody's emergency contact (R9); they are not in that circle.
+        contactAlerts.start()
 
         // This phone's own observations, carried to the server so the five device-observed triggers
         // can fire (docs/adr/0046, gap C). Wired here, in the open, because the defect this repairs

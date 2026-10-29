@@ -24,6 +24,10 @@ abstract class SafetyModule {
     @Binds
     abstract fun bindSafetyRepository(impl: KeystoreSafetyRepository): SafetyRepository
 
+    /** Which emergency-contact alerts were already announced on this phone: ids only (R9). */
+    @Binds
+    abstract fun bindAnnouncedContactAlerts(impl: com.cirava.app.data.safety.SharedPreferencesAnnouncedContactAlerts): com.cirava.app.data.safety.AnnouncedContactAlerts
+
     @Binds
     abstract fun bindSafetyPreferencesStore(impl: SharedPreferencesSafetyPreferencesStore): SafetyPreferencesStore
 

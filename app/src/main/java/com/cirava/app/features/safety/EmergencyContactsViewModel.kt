@@ -8,6 +8,7 @@ import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.IdentityRepository
 import com.cirava.app.domain.identity.SessionState
 import com.cirava.app.domain.notification.RemotePushDelivery
+import com.cirava.app.domain.safety.ContactAlert
 import com.cirava.app.domain.safety.ContactsResult
 import com.cirava.app.domain.safety.EmergencyContact
 import com.cirava.app.domain.safety.EmergencyContactId
@@ -32,6 +33,9 @@ data class LinkableMember(val account: AccountId, val label: String)
 /** A request to be somebody's emergency contact, with the best honest name this phone has for them. */
 data class RequestRow(val request: IncomingContactRequest, val askedBy: String)
 
+/** An alert that reached me as somebody's emergency contact (R9), named the same honest way. */
+data class ContactAlertRow(val alert: ContactAlert, val from: String)
+
 sealed interface EmergencyContactsState {
     /** This build has no backend. Contacts are escalated by the server, so there is nothing to manage. */
     data object NoBackend : EmergencyContactsState
@@ -45,6 +49,8 @@ sealed interface EmergencyContactsState {
         val smsAvailable: Boolean,
         val requests: List<RequestRow>,
         val linkable: List<LinkableMember>,
+        /** Alerts that reached me as somebody's contact, open first. */
+        val alertsForMe: List<ContactAlertRow> = emptyList(),
         /** The last refresh failed; what is shown is the last answer the server gave. */
         val stale: Boolean = false
     ) : EmergencyContactsState
@@ -80,7 +86,7 @@ class EmergencyContactsViewModel @Inject constructor(
             refresh()
             // A request arriving while the screen is open shows without leaving it.
             viewModelScope.launch {
-                push.wakeUps.collect { if (it.targetType == PushKeys.TARGET_CONTACT_REQUEST) refresh() }
+                push.wakeUps.collect { if (it.targetType == PushKeys.TARGET_CONTACT_REQUEST || it.targetType == PushKeys.TARGET_CONTACT_ALERT) refresh() }
             }
         }
     }
@@ -91,6 +97,7 @@ class EmergencyContactsViewModel @Inject constructor(
             one.withLock {
                 val list = gateway.list()
                 val requests = gateway.incomingRequests()
+                val alerts = gateway.incomingAlerts()
                 val previous = mutableState.value as? EmergencyContactsState.Content
                 mutableState.value = when {
                     list is ContactsResult.Ok -> EmergencyContactsState.Content(
@@ -98,7 +105,8 @@ class EmergencyContactsViewModel @Inject constructor(
                         smsAvailable = list.value.smsAvailable,
                         requests = (requests as? ContactsResult.Ok)?.value?.let { rows(it) } ?: previous?.requests.orEmpty(),
                         linkable = linkable(list.value.contacts),
-                        stale = requests !is ContactsResult.Ok
+                        alertsForMe = (alerts as? ContactsResult.Ok)?.value?.let { alertRows(it) } ?: previous?.alertsForMe.orEmpty(),
+                        stale = requests !is ContactsResult.Ok || alerts !is ContactsResult.Ok
                     )
                     previous != null -> previous.copy(stale = true)
                     else -> EmergencyContactsState.Unreachable
@@ -164,6 +172,12 @@ class EmergencyContactsViewModel @Inject constructor(
         val shared = sharedCircleNames(r.owner)
         RequestRow(r, if (shared.isEmpty()) "Someone you don't share a circle with" else "Someone in ${shared.joinToString(", ")}")
     }
+
+    private suspend fun alertRows(alerts: List<ContactAlert>): List<ContactAlertRow> =
+        alerts.sortedWith(compareBy<ContactAlert> { it.resolved }.thenByDescending { it.createdAt }).map { a ->
+            val shared = sharedCircleNames(a.subject)
+            ContactAlertRow(a, if (shared.isEmpty()) "Someone you don't share a circle with" else "Someone in ${shared.joinToString(", ")}")
+        }
 
     private suspend fun linkable(existing: List<EmergencyContact>): List<LinkableMember> {
         val me = me() ?: return emptyList()

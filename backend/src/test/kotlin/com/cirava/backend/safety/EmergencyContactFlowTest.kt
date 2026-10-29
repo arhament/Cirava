@@ -413,16 +413,47 @@ class EmergencyContactFlowTest {
     }
 
     @Test
-    fun `a contact with no phone is awaiting capability, not failed`() = TestInfra.app(backend) {
+    fun `a contact reachable only by email is awaiting capability, not failed`() = TestInfra.app(backend) {
         val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
         val family = client.family(ana, ben)
-        // An account-only contact is reached by push through the existing fan-out, not by SMS. The
-        // row says nobody tried rather than implying an attempt that failed.
-        client.addContact(ana, name = "Ben", phone = null, accountId = ben.accountId)
+        // No channel carries email yet. The row says nobody tried rather than implying a failure.
+        client.addContact(ana, name = "Aunt", phone = null, email = "aunt@example.com")
 
         val alertId = client.sos(ana, family)
         assertEquals(DeliveryStatus.AwaitingRemoteCapability, deliveries(alertId).values.single().first)
         assertTrue(smsSink.all().isEmpty(), "and no SMS was attempted")
+    }
+
+    @Test
+    fun `a contact who uses Cirava is reached in the app, and sees only what they were named for`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cat = signIn(client, "cat")
+        val family = client.family(ana, ben)
+        // Cat is not in Ana's circle. Before R9 she was recorded AwaitingRemoteCapability "for the
+        // circle fan-out", which never wakes anybody outside the circle -- so she was never reached.
+        val catRow = client.addContact(ana, name = "Cat", phone = null, accountId = cat.accountId).parse(EmergencyContactResponse.serializer()).contact
+
+        val alertId = client.sos(ana, family)
+        assertEquals(DeliveryStatus.Sent, deliveries(alertId).values.single().first, "the server holds it for her and has woken her phone")
+        assertTrue(smsSink.all().isEmpty(), "reached in the app, not by text")
+        val wakeUps = backend.db.read { tx ->
+            tx.query("SELECT payload::text FROM outbox_events WHERE aggregate_type = 'EmergencyContactAlert' AND aggregate_id = ?", alertId.toString()) { it.getString(1) }
+        }
+        assertEquals(1, wakeUps.size)
+        assertTrue(wakeUps.single().contains(cat.accountId), "the wake-up names exactly the contact")
+
+        suspend fun contactAlerts(grant: SessionGrant) = client.get("/v1/safety/contact-alerts") { auth(grant) }
+            .also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
+            .parse(com.cirava.contract.v1.ContactAlertsResponse.serializer()).alerts
+        val seen = contactAlerts(cat).single()
+        assertEquals(alertId.toString(), seen.alertId)
+        assertEquals(ana.accountId, seen.subjectId)
+        assertEquals(SafetyAlertCauses.HELP_REQUESTED, seen.cause)
+        assertTrue(contactAlerts(ben).isEmpty(), "a circle member is told through the circle, not this route")
+        assertEquals(HttpStatusCode.Forbidden, client.get("/v1/circles/$family/safety") { auth(cat) }.status, "a contact still cannot read the circle")
+
+        // Removed from the list, she no longer has any path to it.
+        client.delete("/v1/safety/contacts/${catRow.contactId}") { auth(ana) }
+        assertTrue(contactAlerts(cat).isEmpty())
     }
 
     @Test

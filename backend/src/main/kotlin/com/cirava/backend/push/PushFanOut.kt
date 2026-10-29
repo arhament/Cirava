@@ -74,6 +74,12 @@ class PushFanOut(
             return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_SAFETY, circleId.toString()), accounts)
         }
         // A request to be somebody's emergency contact wakes exactly the person asked (R10).
+        // An alert reaching a contact who uses Cirava wakes exactly that contact (R9). The circle's own
+        // wake-up is the SafetyAlert branch above; a contact is usually not in the circle.
+        if (event.aggregateType == "EmergencyContactAlert") {
+            val contact = id("accountId") ?: return null
+            return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_CONTACT_ALERT, event.aggregateId), setOf(contact))
+        }
         if (event.aggregateType == "EmergencyContact") {
             val asked = id("accountId") ?: return null
             return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_CONTACT_REQUEST, event.aggregateId), setOf(asked))

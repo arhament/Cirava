@@ -19,6 +19,8 @@ import com.cirava.backend.safety.SafetyFailure
 import com.cirava.backend.safety.SafetyOutcome
 import com.cirava.contract.v1.CircleReasons
 import com.cirava.contract.v1.EndSafetySessionRequest
+import com.cirava.contract.v1.ContactAlertDto
+import com.cirava.contract.v1.ContactAlertsResponse
 import com.cirava.contract.v1.IncomingContactRequestDto
 import com.cirava.contract.v1.IncomingContactRequestsResponse
 import com.cirava.contract.v1.RaiseSafetyAlertRequest
@@ -166,6 +168,29 @@ fun Route.safetyRoutes(backend: Backend) {
         // Not under `/circles/{circleId}`: a contact list belongs to a person, not a circle. These
         // are the only routes in the API that answer with somebody's phone number, and every one is
         // scoped to `actor.accountId` so there is no path that could read another account's list.
+        /** Alerts that reached *me* as somebody's emergency contact (recovery audit R9). */
+        rateLimited(limiter, readPolicy, bySubject) {
+            get("/safety/contact-alerts") {
+                val actor = call.actor
+                call.respond(
+                    ContactAlertsResponse(
+                        contacts.alertsReaching(actor.accountId).map { a ->
+                            ContactAlertDto(
+                                alertId = a.id.value,
+                                subjectId = a.subject.value,
+                                cause = if (a.cause is SafetyAlertCause.MissedCheckIn) com.cirava.contract.v1.SafetyAlertCauses.MISSED_CHECK_IN
+                                else com.cirava.contract.v1.SafetyAlertCauses.HELP_REQUESTED,
+                                createdAt = a.createdAt,
+                                state = a.state.name,
+                                resolvedAt = a.resolvedAt
+                            )
+                        },
+                        backend.clock.instant()
+                    )
+                )
+            }
+        }
+
         /** Requests to be somebody's emergency contact that wait for *my* answer (recovery audit R10). */
         rateLimited(limiter, readPolicy, bySubject) {
             get("/safety/contact-requests") {

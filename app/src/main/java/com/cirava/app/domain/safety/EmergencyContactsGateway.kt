@@ -25,6 +25,9 @@ interface EmergencyContactsGateway {
     /** Requests waiting for *this* person's answer: somebody else listed them. */
     suspend fun incomingRequests(): ContactsResult<List<IncomingContactRequest>>
     suspend fun answer(request: IncomingContactRequest, accept: Boolean): ContactsResult<Unit>
+
+    /** Alerts that reached this person because somebody listed them as an emergency contact (R9). */
+    suspend fun incomingAlerts(): ContactsResult<List<ContactAlert>>
 }
 
 data class ContactList(
@@ -44,3 +47,15 @@ sealed interface ContactsResult<out T> {
     /** The server could not be asked. Never the same thing as an empty list. */
     data object Unreachable : ContactsResult<Nothing>
 }
+
+/**
+ * An alert this person was reached about as somebody's emergency contact. Who (an account id, named
+ * on screen only through a shared circle), why, when, and whether it has since been resolved.
+ */
+data class ContactAlert(
+    val alertId: SafetyAlertId,
+    val subject: AccountId,
+    val missedCheckIn: Boolean,
+    val createdAt: Instant,
+    val resolved: Boolean
+)

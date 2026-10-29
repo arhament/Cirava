@@ -861,6 +861,7 @@ private fun routeFor(target: NotificationTarget): String = when (target) {
     NotificationTarget.OpenSession -> CiravaDestinations.Main.SESSION
     NotificationTarget.OpenNotificationSettings -> CiravaDestinations.Main.NOTIFICATIONS
     NotificationTarget.OpenSafety -> CiravaDestinations.Main.SAFETY
+    NotificationTarget.OpenEmergencyContacts -> CiravaDestinations.Main.EMERGENCY_CONTACTS
     is NotificationTarget.OpenSafetyAlert -> CiravaDestinations.Main.safetyAlert(target.alertId.value)
     NotificationTarget.OpenDriving -> CiravaDestinations.Main.DRIVING
     is NotificationTarget.OpenConversation -> CiravaDestinations.Main.conversation(target.conversationId.value)
