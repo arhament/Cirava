@@ -121,7 +121,9 @@ fun EmergencyContactsContent(
                     }
                     Text(
                         if (state.smsAvailable) "Contacts with a phone number are sent a text. We can tell you it was sent, not that it was read."
-                        else "This deployment can't send texts yet. Contacts who use Cirava can still be reached in the app once they confirm; others aren't reached until texting is set up.",
+                        // It said contacts who use Cirava "can still be reached in the app" -- nothing reaches
+                        // them yet (recovery audit R9), so the screen must not promise it.
+                        else "This deployment can't send texts yet, so Cirava doesn't reach your emergency contacts yet. When you ask for help or miss a check-in, only your circle is told.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -155,7 +157,8 @@ fun EmergencyContactsContent(
                             onEdit = { draft = Draft(contact, contact.displayName, contact.phone.orEmpty(), contact.email.orEmpty(), contact.account) },
                             onRemove = { removing = contact },
                             onMove = { by -> onMove(contact, by) },
-                            onAskToConfirm = { onAskToConfirm(contact) }
+                            onAskToConfirm = { onAskToConfirm(contact) },
+                            smsAvailable = state.smsAvailable
                         )
                     }
                     if (state.contacts.size < EmergencyContact.MAX_CONTACTS) {
@@ -200,14 +203,15 @@ private fun ContactCard(
     onEdit: () -> Unit,
     onRemove: () -> Unit,
     onMove: (Int) -> Unit,
-    onAskToConfirm: () -> Unit
+    onAskToConfirm: () -> Unit,
+    smsAvailable: Boolean
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             Text("$position. ${contact.displayName}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             val channels = listOfNotNull(contact.phone, contact.email, contact.account?.let { "uses Cirava" })
             Text(channels.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(verificationLine(contact), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(verificationLine(contact, smsAvailable), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                 TextButton(onClick = { onMove(-1) }, enabled = !isFirst) { Text("Up") }
                 TextButton(onClick = { onMove(1) }, enabled = !isLast) { Text("Down") }
@@ -222,13 +226,16 @@ private fun ContactCard(
 }
 
 /** Never says a contact agreed unless they did: "we will try" and "they agreed" are different promises. */
-internal fun verificationLine(contact: EmergencyContact): String = when (contact.verification) {
+internal fun verificationLine(contact: EmergencyContact, smsAvailable: Boolean): String = when (contact.verification) {
     EmergencyContactVerification.Unverified ->
-        if (contact.account == null) "Not asked — they don't use Cirava. Told about requests for help and missed check-ins."
+        if (contact.account == null) {
+            if (smsAvailable && contact.phone != null) "Not asked — they don't use Cirava. Texted when you ask for help or miss a check-in."
+            else "Not asked — they don't use Cirava. Not reached until texting is set up."
+        }
         else "Not asked to confirm yet."
     EmergencyContactVerification.Pending -> "Asked to confirm — waiting for their answer."
     EmergencyContactVerification.Verified -> "Agreed to be your contact."
-    EmergencyContactVerification.Declined -> "Declined. They won't be told about missed check-ins, only if you ask for help."
+    EmergencyContactVerification.Declined -> "Declined. Never told about missed check-ins."
 }
 
 @Composable

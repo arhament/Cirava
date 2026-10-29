@@ -103,10 +103,21 @@ fun SafetySettingsContent(
             HorizontalDivider()
             Text("How this works", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Explanation("A check-in is yours to start, confirm or cancel. Nobody can start one for you, and no one's role in a circle changes that.")
-            Explanation("If the time passes without your confirmation, this phone records it and raises an alert for the circle you chose — the moment Cirava next notices: while a safety screen is open, when the app comes to the front, or when it is next opened.")
+            // Rewritten in the recovery audit (R4): the old text said notes stayed on this phone and only
+            // this phone noticed a missed deadline. Both stopped being true once check-ins went to the
+            // server (Phase 16, and its sweep in Phase 18). Each sentence now follows the build.
+            if (remoteDeliveryAvailable) {
+                Explanation("If the time passes without your confirmation, Cirava's server notices and raises an alert for the circle you chose — even if this phone is off or out of battery.")
+            } else {
+                Explanation("If the time passes without your confirmation, this phone records it and raises an alert for the circle you chose — the moment Cirava next notices: while a safety screen is open, when the app comes to the front, or when it is next opened.")
+            }
             SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let { Explanation(it) }
             Explanation("Alerts carry no location. Anyone in your circle sees where you are only through location sharing you have turned on, on the map.")
-            Explanation("Notes stay on this phone, encrypted. Ended check-ins and resolved alerts are kept for 7 days, then removed.")
+            if (remoteDeliveryAvailable) {
+                Explanation("A note you add is shared with the circle you chose. Cirava's server removes ended check-ins and resolved alerts after 3 days; this phone keeps its own encrypted copy for 7 days.")
+            } else {
+                Explanation("Notes stay on this phone, encrypted. Ended check-ins and resolved alerts are kept for 7 days, then removed.")
+            }
             Explanation("Safety alerts can't be muted in Cirava's notification settings; routine check-in activity can. Android's own channel settings still apply.")
             Explanation(SafetyCopy.EMERGENCY_LINE)
         }

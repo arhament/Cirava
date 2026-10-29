@@ -205,9 +205,21 @@ class EmergencyContactsViewModelTest {
         val base = contact("Mum", 0)
         val linked = base.copy(account = sara)
         val agreed = "Agreed to be your contact."
-        assertFalse(verificationLine(base).contains("Agreed"))
-        assertFalse(verificationLine(linked).contains("Agreed"))
-        assertFalse(verificationLine(linked.copy(verification = EmergencyContactVerification.Pending)).contains("Agreed"))
-        assertEquals(agreed, verificationLine(linked.copy(verification = EmergencyContactVerification.Verified, verifiedAt = now)))
+        assertFalse(verificationLine(base, false).contains("Agreed"))
+        assertFalse(verificationLine(linked, false).contains("Agreed"))
+        assertFalse(verificationLine(linked.copy(verification = EmergencyContactVerification.Pending), false).contains("Agreed"))
+        assertEquals(agreed, verificationLine(linked.copy(verification = EmergencyContactVerification.Verified, verifiedAt = now), false))
+    }
+
+    @Test
+    fun `a contact is only said to be told when this deployment can tell them`() {
+        // Found on the Xiaomi: with no SMS provider the row read "Told about requests for help and
+        // missed check-ins" -- a promise to a person in trouble that nothing would keep.
+        val byPhone = contact("Mum", 0)
+        assertFalse(verificationLine(byPhone, smsAvailable = false).contains("Texted"))
+        assertTrue(verificationLine(byPhone, smsAvailable = false).contains("Not reached"))
+        assertTrue(verificationLine(byPhone, smsAvailable = true).contains("Texted"))
+        val emailOnly = byPhone.copy(phone = null, email = "mum@example.com")
+        assertFalse("an SMS provider cannot text somebody with no number", verificationLine(emailOnly, smsAvailable = true).contains("Texted"))
     }
 }
