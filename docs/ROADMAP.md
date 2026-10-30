@@ -511,6 +511,14 @@ Load tests to the target profile, chaos/failure drills, DR restore drill, securi
 review and penetration test, accessibility audit, localization pass, store listing,
 staged rollout plan, on-call runbooks.
 
+**Recovery audit (2026-10-30):** release builds fixed (no LAN address, no launch crash, owner-keyed signing,
+an installable shrunk build that found and fixed a crash on every call); failure drills and a restore drill
+run, each finding a defect that is now fixed (500s for outages, an unreadable restore); a crash lock on
+retried writes fixed; load re-baselined on this machine (0 failures, no regression against the start of
+the session); 12 screens pass automated accessibility checks; runbooks, rollout plan, Play readiness and a
+listing draft written. Not done: penetration test, localization (strings are not in resources yet), a
+person-led accessibility review, anything on hosted infrastructure.
+
 ### Phase 23 — Premium / Monetization
 
 Subscription model that never paywalls basic safety (product principle), Play Billing,

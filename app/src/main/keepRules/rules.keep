@@ -10,3 +10,11 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+# Calls (docs/adr/0050). WebRTC's native library finds Java classes and methods by name from C++
+# (JNI_OnLoad, then callbacks), and the AAR ships no keep rules of its own. Shrunk, the first call
+# aborted the process: "JNI DETECTED ERROR IN APPLICATION: java_class == null" — found on the phone
+# by the releaseCheck build (Phase 22). Everything the native side can reach keeps its name.
+-keep class org.webrtc.** { *; }
+-keep interface org.webrtc.** { *; }
+# The shared JNI support package (one copy, the Navigation SDK's — see strippedWebrtcAar).
+-keep class org.jni_zero.** { *; }

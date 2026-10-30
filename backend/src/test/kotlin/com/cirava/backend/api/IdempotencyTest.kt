@@ -84,6 +84,19 @@ class IdempotencyTest {
     }
 
     @Test
+    fun `an attempt that died mid-flight is taken over after the lease, never before`() = runBlocking<Unit> {
+        val scope = "lease-" + java.util.UUID.randomUUID()
+        assertEquals(IdempotencyStore.Claim.Owned, store.claim(scope, "key-lease-1", hashA))
+        // No complete(), no release(): the process died. Inside the lease the key is still in flight.
+        clock.advance(IdempotencyStore.IN_FLIGHT_LEASE.seconds - 1)
+        assertEquals(IdempotencyStore.Claim.Conflict, store.claim(scope, "key-lease-1", hashA))
+        assertEquals(IdempotencyStore.Claim.Conflict, store.claim(scope, "key-lease-1", hashB), "a different request never takes it over")
+        clock.advance(2)
+        assertEquals(IdempotencyStore.Claim.Owned, store.claim(scope, "key-lease-1", hashA))
+        assertEquals(IdempotencyStore.Claim.Conflict, store.claim(scope, "key-lease-1", hashA), "the new attempt holds a fresh lease")
+    }
+
+    @Test
     fun `concurrent claims of one key yield exactly one owner`() = runBlocking<Unit> {
         val results = (1..16).map { async(Dispatchers.IO) { store.claim("acct-9", "key-race-0001", hashA) } }.awaitAll()
         assertEquals(1, results.count { it == Claim.Owned })

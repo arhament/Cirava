@@ -44,7 +44,7 @@ class IdempotencyStore(private val db: Db, private val clock: Clock = Clock.syst
         )
         if (inserted == 1) return@transaction Claim.Owned
         tx.queryOne(
-            "SELECT request_hash, status_code, response_body, content_type, expires_at FROM idempotency_keys WHERE scope = ? AND idem_key = ?",
+            "SELECT request_hash, status_code, response_body, content_type, created_at, expires_at FROM idempotency_keys WHERE scope = ? AND idem_key = ?",
             scope, key
         ) { rs ->
             val expired = rs.instant("expires_at").isBefore(now)
@@ -57,6 +57,14 @@ class IdempotencyStore(private val db: Db, private val clock: Clock = Clock.syst
                     Claim.Owned
                 }
                 !sameRequest -> Claim.Conflict
+                // An attempt with no outcome after the lease died with its process (the claim, the
+                // operation and the outcome are separate transactions). Without this the key answered
+                // Conflict for 24 hours and the client could never retry. Operations carry their own
+                // ids, so re-running one that did commit is idempotent at the service.
+                status == null && rs.instant("created_at").isBefore(now.minus(IN_FLIGHT_LEASE)) -> {
+                    tx.execute("UPDATE idempotency_keys SET created_at = ? WHERE scope = ? AND idem_key = ?", now, scope, key)
+                    Claim.Owned
+                }
                 status == null -> Claim.Conflict
                 else -> Claim.Replay(Stored(status, rs.getString("response_body"), rs.getString("content_type")))
             }
@@ -72,6 +80,11 @@ class IdempotencyStore(private val db: Db, private val clock: Clock = Clock.syst
     /** Releases a claim whose operation threw, so the client's retry can run instead of seeing Conflict forever. */
     suspend fun release(scope: String, key: String) {
         db.transaction { tx -> tx.execute("DELETE FROM idempotency_keys WHERE scope = ? AND idem_key = ? AND status_code IS NULL", scope, key) }
+    }
+
+    companion object {
+        /** Longer than any request may run (the engine closes one after 30 s), so a live attempt is never taken over. */
+        val IN_FLIGHT_LEASE: Duration = Duration.ofSeconds(60)
     }
 
     suspend fun purgeExpired(): Int = db.transaction { tx -> tx.execute("DELETE FROM idempotency_keys WHERE expires_at < ?", clock.instant()) }

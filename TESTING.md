@@ -2059,3 +2059,21 @@ say it was deleted.
 Not verified: deletion executed against the live device account (it would destroy the test data the
 other gates use; the backend suite proves it on a test account instead); the policy drafts are not
 reviewed by a lawyer.
+
+## Phase 22 — production hardening (2026-10-30)
+
+Details and figures: `docs/ops/drills.md`. Summary:
+
+- Release build: the LAN address occurs 0 times in the release APK and bundle (it did before, and the
+  release crashed at launch on it). `releaseCheck` (the release as shrunk, installed beside the debug app)
+  on the Xiaomi: onboarding, email sign-in, circles, Privacy & data all work under R8; **a video call
+  crashed the process** (WebRTC JNI reached classes R8 had renamed); keep rules added; re-run: connected,
+  152 frames decoded at the browser, 0 crashes.
+- Failure drills 11/11 (after fixing database outages answered as 500 → now 503 with Retry-After).
+- Restore drill: identical row counts (50 tables, 519 rows) and a working sign-in on the restored
+  database, 24.5 s — after fixing a documented procedure that left the restore unreadable.
+- Idempotency: a 60-second lease replaces a 24-hour lock after a crash (`IdempotencyTest`).
+- Load: 9,315 requests, 0 failed; the start-of-session commit on the same machine is within ~6 %.
+- Accessibility (automated, on the phone): 12 screens, every control labelled, every target ≥ 48 dp.
+
+New tests: `DatabaseUnavailableTest` (2), one `IdempotencyTest` case. Whole-suite counts on the committed tree: backend **373 / 373** (was 370), shared 443 / 443, app 467 / 467, `lintDebug` no issues; release APK, bundle and `releaseCheck` built with R8.

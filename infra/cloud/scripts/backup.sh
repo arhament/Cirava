@@ -13,4 +13,14 @@ mkdir -p "$DEST"
 docker run --rm -e PGPASSWORD postgres:17-alpine pg_dump --format=custom --no-owner --no-privileges "$NEON_OWNER_URL" \
   | gpg --encrypt --recipient "$BACKUP_GPG_RECIPIENT" --output "$OUT"
 echo "wrote $OUT ($(stat -c %s "$OUT" 2>/dev/null || stat -f %z "$OUT") bytes)"
-echo "restore drill: gpg --decrypt $OUT | docker run --rm -i postgres:17-alpine pg_restore --dbname=<empty database url> --no-owner"
+# Restore (proved by infra/local/dr-restore-drill.sh, 2026-10-30): restoring as an administrator with
+# --no-owner and granting afterwards leaves every table unreadable by cirava_app. Create the target owned by
+# cirava_migrator, apply grant-app-role.sql FIRST, then restore AS the migrator so each table is created
+# with the app role's privileges already on it.
+cat <<EOF
+restore:
+  1. create an empty database owned by cirava_migrator, with the postgis extension
+  2. psql "<owner url of that database>" -f infra/cloud/scripts/grant-app-role.sql
+  3. gpg --decrypt $OUT | docker run --rm -i postgres:17-alpine pg_restore --no-owner --role=cirava_migrator --dbname="<owner url>"
+  4. start the backend with CIRAVA_DB_MIGRATE_ON_START=false and check /health/ready, then a sign-in
+EOF

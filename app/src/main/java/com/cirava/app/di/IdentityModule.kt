@@ -76,11 +76,15 @@ object BackendModule {
 
 /** The one place the backend address is read, so every client obeys the same rule. */
 object BackendAddress {
-    /** Null when no backend is configured; throws on a release build given anything but https. */
+    /**
+     * Null when no backend is configured. A release build is given only an https:// address (the build
+     * refuses anything else); should one ever carry another, it has no backend rather than a crash at
+     * launch — the screens then say so.
+     */
     fun configured(): String? {
         val url = BuildConfig.BACKEND_BASE_URL.trim()
         if (url.isEmpty()) return null
-        require(BuildConfig.DEBUG || url.startsWith("https://")) { "A release build talks to Cirava over HTTPS only" }
+        if (!BuildConfig.CLEARTEXT_BACKEND_ALLOWED && !url.startsWith("https://")) return null
         return url
     }
 }

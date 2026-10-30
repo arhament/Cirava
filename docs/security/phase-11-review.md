@@ -167,3 +167,22 @@ Design: docs/adr/0050. Controls, each verified by a test named in TESTING.md ("P
 
 Not verified: calls between different networks (no TURN service exists); background ringing by push
 (no FCM credentials); the full-screen incoming notification on a locked phone.
+
+# Phase 22 addendum — production hardening (2026-10-30)
+
+- **Release builds never carry a development address.** The release backend address comes from its own
+  setting and must be `https://` (the build fails otherwise); checked: the LAN address occurs 0 times in
+  the release APK and bundle. A release that somehow carried another address now has no backend rather
+  than crashing at launch, which is what it used to do.
+- **Release signing material stays out of the repository**: a keystore is used only when named in
+  `local.properties` or the environment.
+- **Shrinking verified on a phone** (`releaseCheck`). It found the release would crash on every call
+  (WebRTC's native code reaching renamed classes); keep rules fixed it and a shrunk video call connected.
+- **Outages are answered as outages.** A database that cannot be reached is a 503 with `Retry-After`,
+  not a 500; Redis down refuses writes (fail closed) and serves reads. Drilled (`docs/ops/drills.md`).
+- **Retried writes after a crash** no longer lock a key for 24 hours (60-second lease).
+- **Restore procedure corrected** after the drill showed the documented one left the application role
+  unable to read any table.
+
+Not done: a penetration test (needs an external tester and a hosted staging environment); a dependency
+vulnerability scan (no scanner is installed on this machine; the owner's CI should run one).

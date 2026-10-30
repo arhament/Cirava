@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- releaseCheck only: the shrunk release build, pointed at the developer's LAN backend so R8 can be
+     proven on a phone. Never shipped; the real release uses the main config (HTTPS only). -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- Deliberate, releaseCheck-only: see the comment above. -->
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -74,6 +74,14 @@ fun Application.installErrorContract() {
         }
         exception<Throwable> { call, t ->
             // The whole cause goes to the log with the request id; the client gets neither the class nor the message.
+            if (t.isDatabaseUnavailable()) {
+                // The failure drill (Phase 22) showed a database outage answered as 500 — "our bug" — which
+                // tells a client not to retry and pages nobody differently. It is a temporary unavailability.
+                log.warn("request.unavailable requestId={} path={} reason=database", call.callId, call.request.local.uri)
+                call.response.headers.append("Retry-After", "5")
+                call.respond(ErrorCode.Unavailable.status, call.errorEnvelope(ErrorCode.Unavailable, "Please try again in a moment."))
+                return@exception
+            }
             log.error("request.failed requestId={} path={}", call.callId, call.request.local.uri, t)
             call.respond(ErrorCode.InternalError.status, call.errorEnvelope(ErrorCode.InternalError, "Something went wrong on our side."))
         }
@@ -87,4 +95,12 @@ fun Application.installErrorContract() {
             call.respond(status, call.errorEnvelope(ErrorCode.ValidationFailed, "Send JSON."))
         }
     }
+}
+
+/**
+ * The database could not be reached: no connection could be had from the pool, or the connection was
+ * lost (SQLSTATE class 08). Anything else stays a 500 — a constraint violation is a bug, not an outage.
+ */
+internal fun Throwable.isDatabaseUnavailable(): Boolean = generateSequence(this) { it.cause }.take(8).any { e ->
+    e is java.sql.SQLTransientConnectionException || (e is java.sql.SQLException && e.sqlState?.startsWith("08") == true)
 }

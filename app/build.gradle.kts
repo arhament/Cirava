@@ -31,10 +31,8 @@ android {
         // restricted to this package and signing certificate (SECURITY.md).
         manifestPlaceholders["mapsApiKey"] = localProperty("MAPS_API_KEY")
 
-        // The backend address for this build, from local.properties as CIRAVA_BACKEND_BASE_URL
-        // (the LAN address of the developer's machine for device tests; an https:// origin for
-        // a hosted environment). Empty means "no backend": sign-in reports NoBackend honestly.
-        buildConfigField("String", "BACKEND_BASE_URL", "\"${localProperty("CIRAVA_BACKEND_BASE_URL")}\"")
+        // The backend address is set per build type below. Empty means "no backend": sign-in
+        // reports NoBackend honestly.
 
         // Firebase (push only, docs/adr/0036): the four values the console shows for the Android app,
         // from local.properties, so no google-services.json and no Google services plugin are needed.
@@ -44,7 +42,31 @@ android {
         }
     }
 
+    // Release signing is the owner's key and never lives in this repository. When local.properties (or
+    // the environment) names a keystore, release builds are signed with it; otherwise they stay unsigned
+    // and cannot be installed, which is the honest state of a build nobody has signed.
+    val releaseStore = localProperty("CIRAVA_RELEASE_STORE_FILE").ifEmpty { System.getenv("CIRAVA_RELEASE_STORE_FILE").orEmpty() }
+    if (releaseStore.isNotEmpty()) {
+        signingConfigs.create("release") {
+            storeFile = file(releaseStore)
+            storePassword = localProperty("CIRAVA_RELEASE_STORE_PASSWORD").ifEmpty { System.getenv("CIRAVA_RELEASE_STORE_PASSWORD").orEmpty() }
+            keyAlias = localProperty("CIRAVA_RELEASE_KEY_ALIAS").ifEmpty { System.getenv("CIRAVA_RELEASE_KEY_ALIAS").orEmpty() }
+            keyPassword = localProperty("CIRAVA_RELEASE_KEY_PASSWORD").ifEmpty { System.getenv("CIRAVA_RELEASE_KEY_PASSWORD").orEmpty() }
+        }
+    }
+
+    // A release build talks to a hosted backend over HTTPS, from its own setting; the developer's LAN
+    // address (CIRAVA_BACKEND_BASE_URL) never reaches it. A non-HTTPS release address fails the build
+    // here rather than the app at its first launch, which is what it used to do.
+    val releaseBackend = localProperty("CIRAVA_RELEASE_BACKEND_BASE_URL")
+    require(releaseBackend.isEmpty() || releaseBackend.startsWith("https://")) { "CIRAVA_RELEASE_BACKEND_BASE_URL must be an https:// origin" }
+    val devBackend = localProperty("CIRAVA_BACKEND_BASE_URL")
+
     buildTypes {
+        debug {
+            buildConfigField("String", "BACKEND_BASE_URL", "\"$devBackend\"")
+            buildConfigField("boolean", "CLEARTEXT_BACKEND_ALLOWED", "true")
+        }
         release {
             // Code and resource optimization (R8). Cirava ships location and identity
             // handling; release builds must be shrunk and obfuscated. Project keep
@@ -52,6 +74,21 @@ android {
             optimization {
                 enable = true
             }
+            buildConfigField("String", "BACKEND_BASE_URL", "\"$releaseBackend\"")
+            buildConfigField("boolean", "CLEARTEXT_BACKEND_ALLOWED", "false")
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
+        // The release build exactly as shipped — R8, the same keep rules — but installable beside the
+        // debug app (its own package), signed with the debug key and allowed to reach the developer's LAN
+        // backend. It exists to prove on a phone that shrinking breaks nothing at run time.
+        create("releaseCheck") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".releasecheck"
+            versionNameSuffix = "-releasecheck"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"$devBackend\"")
+            buildConfigField("boolean", "CLEARTEXT_BACKEND_ALLOWED", "true")
         }
     }
     compileOptions {
