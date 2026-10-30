@@ -128,6 +128,8 @@ fun CiravaNavHost(
     assistant: com.cirava.app.features.assistant.AssistantViewModel? = null,
     /** Calls (docs/adr/0050). Null in tests that do not exercise them; no screen then offers a call. */
     calls: com.cirava.app.features.calls.CallViewModel? = null,
+    /** Privacy & data (docs/adr/0051). Null in tests that do not exercise it; the account screen then offers no entry. */
+    privacy: com.cirava.app.features.privacy.PrivacyViewModel? = null,
     auth: AuthActions = AuthActions(),
     codeFailure: AuthFailure? = null,
     navController: NavHostController = rememberNavController(),
@@ -671,7 +673,24 @@ fun CiravaNavHost(
                             onOpenNotifications = { navController.navigate(CiravaDestinations.Main.NOTIFICATIONS) },
                             pushState = pushState,
                             passkeyReadiness = account.passkeyReadiness.collectAsStateWithLifecycle().value,
-                            onCheckPasskeySetup = account::checkPasskeySetup
+                            onCheckPasskeySetup = account::checkPasskeySetup,
+                            onOpenPrivacy = privacy?.let { { navController.navigate(CiravaDestinations.Main.PRIVACY) } }
+                        )
+                    }
+                }
+
+                composable(CiravaDestinations.Main.PRIVACY) {
+                    privacy?.let { vm ->
+                        LaunchedEffect(Unit) { vm.refresh() }
+                        val privacyState by vm.state.collectAsStateWithLifecycle()
+                        val privacyMessage by vm.message.collectAsStateWithLifecycle()
+                        com.cirava.app.features.privacy.PrivacyScreen(
+                            state = privacyState,
+                            message = privacyMessage,
+                            onBack = { vm.consumeMessage(); navController.popBackStack() },
+                            onRetry = vm::refresh,
+                            onExport = vm::export,
+                            onDeleteLocationData = vm::deleteLocationData
                         )
                     }
                 }

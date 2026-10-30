@@ -32,6 +32,7 @@ fun Route.v1Routes(backend: Backend) {
         automationRoutes(backend)
         assistantRoutes(backend)
         callRoutes(backend)
+        privacyRoutes(backend)
     }
 }
 

@@ -47,6 +47,7 @@ fun CiravaApp(
     emergencyContacts: com.cirava.app.features.safety.EmergencyContactsViewModel = viewModel(),
     assistant: com.cirava.app.features.assistant.AssistantViewModel = viewModel(),
     calls: com.cirava.app.features.calls.CallViewModel = viewModel(),
+    privacy: com.cirava.app.features.privacy.PrivacyViewModel = viewModel(),
     pendingTargets: PendingTargetStore? = null,
     pendingJoins: PendingJoinStore? = null,
     onShareLink: (String) -> Unit = {}
@@ -88,6 +89,7 @@ fun CiravaApp(
             emergencyContacts = emergencyContacts,
             assistant = assistant,
             calls = calls,
+            privacy = privacy,
             map = map,
             places = places,
             notifications = notifications,

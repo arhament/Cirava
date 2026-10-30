@@ -73,7 +73,9 @@ fun SessionScreen(
     pushState: PushState? = null,
     /** Whether a passkey ceremony can work here, and if not why (docs/adr/0046). Null until checked. */
     passkeyReadiness: PasskeyReadiness? = null,
-    onCheckPasskeySetup: ((android.content.Context) -> Unit)? = null
+    onCheckPasskeySetup: ((android.content.Context) -> Unit)? = null,
+    /** What the server keeps, download it all, delete the location trail (docs/adr/0051). */
+    onOpenPrivacy: (() -> Unit)? = null
 ) {
     val activity = LocalActivity.current ?: LocalContext.current
     val dateTime = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
@@ -123,6 +125,7 @@ fun SessionScreen(
 
             HorizontalDivider()
             onOpenNotifications?.let { open -> OutlinedButton(onClick = open) { Text("Notifications") } }
+            onOpenPrivacy?.let { open -> OutlinedButton(onClick = open, modifier = Modifier.testTag("account.privacy")) { Text("Privacy & data") } }
             OutlinedButton(onClick = onSignOut, modifier = Modifier.testTag("account.signOut")) { Text("Sign out of this device") }
             TextButton(onClick = { confirmDelete = true }, enabled = state is AccountUiState.Content && !busy, modifier = Modifier.testTag("account.delete")) {
                 Text("Delete my account", color = MaterialTheme.colorScheme.error)

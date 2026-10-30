@@ -499,6 +499,12 @@ dashboard, data export/deletion end-to-end, consent records, privacy policy and
 Play data-safety form, regional considerations (GDPR-style rights), family/children
 policy review.
 
+**Recovery audit (2026-10-30):** implemented as ADR 0051 — an inventory of every table enforced by a test,
+a complete export (`GET /v1/account/export`), deletion proven by searching every column after the purge
+(ten leaks found and fixed), outbox retention, and Privacy & data on the phone. Privacy policy, Play
+data-safety answers and the children/families review are drafts for the owner and a lawyer; the age gate
+they call for is the owner's decision and is not built.
+
 ### Phase 22 — Production Hardening, Scale, Play Store Readiness
 
 Load tests to the target profile, chaos/failure drills, DR restore drill, security

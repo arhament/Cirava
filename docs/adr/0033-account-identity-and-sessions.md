@@ -87,6 +87,9 @@ around would most like to have.
    deletes due accounts; cascades take devices, sessions, passkeys, challenges and
    audit with them, and `AccountDeleted` goes on the outbox. The address is free
    again afterwards, as a brand-new account.
+   *Superseded in part by ADR 0051 (2026-10-30):* no `AccountDeleted` event is written, and events
+   naming the account are removed at purge — nothing consumed the event, and it was itself a lasting
+   copy of the deleted account's id.
 
 8. **Personal data at rest is exactly what the product needs.** The verified email,
    device names (what the phone reports of itself, ≤ 64 chars), passkey public keys

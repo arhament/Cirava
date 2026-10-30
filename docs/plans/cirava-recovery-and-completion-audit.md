@@ -126,7 +126,7 @@ and backend gates for them have **not** been re-run here yet.
 | 18 | Safety automation actions (18-E) | absent | absent | — | Not implemented |
 | 19 | AI assistant + tools | built (screen, gateway) | built (7 tools, loop, confirm, audit) | V021 | Implemented and tested (backend 352/352, app 451/451); provider **blocked by external dependency** (no key; cost needs owner approval); no real provider call made; device: entry and not-set-up state verified, answered conversation not (needs a key) |
 | 20 | Voice / video | built (WebRTC, call screen, presence) | built (calls, signalling, state) | V022 | Implemented and tested (backend 363/363, app 463/463); **device-verified** phone↔browser on one Wi-Fi, audio and video, both directions; TURN **blocked by external dependency** (no relay service); push ringing unverified (no FCM) |
-| 21 | Privacy centre, export, deletion | deletion *scheduling* only | `AccountDeletionScheduled` outbox event | — | Partially implemented (schedule only; no export, no propagation audit) |
+| 21 | Privacy centre, export, deletion | built (Privacy & data: counts, download, trail deletion) | built (export, summary, proven purge, outbox retention) | — | Implemented and tested (backend 370, app 467); deletion proven column-by-column (10 leaks fixed); **device-verified** summary, download to Downloads, trail deletion; policy, Play data-safety and children review are **drafts awaiting owner and legal review**; age gate is an owner decision, not built |
 | 22 | Production / Play readiness | — | Terraform + Dockerfile exist in `infra/cloud` | — | Partially implemented; deployment **blocked** on owner accounts, domain, signing |
 | 23 | Premium / billing | absent | absent | — | Not implemented |
 

@@ -115,6 +115,8 @@ class Backend(
     val emailCodes = EmailCodeService(db, config.auth, sessions, email, outboxWriter, clock)
     val passkeys = PasskeyService(db, config.auth, sessions, clock)
     val accounts = AccountService(db, config.auth, sessions, outboxWriter, clock)
+    /** The person's own data as one document, and its per-kind counts (docs/adr/0051). */
+    val dataExport = com.cirava.backend.privacy.DataExportService(db, clock)
     val circles = com.cirava.backend.circles.CircleService(db, outboxWriter, clock)
     /** The location cloud (docs/adr/0038) and its realtime hub (docs/adr/0039); the hub bridges instances through Redis. */
     val locations = com.cirava.backend.location.LocationService(db, outboxWriter, clock, config.location.history)
@@ -361,6 +363,8 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
         // Calls: a ring nobody answered and a call both phones went quiet on are settled here too, and
         // history past thirty days goes (docs/adr/0050).
         backend.calls.runUpkeep()
+        // Delivered events are machinery, not history: kept a week, dead letters a month (docs/adr/0051).
+        backend.db.transaction { tx -> com.cirava.backend.events.OutboxRetention.prune(tx, backend.clock.instant()) }
         // The assistant's audit is identifiers only, and still not kept past thirty days (docs/adr/0049).
         backend.assistant.runUpkeep(Duration.ofDays(com.cirava.contract.v1.AssistantLimits.AUDIT_RETENTION_DAYS))
     }

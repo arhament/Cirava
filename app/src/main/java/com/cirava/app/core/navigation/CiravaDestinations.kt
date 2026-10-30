@@ -109,5 +109,8 @@ object CiravaDestinations {
 
         /** The one call this phone can be in (docs/adr/0050): placing, ringing, in progress, or just ended. */
         const val CALL = "main/call"
+
+        /** Privacy & data (docs/adr/0051). */
+        const val PRIVACY = "main/account/privacy"
     }
 }

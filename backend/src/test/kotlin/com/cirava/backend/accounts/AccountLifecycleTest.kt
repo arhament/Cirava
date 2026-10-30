@@ -78,7 +78,9 @@ class AccountLifecycleTest {
         }
         assertEquals(0L, backend.db.read { tx -> tx.queryOne("SELECT count(*) FROM accounts") { rs -> rs.getLong(1) }!! })
         val events = backend.db.read { tx -> tx.query("SELECT event_type FROM outbox_events WHERE aggregate_id = ? ORDER BY created_at", phone.accountId) { rs -> rs.getString(1) } }
-        assertEquals(listOf("AccountCreated", "AccountDeletionScheduled", "AccountDeleted"), events)
+        // ADR 0051 (superseding part of 0033): nothing on the outbox names a deleted account — no announcement,
+        // and its earlier events are gone with it.
+        assertEquals(emptyList<String>(), events)
 
         // The address is free again, as a brand-new account.
         val fresh = IdentityClient.signIn(client, sink, "leaving@example.com")

@@ -206,3 +206,16 @@ class OutboxDispatcher(
         )
     }
 }
+
+/**
+ * How long a delivered event is kept (docs/adr/0051): long enough to investigate a delivery, not long
+ * enough to become a history of who did what. A dead-lettered event is kept longer, for the operator.
+ */
+object OutboxRetention {
+    val DISPATCHED: Duration = Duration.ofDays(7)
+    val FAILED: Duration = Duration.ofDays(30)
+
+    fun prune(tx: Tx, now: java.time.Instant): Int =
+        tx.execute("DELETE FROM outbox_events WHERE status = 'dispatched' AND dispatched_at < ?", now.minus(DISPATCHED)) +
+            tx.execute("DELETE FROM outbox_events WHERE status = 'failed' AND created_at < ?", now.minus(FAILED))
+}

@@ -1,0 +1,77 @@
+# Data inventory
+
+Every table on Cirava's server (docs/adr/0051). `PrivacyFlowTest` fails if a table exists that is not
+listed here, or one listed here does not exist. "Deletion" is what happens when an account is deleted
+after its grace period (`AccountService.purgeDueDeletions`). "Export" is the section of
+`GET /v1/account/export` that carries it, or why it is not exported.
+
+What the phone keeps (encrypted with a Keystore key, wiped at sign-out) is listed at the end.
+
+## Server tables
+
+| Table | Holds | Whose | Kept | Deletion | Export |
+|---|---|---|---|---|---|
+| `accounts` | Email address, state, deletion schedule | The person | Until deleted | Deleted (the root of every cascade) | `account` |
+| `devices` | Device id, name, platform, app version, first/last seen | The person | Until deleted | Cascade | `devices` |
+| `sessions` | Sign-in sessions: device, method, times; **hashes** of tokens | The person | Until revoked and expired | Cascade | `sessions` (no hashes) |
+| `email_challenges` | Email address and a **hash** of the sign-in code | Whoever asked for a code | 10 min, then purged | Deleted for the account's email at purge | Not exported (a hash of a used code) |
+| `webauthn_challenges` | Passkey ceremony challenges | The person | Minutes, then purged | Cascade | Not exported (single-use random bytes) |
+| `passkey_credentials` | Passkey public key material, name, dates | The person | Until removed | Cascade | `passkeys` (name and dates only) |
+| `audit_events` | Security events: sign-ins, revocations, deletion requests | The person | Until deleted | Cascade | `securityEvents` |
+| `push_tokens` | Push delivery token per session | The person | Until the session ends | Cascade | `pushRegistrations` (platform and dates; the token is a delivery address only the push service can use) |
+| `idempotency_keys` | Replayable responses to writes, keyed by account | The person | 24 hours | Deleted at purge where keyed by the account or mentioning it | Not exported (copies of responses already exported elsewhere) |
+| `outbox_events` | Pending events: ids only, never content | Shared | 7 days after delivery; dead letters 30 days | Events naming the account deleted at purge | Not exported (delivery machinery) |
+| `circles` | Circle name, kind, lifecycle, creator | The circle | Until dissolved | Kept for the other members; the creator column set to the former-account marker (the nil UUID) | Via `circles` |
+| `memberships` | Who is in a circle, role, state | The person and the circle | Until removed | Cascade | `circles` |
+| `invitations` | Invitations: inviter, recipient, **hash** of the token | Inviter and circle | Until used, revoked or expired | Cascade (inviter or recipient) | `invitationsSent` (no hash) |
+| `circle_events` | A circle's history: who joined, left, changed role | The circle | Until the circle is dissolved | The person's id cleared (NULL) from events they took part in; the events stay as the circle's history | `circleEventsAboutYou` |
+| `location_grants` | Location consent: granter, recipient, times, revocation | Both people | Until revoked or expired | Cascade | `locationSharing` |
+| `latest_locations` | The person's latest point, accuracy, activity | The person | Until they stop sharing, sign out or delete it | Cascade | `latestLocation` |
+| `location_history` | The person's trail | The person | 1 day (configurable), 400 points max | Cascade | `locationHistory` |
+| `location_publications` | Per-device sequence cursor | The person | Until deleted | Cascade | Not exported (a counter) |
+| `location_audit` | Who viewed or was refused a person's location; never a coordinate | The subject | Until deleted | Cascade as subject; unlinked as viewer | `locationAccessLog` |
+| `trips` | A trip: destination label, state, ETA | The traveller | 60 min after it ends | Cascade | `trips` |
+| `trip_shares` | Trip consent: which circle may see it | The traveller | With the trip | Cascade | `tripShares` |
+| `gatherings` | Events: title, notes, time, venue | The host | Until cancelled + 30 days | Cascade | `gatheringsHosted` |
+| `gathering_attendees` | Invitations and RSVPs | The attendee | With the gathering | Cascade | `gatheringResponses` |
+| `gathering_shares` | Consent to be seen on the way to a gathering | The attendee | Until revoked or ended | Cascade | `gatheringShares` |
+| `gathering_exceptions` | Moved or cancelled occurrences | The gathering | With the gathering | With the gathering | Via `gatheringsHosted` |
+| `tasks` | Tasks: title, notes, assignee, due | The circle (creator named) | Until deleted | Cascade as creator; unlinked as assignee or completer | `tasks` |
+| `shopping_lists` | Lists | The circle (creator named) | Until deleted | Cascade | `shoppingLists` |
+| `shopping_items` | List items | The circle (adder named) | Until deleted | Cascade as adder; unlinked otherwise | `shoppingItems` |
+| `birthdays` | Birthdays: name, date, note | The circle (adder named) | Until deleted | Cascade (adder or subject) | `birthdays` |
+| `announcements` | Announcements | The author | Until expired | Cascade | `announcements` |
+| `conversations` | Conversation kind, circle, lifecycle | The members | Until closed + 30 days | Kept for the other member; creator set to the former-account marker, direct pair key replaced by `former:<conversation id>` | Via `conversations` |
+| `conversation_members` | Membership, read position | The person | With the conversation | Cascade | `conversations` |
+| `messages` | Message text, times | The sender | Until deleted or the conversation is pruned | Cascade as sender; unlinked as deleter | `messagesYouWrote` |
+| `message_reactions` | Reactions | The person | With the message | Cascade | `reactions` |
+| `message_deliveries` | Delivery acknowledgements | The person | With the message | Cascade | Not exported (receipts of other people's messages) |
+| `conversation_changes` | Change log for sync | The conversation | 30 days | Cascade | Not exported (sync machinery) |
+| `safety_sessions` | Check-ins and journeys: note, deadline, state | The subject | 72 h after ending | Cascade | `safetySessions` |
+| `safety_alerts` | Alerts: cause, state, resolution | The subject | 72 h after resolution | Cascade | `safetyAlerts` |
+| `safety_acknowledgements` | Who acknowledged an alert | The acknowledger | With the alert | Cascade | `safetyAcknowledgements` |
+| `safety_deliveries` | Whether an alert reached each member | The recipient | With the alert | Cascade | Not exported (delivery machinery about other people's alerts) |
+| `emergency_contacts` | Contacts a person listed: name, phone, email, verification | The owner | Until removed | Cascade as owner; a linked contact's account is unlinked (V019) | `emergencyContacts`, `listedYouAsContact` |
+| `emergency_contact_deliveries` | Whether an alert reached a contact | The alert's subject | With the alert | With the contact | Not exported (delivery machinery) |
+| `driving_summaries` | Drives: times, duration, distance; never a route | The driver | 90 days | Cascade | `drivingSummaries` |
+| `automations` | Rules: trigger, conditions, action | The owner | Until deleted | Cascade | `automations` |
+| `automation_versions` | Each saved version of a rule | The owner | With the rule | With the rule | Via `automations` |
+| `automation_executions` | When a rule ran and its outcome | The owner | 30 days | With the rule | `automationRuns` |
+| `automation_cooldowns` | Last run time per rule | The owner | With the rule | With the rule | Not exported (a timestamp in `automationRuns`) |
+| `calls` | Call state, times; session descriptions only while live | Both people | 30 days; descriptions erased at the end | Cascade | `calls` (no descriptions) |
+| `assistant_tool_calls` | Which assistant tool ran, for whom, outcome; no content | The person | 30 days | Cascade | `assistantToolCalls` |
+
+## Accepted remainders after deletion
+
+Columns where the deleted account's id or email may still be found after the purge, each with the reason
+it is acceptable. `PrivacyFlowTest` fails on any trace not listed here.
+
+(None.)
+
+## On the phone
+
+Kept in Keystore-encrypted stores, scoped to the signed-in account and wiped at sign-out: circles and
+memberships, places, the location engine's latest fix, the location cloud cache, trips, the planner
+cache, messages and drafts and private labels, safety sessions and alerts, driving summaries (7 days),
+automations, and which notifications were already shown. Nothing on the phone is sent anywhere except
+through the routes above.

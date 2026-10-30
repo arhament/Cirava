@@ -2026,3 +2026,36 @@ On the device (Xiaomi, Wi-Fi, no USB forwarding; second endpoint `infra/local/ca
 
 Not verified: two phones (only one exists here), calls across networks (no TURN), background ringing
 by push (no FCM credentials), the full-screen notification on a locked phone, and long-call behaviour.
+
+## Phase 21 — data rights (2026-10-30)
+
+Design: docs/adr/0051; inventory `docs/privacy/data-inventory.md`.
+
+New suites: `PrivacyFlowTest` (backend, 6), `OutboxRetentionTest` (backend, 1), `PrivacyViewModelTest` (app, 4).
+Whole-suite counts: backend 370 — the full run passed 369 and failed `AccountLifecycleTest`, which pinned ADR 0033's `AccountDeleted` outbox event; ADR 0051 supersedes that clause on the record, the test now asserts that no event names the deleted account, and the account and privacy suites were re-run (4/4, 7/7); shared 443 / 443; app **467 / 467** (was 463); `lintDebug` no issues.
+
+What they prove:
+- **The inventory is the schema.** The set of tables in the migrated database equals the set the inventory
+  lists; a new table fails the build until it is classified.
+- **The export is the person's own.** Their messages and not the other person's; their latest location;
+  contacts they listed and people who listed them; both directions of location consent; who viewed
+  their location; none of: token or code hashes, push tokens, passkey material, call descriptions.
+- **Deletion is proven.** After the grace period and the purge, every uuid/text/jsonb/array column of
+  every table is searched for the account's id and email. The first run found ten columns no foreign
+  key reached (outbox events and payloads, idempotency scopes and stored responses, sign-in challenges,
+  circle creator and events, conversation creator and pair key); they are now scrubbed at purge and the
+  run finds none. The other person's messages remain.
+- Within the grace period nothing is deleted and signing in again cancels it; the outbox prunes
+  delivered events after 7 days and dead letters after 30 (before this, delivered events were kept
+  forever); five exports per hour.
+
+On the device (Xiaomi, Wi-Fi): Account → Privacy & data showed the server's counts for the signed-in
+account (2 messages, 6 calls — matching the database exactly) with each kind's retention; Download my
+data opened Android's save dialog and wrote `cirava-data-2026-10-30.json` (9.4 KB, 36 sections, the
+account's real rows, no hashes or tokens) to Downloads, and only then said "Your data was saved.";
+Delete my location trail asked for confirmation, the server answered 204, and only then did the screen
+say it was deleted.
+
+Not verified: deletion executed against the live device account (it would destroy the test data the
+other gates use; the backend suite proves it on a test account instead); the policy drafts are not
+reviewed by a lawyer.

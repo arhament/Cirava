@@ -67,16 +67,50 @@ class AccountService(
         true
     }
 
-    /** Removes accounts whose grace period has passed. Cascades take everything that was theirs. */
+    /**
+     * Removes accounts whose grace period has passed. Cascades take everything that was theirs; [scrub]
+     * takes what no foreign key reaches. `PrivacyFlowTest` searches every column of every table
+     * afterwards (docs/adr/0051), which is how the columns in [scrub] were found.
+     */
     suspend fun purgeDueDeletions(limit: Int = 100): Int = db.transaction { tx ->
         val now = clock.instant()
         val due = AccountRepository.dueForDeletion(tx, now, limit)
         for (id in due) {
-            outbox.append(tx, "Account", id.toString(), "AccountDeleted", """{"accountId":"$id"}""")
+            scrub(tx, id, AccountRepository.get(tx, id)?.email)
             AccountRepository.delete(tx, id)
             log.info("account.deleted id={}", id)
         }
         due.size
+    }
+
+    /**
+     * The places an account's id or email can be that no foreign key reaches. Rows that are the
+     * account's own go; rows that are other people's keep their meaning without naming them — a
+     * circle's history says somebody joined, a conversation is still the other member's.
+     */
+    private fun scrub(tx: com.cirava.backend.persistence.Tx, id: UUID, email: String?) {
+        val text = "%$id%"
+        // Replayable responses keyed by the account, or mentioning it in another person's response.
+        // Losing one only means a retry within 24 h is executed rather than replayed — every write is
+        // idempotent by its own id as well.
+        tx.execute("DELETE FROM idempotency_keys WHERE scope LIKE ? OR response_body LIKE ?", text, text)
+        email?.let { tx.execute("DELETE FROM email_challenges WHERE lower(email) = lower(?)", it) }
+        // Events naming the account, dispatched or not: a wake-up about a person who no longer exists has nobody to reach.
+        tx.execute("DELETE FROM outbox_events WHERE aggregate_id = ? OR payload::text LIKE ?", id.toString(), text)
+        tx.execute("UPDATE circles SET created_by = ? WHERE created_by = ?", FORMER_ACCOUNT, id)
+        tx.execute("UPDATE conversations SET created_by = ? WHERE created_by = ?", FORMER_ACCOUNT, id)
+        // A direct conversation must keep a unique pair key (a CHECK says so); one that names nobody will do.
+        tx.execute("UPDATE conversations SET direct_pair_key = 'former:' || id::text WHERE direct_pair_key LIKE ?", text)
+        tx.execute("UPDATE circle_events SET actor = NULL WHERE actor = ?", id)
+        tx.execute("UPDATE circle_events SET member = NULL WHERE member = ?", id)
+    }
+
+    companion object {
+        /**
+         * Stands in for a deleted account in the two columns that must name a creator (`circles`,
+         * `conversations`). It is no account and identifies nobody; nothing authorizes by creator.
+         */
+        val FORMER_ACCOUNT: UUID = UUID(0L, 0L)
     }
 
     /** Periodic housekeeping: deletions due, challenges long expired, idempotency keys past retention. */
