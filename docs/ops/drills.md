@@ -71,3 +71,17 @@ The release build exactly as shrunk, installed beside the debug app:
 | Video call after the fix | connected; the browser decoded 152 frames from the shrunk app's camera, audio both ways; the phone said "Connected" only once its peer connection did; no crash in the crash buffer |
 
 The same rules are in the release build and bundle (rebuilt 2026-10-30 13:14), which had the same defect: a release shipped before this would have crashed on every call.
+
+## Release build on the phone, again — releaseCheck (2026-10-30, evening)
+
+With the map as the home screen, the shrunk build **crashed on every launch** right after sign-in:
+`IllegalAccessException: ...navigation.internal.alt.k is not accessible from doa`. R8 had moved the
+Navigation SDK class `navigation.internal.alt.ax` out of its package (to the top-level `doa`), and that
+class builds a package-private sibling by reflection. The Phase 22 check never opened the map, and the
+debug build never shrinks, so nothing else could see it. A first suspicion (the protobuf-javalite
+security bump) was ruled out by rebuilding without it: same crash. **Fixed** with a keep rule for
+`com.google.android.libraries.navigation.**` (`app/src/main/keepRules/rules.keep`); APK 107.8 → 113 MB.
+
+Re-verified on the phone with the protobuf pin restored (installed APK md5 = build output): map home,
+Circles, Safety, Messages, You, Membership (Play Billing under R8), the name dialog and Emergency
+contacts all render; the map left open 30 s; **0 crashes, 0 reflection or JNI errors** in the log.

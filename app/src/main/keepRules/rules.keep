@@ -18,3 +18,10 @@
 -keep interface org.webrtc.** { *; }
 # The shared JNI support package (one copy, the Navigation SDK's — see strippedWebrtcAar).
 -keep class org.jni_zero.** { *; }
+# Maps and navigation (2026-10-30). The Navigation SDK builds some of its own package-private classes
+# by reflection from classes in the same package. R8 moved one of those callers out of its package
+# (navigation.internal.alt.ax -> the top-level "doa"), and the first map on screen then aborted the
+# process: "IllegalAccessException: ...navigation.internal.alt.k is not accessible from doa". Found
+# by the releaseCheck build on the phone once the map became the home screen; the debug build never
+# shrinks, so no other test could see it. The SDK's classes keep their names and packages.
+-keep class com.google.android.libraries.navigation.** { *; }
