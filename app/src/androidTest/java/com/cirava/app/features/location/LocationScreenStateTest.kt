@@ -225,7 +225,7 @@ class LocationScreenStateTest {
         }
         waitForText("1 person can see you")
         composeTestRule.onNodeWithText("Sharing").assertIsDisplayed()
-        waitForText("acct_sara — allowed because you chose to share it")
+        waitForText("Member acct_s — allowed because you chose to share it")
         screenshot("who-can-see-me")
     }
 }

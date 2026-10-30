@@ -18,6 +18,19 @@ class PersonNamesTest {
     }
 
     @Test
+    fun yourLabelWins_thenTheirChosenName_thenTheShortCode() {
+        try {
+            PersonNames.directory = mapOf(account to "Sana")
+            assertEquals("Ammi", PersonNames.of(account, "Ammi"))
+            assertEquals("Sana", PersonNames.of(account))
+            PersonNames.directory = emptyMap()
+            assertEquals("Member 32c08f", PersonNames.of(account))
+        } finally {
+            PersonNames.directory = emptyMap()
+        }
+    }
+
+    @Test
     fun anUnnamedPerson_isRecognised_soTheAvatarShowsAGlyphNotFakeInitials() {
         assertTrue(PersonNames.isUnnamed(PersonNames.unnamed(account)))
         assertFalse(PersonNames.isUnnamed("Sana Malik"))

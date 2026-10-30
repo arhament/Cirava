@@ -85,14 +85,24 @@ class CircleService(private val db: Db, private val outbox: OutboxWriter, privat
 
     // ---- circle lifecycle -------------------------------------------------------------------------------------
 
-    suspend fun create(actor: UUID, displayName: String, kind: CircleKind): CircleOutcome<View> {
+    /**
+     * Creates a circle. [requestedId] makes it safe to retry: the route derives it from the creator and
+     * the request's idempotency key, so a retry after a crash between this commit and the recorded
+     * outcome finds the circle it already made and answers with it, instead of making a second one.
+     */
+    suspend fun create(actor: UUID, displayName: String, kind: CircleKind, requestedId: UUID? = null): CircleOutcome<View> {
         val name = displayName.trim()
         if (name.isBlank()) return invalid("A circle needs a name")
         if (name.length > Circle.MAX_NAME_LENGTH) return invalid("That name is too long")
         val now = clock.instant()
         if (kind is CircleKind.Temporary && !kind.expiresAt.isAfter(now)) return invalid("A temporary circle must end in the future")
         return db.transaction { tx ->
-            val id = UUID.randomUUID()
+            if (requestedId != null) {
+                val creator = tx.queryOne("SELECT created_by FROM circles WHERE id = ?", requestedId) { it.getObject("created_by", UUID::class.java) }
+                // Only ever the creator's own earlier attempt: the id is derived from their account and key.
+                if (creator == actor) return@transaction CircleOutcome.Ok(view(tx, requestedId, actor, now))
+            }
+            val id = requestedId?.takeIf { tx.queryOne("SELECT 1 FROM circles WHERE id = ?", it) { true } == null } ?: UUID.randomUUID()
             val circle = Circle(CircleId(id.toString()), name, kind, AccountId(actor.toString()), now)
             CircleStore.insertCircle(tx, circle)
             CircleStore.upsertMembership(tx, Membership(circle.id, circle.createdBy, Role.Owner, MembershipState.Active, now, now))

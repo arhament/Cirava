@@ -99,7 +99,7 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
                 var picking by remember(s) { mutableStateOf(false) }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Text(s.account.value + " · " + s.circleName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                        Text(com.cirava.app.domain.identity.PersonNames.of(s.account) + " · " + s.circleName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                         TextButton(onClick = { picking = !picking }, enabled = !ui.busy, modifier = Modifier.testTag("location.cloud.share." + s.account.value)) { Text(if (picking) "Cancel" else "Share") }
                     }
                     if (picking) Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {

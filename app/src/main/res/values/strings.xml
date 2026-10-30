@@ -1,3 +1,51 @@
 <resources>
     <string name="app_name">Cirava</string>
+
+    <!-- App shell (docs/l10n/localization-plan.md). Tab labels are also what TalkBack reads. -->
+    <string name="tab_map">Map</string>
+    <string name="tab_circles">Circles</string>
+    <string name="tab_safety">Safety</string>
+    <string name="tab_messages">Messages</string>
+    <string name="tab_you">You</string>
+    <plurals name="tab_messages_unread">
+        <item quantity="one">%1$s, %2$d unread</item>
+        <item quantity="other">%1$s, %2$d unread</item>
+    </plurals>
+    <string name="tab_needs_attention">%1$s, needs attention</string>
+
+    <!-- The You hub -->
+    <string name="you_title">You</string>
+    <string name="you_account_fallback">Your account</string>
+    <string name="you_account_line">Account &amp; security · sign-in, devices, passkeys</string>
+    <string name="you_name">Your name</string>
+    <string name="you_name_set">“%1$s” · seen by people in your circles</string>
+    <string name="you_name_unset">Not set. Your circles see a short code instead. Your email is never shown.</string>
+    <string name="you_membership">Membership</string>
+    <string name="you_membership_line">Safety features are always free</string>
+    <string name="you_section_sharing">Sharing &amp; safety</string>
+    <string name="you_location">Your location</string>
+    <string name="you_location_line">What this phone shares, and with whom</string>
+    <string name="you_safety_settings">Safety settings</string>
+    <string name="you_safety_settings_line">Check-ins and asking for help</string>
+    <string name="you_emergency_contacts">Emergency contacts</string>
+    <string name="you_emergency_contacts_line">People told when you ask for help</string>
+    <string name="you_driving">Driving</string>
+    <string name="you_automations">Automations</string>
+    <string name="you_automations_line">Rules you write about yourself</string>
+    <string name="you_section_app">App</string>
+    <string name="you_notifications">Notifications</string>
+    <string name="you_privacy">Privacy &amp; data</string>
+    <string name="you_privacy_line">What Cirava keeps, download it, delete it</string>
+    <string name="you_account">Account &amp; security</string>
+    <string name="you_about">About Cirava</string>
+    <string name="you_version">Version %1$s</string>
+    <string name="you_sign_out">Sign out</string>
+    <string name="name_dialog_title">Your name</string>
+    <string name="name_dialog_body">People in your circles see this name. People you\'ve named on their phone keep the name they gave you there.</string>
+    <string name="name_dialog_field">Name</string>
+    <string name="name_dialog_count">%1$d / %2$d</string>
+    <string name="action_save">Save</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_back">Back</string>
 </resources>

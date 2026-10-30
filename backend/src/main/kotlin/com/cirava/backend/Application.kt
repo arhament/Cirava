@@ -117,6 +117,8 @@ class Backend(
     val emailCodes = EmailCodeService(db, config.auth, sessions, email, outboxWriter, clock)
     val passkeys = PasskeyService(db, config.auth, sessions, clock)
     val accounts = AccountService(db, config.auth, sessions, outboxWriter, clock)
+    /** Display names (docs/adr/0053): optional, visible only to active circle-mates. */
+    val profiles = com.cirava.backend.accounts.ProfileService(db, clock)
     /** The person's own data as one document, and its per-kind counts (docs/adr/0051). */
     val dataExport = com.cirava.backend.privacy.DataExportService(db, clock)
     val circles = com.cirava.backend.circles.CircleService(db, outboxWriter, clock)
@@ -218,7 +220,7 @@ class Backend(
     val assistant = com.cirava.backend.assistant.AssistantService(
         assistantModel,
         com.cirava.backend.assistant.AssistantTools(db, circles, locations, trips, safety, planner, assistantProposals),
-        planner, assistantProposals, db, clock
+        planner, assistantProposals, db, clock, profiles
     )
 
     /** The anonymous rate-limit subject for this deployment's proxy situation. */
@@ -258,7 +260,10 @@ fun Application.module() {
     val play = if (config.billing.configured) {
         com.cirava.backend.billing.GooglePlayPurchases(GoogleServiceAccount.parse(config.billing.playServiceAccountJson!!), outbound, config.billing.packageName!!)
     } else null
-    val backend = Backend(config, db, redis, otel, email = email, pushSender = push, routesProvider = routing, assistantModel = assistantModel, playPurchases = play)
+    val sms = if (config.sms.provider == "twilio") {
+        com.cirava.backend.notifications.TwilioSmsProvider(config.sms.accountSid!!, config.sms.authToken!!, config.sms.from!!, outbound)
+    } else null
+    val backend = Backend(config, db, redis, otel, email = email, pushSender = push, routesProvider = routing, smsProvider = sms, assistantModel = assistantModel, playPurchases = play)
         .also { it.onClose(otelCloser); it.onClose(outbound) }
     installBackend(backend, backend.pushFanOut)
     // The module created the graph, so the module closes it; installBackend never owns what it was handed.

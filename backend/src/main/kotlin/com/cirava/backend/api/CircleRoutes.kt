@@ -76,7 +76,10 @@ fun Route.circleRoutes(backend: Backend) {
                             "Temporary" -> CircleKind.Temporary(request.expiresAt ?: throw ApiException(ErrorCode.ValidationFailed, "A temporary circle needs an end.", reason = CircleReasons.INVALID_INPUT))
                             else -> throw ApiException(ErrorCode.ValidationFailed, "kind must be Permanent or Temporary.", reason = CircleReasons.INVALID_INPUT)
                         }
-                        circles.create(actor.accountId, request.displayName, kind).unwrap().toDto()
+                        // The key is required and validated by mutation() before this runs.
+                        val key = call.request.headers["Idempotency-Key"]?.trim()
+                        val id = key?.let { UUID.nameUUIDFromBytes("circle-create:${actor.accountId}:$it".toByteArray()) }
+                        circles.create(actor.accountId, request.displayName, kind, requestedId = id).unwrap().toDto()
                     }
                 }
                 post("/{circleId}/rename") {

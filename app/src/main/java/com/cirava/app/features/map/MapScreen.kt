@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -223,7 +224,8 @@ fun MapScreenContent(
         val full = maxHeight * FULL_FRACTION
         var expanded by rememberSaveable { mutableStateOf(false) }
         val sheetHeight by animateDpAsState(if (expanded) full else peek, label = "sheet")
-        val aboveSheet = sheetHeight + CiravaSpacing.sm
+        // A clear gap above the sheet: controls must never sit under its rounded edge or shadow.
+        val aboveSheet = sheetHeight + CiravaSpacing.md
 
         when (state.availability) {
             MapAvailability.NotConfigured -> Box(
@@ -315,6 +317,7 @@ fun MapScreenContent(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .draggable(
                             orientation = Orientation.Vertical,
                             state = rememberDraggableState { drag += it },

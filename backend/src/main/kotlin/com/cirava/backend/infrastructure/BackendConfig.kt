@@ -27,7 +27,9 @@ data class BackendConfig(
     /** The calls' network path (docs/adr/0050): STUN and TURN from the environment only, none by default. */
     val ice: com.cirava.backend.calls.CallService.Ice = com.cirava.backend.calls.CallService.Ice(),
     /** Membership (docs/adr/0052). No billing and nothing enforced by default. */
-    val billing: Billing = Billing.NONE
+    val billing: Billing = Billing.NONE,
+    /** SMS to emergency contacts who don't use Cirava (Phase 18-C). None by default: nothing is sent. */
+    val sms: Sms = Sms.NONE
 ) {
     enum class Profile { Local, Test, Staging, Production }
 
@@ -116,6 +118,19 @@ data class BackendConfig(
 
         companion object {
             val NONE = Billing("none", null, null, enforced = false, rtdnSecret = null)
+        }
+    }
+
+    /**
+     * SMS (Phase 18-C). `twilio` sends through Twilio's Messages API with the account SID, auth token
+     * (a secret, environment only) and a sending number or Messaging Service SID. `none` records
+     * contacts without Cirava as not reachable yet, and says so.
+     */
+    data class Sms(val provider: String, val accountSid: String?, val authToken: String?, val from: String?) {
+        override fun toString() = "Sms(provider=$provider, accountSid=$accountSid, from=$from, authToken=${if (authToken == null) "absent" else "<redacted>"})"
+
+        companion object {
+            val NONE = Sms("none", null, null, null)
         }
     }
 
@@ -268,6 +283,12 @@ data class BackendConfig(
                     enforced = str("cirava.billing.enforced", "CIRAVA_BILLING_ENFORCED", "false").toBoolean(),
                     rtdnSecret = env["CIRAVA_PLAY_RTDN_SECRET"]?.takeIf { it.isNotBlank() }
                 ),
+                sms = Sms(
+                    provider = str("cirava.sms.provider", "CIRAVA_SMS_PROVIDER", "none").lowercase(),
+                    accountSid = env["TWILIO_ACCOUNT_SID"]?.takeIf { it.isNotBlank() },
+                    authToken = env["TWILIO_AUTH_TOKEN"]?.takeIf { it.isNotBlank() },
+                    from = env["TWILIO_FROM"]?.takeIf { it.isNotBlank() }
+                ),
                 ice = com.cirava.backend.calls.CallService.Ice(
                     stunUrls = env["CIRAVA_ICE_STUN_URLS"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() },
                     turnUrls = env["CIRAVA_TURN_URLS"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() },
@@ -309,6 +330,14 @@ data class BackendConfig(
             "none" -> Unit
             "anthropic" -> if (assistant.apiKey == null) throw ConfigurationException("CIRAVA_ASSISTANT_PROVIDER=anthropic needs ANTHROPIC_API_KEY")
             else -> throw ConfigurationException("CIRAVA_ASSISTANT_PROVIDER must be none or anthropic")
+        }
+        when (sms.provider) {
+            "none" -> Unit
+            "twilio" -> {
+                if (sms.accountSid == null || sms.authToken == null || sms.from == null) throw ConfigurationException("CIRAVA_SMS_PROVIDER=twilio needs TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM")
+                if (!sms.from.startsWith("+") && !sms.from.startsWith("MG")) throw ConfigurationException("TWILIO_FROM must be a +E.164 number or a Messaging Service SID (MG...)")
+            }
+            else -> throw ConfigurationException("CIRAVA_SMS_PROVIDER must be none or twilio")
         }
         when (billing.provider) {
             "none" -> if (billing.enforced) throw ConfigurationException("CIRAVA_BILLING_ENFORCED=true needs CIRAVA_BILLING_PROVIDER=play: nobody could buy what the gates require")

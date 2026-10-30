@@ -26,6 +26,7 @@ import com.cirava.app.core.design.component.SectionHeader
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -116,8 +117,8 @@ fun CirclesOverviewScreen(
                         color = if (line.degraded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(if (line.onRetry != null) Modifier.clickable(onClick = line.onRetry) else Modifier)
-                            .padding(horizontal = CiravaSpacing.sm, vertical = CiravaSpacing.xs)
+                            .then(if (line.onRetry != null) Modifier.heightIn(min = 48.dp).clickable(onClick = line.onRetry) else Modifier)
+                            .padding(horizontal = CiravaSpacing.sm, vertical = CiravaSpacing.sm)
                             .testTag("circles.sync")
                     )
                 }

@@ -49,6 +49,7 @@ fun CiravaApp(
     calls: com.cirava.app.features.calls.CallViewModel = viewModel(),
     privacy: com.cirava.app.features.privacy.PrivacyViewModel = viewModel(),
     membership: com.cirava.app.features.membership.MembershipViewModel = viewModel(),
+    people: com.cirava.app.features.you.PeopleViewModel = viewModel(),
     pendingTargets: PendingTargetStore? = null,
     pendingJoins: PendingJoinStore? = null,
     onShareLink: (String) -> Unit = {}
@@ -92,6 +93,7 @@ fun CiravaApp(
             calls = calls,
             privacy = privacy,
             membership = membership,
+            people = people,
             map = map,
             places = places,
             notifications = notifications,

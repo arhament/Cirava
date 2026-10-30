@@ -188,6 +188,6 @@ class EmergencyContactsViewModel @Inject constructor(
                 .filter { it.state == MembershipState.Active && it.accountId != me && it.accountId !in taken }
                 .forEach { byAccount.getOrPut(it.accountId) { mutableListOf() } += circle.displayName }
         }
-        return byAccount.map { (account, names) -> LinkableMember(account, "Member of ${names.joinToString(", ")} · …${account.value.takeLast(6)}") }
+        return byAccount.map { (account, names) -> LinkableMember(account, "${com.cirava.app.domain.identity.PersonNames.of(account)} · ${names.joinToString(", ")}") }
     }
 }

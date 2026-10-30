@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.MaterialTheme
@@ -22,9 +23,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.cirava.app.R
 import androidx.compose.ui.tooling.preview.Preview
 import com.cirava.app.core.design.CiravaIcons
 import com.cirava.app.core.design.CiravaSpacing
@@ -64,15 +69,23 @@ fun YouScreen(
     modifier: Modifier = Modifier,
     /** One short word for the membership row ("Free", "Plus"); null shows none. */
     membershipBadge: String? = null,
-    drivingBadge: String? = null
+    drivingBadge: String? = null,
+    /** The name this person chose (docs/adr/0053); null when they have none. */
+    displayName: String? = null,
+    /** Saves a new name (null removes it). Null when this build cannot store names. */
+    onSaveName: ((String?) -> Unit)? = null
 ) {
+    var editingName by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    if (editingName && onSaveName != null) {
+        NameDialog(current = displayName, onSave = { onSaveName(it); editingName = false }, onDismiss = { editingName = false })
+    }
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
             contentPadding = PaddingValues(start = CiravaSpacing.md, end = CiravaSpacing.md, bottom = CiravaSpacing.xl),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
         ) {
-            item { ScreenHeader(title = "You", inset = CiravaSpacing.sm) }
+            item { ScreenHeader(title = stringResource(R.string.you_title), inset = CiravaSpacing.sm) }
             item {
                 Surface(
                     onClick = go.account,
@@ -86,11 +99,27 @@ fun YouScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
                     ) {
-                        PersonAvatar(name = accountLine ?: "You", key = accountKey)
+                        PersonAvatar(name = displayName ?: accountLine ?: stringResource(R.string.you_title), key = accountKey)
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(accountLine ?: "Your account", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis)
-                            Text("Account & security · sign-in, devices, passkeys", style = MaterialTheme.typography.bodySmall)
+                            displayName?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+                            Text(accountLine ?: stringResource(R.string.you_account_fallback), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis)
+                            Text(stringResource(R.string.you_account_line), style = MaterialTheme.typography.bodySmall)
                         }
+                    }
+                }
+            }
+
+            onSaveName?.let {
+                item {
+                    ListCard(modifier = Modifier.padding(top = CiravaSpacing.sm)) {
+                        ListRow(
+                            stringResource(R.string.you_name),
+                            icon = Icons.Filled.Person,
+                            subtitle = displayName?.let { stringResource(R.string.you_name_set, it) }
+                                ?: stringResource(R.string.you_name_unset),
+                            onClick = { editingName = true },
+                            modifier = Modifier.testTag("you.name")
+                        )
                     }
                 }
             }
@@ -99,9 +128,9 @@ fun YouScreen(
                 item {
                     ListCard(modifier = Modifier.padding(top = CiravaSpacing.sm)) {
                         ListRow(
-                            "Membership",
+                            stringResource(R.string.you_membership),
                             icon = Icons.Filled.Star,
-                            subtitle = "Safety features are always free",
+                            subtitle = stringResource(R.string.you_membership_line),
                             badge = membershipBadge,
                             tint = MaterialTheme.colorScheme.tertiary,
                             tileColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -111,31 +140,31 @@ fun YouScreen(
                 }
             }
 
-            item { SectionHeader("Sharing & safety", modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
+            item { SectionHeader(stringResource(R.string.you_section_sharing), modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
             item {
                 ListCard {
-                    ListRow("Your location", icon = Icons.Filled.LocationOn, subtitle = "What this phone shares, and with whom", onClick = go.location)
-                    ListRow("Safety settings", icon = CiravaIcons.Shield, subtitle = "Check-ins and asking for help", onClick = go.safetySettings)
-                    go.emergencyContacts?.let { ListRow("Emergency contacts", icon = Icons.Filled.Call, subtitle = "People told when you ask for help", onClick = it) }
-                    ListRow("Driving", icon = CiravaIcons.Car, badge = drivingBadge, onClick = go.driving)
-                    go.automations?.let { ListRow("Automations", icon = CiravaIcons.Bolt, subtitle = "Rules you write about yourself", onClick = it, modifier = Modifier.testTag("you.automations")) }
+                    ListRow(stringResource(R.string.you_location), icon = Icons.Filled.LocationOn, subtitle = stringResource(R.string.you_location_line), onClick = go.location)
+                    ListRow(stringResource(R.string.you_safety_settings), icon = CiravaIcons.Shield, subtitle = stringResource(R.string.you_safety_settings_line), onClick = go.safetySettings)
+                    go.emergencyContacts?.let { ListRow(stringResource(R.string.you_emergency_contacts), icon = Icons.Filled.Call, subtitle = stringResource(R.string.you_emergency_contacts_line), onClick = it) }
+                    ListRow(stringResource(R.string.you_driving), icon = CiravaIcons.Car, badge = drivingBadge, onClick = go.driving)
+                    go.automations?.let { ListRow(stringResource(R.string.you_automations), icon = CiravaIcons.Bolt, subtitle = stringResource(R.string.you_automations_line), onClick = it, modifier = Modifier.testTag("you.automations")) }
                 }
             }
 
-            item { SectionHeader("App", modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
+            item { SectionHeader(stringResource(R.string.you_section_app), modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
             item {
                 ListCard {
-                    ListRow("Notifications", icon = Icons.Filled.Notifications, onClick = go.notifications)
-                    go.privacy?.let { ListRow("Privacy & data", icon = Icons.Filled.Lock, subtitle = "What Cirava keeps, download it, delete it", onClick = it) }
-                    ListRow("Account & security", icon = Icons.Filled.Settings, onClick = go.account)
-                    ListRow("About Cirava", icon = Icons.Filled.Info, subtitle = "Version $versionName", showChevron = false)
+                    ListRow(stringResource(R.string.you_notifications), icon = Icons.Filled.Notifications, onClick = go.notifications)
+                    go.privacy?.let { ListRow(stringResource(R.string.you_privacy), icon = Icons.Filled.Lock, subtitle = stringResource(R.string.you_privacy_line), onClick = it) }
+                    ListRow(stringResource(R.string.you_account), icon = Icons.Filled.Settings, onClick = go.account)
+                    ListRow(stringResource(R.string.you_about), icon = Icons.Filled.Info, subtitle = stringResource(R.string.you_version, versionName), showChevron = false)
                 }
             }
 
             item {
                 ListCard(modifier = Modifier.padding(top = CiravaSpacing.md)) {
                     ListRow(
-                        "Sign out",
+                        stringResource(R.string.you_sign_out),
                         icon = Icons.AutoMirrored.Filled.ExitToApp,
                         tint = MaterialTheme.colorScheme.error,
                         tileColor = MaterialTheme.colorScheme.errorContainer,
@@ -146,6 +175,38 @@ fun YouScreen(
             }
         }
     }
+}
+
+/** Edits the display name, with the shared rule saying why a name can't be used before it is sent. */
+@Composable
+private fun NameDialog(current: String?, onSave: (String?) -> Unit, onDismiss: () -> Unit) {
+    var text by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(current.orEmpty()) }
+    val problem = runCatching { com.cirava.contract.v1.DisplayNames.normalize(text) }.exceptionOrNull()?.message
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.name_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
+                Text(stringResource(R.string.name_dialog_body), style = MaterialTheme.typography.bodyMedium)
+                androidx.compose.material3.OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text(stringResource(R.string.name_dialog_field)) },
+                    singleLine = true,
+                    isError = problem != null,
+                    supportingText = { Text(problem ?: stringResource(R.string.name_dialog_count, text.trim().length, com.cirava.contract.v1.DisplayNames.MAX_LENGTH)) },
+                    modifier = Modifier.testTag("you.name.field")
+                )
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { onSave(text) }, enabled = problem == null) { Text(stringResource(R.string.action_save)) } },
+        dismissButton = {
+            Row {
+                if (current != null) androidx.compose.material3.TextButton(onClick = { onSave(null) }) { Text(stringResource(R.string.action_remove)) }
+                androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            }
+        }
+    )
 }
 
 @Preview(name = "You · light", showBackground = true, heightDp = 900)

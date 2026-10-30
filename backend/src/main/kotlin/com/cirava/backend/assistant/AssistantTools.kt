@@ -51,7 +51,9 @@ class AssistantContext(
     val circleId: UUID,
     private val labels: Map<String, String>,
     val zone: ZoneId,
-    private val clock: java.time.Clock
+    private val clock: java.time.Clock,
+    /** Names people chose for themselves (docs/adr/0053), visible to the person asking. */
+    private val displayNames: Map<String, String> = emptyMap()
 ) {
     private val memberRefs = LinkedHashMap<String, String>()
     private val cardIndex = LinkedHashMap<String, Int>()
@@ -65,7 +67,7 @@ class AssistantContext(
     fun member(accountId: String): JsonObject = buildJsonObject {
         put("ref", memberRefs.getOrPut(accountId) { "m${memberRefs.size + 1}" })
         if (accountId == actor.toString()) put("isYou", true)
-        labels[accountId]?.let { put("label", it) }
+        (labels[accountId] ?: displayNames[accountId])?.let { put("label", it) }
     }
 
     /**

@@ -1,4 +1,8 @@
-# Google Play readiness (Phases 22–23)
+# Google Play readiness (Phases 22–23, gap closure 2026-10-30)
+
+**Current state:** see `docs/plans/cirava-recovery-and-completion-audit.md` §9 (residual matrix) and
+`docs/ops/external-integrations.md` (owner setup, in order). Not production-ready until the owner items
+below and there are done.
 
 What exists, what the owner must do, and what is not ready. Checked against the build of 2026-10-30.
 

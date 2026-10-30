@@ -28,6 +28,18 @@ kotlin {
 dependencies {
     implementation(project(":shared"))
 
+    // Patched versions of libraries other dependencies bring in (infra/local/osv-scan.mjs, 2026-10-30).
+    // Constraints are minimums: a newer version anywhere in the graph still wins.
+    implementation(platform("io.netty:netty-bom:4.2.16.Final")) // DNS cache poisoning, decoder leak
+    implementation(platform("com.fasterxml.jackson:jackson-bom:2.18.11")) // via the Anthropic SDK: DoS, validator bypasses
+    constraints {
+        implementation("tools.jackson.core:jackson-core:3.2.3") { because("GHSA-7hhh-6rmp-j9qf, GHSA-p6pp-m3f8-5c89") }
+        implementation("tools.jackson.core:jackson-databind:3.2.3") { because("GHSA-cxp5-3px4-pw24, GHSA-q4xh-88c3-wmh7, GHSA-wv8q-qhhj-9h54 and others") }
+        implementation("org.apache.httpcomponents.client5:httpclient5:5.6.3") { because("GHSA-hjcp-jmpx-g3qm") }
+        implementation("org.apache.httpcomponents.core5:httpcore5:5.4.3") { because("GHSA-hf6x-8p5f-cgmf") }
+        implementation("org.apache.httpcomponents.core5:httpcore5-h2:5.4.3") { because("GHSA-v3jc-474w-2wm6") }
+    }
+
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.netty)
     implementation(libs.ktor.server.content.negotiation)

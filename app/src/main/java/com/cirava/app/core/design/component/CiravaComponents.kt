@@ -254,10 +254,11 @@ fun ActionPill(
         color = container,
         contentColor = content,
         shadowElevation = CiravaElevation.overlay,
-        modifier = modifier.heightIn(min = 44.dp)
+        // 48 dp: the minimum touch target, measured on the phone (infra/local/a11y-audit.mjs).
+        modifier = modifier.heightIn(min = 48.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = CiravaSpacing.md, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = CiravaSpacing.md, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
         ) {
@@ -301,7 +302,7 @@ fun ScreenHeader(
     ) {
         onBack?.let {
             androidx.compose.material3.IconButton(onClick = it) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.action_back))
             }
         }
         Text(

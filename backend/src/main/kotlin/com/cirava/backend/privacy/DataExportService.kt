@@ -52,7 +52,7 @@ class DataExportService(private val db: Db, private val clock: Clock) {
         private val json = Json
 
         private val SECTIONS = listOf(
-            Section("account", "SELECT id, email, state, created_at, email_verified_at, deletion_requested_at, deletion_scheduled_for FROM accounts WHERE id = ?"),
+            Section("account", "SELECT id, email, display_name, state, created_at, email_verified_at, deletion_requested_at, deletion_scheduled_for FROM accounts WHERE id = ?"),
             Section("devices", "SELECT device_id, name, platform, app_version, first_seen_at, last_seen_at FROM devices WHERE account_id = ? ORDER BY first_seen_at"),
             Section("sessions", "SELECT id, device_id, method, created_at, last_seen_at, revoked_at, revoked_reason FROM sessions WHERE account_id = ? ORDER BY created_at"),
             Section("passkeys", "SELECT name, aaguid, transports, backup_eligible, backed_up, created_at, last_used_at FROM passkey_credentials WHERE account_id = ? ORDER BY created_at"),

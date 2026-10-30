@@ -1,20 +1,29 @@
 package com.cirava.app.domain.identity
 
+import androidx.compose.runtime.mutableStateOf
+
 /**
- * How Cirava shows a person nobody has named. Accounts have no global display name — a
- * person's name is the reader's own label for them — so an unnamed person is shown by a
- * short form of their identifier, the same on the map and in messages, rather
- * than a made-up name or a full 36-character id.
+ * How Cirava names a person (docs/adr/0053), the same on every screen: the private label *you* gave
+ * them, else the display name *they* chose (which the server shows only to their circle-mates), else
+ * a short form of their identifier — never a made-up name and never a full 36-character id.
+ *
+ * [directory] holds the display names the server says this person may see. It is snapshot state, so
+ * a screen that names someone redraws when the names arrive. Memory only; cleared at sign-out.
  */
 object PersonNames {
     private const val SHORT_ID = 6
-
     private const val PREFIX = "Member "
+
+    private val directoryState = mutableStateOf<Map<AccountId, String>>(emptyMap())
+    var directory: Map<AccountId, String>
+        get() = directoryState.value
+        set(value) { directoryState.value = value }
 
     fun unnamed(account: AccountId): String = PREFIX + account.value.take(SHORT_ID)
 
     /** True for a name [unnamed] made: its letters are an id, not initials, so avatars show a glyph. */
     fun isUnnamed(name: String): Boolean = name.startsWith(PREFIX)
 
-    fun of(account: AccountId, label: String?): String = label?.takeIf { it.isNotBlank() } ?: unnamed(account)
+    fun of(account: AccountId, label: String? = null): String =
+        label?.takeIf { it.isNotBlank() } ?: directory[account]?.takeIf { it.isNotBlank() } ?: unnamed(account)
 }

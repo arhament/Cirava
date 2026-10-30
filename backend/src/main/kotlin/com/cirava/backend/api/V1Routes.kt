@@ -34,6 +34,7 @@ fun Route.v1Routes(backend: Backend) {
         callRoutes(backend)
         privacyRoutes(backend)
         billingRoutes(backend)
+        profileRoutes(backend)
     }
 }
 

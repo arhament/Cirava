@@ -1,0 +1,115 @@
+package com.cirava.app.data.people
+
+import com.cirava.app.core.security.Secret
+import com.cirava.app.data.identity.ApiResult
+import com.cirava.app.data.identity.KtorIdentityApi
+import com.cirava.app.data.identity.SessionAccess
+import com.cirava.app.domain.identity.AccountId
+import com.cirava.app.domain.identity.AccountOutcome
+import com.cirava.app.domain.identity.PersonNames
+import com.cirava.contract.v1.PeopleResponse
+import com.cirava.contract.v1.ProfileResponse
+import com.cirava.contract.v1.UpdateProfileRequest
+import com.cirava.contract.v1.WireHeaders
+import io.ktor.client.HttpClient
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+sealed interface PeopleResult<out T> {
+    data class Ok<T>(val value: T) : PeopleResult<T>
+    data class Refused(val message: String) : PeopleResult<Nothing>
+    data object Unreachable : PeopleResult<Nothing>
+}
+
+/** `/v1/people` and `/v1/account/profile` (docs/adr/0053). */
+interface PeopleGateway {
+    suspend fun people(): PeopleResult<PeopleResponse>
+    suspend fun profile(): PeopleResult<ProfileResponse>
+    suspend fun setDisplayName(name: String?): PeopleResult<ProfileResponse>
+}
+
+class BackendPeopleGateway(
+    private val baseUrl: String,
+    private val session: SessionAccess,
+    private val client: HttpClient = KtorIdentityApi.defaultClient()
+) : PeopleGateway {
+    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+
+    override suspend fun people() = call({ client.get(url("/v1/people")) { bearer(it) } }) { json.decodeFromString(PeopleResponse.serializer(), it) }
+
+    override suspend fun profile() = call({ client.get(url("/v1/account/profile")) { bearer(it) } }) { json.decodeFromString(ProfileResponse.serializer(), it) }
+
+    override suspend fun setDisplayName(name: String?) = call({
+        client.put(url("/v1/account/profile")) {
+            bearer(it)
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(UpdateProfileRequest.serializer(), UpdateProfileRequest(name)))
+        }
+    }) { json.decodeFromString(ProfileResponse.serializer(), it) }
+
+    private fun url(path: String) = baseUrl.trimEnd('/') + path
+
+    private fun HttpRequestBuilder.bearer(access: Secret) {
+        header(WireHeaders.AUTHORIZATION, "Bearer " + access.expose())
+    }
+
+    private suspend fun <T> call(request: suspend (Secret) -> HttpResponse, map: (String) -> T): PeopleResult<T> {
+        val outcome = session.withAccess { access ->
+            val response = try { request(access) } catch (e: CancellationException) { throw e } catch (e: Exception) { return@withAccess ApiResult.Unreachable(e) }
+            val text = runCatching { response.bodyAsText() }.getOrDefault("")
+            if (!response.status.isSuccess()) {
+                val message = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull }.getOrNull()
+                return@withAccess ApiResult.Ok(PeopleResult.Refused(message?.takeIf { it.isNotBlank() } ?: "That couldn't be done. Try again."))
+            }
+            ApiResult.Ok(runCatching { PeopleResult.Ok(map(text)) }.getOrElse { PeopleResult.Refused("Cirava's answer could not be read. Try again.") })
+        }
+        return (outcome as? AccountOutcome.Ok)?.value ?: PeopleResult.Unreachable
+    }
+}
+
+/**
+ * The names this person may see, kept in memory and published to [PersonNames.directory] so every
+ * screen names people the same way. Refreshed on sign-in and when circles change; cleared at sign-out.
+ */
+class PeopleDirectory(private val gateway: PeopleGateway?) {
+    private val mutableOwnName = MutableStateFlow<String?>(null)
+    val ownName: StateFlow<String?> = mutableOwnName.asStateFlow()
+
+    val available: Boolean get() = gateway != null
+
+    suspend fun refresh() {
+        val gateway = gateway ?: return
+        (gateway.people() as? PeopleResult.Ok)?.value?.let { r ->
+            PersonNames.directory = r.people.associate { AccountId(it.accountId) to it.displayName }
+        }
+        (gateway.profile() as? PeopleResult.Ok)?.value?.let { mutableOwnName.value = it.displayName }
+    }
+
+    /** Sets this person's own name. Returns null on success, or what to tell them. */
+    suspend fun setOwnName(name: String?): String? = when (val r = gateway?.setDisplayName(name) ?: return "Names need Cirava's server, which this build doesn't have.") {
+        is PeopleResult.Ok -> { mutableOwnName.value = r.value.displayName; refresh(); null }
+        is PeopleResult.Refused -> r.message
+        PeopleResult.Unreachable -> "Cirava couldn't be reached. Your name didn't change."
+    }
+
+    fun clear() {
+        PersonNames.directory = emptyMap()
+        mutableOwnName.value = null
+    }
+}

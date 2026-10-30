@@ -156,7 +156,7 @@ private fun Content(
             )
         } else {
             state.sharing.forEach { row ->
-                val line = "${row.member.value}: ${CircleCopy.sharing(row)}"
+                val line = "${com.cirava.app.domain.identity.PersonNames.of(row.member)}: ${CircleCopy.sharing(row)}"
                 Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { contentDescription = line })
             }
@@ -210,7 +210,7 @@ private fun MemberRowView(
     onTransferOwnership: (AccountId) -> Unit
 ) {
     val m = row.membership
-    val label = (if (row.isMe) "You" else m.accountId.value) +
+    val label = (if (row.isMe) "You" else com.cirava.app.domain.identity.PersonNames.of(m.accountId)) +
         " · ${CircleCopy.role(m.role)} · ${CircleCopy.membershipState(m.state)}"
     Column(
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },

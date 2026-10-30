@@ -39,8 +39,11 @@ flyway = "13.7.0"
 postgresJdbc = "42.7.13"
 hikari = "7.1.0"
 lettuce = "7.7.0.RELEASE"
-opentelemetry = "1.66.0"
-opentelemetryKtor = "2.31.1-alpha"
+# 1.67.0: GHSA-ccrj-gw8r-854m (quadratic tracestate parsing), found by infra/local/osv-scan.mjs.
+opentelemetry = "1.67.0"
+# 2.33.0-alpha is the instrumentation built against API 1.67.0; 2.31 needs a class 1.67 removed
+# (the restore drill caught the backend failing to start, 2026-10-30).
+opentelemetryKtor = "2.33.0-alpha"
 logback = "1.6.3"
 logstashEncoder = "9.0"
 junitJupiter = "6.1.3"

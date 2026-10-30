@@ -11,7 +11,7 @@ What the phone keeps (encrypted with a Keystore key, wiped at sign-out) is liste
 
 | Table | Holds | Whose | Kept | Deletion | Export |
 |---|---|---|---|---|---|
-| `accounts` | Email address, state, deletion schedule | The person | Until deleted | Deleted (the root of every cascade) | `account` |
+| `accounts` | Email address, optional display name (visible to active circle-mates only, docs/adr/0053), state, deletion schedule | The person | Until deleted | Deleted (the root of every cascade) | `account` |
 | `devices` | Device id, name, platform, app version, first/last seen | The person | Until deleted | Cascade | `devices` |
 | `sessions` | Sign-in sessions: device, method, times; **hashes** of tokens | The person | Until revoked and expired | Cascade | `sessions` (no hashes) |
 | `email_challenges` | Email address and a **hash** of the sign-in code | Whoever asked for a code | 10 min, then purged | Deleted for the account's email at purge | Not exported (a hash of a used code) |

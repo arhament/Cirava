@@ -1,5 +1,6 @@
 package com.cirava.app.core.navigation
 
+import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Badge
@@ -14,17 +15,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.cirava.app.R
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.cirava.app.core.design.CiravaIcons
 
 /** The five places the app is organised around. Everything else is reached from one of them. */
-enum class CiravaTab(val route: String, val label: String, val icon: ImageVector) {
-    Map(CiravaDestinations.Main.MAP, "Map", CiravaIcons.Map),
-    Circles(CiravaDestinations.Main.CIRCLES, "Circles", CiravaIcons.Group),
-    Safety(CiravaDestinations.Main.SAFETY, "Safety", CiravaIcons.Shield),
-    Messages(CiravaDestinations.Main.CONVERSATIONS, "Messages", CiravaIcons.Chat),
-    You(CiravaDestinations.Main.YOU, "You", Icons.Filled.Person);
+enum class CiravaTab(val route: String, @StringRes val label: Int, val icon: ImageVector) {
+    Map(CiravaDestinations.Main.MAP, R.string.tab_map, CiravaIcons.Map),
+    Circles(CiravaDestinations.Main.CIRCLES, R.string.tab_circles, CiravaIcons.Group),
+    Safety(CiravaDestinations.Main.SAFETY, R.string.tab_safety, CiravaIcons.Shield),
+    Messages(CiravaDestinations.Main.CONVERSATIONS, R.string.tab_messages, CiravaIcons.Chat),
+    You(CiravaDestinations.Main.YOU, R.string.tab_you, Icons.Filled.Person);
 
     companion object {
         fun of(route: String?): CiravaTab? = entries.firstOrNull { it.route == route }
@@ -46,9 +50,10 @@ fun CiravaBottomBar(
 ) {
     NavigationBar(modifier = modifier, containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
         CiravaTab.entries.forEach { tab ->
-            val note = when {
-                tab == CiravaTab.Messages && unread > 0 -> "$unread unread"
-                tab == CiravaTab.Safety && safetyAttention -> "needs attention"
+            val label = stringResource(tab.label)
+            val spoken = when {
+                tab == CiravaTab.Messages && unread > 0 -> pluralStringResource(R.plurals.tab_messages_unread, unread, label, unread)
+                tab == CiravaTab.Safety && safetyAttention -> stringResource(R.string.tab_needs_attention, label)
                 else -> null
             }
             NavigationBarItem(
@@ -62,11 +67,11 @@ fun CiravaBottomBar(
                         }
                     }) { Icon(tab.icon, contentDescription = null) }
                 },
-                label = { Text(tab.label) },
+                label = { Text(label) },
                 colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer),
                 modifier = Modifier
                     .testTag("tab.${tab.name.lowercase()}")
-                    .then(if (note != null) Modifier.semantics { contentDescription = "${tab.label}, $note" } else Modifier)
+                    .then(if (spoken != null) Modifier.semantics { contentDescription = spoken } else Modifier)
             )
         }
     }

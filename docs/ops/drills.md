@@ -25,10 +25,9 @@ The idempotency claim, the operation and the recorded outcome are three transact
 died between them left the key "in progress", and every retry of that request was answered
 `409 Conflict` for 24 hours — even when the operation never ran. **Fixed:** a key with no outcome after
 60 s (`IN_FLIGHT_LEASE`, longer than any request may run) is taken over by a retry of the *same*
-request; a different request still conflicts. `IdempotencyTest` covers the lease. Remaining risk: a
-write without its own client id (creating a circle) could be applied twice if the process dies in the
-milliseconds between its commit and recording the outcome; every other write is deduplicated by the id
-the client chose.
+request; a different request still conflicts. `IdempotencyTest` covers the lease. **Closed 2026-10-30:** creating a circle now derives the circle id from the creator and the idempotency
+key, so a retry after such a crash answers with the circle already made (`CircleCreateCrashWindowTest`,
+which fails without the fix). Every write is now deduplicated by an id the client chose or derived from its key.
 
 ## Restore drill — `bash infra/local/dr-restore-drill.sh` (2026-10-30)
 

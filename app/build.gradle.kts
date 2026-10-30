@@ -121,6 +121,11 @@ val strippedWebrtcAar = tasks.register<Zip>("strippedWebrtcAar") {
 }
 
 dependencies {
+    // Patched versions of libraries other dependencies bring in (infra/local/osv-scan.mjs, 2026-10-30).
+    constraints {
+        implementation("com.google.guava:guava:33.7.2-android") { because("GHSA-xxph-c9ww-hj94") }
+        implementation("com.google.protobuf:protobuf-javalite:3.25.5") { because("GHSA-735f-pc8j-v9w8") }
+    }
     implementation(project(":shared"))
     webrtcAar(libs.webrtc.android)
     implementation(platform(libs.androidx.compose.bom))

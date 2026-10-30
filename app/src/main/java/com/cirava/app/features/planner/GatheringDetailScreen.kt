@@ -175,7 +175,8 @@ fun GatheringDetailScreen(
                 Modifier.fillMaxWidth().padding(vertical = CiravaSpacing.xs).testTag("gathering.attendee.${line.accountId.value}"),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(PlannerCopy.rsvp(line.rsvp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                // Who, then their answer: an RSVP without a name says nothing.
+                Text(com.cirava.app.domain.identity.PersonNames.of(line.accountId) + " · " + PlannerCopy.rsvp(line.rsvp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     PlannerCopy.arrivalLine(line, readerZone),
                     style = MaterialTheme.typography.bodySmall,

@@ -53,7 +53,9 @@ class AssistantService(
     private val planner: PlannerService,
     private val proposals: ProposalStore,
     private val db: Db,
-    private val clock: Clock
+    private val clock: Clock,
+    /** Display names for the tools' member labels (docs/adr/0053). Null in tests that do not need them. */
+    private val profiles: com.cirava.backend.accounts.ProfileService? = null
 ) {
     private val log = LoggerFactory.getLogger("cirava.assistant")
 
@@ -71,7 +73,8 @@ class AssistantService(
         val member = db.read { tx -> CircleAuthority.allows(tx, actor, Action.ViewCircle, Resource.CircleResource(CircleId(question.circleId.toString())), clock.instant()) }
         if (!member) return AssistantOutcome.Err(AssistantFailure.NotAMember)
 
-        val ctx = AssistantContext(actor, question.circleId, question.labels, question.zone, clock)
+        val names = profiles?.visibleNames(actor)?.mapKeys { it.key.toString() }.orEmpty()
+        val ctx = AssistantContext(actor, question.circleId, question.labels, question.zone, clock, names)
         val turns = ArrayList(question.turns)
         var grounded = false
         repeat(AssistantLimits.MAX_TOOL_ROUNDS) {

@@ -139,6 +139,8 @@ fun CiravaNavHost(
     privacy: com.cirava.app.features.privacy.PrivacyViewModel? = null,
     /** Membership (docs/adr/0052). Null in tests that do not exercise it; the You hub then offers no entry. */
     membership: com.cirava.app.features.membership.MembershipViewModel? = null,
+    /** Display names (docs/adr/0053). Null in tests that do not exercise them: people keep short ids. */
+    people: com.cirava.app.features.you.PeopleViewModel? = null,
     auth: AuthActions = AuthActions(),
     codeFailure: AuthFailure? = null,
     navController: NavHostController = rememberNavController(),
@@ -246,6 +248,17 @@ fun CiravaNavHost(
     val drivingOverview by driving.overview.collectAsStateWithLifecycle()
     val conversationsOverview by messaging.conversations.collectAsStateWithLifecycle()
     // The names this person gave others; the map shows people by them (Cirava has no global names).
+    // Who may be seen changes with circles: refresh the names whenever the circle list does.
+    if (people != null) {
+        val circleList by circles.overview.collectAsStateWithLifecycle()
+        LaunchedEffect(circleList) { people.refresh() }
+        val peopleMessage by people.message.collectAsStateWithLifecycle()
+        LaunchedEffect(peopleMessage) {
+            val m = peopleMessage ?: return@LaunchedEffect
+            snackbar.showSnackbar(m)
+            people.consumeMessage()
+        }
+    }
     val membershipBadge = membership?.state?.collectAsStateWithLifecycle()?.value?.let { s ->
         (s as? com.cirava.app.features.membership.MembershipState.Content)?.entitlements?.let { e ->
             when {
@@ -757,6 +770,8 @@ fun CiravaNavHost(
                             membership = membership?.let { { navController.navigate(CiravaDestinations.Main.MEMBERSHIP) } }
                         ),
                         membershipBadge = membershipBadge,
+                        displayName = people?.ownName?.collectAsStateWithLifecycle()?.value,
+                        onSaveName = people?.takeIf { it.editable }?.let { vm -> { name: String? -> vm.setOwnName(name) } },
                         onSignOut = onSignOut
                     )
                 }

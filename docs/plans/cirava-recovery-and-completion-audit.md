@@ -129,7 +129,6 @@ and backend gates for them have **not** been re-run here yet.
 | 21 | Privacy centre, export, deletion | built (Privacy & data: counts, download, trail deletion) | built (export, summary, proven purge, outbox retention) | — | Implemented and tested (backend 370, app 467); deletion proven column-by-column (10 leaks fixed); **device-verified** summary, download to Downloads, trail deletion; policy, Play data-safety and children review are **drafts awaiting owner and legal review**; age gate is an owner decision, not built |
 | 23 | Premium / monetization | Plus = assistant + more than 3 automations; safety never gated; server verifies every purchase with Play, binds it to the account, acknowledges it; grace, cancel-until-expiry, hold; family plan (6 in one owned circle); RTDN re-reads Play; enforcement off by default (ADR 0052) | 12 backend tests with a controlled Play API, 8 app tests | — | Implemented; **real purchase not tested** — needs Play Console products, license testers, service account, Pub/Sub (owner) |
 | 22 | Production / Play readiness | release build fixed (no LAN address, no launch crash, signing hook), `releaseCheck` | 503 for outages, idempotency lease, corrected restore | — | Implemented where possible locally; **device-verified** release-shrunk build incl. a video call (found and fixed a crash on every call); drills and restore drill run and passing; load 0 failures, no regression; deployment, signing key, Play listing, pentest **blocked on owner**; localization not started |
-| 23 | Premium / billing | absent | absent | — | Not implemented |
 
 ## 7. External dependencies (owner actions)
 
@@ -163,5 +162,36 @@ Done in this recovery: Docker restored and `:backend:test` green; R1–R8, R10, 
 3. ~~Trip watching~~ **Implemented** (2026-10-29): on a running, *shared* trip the trip card offers "Tell <circle> if I don't arrive" (a Journey check-in watching `SafetyWatch.Trip`, deadline ETA + 30 min via `TripWatchPolicy`); arrival completes it, cancelling the trip or unsharing it cancels it so no false "missed" alarm follows. Unit-tested (policy). **Not device-verified**: picking a destination needs the Maps key to accept the new debug SHA-1 (owner action), and arrival needs a real journey.
 4. ~~18-D route deviation~~ **Implemented** (2026-10-29, ADR 0047): measured on the phone against the route as it was when the watch began (reroutes do not move it); 500 m for 5 min with fixes at least 100 m accurate, back within 300 m; raises one `RouteDeviation(session)` alert per journey at Important, told to the subject (who can resolve it) and the circle; contacts as for a miss. New cause end to end with one shared wire mapping (`SafetyCauseWire`) — the old per-site `else -> HelpRequested` would have shown a deviation, or any unknown cause, as a request for help. V020 replaces the cause CHECKs and makes "one alert per session" per cause. Tests: shared policy 5, backend 2, app 2. **Not device-verified** (needs a planned trip — Maps key — and leaving its route for 5 minutes). **18-E implemented** (2026-10-29, ADR 0048): one action, `StartCheckIn(duration, arriveAtPlaceId?)`, circle-scoped and only about the rule's author; authorized at execution against the safety resource; never stacks on a running check-in; idempotent per execution. Rules never raise or resolve alerts (deliberate narrowing, recorded in the roadmap). Verified: backend 2 tests + `infra/local/checkin-automation-validation.mjs` 7/7 on the live backend. The builder chip is not visually verified on the device.
 5. Device suite + offline gate + privacy audits on the final Phase 18 tree.
-6. R11 — a profile/name decision before Phase 19 (an assistant cannot name people who have no names).
+6. ~~R11~~ **Done 2026-10-30** (ADR 0053): optional display names — a profile/name decision before Phase 19 (an assistant cannot name people who have no names).
 7. Phases 19–23 in roadmap order, each with its ADR before code.
+
+## 9. Post-Phase-23 gap closure (2026-10-30)
+
+Starting point `2a64bcc`. Nothing from Phases 1–23 was rebuilt; the uninstalled `com.cirava.app.releasecheck`
+was an intentional removal, rebuilt only for release verification.
+
+### Residual matrix
+
+| Class | Item | State |
+|---|---|---|
+| Product functionality | Consistent person names (R11) | **Done** — ADR 0053: optional display names, visible to active circle-mates only; the Your location screen, circle members, sharing lists, emergency-contact pickers, gathering attendees and calls now name people; the assistant labels people without ids |
+| Product functionality | Gathering attendees listed an RSVP without saying who | **Fixed** |
+| Reliability defect | Duplicate circle on a retry after a crash between commit and recorded outcome | **Fixed** — circle id derived from (creator, idempotency key); `CircleCreateCrashWindowTest` reproduces the window and was shown to fail without the fix |
+| Reliability defect | Notification tap at app start crashed navigation (graph not yet set) | **Fixed** in Phase 23's commit; covered by `NotificationFlowTest` |
+| Privacy/security | Emergency-contact phone numbers and emails in logs or side tables | **Clean** — `infra/local/privacy-audit-contacts.sh` after `contact-sentinel.mjs`: 0 hits in the backend log, 14,469 lines of device logcat, outbox, alerts and deliveries, audit rows and Redis; the sentinels proven present in the contacts table and drawn on the phone |
+| Privacy/security | Known vulnerabilities in shipped dependencies | **Found 36, fixed** — `infra/local/osv-scan.mjs` (OSV database): jackson 2.18.2/3.2.1, netty DNS 4.2.13, httpclient5 5.3.1/httpcore5 5.2.4, OpenTelemetry 1.66, Guava 33.3.0, protobuf-javalite 3.22.3. Patched versions pinned as constraints; rescan: 0 of 411 coordinates |
+| Backend integration | SMS provider | **Implemented** — `TwilioSmsProvider`, config-validated, tested against a mock Twilio; not live (no account) |
+| UX/accessibility | Touch targets under 48 dp on the map and Circles | **Fixed** (docs/a11y/accessibility-review.md) |
+| UX/accessibility | Large text | **Checked** — `LargeTextTest` at 200 % |
+| UX/accessibility | TalkBack walkthrough, reduced motion, display size | **Not verified** — needs a person and system settings on the owner's phone |
+| UX/accessibility | Localization | **Not complete** — shell and You hub moved to resources; 1,258 literals measured; plan in docs/l10n/localization-plan.md; Urdu not shipped without a reviewed translation |
+| Hardware validation | Passkeys with a real HTTPS RP; Maps/Places with release signing; real route deviation; trip-watch arrival; background sharing while moving; FCM on a locked phone; two-phone calls; calls across networks | **Not verified** — each needs real infrastructure or a real journey/second phone; listed in docs/ops/external-integrations.md |
+| External dependency | Hosting, signing, Firebase, SMS, TURN, Anthropic, Maps restrictions, Play Billing, email | **Owner** — checklist with exact settings in docs/ops/external-integrations.md |
+| Legal/store | Privacy policy entity and URL, deletion web link, content rating, penetration test | **Owner** — docs/store/play-readiness.md |
+
+### Safety and AI boundaries (re-checked, unchanged)
+
+Automations may start the owner's check-in and never raise or resolve an alert (ADR 0048); a person
+confirms they are okay themselves. The assistant reads only through Cirava's services as the asker,
+proposes tasks that need the person's confirmation, and now names people by labels and display names
+the asker may see — never by id. Membership gates neither safety nor any of these rules.

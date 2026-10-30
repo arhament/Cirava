@@ -66,7 +66,7 @@ fun CallScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val peer = state.peer(me)?.let { names[it] } ?: CallCopy.SOMEONE
+    val peer = state.peer(me)?.let { names[it] ?: com.cirava.app.domain.identity.PersonNames.of(com.cirava.app.domain.identity.AccountId(it)) } ?: CallCopy.SOMEONE
     val context = LocalContext.current
     var permissionMessage by remember { mutableStateOf<String?>(null) }
     val incomingVideo = (state.phase as? CallPhase.Incoming)?.call?.media == com.cirava.contract.v1.CallMedia.VIDEO

@@ -168,8 +168,8 @@ fun LocationScreenContent(
                 } else {
                     viewers.forEach { v ->
                         Text(
-                            "${v.account.value} — allowed because you chose to share it" +
-                                (v.grant.expiresAt?.let { " · until $it" } ?: ""),
+                            "${com.cirava.app.domain.identity.PersonNames.of(v.account)} — allowed because you chose to share it" +
+                                (v.grant.expiresAt?.let { " · until " + java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withZone(java.time.ZoneId.systemDefault()).format(it) } ?: ""),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
