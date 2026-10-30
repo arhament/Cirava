@@ -21,6 +21,15 @@
 
     <!-- Phase 11c: the account service. Only ever the configured backend origin. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Calls (docs/adr/0050): the microphone and camera are asked for when a call is placed or answered, never before. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- allowBackup is false by design. Cirava persists location history, circle
          membership and session material; Android auto-backup would replicate that to
@@ -62,6 +71,11 @@
             android:name=".data.location.cloud.ContinuousSharingService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <service
+            android:name=".data.calls.OngoingCallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera" />
 
         <activity
             android:name=".MainActivity"

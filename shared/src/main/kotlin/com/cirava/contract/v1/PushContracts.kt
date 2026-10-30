@@ -67,4 +67,10 @@ object PushKeys {
      * `GET /v1/safety/contact-alerts`. The id is the alert; who and why are read, not carried.
      */
     const val TARGET_CONTACT_ALERT = "contact-alert"
+
+    /**
+     * `targetType` for "a call to you started, or stopped ringing" (docs/adr/0050): the phone reads
+     * `GET /v1/calls/{id}`. The id is the call; who is calling and the offer are read, not carried.
+     */
+    const val TARGET_CALL = "call"
 }

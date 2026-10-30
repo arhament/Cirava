@@ -23,7 +23,9 @@ data class BackendConfig(
     val email: Email,
     val routing: Routing,
     val location: Location,
-    val assistant: Assistant = Assistant.NONE
+    val assistant: Assistant = Assistant.NONE,
+    /** The calls' network path (docs/adr/0050): STUN and TURN from the environment only, none by default. */
+    val ice: com.cirava.backend.calls.CallService.Ice = com.cirava.backend.calls.CallService.Ice()
 ) {
     enum class Profile { Local, Test, Staging, Production }
 
@@ -240,6 +242,11 @@ data class BackendConfig(
                     provider = str("cirava.assistant.provider", "CIRAVA_ASSISTANT_PROVIDER", "none").lowercase(),
                     apiKey = env["ANTHROPIC_API_KEY"]?.takeIf { it.isNotBlank() },
                     model = str("cirava.assistant.model", "CIRAVA_ASSISTANT_MODEL", Assistant.DEFAULT_MODEL)
+                ),
+                ice = com.cirava.backend.calls.CallService.Ice(
+                    stunUrls = env["CIRAVA_ICE_STUN_URLS"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() },
+                    turnUrls = env["CIRAVA_TURN_URLS"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() },
+                    turnSecret = env["CIRAVA_TURN_SECRET"]?.takeIf { it.isNotBlank() }
                 )
             )
             cfg.validate()
@@ -271,6 +278,8 @@ data class BackendConfig(
             "brevo" -> if (email.apiKey == null || email.fromAddress == null) throw ConfigurationException("CIRAVA_EMAIL_PROVIDER=brevo needs CIRAVA_EMAIL_API_KEY and CIRAVA_EMAIL_FROM_ADDRESS")
             else -> throw ConfigurationException("CIRAVA_EMAIL_PROVIDER must be local or brevo")
         }
+        if (ice.turnUrls.isNotEmpty() != (ice.turnSecret != null)) throw ConfigurationException("CIRAVA_TURN_URLS and CIRAVA_TURN_SECRET go together")
+        if ((ice.stunUrls + ice.turnUrls).any { !it.startsWith("stun:") && !it.startsWith("turn:") && !it.startsWith("turns:") }) throw ConfigurationException("ICE URLs must be stun:, turn: or turns:")
         when (assistant.provider) {
             "none" -> Unit
             "anthropic" -> if (assistant.apiKey == null) throw ConfigurationException("CIRAVA_ASSISTANT_PROVIDER=anthropic needs ANTHROPIC_API_KEY")

@@ -66,8 +66,26 @@ android {
     }
 }
 
+// WebRTC and the Navigation SDK both bundle Chromium's `org.jni_zero` support classes, so the build
+// refuses the duplicate. The two copies were compared class by class (javap, 2026-10-30): the same API in
+// every class, Navigation's a superset (it adds `JniZeroJni`). WebRTC's copy is dropped here and
+// Navigation's serves both; nothing else in the AAR is changed, and it has no transitive dependencies.
+val webrtcAar: Configuration by configurations.creating { isTransitive = false }
+val strippedWebrtcClasses = tasks.register<Jar>("strippedWebrtcClasses") {
+    archiveFileName.set("classes.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("webrtc-stripped/classes"))
+    from(provider { zipTree(zipTree(webrtcAar.singleFile).matching { include("classes.jar") }.singleFile) }) { exclude("org/jni_zero/**") }
+}
+val strippedWebrtcAar = tasks.register<Zip>("strippedWebrtcAar") {
+    archiveFileName.set("webrtc-android-stripped.aar")
+    destinationDirectory.set(layout.buildDirectory.dir("webrtc-stripped"))
+    from(provider { zipTree(webrtcAar.singleFile) }) { exclude("classes.jar") }
+    from(strippedWebrtcClasses)
+}
+
 dependencies {
     implementation(project(":shared"))
+    webrtcAar(libs.webrtc.android)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
@@ -104,6 +122,9 @@ dependencies {
     implementation(libs.firebase.messaging)
     // Fused location provider; selected at run time only when Play services are usable (docs/adr/0037).
     implementation(libs.play.services.location)
+    // Calls (docs/adr/0050): peer-to-peer media; the server never carries any. The AAR is used with its
+    // copy of `org.jni_zero` removed — see `strippedWebrtcAar` below.
+    implementation(files(strippedWebrtcAar.flatMap { it.archiveFile }).builtBy(strippedWebrtcAar))
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))

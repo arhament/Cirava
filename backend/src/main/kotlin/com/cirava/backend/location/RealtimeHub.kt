@@ -179,6 +179,16 @@ class RealtimeHub(
     }
 
     /**
+     * Something happened to a call (docs/adr/0050): to the other participant's every connection, by
+     * account. Carries the call id and the event only; the phone reads the call through the authorized route.
+     */
+    fun publishCall(recipients: Set<UUID>, callId: UUID, event: String) {
+        if (recipients.isEmpty()) return
+        deliverToAccounts(recipients, RealtimeServerFrame.Call(callId.toString(), event))
+        bridge("call", mapOf(callId to recipients), bodyJson = null, subject = callId.toString(), state = event)
+    }
+
+    /**
      * Every connection of every listed account, with no subscription to satisfy. Local instance only.
      *
      * Used where the *server* decided the recipients from durable membership rather than from what a
@@ -265,6 +275,10 @@ class RealtimeHub(
                 recipientsByCircle.forEach { (conversationId, rs) ->
                     deliverToAccounts(rs, RealtimeServerFrame.Messaging(conversationId.toString(), kind, sequence, id))
                 }
+            }
+            "call" -> {
+                val event = o["state"]?.jsonPrimitive?.content ?: return
+                recipientsByCircle.forEach { (callId, rs) -> deliverToAccounts(rs, RealtimeServerFrame.Call(callId.toString(), event)) }
             }
             "drop" -> recipientsByCircle.forEach { (circleId, rs) -> rs.forEach { a -> byAccount[a]?.mapNotNull { connections[it] }?.forEach { it.subscriptions -= circleId } } }
         }

@@ -106,5 +106,8 @@ object CiravaDestinations {
         /** The assistant, about one circle (docs/adr/0049). */
         const val CIRCLE_ASSISTANT = "main/circles/{$CIRCLE_ID_ARG}/assistant"
         fun circleAssistant(circleId: String): String = "main/circles/$circleId/assistant"
+
+        /** The one call this phone can be in (docs/adr/0050): placing, ringing, in progress, or just ended. */
+        const val CALL = "main/call"
     }
 }

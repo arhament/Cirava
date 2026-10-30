@@ -80,6 +80,11 @@ class PushFanOut(
             val contact = id("accountId") ?: return null
             return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_CONTACT_ALERT, event.aggregateId), setOf(contact))
         }
+        // A call wakes exactly its other participant (docs/adr/0050): to ring, or to stop ringing.
+        if (event.aggregateType == com.cirava.backend.calls.CallService.AGGREGATE) {
+            val recipient = id("recipient") ?: return null
+            return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_CALL, event.aggregateId), setOf(recipient))
+        }
         if (event.aggregateType == "EmergencyContact") {
             val asked = id("accountId") ?: return null
             return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_CONTACT_REQUEST, event.aggregateId), setOf(asked))

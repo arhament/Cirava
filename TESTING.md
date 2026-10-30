@@ -1989,3 +1989,40 @@ Live check, 2026-10-30, tree `51f26ef` (after a reboot fixed Docker Desktop's WS
 - **Not device-verified:** an answered conversation, its cards and the "Add this task" confirmation —
   they need a configured provider (an Anthropic key, which costs money and is the owner's decision).
   They are covered by `AssistantViewModelTest` and `AssistantFlowTest` only.
+
+## Phase 20 — calls (2026-10-30)
+
+Design: docs/adr/0050.
+
+New suites: `CallFlowTest` (backend, 11 — real HTTP and the realtime socket over Testcontainers) and
+`CallControllerTest` (app, 12 — scripted gateway and media, virtual time). Whole-suite counts are in
+the run below.
+
+Whole run on the committed tree: backend **363 / 363** (was 352), shared 443 / 443, app **463 / 463** (was 451), `lintDebug` no issues, `assembleDebug` built (APK 175 MB with WebRTC's four ABIs).
+
+What they prove: a call rings only the other member of the direct conversation; each description
+reaches only its reader and none survives the end (checked in the stored row); the outbox payload and
+push plan carry the call id and recipient only; Missed at 45 s (dated when it became true), Lost after
+60 s without heartbeat, both on read and by upkeep; cancel/decline/end/failed are each their own state
+with who ended it; busy and idempotent start; only direct conversations; malformed descriptions
+refused; 30-day history; no ICE servers by default and coturn-style TURN credentials when configured.
+On the phone side: "Connected" only after the peer connection reports connected; media failure and a
+20 s connect timeout end the call as "couldn't connect" and tell the server; a ring is re-read every
+2 s so a lost frame cannot leave a phone ringing; a drop is "Reconnecting…" and keeps the call's start.
+
+On the device (Xiaomi, Wi-Fi, no USB forwarding; second endpoint `infra/local/call-peer.html` served by
+`call-peer-server.mjs`, a browser on the PC sending a synthetic tone and test pattern):
+
+| Check | Result |
+|---|---|
+| Phone → browser, audio | Connected; browser received 24 KB / 390 packets of the phone's microphone; phone showed "Connected" only after its peer connection did |
+| Mute on the phone | inbound audio energy at the browser stopped growing (0 gained over 3 s; level 0) |
+| Browser hangs up | phone: "They ended the call"; server row Ended, ended_by the browser account, both descriptions null |
+| Browser → phone, audio | first build: the phone's answer had no candidates and the phone reported "Couldn't connect" after 20 s (honest, but a defect); fixed (ADR 0050 findings) and re-run: Connected, 2 candidates gathered, phone playing the call (`USAGE_VOICE_COMMUNICATION`, Cirava owns audio mode) |
+| Phone → browser, video | after the gathering fix: Connected; browser decoded 281 frames at 480×270 from the phone camera; the phone rendered the browser's live test pattern and its own preview (screenshot kept locally) |
+| Camera off on the phone | frames decoded at the browser: 90 in 3 s before, 0 after |
+| Permissions | the camera prompt appeared at the moment of the video call, not before |
+| Without a relay | both screens said so: "connects only if both phones can reach each other directly" |
+
+Not verified: two phones (only one exists here), calls across networks (no TURN), background ringing
+by push (no FCM credentials), the full-screen notification on a locked phone, and long-call behaviour.

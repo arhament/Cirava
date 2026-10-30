@@ -131,6 +131,13 @@ class LocationCloudService(
      */
     private val messagingChangeFlow = kotlinx.coroutines.flow.MutableSharedFlow<com.cirava.app.domain.messaging.MessagingChange>(extraBufferCapacity = 128)
     val messagingChanges: kotlinx.coroutines.flow.Flow<com.cirava.app.domain.messaging.MessagingChange> = messagingChangeFlow
+
+    /**
+     * Calls on the **same** socket (docs/adr/0050), and on a push when the socket is asleep: "call X:
+     * something happened". The phone then reads the call through the authorized route.
+     */
+    private val callSignalFlow = kotlinx.coroutines.flow.MutableSharedFlow<com.cirava.app.domain.calls.CallSignal>(extraBufferCapacity = 32)
+    val callSignals: kotlinx.coroutines.flow.Flow<com.cirava.app.domain.calls.CallSignal> = callSignalFlow
     private var realtimeMode: String = RealtimeModes.POLL
     val mode: String get() = realtimeMode
 
@@ -157,6 +164,9 @@ class LocationCloudService(
                 // phone has one path in whether it was connected or asleep (docs/adr/0045). The
                 // sequence is unknown here — a push carries no content — and 0 simply means "read
                 // from wherever you had reached", which is what the stored cursor answers.
+                if (w.targetType == com.cirava.contract.v1.PushKeys.TARGET_CALL && signedIn) {
+                    callSignalFlow.tryEmit(com.cirava.app.domain.calls.CallSignal(w.targetId, null))
+                }
                 if (w.targetType == com.cirava.contract.v1.PushKeys.TARGET_CONVERSATION && signedIn) {
                     messagingChangeFlow.tryEmit(
                         com.cirava.app.domain.messaging.MessagingChange(
@@ -390,6 +400,7 @@ class LocationCloudService(
                         is RealtimeServerFrame.Messaging -> messagingChangeFlow.tryEmit(
                             com.cirava.app.domain.messaging.MessagingChange(com.cirava.app.domain.messaging.ConversationId(f.conversationId), f.kind, f.sequence, f.id)
                         )
+                        is RealtimeServerFrame.Call -> callSignalFlow.tryEmit(com.cirava.app.domain.calls.CallSignal(f.callId, f.event))
                         else -> Unit
                     }
                 }

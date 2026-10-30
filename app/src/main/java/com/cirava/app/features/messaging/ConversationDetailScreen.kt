@@ -20,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -68,7 +69,9 @@ fun ConversationDetailScreen(
     conversationId: ConversationId,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Places a call in a direct conversation (docs/adr/0050); null where this build has no calls. */
+    onCall: ((video: Boolean) -> Unit)? = null
 ) {
     val state by host.detail.collectAsStateWithLifecycle()
     LifecycleStartEffect(host, conversationId) {
@@ -92,7 +95,8 @@ fun ConversationDetailScreen(
         onDeleteForMe = { host.deleteForMe(conversationId, it) },
         onDeleteForEveryone = { host.deleteForEveryone(conversationId, it) },
         onReact = { id, emoji -> host.react(conversationId, id, emoji) },
-        modifier = modifier
+        modifier = modifier,
+        onCall = onCall
     )
 }
 
@@ -110,7 +114,8 @@ fun ConversationDetailContent(
     onDeleteForMe: (MessageId) -> Unit,
     onDeleteForEveryone: (MessageId) -> Unit,
     onReact: (MessageId, String?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onCall: ((video: Boolean) -> Unit)? = null
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding).imePadding()) {
@@ -123,6 +128,15 @@ fun ConversationDetailContent(
                 is ConversationDetailState.Content -> {
                     val view = state.view
                     Header(MessagingCopy.title(view.summary, state.me, view.labels), onBack, onOpenSettings)
+                    if (onCall != null && view.summary.conversation.kind == ConversationKind.Direct && view.summary.conversation.isActive) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg),
+                            horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
+                        ) {
+                            OutlinedButton(onClick = { onCall(false) }) { Text("Call") }
+                            OutlinedButton(onClick = { onCall(true) }) { Text("Video call") }
+                        }
+                    }
                     MessageList(state.me, view, onRead, onRetry, onEdit, onDeleteForMe, onDeleteForEveryone, onReact, Modifier.weight(1f))
                     Composer(conversationId, view, onSend, onDraft)
                 }

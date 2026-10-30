@@ -486,6 +486,12 @@ until the owner supplies a key and accepts the cost and data processing. No real
 WebRTC media, signalling over the realtime gateway, call state and push, call
 history, privacy (no recording without consent).
 
+**Recovery audit (2026-10-30):** implemented as ADR 0050 — one-to-one audio and video calls in a direct
+conversation, peer to peer and encrypted by the phones; four REST calls carry the two descriptions, frames
+and pushes carry only "call X: ringing/answered/ended". No recording feature exists. Verified on the phone
+against a browser peer on the same Wi-Fi in both directions, audio and video. A relay (TURN) is
+configuration only until the owner provides one, so calls between networks are not yet possible.
+
 ### Phase 21 — Privacy, Data Controls, Compliance
 
 Location history service (opt-in, retention, views, deletion, export), privacy

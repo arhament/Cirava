@@ -198,6 +198,12 @@ sealed class RealtimeServerFrame {
         val id: String
     ) : RealtimeServerFrame()
 
+    /**
+     * Something happened to a call this account is in (docs/adr/0050): [event] is one of [CallEvents].
+     * Carries no description and no state: the phone reads the call through the authorized route.
+     */
+    @Serializable @SerialName("call") data class Call(val callId: String, val event: String) : RealtimeServerFrame()
+
     @Serializable @SerialName("pong") data object Pong : RealtimeServerFrame()
     /** The server is closing this connection and says why: "Unauthorized", "SessionEnded", "TooManyConnections", "Replaced". */
     @Serializable @SerialName("closing") data class Closing(val reason: String) : RealtimeServerFrame()

@@ -126,6 +126,8 @@ fun CiravaNavHost(
     emergencyContacts: com.cirava.app.features.safety.EmergencyContactsViewModel? = null,
     /** The assistant (docs/adr/0049). Null in tests that do not exercise it; the circle screen then offers no entry. */
     assistant: com.cirava.app.features.assistant.AssistantViewModel? = null,
+    /** Calls (docs/adr/0050). Null in tests that do not exercise them; no screen then offers a call. */
+    calls: com.cirava.app.features.calls.CallViewModel? = null,
     auth: AuthActions = AuthActions(),
     codeFailure: AuthFailure? = null,
     navController: NavHostController = rememberNavController(),
@@ -137,6 +139,19 @@ fun CiravaNavHost(
     /** Hands an invitation link to the system share sheet. */
     onShareLink: (String) -> Unit = {}
 ) {
+    // A call that starts or rings takes the screen, wherever the person was (docs/adr/0050).
+    if (calls != null) {
+        val callState by calls.state.collectAsStateWithLifecycle()
+        val showsCall = callState.phase.let {
+            it is com.cirava.app.domain.calls.CallPhase.Preparing || it is com.cirava.app.domain.calls.CallPhase.Calling ||
+                it is com.cirava.app.domain.calls.CallPhase.Incoming
+        }
+        LaunchedEffect(showsCall) {
+            if (showsCall && navController.currentDestination?.route != CiravaDestinations.Main.CALL) {
+                navController.navigate(CiravaDestinations.Main.CALL) { launchSingleTop = true }
+            }
+        }
+    }
     LaunchedEffect(sessionState) {
         val current = navController.currentDestination?.parent?.route ?: startGraph
         val target = when (sessionState) {
@@ -793,12 +808,39 @@ fun CiravaNavHost(
                     arguments = listOf(navArgument(CiravaDestinations.Main.CONVERSATION_ID_ARG) { type = NavType.StringType })
                 ) { entry ->
                     val id = ConversationId(entry.arguments!!.getString(CiravaDestinations.Main.CONVERSATION_ID_ARG)!!)
+                    val placeCall = com.cirava.app.features.calls.rememberCallPlacer(calls, onPlaced = {}, onDenied = {})
                     ConversationDetailScreen(
                         host = messaging,
                         conversationId = id,
                         onBack = { navController.popBackStack(CiravaDestinations.Main.CONVERSATIONS, inclusive = false).also { popped -> if (!popped) navController.navigate(CiravaDestinations.Main.CONVERSATIONS) } },
-                        onOpenSettings = { navController.navigate(CiravaDestinations.Main.conversationSettings(id.value)) }
+                        onOpenSettings = { navController.navigate(CiravaDestinations.Main.conversationSettings(id.value)) },
+                        onCall = placeCall?.let { place -> { video -> place(id.value, video) } }
                     )
+                }
+
+                composable(CiravaDestinations.Main.CALL) {
+                    calls?.let { vm ->
+                        val callState by vm.state.collectAsStateWithLifecycle()
+                        val names by vm.names.collectAsStateWithLifecycle()
+                        val media by vm.currentMedia.collectAsStateWithLifecycle()
+                        // Nothing to show once the call is dismissed: leave rather than draw an empty call.
+                        LaunchedEffect(callState.phase) {
+                            if (callState.phase is com.cirava.app.domain.calls.CallPhase.Idle) navController.popBackStack()
+                        }
+                        com.cirava.app.features.calls.CallScreen(
+                            state = callState,
+                            me = vm.me,
+                            names = names,
+                            media = media,
+                            onAccept = vm::accept,
+                            onDecline = vm::decline,
+                            onHangUp = vm::hangUp,
+                            onMute = vm::toggleMute,
+                            onSpeaker = vm::toggleSpeaker,
+                            onCamera = vm::toggleCamera,
+                            onClose = vm::dismiss
+                        )
+                    }
                 }
 
                 composable(

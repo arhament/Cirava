@@ -140,3 +140,30 @@ Not verified, and why: no real provider call has been made (no key exists; doing
 and is the owner's decision). The adapter is verified against a local stand-in speaking the
 documented Messages API shapes, which proves the request we build and the replies we parse, not
 the live service's acceptance of them.
+
+# Phase 20 addendum — calls (2026-10-30)
+
+Design: docs/adr/0050. Controls, each verified by a test named in TESTING.md ("Phase 20"):
+
+- **Who may call whom** is the evaluator's existing `SendMessage` answer on a direct conversation with
+  exactly two active members; a third person gets 404 for the call and for the conversation; the
+  callee is checked again at answer time. A circle conversation cannot be called.
+- **Media never reaches the server.** WebRTC peer to peer, DTLS-SRTP between the phones. There is no
+  recording feature.
+- **Session descriptions carry network addresses.** Each is returned only to the participant it is
+  for (offer to the callee while ringing; answer to the caller while live), erased the moment the
+  call stops being answerable or live (enforced by a CHECK constraint, not only code), never in a
+  realtime frame, push, outbox payload or log line (asserted: no `v=0` and no address in the outbox).
+  Peer to peer inherently tells each participant the other's address; a relay-only mode is the
+  mitigation once a TURN service exists.
+- **No dead calls.** Rings expire at 45 s and live calls without a heartbeat for 60 s become Lost —
+  on read and on the upkeep pass. One live call per person; simultaneous placements are serialized
+  by row locks on both accounts.
+- **Relay credentials** (when configured) are one-hour HMAC credentials per person in the coturn
+  convention; the shared secret is environment-only and redacted from `toString`.
+- **Permissions** for microphone and camera are requested at the moment of placing or answering a
+  call; the foreground service starts only while in a call and declares microphone (and camera for
+  video) types.
+
+Not verified: calls between different networks (no TURN service exists); background ringing by push
+(no FCM credentials); the full-screen incoming notification on a locked phone.

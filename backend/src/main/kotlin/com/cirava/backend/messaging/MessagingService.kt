@@ -562,6 +562,20 @@ class MessagingService(
         return MessagingOutcome.Ok(c to message)
     }
 
+    /**
+     * The other person in a direct conversation, if [actor] may write in it now (docs/adr/0050). A call
+     * is placed by whoever may `SendMessage` there, so calls carry no second rule; a circle conversation
+     * or one that no longer has exactly two active members has no partner to call.
+     */
+    fun directPartner(tx: Tx, actor: UUID, conversationId: UUID): MessagingOutcome<UUID> {
+        val c = ConversationStore.get(tx, conversationId) ?: return notFound()
+        authorize(tx, actor, Action.SendMessage, c)?.let { return MessagingOutcome.Err(it) }
+        if (c.kind != ConversationKind.Direct) return MessagingOutcome.Err(MessagingFailure.Invalid(MessagingReasons.MALFORMED, "Calls are between two people, in a direct conversation."))
+        val others = ConversationStore.activeMemberIds(tx, conversationId) - actor
+        return if (others.size == 1) MessagingOutcome.Ok(others.single())
+        else MessagingOutcome.Err(MessagingFailure.Denied(MessagingReasons.NOT_A_MEMBER))
+    }
+
     private fun authorize(tx: Tx, actor: UUID, action: Action, c: Conversation): MessagingFailure? =
         decide(tx, actor, action, c, Resource.ConversationResource(c.id, c.circleId))
 

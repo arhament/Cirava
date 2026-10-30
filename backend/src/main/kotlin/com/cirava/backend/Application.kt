@@ -160,6 +160,12 @@ class Backend(
     val messaging = com.cirava.backend.messaging.MessagingService(db, outboxWriter, clock)
 
     /**
+     * Calls (docs/adr/0050): state and the two descriptions only; the media goes phone to phone. Placed
+     * by whoever may write in the direct conversation, which messaging decides.
+     */
+    val calls = com.cirava.backend.calls.CallService(db, outboxWriter, clock, messaging, config.ice)
+
+    /**
      * Safety on the server (docs/adr/0045): the real implementation behind `SafetySyncGateway`, so an
      * alert reaches the audience and an acknowledgement reaches the subject. Holds no coordinate.
      */
@@ -352,6 +358,9 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
             Duration.ofDays(com.cirava.contract.v1.MessagingLimits.CHANGE_LOG_DAYS),
             Duration.ofDays(com.cirava.contract.v1.MessagingLimits.CLOSED_CONVERSATION_DAYS)
         )
+        // Calls: a ring nobody answered and a call both phones went quiet on are settled here too, and
+        // history past thirty days goes (docs/adr/0050).
+        backend.calls.runUpkeep()
         // The assistant's audit is identifiers only, and still not kept past thirty days (docs/adr/0049).
         backend.assistant.runUpkeep(Duration.ofDays(com.cirava.contract.v1.AssistantLimits.AUDIT_RETENTION_DAYS))
     }

@@ -27,6 +27,8 @@ class CiravaApplication : Application() {
     @Inject lateinit var appScope: kotlinx.coroutines.CoroutineScope
     @Inject lateinit var safetySync: com.cirava.app.data.safety.SafetySync
     @Inject lateinit var contactAlerts: com.cirava.app.data.safety.ContactAlertSync
+    @Inject lateinit var calls: com.cirava.app.domain.calls.CallController
+    @Inject lateinit var callPresence: com.cirava.app.data.calls.CallPresence
 
     override fun onCreate() {
         super.onCreate()
@@ -47,6 +49,9 @@ class CiravaApplication : Application() {
         safetySync.start()
         // Alerts that reach this person as somebody's emergency contact (R9); they are not in that circle.
         contactAlerts.start()
+        // Calls (docs/adr/0050): listen for "call X" on the socket and push; keep Android told while one exists.
+        calls.start()
+        callPresence.start()
 
         // This phone's own observations, carried to the server so the five device-observed triggers
         // can fire (docs/adr/0046, gap C). Wired here, in the open, because the defect this repairs
