@@ -1978,7 +1978,14 @@ What the new suites prove:
   once; the alert card says emergency services were not contacted; a location card shows age and
   caveats and no coordinate.
 
-Live check: `node infra/local/assistant-validation.mjs` against the local backend (no provider: status
-unavailable, ask 503 `AssistantNotConfigured`, no invented text; unauthenticated 401). **Not yet run**:
-Docker Desktop's WSL engine failed to restart on 2026-10-29 after a memory-saving `wsl --shutdown`, so
-the local backend and the on-device screen check wait on it.
+Live check, 2026-10-30, tree `51f26ef` (after a reboot fixed Docker Desktop's WSL engine):
+
+- `node infra/local/assistant-validation.mjs` against the LAN backend: **6/6** — status says unavailable,
+  asking is 503 `AssistantNotConfigured` with no answer text, unauthenticated is 401. The live database
+  is at V021 and `assistant_tool_calls` is empty (nothing was asked of any model).
+- On the Xiaomi over Wi-Fi (no USB forwarding): the circle screen shows "Ask about this circle"; it opens
+  "Ask about Offline gate", which read `/v1/assistant/status` from the backend (200) and shows "The
+  assistant isn't set up on this server" with no text box; Back returns to the circle.
+- **Not device-verified:** an answered conversation, its cards and the "Add this task" confirmation —
+  they need a configured provider (an Anthropic key, which costs money and is the owner's decision).
+  They are covered by `AssistantViewModelTest` and `AssistantFlowTest` only.
