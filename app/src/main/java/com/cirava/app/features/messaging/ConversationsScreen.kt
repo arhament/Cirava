@@ -1,5 +1,8 @@
 package com.cirava.app.features.messaging
 
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -162,6 +165,17 @@ private fun ConversationRow(summary: ConversationSummary, me: AccountId, labels:
             modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val other = summary.other
+            if (summary.conversation.kind == ConversationKind.Direct && other != null) {
+                com.cirava.app.core.design.component.PersonAvatar(name = title, key = other.value)
+            } else {
+                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(44.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(com.cirava.app.core.design.CiravaIcons.Group, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+            }
+            Spacer(Modifier.width(CiravaSpacing.md))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(

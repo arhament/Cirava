@@ -71,9 +71,9 @@ object MessagingCopy {
         }
     }
 
-    /** How a person is shown: "You", the label the owner chose, or the identifier the app already exposes. */
+    /** How a person is shown: "You", the label the owner chose, or a short form of their identifier. */
     fun person(account: AccountId, me: AccountId, labels: Map<AccountId, PersonLabel>): String =
-        if (account == me) "You" else labels[account]?.label ?: account.value
+        if (account == me) "You" else com.cirava.app.domain.identity.PersonNames.of(account, labels[account]?.label)
 
     fun title(summary: ConversationSummary, me: AccountId, labels: Map<AccountId, PersonLabel>): String =
         summary.circleName ?: summary.other?.let { person(it, me, labels) } ?: "Conversation"

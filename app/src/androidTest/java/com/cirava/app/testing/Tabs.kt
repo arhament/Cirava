@@ -11,6 +11,8 @@ import androidx.test.espresso.Espresso
  * until it is (detail screens, forms and calls have the whole height, with no bar).
  */
 fun ComposeTestRule.openTab(name: String) {
+    // Give the first frame time to arrive: pressing back before it would close the app, not leave a screen.
+    runCatching { waitUntil(FIRST_FRAME_MILLIS) { onAllNodesWithTag("tab.$name").fetchSemanticsNodes().isNotEmpty() } }
     repeat(MAX_BACKS) {
         waitForIdle()
         if (onAllNodesWithTag("tab.$name").fetchSemanticsNodes().isNotEmpty()) {
@@ -23,3 +25,4 @@ fun ComposeTestRule.openTab(name: String) {
 }
 
 private const val MAX_BACKS = 4
+private const val FIRST_FRAME_MILLIS = 5_000L

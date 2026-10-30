@@ -648,9 +648,7 @@ internal fun MapScreenState.withNames(names: Map<AccountId, String>): MapScreenS
 }
 
 internal fun MapScreenState.nameOf(account: AccountId): String =
-    names[account]?.takeIf { it.isNotBlank() } ?: "Member ${account.value.take(SHORT_ID)}"
-
-private const val SHORT_ID = 6
+    com.cirava.app.domain.identity.PersonNames.of(account, names[account])
 
 /**
  * A marker turned into a destination. A place keeps its identity; a person's marker keeps

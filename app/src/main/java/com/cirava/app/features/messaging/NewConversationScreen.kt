@@ -102,7 +102,7 @@ fun NewConversationContent(
                 if (state.people.isNotEmpty()) {
                     item { Section("People you share a circle with") }
                     items(state.people, key = { "p-" + it.account.value }) { candidate ->
-                        val shown = candidate.label?.label ?: candidate.account.value
+                        val shown = com.cirava.app.domain.identity.PersonNames.of(candidate.account, candidate.label?.label)
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm),
                             verticalAlignment = Alignment.CenterVertically

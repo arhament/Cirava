@@ -98,7 +98,7 @@ fun CirclesOverviewScreen(
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
         ) {
             item {
-                ScreenHeader(title = "Circles") {
+                ScreenHeader(title = "Circles", inset = CiravaSpacing.sm) {
                     if (onJoin != null) TextButton(onClick = onJoin, modifier = Modifier.testTag("circles.join")) { Text("Join") }
                 }
             }

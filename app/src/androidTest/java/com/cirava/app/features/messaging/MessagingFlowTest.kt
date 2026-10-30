@@ -294,10 +294,10 @@ class MessagingFlowTest {
         // The Messages tab says how many, in words TalkBack reads.
         composeTestRule.waitUntil(5_000) { composeTestRule.onAllNodes(hasContentDescription("Messages, 1 unread")).fetchSemanticsNodes().isNotEmpty() }
         openMessages()
-        waitForDescription("Family. acct_sara: Dinner at 7?. 1 unread message")
+        waitForDescription("Family. Member acct_s: Dinner at 7?. 1 unread message")
         openConversation("Family")
         waitForText(MessagingCopy.NEW_MESSAGES)
-        waitForDescription("acct_sara: Dinner at 7?")
+        waitForDescription("Member acct_s: Dinner at 7?")
         composeTestRule.waitUntil(5_000) { runBlocking { store.getIndex() }.readState(c.id)?.lastReadSequence == 0L }
         screenshot("messaging-detail-received")
         composeTestRule.openTab("messages")
@@ -316,8 +316,8 @@ class MessagingFlowTest {
         openMessages()
         composeTestRule.onNodeWithText("Start a conversation").performClick()
         waitForText("New conversation")
-        composeTestRule.onNode(hasContentDescription("Message acct_sara")).assertExists()
-        assertTrue(composeTestRule.onAllNodes(hasContentDescription("Message acct_ali")).fetchSemanticsNodes().isEmpty())
+        composeTestRule.onNode(hasContentDescription("Message Member acct_s")).assertExists()
+        assertTrue(composeTestRule.onAllNodes(hasContentDescription("Message Member acct_a")).fetchSemanticsNodes().isEmpty())
         // A name that stays on this phone.
         composeTestRule.onNodeWithText("Name").performClick()
         waitForText("Name on this phone")
@@ -379,7 +379,7 @@ class MessagingFlowTest {
         composeTestRule.onNodeWithText("Back").performClick()
         waitForDescription("Send message")
         composeTestRule.openTab("messages")
-        waitForDescription("Family. acct_sara: family first. Pinned. Muted")
+        waitForDescription("Family. Member acct_s: family first. Pinned. Muted")
         composeTestRule.waitUntil(5_000) {
             val nodes = composeTestRule.onAllNodes(hasContentDescription("acct_", substring = true)).fetchSemanticsNodes()
             nodes.size == 2 && nodes[0].description()?.startsWith("Family") == true
@@ -397,7 +397,7 @@ class MessagingFlowTest {
         waitForText("Archived (1)")
         assertTrue(composeTestRule.onAllNodes(row("Work")).fetchSemanticsNodes().isEmpty())
         composeTestRule.onNodeWithText("Archived (1)").performClick()
-        waitForDescription("Work. acct_ali: work later")
+        waitForDescription("Work. Member acct_a: work later")
         screenshot("messaging-list-organised")
         // Read receipts: off by default, a choice, persisted.
         composeTestRule.onNodeWithText("Settings").performClick()
@@ -431,7 +431,7 @@ class MessagingFlowTest {
         waitForDescription("You: ok see you at 8")
         composeTestRule.onNodeWithText(MessagingCopy.EDITED, substring = true).assertExists()
         // React to theirs.
-        composeTestRule.onNode(hasContentDescription("acct_sara: see you at 8", substring = true)).performTouchInput { longClick() }
+        composeTestRule.onNode(hasContentDescription("Member acct_s: see you at 8", substring = true)).performTouchInput { longClick() }
         waitForDescription("React 👍")
         composeTestRule.onNode(hasContentDescription("React 👍")).performClick()
         composeTestRule.waitUntil(5_000) { runBlocking { store.getConversation(c.id) }!!.message(theirs)!!.reactions.any { it.accountId == me && it.emoji == "👍" } }
@@ -445,10 +445,10 @@ class MessagingFlowTest {
         waitForText(MessagingCopy.DELETE_FOR_EVERYONE_NOTE)
         assertTrue(runBlocking { store.getConversation(c.id) }!!.outbox.any { it is com.cirava.app.domain.messaging.PendingOperation.DeleteForEveryone })
         // Delete for me: theirs disappears from this phone only.
-        composeTestRule.onNode(hasContentDescription("acct_sara: see you at 8", substring = true)).performTouchInput { longClick() }
+        composeTestRule.onNode(hasContentDescription("Member acct_s: see you at 8", substring = true)).performTouchInput { longClick() }
         waitForText("Delete for me")
         composeTestRule.onNodeWithText("Delete for me").performClick()
-        composeTestRule.waitUntil(5_000) { composeTestRule.onAllNodes(hasContentDescription("acct_sara: see you at 8", substring = true)).fetchSemanticsNodes().isEmpty() }
+        composeTestRule.waitUntil(5_000) { composeTestRule.onAllNodes(hasContentDescription("Member acct_s: see you at 8", substring = true)).fetchSemanticsNodes().isEmpty() }
         assertEquals(setOf(theirs), runBlocking { store.getConversation(c.id) }!!.hidden)
     }
 
@@ -461,7 +461,7 @@ class MessagingFlowTest {
         receive(c.id, sara, "before")
         openMessages()
         openConversation("Family")
-        waitForDescription("acct_sara: before")
+        waitForDescription("Member acct_s: before")
         runBlocking { assertTrue(circles.members.remove(sara, c.circleId!!, me).isOk) }
         waitForText(MessagingCopy.UNAVAILABLE_TITLE)
         screenshot("messaging-unavailable")
@@ -482,7 +482,7 @@ class MessagingFlowTest {
         val decision = notifications.service.recentDecisions.value.first { it.event.kind is com.cirava.app.domain.event.EventKind.MessageReceived }.decision
         assertTrue(decision.toString(), decision is com.cirava.app.domain.notification.NotificationDecision.DeliverNow)
         composeTestRule.runOnUiThread { pendingTargetState.value = NotificationTarget.OpenConversation(c.id) }
-        waitForDescription("acct_sara: tap me")
+        waitForDescription("Member acct_s: tap me")
         // Sign out: the store is wiped, nothing readable remains, the screen says so.
         runBlocking { identity.signOut() }
         composeTestRule.waitUntil(5_000) { store.status.value == MessagingStoreStatus.NoOwner }

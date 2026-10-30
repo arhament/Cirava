@@ -95,7 +95,7 @@ class MapLiveRenderTest {
         assertEquals(CameraMode.Follow, mapStack.mapViewModel.state.value.cameraMode)
 
         // A real drag on the map surface, as a finger would.
-        composeTestRule.onNode(hasContentDescription("Map")).performTouchInput { swipeUp() }
+        composeTestRule.onNode(hasContentDescription("Map")).performTouchInput { swipeUp(startY = height * 0.45f, endY = height * 0.15f) }
         composeTestRule.waitUntil(10_000) { mapStack.mapViewModel.state.value.cameraMode is CameraMode.Manual }
         assertEquals(CameraTarget.Keep, mapStack.mapViewModel.state.value.camera)
 

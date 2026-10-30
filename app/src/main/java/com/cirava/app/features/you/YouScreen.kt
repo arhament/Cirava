@@ -72,7 +72,7 @@ fun YouScreen(
             contentPadding = PaddingValues(start = CiravaSpacing.md, end = CiravaSpacing.md, bottom = CiravaSpacing.xl),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
         ) {
-            item { ScreenHeader(title = "You") }
+            item { ScreenHeader(title = "You", inset = CiravaSpacing.sm) }
             item {
                 Surface(
                     onClick = go.account,
@@ -88,7 +88,7 @@ fun YouScreen(
                     ) {
                         PersonAvatar(name = accountLine ?: "You", key = accountKey)
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(accountLine ?: "Your account", style = MaterialTheme.typography.titleMedium)
+                            Text(accountLine ?: "Your account", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis)
                             Text("Account & security · sign-in, devices, passkeys", style = MaterialTheme.typography.bodySmall)
                         }
                     }

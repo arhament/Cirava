@@ -63,7 +63,13 @@ class AndroidNotificationDeliveryTest {
         // The continuous-sharing service owns one more channel, created when it first runs: low importance (docs/adr/0040).
         val sharing = com.cirava.app.data.location.cloud.ContinuousSharingService.CHANNEL
         manager.getNotificationChannel(sharing)?.let { assertEquals(NotificationManager.IMPORTANCE_LOW, it.importance) }
-        assertEquals(4, manager.notificationChannels.count { it.id.startsWith("cirava.") && it.id != sharing })
+        // Calls own two more, created on the first ring and the first call (docs/adr/0050).
+        val ringing = com.cirava.app.data.calls.CallPresence.RING_CHANNEL
+        val ongoing = com.cirava.app.data.calls.OngoingCallService.CHANNEL
+        manager.getNotificationChannel(ringing)?.let { assertEquals(NotificationManager.IMPORTANCE_HIGH, it.importance) }
+        manager.getNotificationChannel(ongoing)?.let { assertEquals(NotificationManager.IMPORTANCE_LOW, it.importance) }
+        val featureOwned = setOf(sharing, ringing, ongoing)
+        assertEquals(4, manager.notificationChannels.count { it.id.startsWith("cirava.") && it.id !in featureOwned })
         println("CIRAVA-NOTIF channels ok enabled=$enabled")
     }
 

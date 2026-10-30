@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -73,12 +74,12 @@ fun PersonAvatar(
             .clearAndSetSemantics { },
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            initials(name),
-            color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else ink,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = (size.value * 0.36f).sp
-        )
+        val tone = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else ink
+        if (com.cirava.app.domain.identity.PersonNames.isUnnamed(name)) {
+            Icon(Icons.Filled.Person, contentDescription = null, tint = tone, modifier = Modifier.size(size * 0.55f))
+        } else {
+            Text(initials(name), color = tone, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.36f).sp)
+        }
     }
 }
 
@@ -288,12 +289,14 @@ fun ScreenHeader(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    /** Space before the title; a screen that already pads its content passes less, so the title lines up with it. */
+    inset: Dp = CiravaSpacing.lg,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = if (onBack != null) CiravaSpacing.xs else CiravaSpacing.lg, end = CiravaSpacing.sm, top = CiravaSpacing.md, bottom = CiravaSpacing.sm),
+            .padding(start = if (onBack != null) CiravaSpacing.xs else inset, end = CiravaSpacing.sm, top = CiravaSpacing.md, bottom = CiravaSpacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         onBack?.let {

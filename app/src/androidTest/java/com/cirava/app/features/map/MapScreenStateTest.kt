@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertTextEquals
@@ -227,11 +228,15 @@ class MapScreenStateTest {
             )
         }
         launch(members = source)
-        waitForText("test_granted, updated 2 min ago, recent, precise, shared with you by their choice.")
+        // The row speaks the marker's full description (its accessible twin); the visible line is a short status.
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule.onAllNodes(hasContentDescription("Member test_g, updated 2 min ago, recent, precise, shared with you by their choice.")).fetchSemanticsNodes().isNotEmpty()
+        }
         // The denied person is not drawn and has no marker description; they are listed once, with the one
         // reason the viewer may know and nothing else (Phase 13: an absence is explained, never a mystery).
-        assertTrue(composeTestRule.onAllNodes(hasText("test_denied, updated", substring = true)).fetchSemanticsNodes().isEmpty())
-        assertEquals(1, composeTestRule.onAllNodes(hasText("test_denied", substring = true)).fetchSemanticsNodes().size)
+        assertTrue(composeTestRule.onAllNodes(hasText("Member test_d, updated", substring = true)).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeTestRule.onAllNodes(hasContentDescription("Member test_d, updated", substring = true)).fetchSemanticsNodes().isEmpty())
+        assertEquals(1, composeTestRule.onAllNodes(hasText("Member test_d", substring = true)).fetchSemanticsNodes().size)
         composeTestRule.onNodeWithTag("map.hidden.test_denied").assertTextEquals("Not sharing with you")
         assertTrue(mapStack.mapViewModel.state.value.markers.none { it.account?.value == "test_denied" })
         screenshot("member-marker")

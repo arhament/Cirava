@@ -216,6 +216,6 @@ class CiravaNavHostTest {
         composeTestRule.onNodeWithTag("account.delete").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Delete your account?").assertIsDisplayed()
         composeTestRule.onNodeWithTag("account.delete.confirm").performClick()
-        assertEquals(listOf("load", "revoke:s-tablet", "revokeOthers", "delete"), account.actions)
+        assertEquals(listOf("load", "load", "revoke:s-tablet", "revokeOthers", "delete"), account.actions)
     }
 }

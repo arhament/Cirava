@@ -124,6 +124,8 @@ class SafetyFlowTest {
                 )
             }
         }
+        // The app opens on the map; these flows begin from the circles list, as a person would.
+        composeTestRule.openTab("circles")
         composeTestRule.waitUntil(5_000) { composeTestRule.onAllNodes(hasText("No circles yet")).fetchSemanticsNodes().isNotEmpty() }
         // A tap injected before the new window has input focus is dropped by the system (seen when one test
         // follows another); synchronise on the focus, never on a sleep.
