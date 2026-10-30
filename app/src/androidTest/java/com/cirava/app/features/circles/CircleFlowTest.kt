@@ -1,5 +1,6 @@
 package com.cirava.app.features.circles
 
+import com.cirava.app.testing.openTab
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -82,6 +83,8 @@ class CircleFlowTest {
                 )
             }
         }
+        // The app opens on the map; these flows begin from the circles list, as a person would.
+        composeTestRule.openTab("circles")
         composeTestRule.waitUntil(5_000) { composeTestRule.onAllNodes(hasText("No circles yet")).fetchSemanticsNodes().isNotEmpty() }
     }
 

@@ -181,7 +181,7 @@ fun MessagingSettingsScreen(host: MessagingHost, onBack: () -> Unit, onOpenNotif
                 modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onBack) { Text("Messages") }
+                com.cirava.app.core.design.component.BackLink("Messages", onClick = onBack)
                 Text("Messaging", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                 TextButton(onClick = {}, enabled = false) { Text(" ") }
             }

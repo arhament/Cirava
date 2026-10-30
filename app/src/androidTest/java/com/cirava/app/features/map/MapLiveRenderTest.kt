@@ -68,7 +68,7 @@ class MapLiveRenderTest {
         )
         composeTestRule.setContent {
             CiravaTheme {
-                MapScreen(map = mapStack.mapViewModel, location = location.viewModel, onBack = {}, onOpenPlaces = {}, onOpenSearch = null)
+                MapScreen(map = mapStack.mapViewModel, location = location.viewModel, onOpenCircles = {}, onOpenPlaces = {}, onOpenSearch = null)
             }
         }
     }

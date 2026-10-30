@@ -56,7 +56,7 @@ fun DrivingSettingsContent(
                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            TextButton(onClick = onBack) { Text("Driving") }
+            com.cirava.app.core.design.component.BackLink("Driving", onClick = onBack)
             Text("Driving settings", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
 
             Text("Share driving state with", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)

@@ -152,7 +152,7 @@ private fun Header(title: String, onBack: () -> Unit, onOpenSettings: (() -> Uni
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        TextButton(onClick = onBack) { Text("Messages") }
+        com.cirava.app.core.design.component.BackLink("Messages", onClick = onBack)
         Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, modifier = Modifier.weight(1f, fill = false).padding(horizontal = CiravaSpacing.sm))
         if (onOpenSettings != null) TextButton(onClick = onOpenSettings) { Text("Details") } else Spacer(Modifier.width(72.dp))
     }

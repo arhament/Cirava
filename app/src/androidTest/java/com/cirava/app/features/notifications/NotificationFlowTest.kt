@@ -1,5 +1,6 @@
 package com.cirava.app.features.notifications
 
+import com.cirava.app.testing.openTab
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -117,6 +119,8 @@ class NotificationFlowTest {
                 )
             }
         }
+        // The app opens on the map; these flows begin from the circles list, as a person would.
+        composeTestRule.openTab("circles")
         composeTestRule.waitUntil(5_000) { composeTestRule.onAllNodes(hasText("No circles yet")).fetchSemanticsNodes().isNotEmpty() }
     }
 
@@ -183,7 +187,7 @@ class NotificationFlowTest {
         waitForText("Family")
         composeTestRule.onNodeWithText("What is shared").assertIsDisplayed()
 
-        composeTestRule.onNodeWithText("Circles").performClick()
+        composeTestRule.openTab("circles")
         waitForText("Family") // overview lists it
         runBlocking { assertTrue(MembershipService(circles.repository, com.cirava.app.domain.circle.service.CircleAuthorization(circles.repository, clock), clock).remove(sara, c.id, me).isOk) }
         pendingTarget = NotificationTarget.OpenCircle(c.id)
@@ -195,7 +199,7 @@ class NotificationFlowTest {
     @Test
     fun settingsScreen_showsRealPermissionState_andSwitchesPersistToThePreferences() {
         launch(foreground = true)
-        composeTestRule.onNodeWithText("You").performClick()
+        composeTestRule.openTab("you")
         composeTestRule.onNodeWithText("Notifications").performClick()
         waitForText("Circle activity")
         if (enabled) composeTestRule.onNodeWithText("Notifications are on for this phone.").assertIsDisplayed()

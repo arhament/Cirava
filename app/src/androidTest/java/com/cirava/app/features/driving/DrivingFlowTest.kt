@@ -1,5 +1,6 @@
 package com.cirava.app.features.driving
 
+import com.cirava.app.testing.openTab
 import android.app.NotificationManager
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -120,6 +122,8 @@ class DrivingFlowTest {
                 )
             }
         }
+        // The app opens on the map; these flows begin from the circles list, as a person would.
+        composeTestRule.openTab("circles")
         composeTestRule.waitUntil(5_000) { composeTestRule.onAllNodes(hasText("No circles yet")).fetchSemanticsNodes().isNotEmpty() }
         // A tap injected before the new window has input focus is dropped by the system (seen when one test
         // follows another); synchronise on the focus, never on a sleep.
@@ -148,6 +152,7 @@ class DrivingFlowTest {
     }
 
     private fun openDriving() {
+        composeTestRule.openTab("you")
         composeTestRule.onNodeWithText("Driving").performClick()
         waitForText("What Cirava can see right now")
     }
@@ -204,7 +209,7 @@ class DrivingFlowTest {
         composeTestRule.onNodeWithText("Driving mode is on because you started it").assertExists()
 
         // Circles carries one calm line; ending is one large button, no dialog.
-        composeTestRule.onNodeWithText("Circles").performClick()
+        composeTestRule.openTab("circles")
         waitForText("Driving mode on since")
         composeTestRule.onNodeWithText("Driving mode on since", substring = true).performClick()
         waitForText("End driving")
@@ -281,6 +286,7 @@ class DrivingFlowTest {
     fun aCorruptStore_isSaidPlainly_andCanBeReset() {
         launch()
         driving.repository.setStatus(DrivingStoreStatus.Corrupt)
+        composeTestRule.openTab("you")
         composeTestRule.onNodeWithText("Driving").performClick()
         waitForText("Driving records can't be read")
         composeTestRule.onNodeWithText("Clear driving records").performClick()

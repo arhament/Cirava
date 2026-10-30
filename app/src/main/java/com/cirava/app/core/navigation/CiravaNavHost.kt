@@ -1,5 +1,10 @@
 package com.cirava.app.core.navigation
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.cirava.app.features.auth.AccountUiState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -233,8 +238,37 @@ fun CiravaNavHost(
     val safetyOverview by safety.overview.collectAsStateWithLifecycle()
     val drivingOverview by driving.overview.collectAsStateWithLifecycle()
     val conversationsOverview by messaging.conversations.collectAsStateWithLifecycle()
+    // The names this person gave others; the map shows people by them (Cirava has no global names).
+    val personNames = (conversationsOverview as? ConversationsState.Content)?.view?.labels.orEmpty().mapValues { it.value.label }
+    // A tab keeps its own back stack: leaving and returning restores where the person was.
+    val selectTab: (CiravaTab) -> Unit = { tab ->
+        navController.navigate(tab.route) {
+            popUpTo(CiravaDestinations.Main.MAP) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 
-    Box(modifier = modifier) {
+    val backEntry by navController.currentBackStackEntryAsState()
+    val currentTab = CiravaTab.of(backEntry?.destination?.route)
+    val unread = (conversationsOverview as? ConversationsState.Content)?.view?.unreadTotal ?: 0
+    val safetyAttention = (safetyOverview as? SafetyOverviewState.Content)
+        ?.let { it.myOpenAlerts.isNotEmpty() || it.audienceOpenAlerts.isNotEmpty() } == true
+    androidx.compose.material3.Scaffold(
+        modifier = modifier,
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
+        bottomBar = {
+            if (currentTab != null && sessionState is SessionState.Authenticated) {
+                CiravaBottomBar(current = currentTab, onSelect = selectTab, unread = unread, safetyAttention = safetyAttention)
+            }
+        }
+    ) { shellPadding ->
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(shellPadding)
+            .consumeWindowInsets(shellPadding)
+    ) {
         NavHost(
             navController = navController,
             startDestination = startGraph
@@ -274,7 +308,7 @@ fun CiravaNavHost(
 
             navigation(
                 route = CiravaDestinations.Main.GRAPH,
-                startDestination = CiravaDestinations.Main.CIRCLES
+                startDestination = CiravaDestinations.Main.MAP
             ) {
                 composable(CiravaDestinations.Main.CIRCLES) {
                     val overview by circles.overview.collectAsStateWithLifecycle()
@@ -289,16 +323,20 @@ fun CiravaNavHost(
                         onJoin = if (sync is CircleSyncState.LocalOnly) null else ({ navController.navigate(CiravaDestinations.Main.JOIN_CIRCLE) }),
                         onCreate = { navController.navigate(CiravaDestinations.Main.CREATE_CIRCLE) },
                         onOpen = { id -> navController.navigate(CiravaDestinations.Main.circleDetail(id.value)) },
-                        onOpenAccount = { navController.navigate(CiravaDestinations.Main.SESSION) },
-                        onOpenLocation = { navController.navigate(CiravaDestinations.Main.LOCATION) },
-                        onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) },
-                        onOpenSafety = { navController.navigate(CiravaDestinations.Main.SAFETY) },
+                        onOpenSafety = { selectTab(CiravaTab.Safety) },
                         safetyStatus = safetyStatusLine(safetyOverview, circles.now()),
                         onOpenDriving = { navController.navigate(CiravaDestinations.Main.DRIVING) },
-                        onOpenAutomations = automation?.let { { navController.navigate(CiravaDestinations.Main.AUTOMATIONS) } },
                         drivingStatus = drivingStatusLine(drivingOverview),
-                        onOpenMessages = { navController.navigate(CiravaDestinations.Main.CONVERSATIONS) },
-                        messagesStatus = messagesStatusLine(conversationsOverview)
+                        plan = planner?.let {
+                            com.cirava.app.features.circles.PlanShortcuts(
+                                today = { navController.navigate(CiravaDestinations.Main.PLANNER) },
+                                calendar = { navController.navigate(CiravaDestinations.Main.PLANNER_CALENDAR) },
+                                tasks = { navController.navigate(CiravaDestinations.Main.PLANNER_TASKS) },
+                                shopping = { navController.navigate(CiravaDestinations.Main.PLANNER_SHOPPING) },
+                                birthdays = { navController.navigate(CiravaDestinations.Main.PLANNER_BIRTHDAYS) },
+                                announcements = { navController.navigate(CiravaDestinations.Main.PLANNER_ANNOUNCEMENTS) }
+                            )
+                        }
                     )
                 }
 
@@ -412,9 +450,12 @@ fun CiravaNavHost(
                         trip = trip,
                         onOpenNavigation = { navController.navigate(CiravaDestinations.Main.NAVIGATION) },
                         location = location,
-                        onBack = { navController.popBackStack() },
+                        onOpenCircles = { selectTab(CiravaTab.Circles) },
                         onOpenPlaces = { navController.navigate(CiravaDestinations.Main.PLACES) },
-                        onOpenSearch = openSearch
+                        onOpenSearch = openSearch,
+                        names = personNames,
+                        onCheckIn = { navController.navigate(CiravaDestinations.Main.SAFETY_NEW) },
+                        onOpenSafety = { selectTab(CiravaTab.Safety) }
                     )
                 }
 
@@ -422,7 +463,7 @@ fun CiravaNavHost(
                     val list by places.list.collectAsStateWithLifecycle()
                     PlacesListScreen(
                         state = list,
-                        onBack = { navController.popBackStack(CiravaDestinations.Main.CIRCLES, inclusive = false) },
+                        onBack = { navController.popBackStack() },
                         onOpen = { id -> navController.navigate(CiravaDestinations.Main.placeDetail(id.value)) },
                         onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) },
                         onSearch = openSearch,
@@ -679,6 +720,29 @@ fun CiravaNavHost(
                     }
                 }
 
+                composable(CiravaDestinations.Main.YOU) {
+                    val session = (sessionState as? SessionState.Authenticated)?.session
+                    LaunchedEffect(Unit) { account.load() }
+                    val accountState by account.uiState.collectAsStateWithLifecycle()
+                    com.cirava.app.features.you.YouScreen(
+                        accountLine = (accountState as? AccountUiState.Content)?.account?.email,
+                        accountKey = session?.accountId?.value ?: "me",
+                        versionName = com.cirava.app.BuildConfig.VERSION_NAME,
+                        drivingBadge = if ((drivingOverview as? DrivingOverviewState.Content)?.active != null) "On" else null,
+                        go = com.cirava.app.features.you.YouDestinations(
+                            location = { navController.navigate(CiravaDestinations.Main.LOCATION) },
+                            safetySettings = { navController.navigate(CiravaDestinations.Main.SAFETY_SETTINGS) },
+                            notifications = { navController.navigate(CiravaDestinations.Main.NOTIFICATIONS) },
+                            account = { navController.navigate(CiravaDestinations.Main.SESSION) },
+                            driving = { navController.navigate(CiravaDestinations.Main.DRIVING) },
+                            emergencyContacts = emergencyContacts?.let { { navController.navigate(CiravaDestinations.Main.EMERGENCY_CONTACTS) } },
+                            automations = automation?.let { { navController.navigate(CiravaDestinations.Main.AUTOMATIONS) } },
+                            privacy = privacy?.let { { navController.navigate(CiravaDestinations.Main.PRIVACY) } }
+                        ),
+                        onSignOut = onSignOut
+                    )
+                }
+
                 composable(CiravaDestinations.Main.PRIVACY) {
                     privacy?.let { vm ->
                         LaunchedEffect(Unit) { vm.refresh() }
@@ -698,7 +762,7 @@ fun CiravaNavHost(
                 composable(CiravaDestinations.Main.SAFETY) {
                     SafetyHomeScreen(
                         host = safety,
-                        onBack = { navController.popBackStack(CiravaDestinations.Main.CIRCLES, inclusive = false) },
+                        onBack = null,
                         onStartCheckIn = { navController.navigate(CiravaDestinations.Main.SAFETY_NEW) },
                         onOpenAlert = { id -> navController.navigate(CiravaDestinations.Main.safetyAlert(id.value)) },
                         onOpenSettings = { navController.navigate(CiravaDestinations.Main.SAFETY_SETTINGS) }
@@ -730,7 +794,7 @@ fun CiravaNavHost(
                     DrivingHomeScreen(
                         host = driving,
                         location = location,
-                        onBack = { navController.popBackStack(CiravaDestinations.Main.CIRCLES, inclusive = false) },
+                        onBack = { navController.popBackStack() },
                         onOpenSettings = { navController.navigate(CiravaDestinations.Main.DRIVING_SETTINGS) },
                         onOpenSafety = { navController.navigate(CiravaDestinations.Main.SAFETY) }
                     )
@@ -750,7 +814,7 @@ fun CiravaNavHost(
                         com.cirava.app.features.automation.AutomationsScreen(
                             state = ui,
                             busy = working,
-                            onBack = { navController.popBackStack(CiravaDestinations.Main.CIRCLES, inclusive = false) },
+                            onBack = { navController.popBackStack() },
                             onNew = { automation.startNew(); navController.navigate(CiravaDestinations.Main.AUTOMATION_NEW) },
                             onOpen = { id -> automation.openHistory(id); navController.navigate(CiravaDestinations.Main.automationHistory(id)) },
                             onSetEnabled = automation::setEnabled,
@@ -799,7 +863,7 @@ fun CiravaNavHost(
                 composable(CiravaDestinations.Main.CONVERSATIONS) {
                     ConversationsScreen(
                         host = messaging,
-                        onBack = { navController.popBackStack(CiravaDestinations.Main.CIRCLES, inclusive = false) },
+                        onBack = null,
                         onOpen = { id -> navController.navigate(CiravaDestinations.Main.conversation(id.value)) },
                         onNew = { navController.navigate(CiravaDestinations.Main.CONVERSATION_NEW) },
                         onOpenSettings = { navController.navigate(CiravaDestinations.Main.MESSAGING_SETTINGS) }
@@ -921,7 +985,7 @@ fun CiravaNavHost(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        TextButton(onClick = { navController.popBackStack(CiravaDestinations.Main.CIRCLES, inclusive = false) }) { Text("Back to circles") }
+                        TextButton(onClick = { navController.popBackStack(CiravaDestinations.Main.MAP, inclusive = false) }) { Text("Back to the map") }
                     }
                 }
             }
@@ -934,6 +998,7 @@ fun CiravaNavHost(
             modifier = Modifier.align(Alignment.TopCenter)
         )
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+    }
     }
 }
 
@@ -950,13 +1015,6 @@ private fun routeFor(target: NotificationTarget): String = when (target) {
     is NotificationTarget.OpenConversation -> CiravaDestinations.Main.conversation(target.conversationId.value)
     NotificationTarget.OpenPlanner -> CiravaDestinations.Main.PLANNER
     is NotificationTarget.OpenGathering -> CiravaDestinations.Main.gathering(target.gatheringId.value)
-}
-
-/** One calm line about unread messages; none when there are none. */
-private fun messagesStatusLine(state: ConversationsState): String? {
-    val unread = (state as? ConversationsState.Content)?.view?.unreadTotal ?: return null
-    if (unread == 0) return null
-    return if (unread == 1) "Messages: 1 unread" else "Messages: $unread unread"
 }
 
 /** One calm line while driving mode is on; otherwise none. */

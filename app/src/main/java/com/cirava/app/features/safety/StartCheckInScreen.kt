@@ -110,7 +110,7 @@ fun StartCheckInContent(
                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            TextButton(onClick = onCancel) { Text("Safety") }
+            com.cirava.app.core.design.component.BackLink("Safety", onClick = onCancel)
             Text("Start a check-in", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "If you haven't confirmed you're okay by the time you choose, Cirava records that and raises an alert for the circle you pick.",

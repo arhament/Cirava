@@ -122,7 +122,7 @@ fun NotificationSettingsContent(
                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            TextButton(onClick = onBack) { Text("You") }
+            com.cirava.app.core.design.component.BackLink("You", onClick = onBack)
             Text("Notifications", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "Cirava notifies you when something matters — someone joins, sharing changes, someone needs you, your session ends — not every time something happens.",

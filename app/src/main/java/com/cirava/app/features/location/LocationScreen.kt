@@ -132,7 +132,7 @@ fun LocationScreenContent(
                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            TextButton(onClick = onBack) { Text("Circles") }
+            com.cirava.app.core.design.component.BackLink("Back", onClick = onBack)
             Text("Your location", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
 
             SharingIndicator(

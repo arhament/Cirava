@@ -1,6 +1,7 @@
 package com.cirava.app.features.map
 
 import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.location.LocationPresentationModel
 import com.cirava.app.domain.location.cloud.LocationPublicationState
@@ -54,7 +55,9 @@ data class MapScreenState(
     /** The canvas has drawn its first frame; until then a calm loading treatment covers it. */
     val mapLoaded: Boolean,
     val selectedMarkerId: String?,
-    val pickTarget: PickTarget?
+    val pickTarget: PickTarget?,
+    /** The reader's own names for people (messaging labels); applied by the screen, not the presenter. */
+    val names: Map<AccountId, String> = emptyMap()
 ) {
     val selected: MapMarker? get() = markers.firstOrNull { it.id == selectedMarkerId }
     val followsUser: Boolean get() = cameraMode == CameraMode.Follow

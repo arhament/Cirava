@@ -1,5 +1,6 @@
 package com.cirava.app
 
+import com.cirava.app.testing.openTab
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isRoot
 import androidx.activity.ComponentActivity
@@ -174,12 +175,15 @@ class CiravaNavHostTest {
     }
 
     @Test
-    fun authenticated_startsOnCirclesAndReachesSessionScreen() {
+    fun authenticated_startsOnTheMap_withTabsToCirclesAndTheSessionScreen() {
         var signedOut = false
         val state = TestIdentity.authenticated(me, now).sessionState.value
         host(CiravaDestinations.Main.GRAPH, state, onSignOut = { signedOut = true })
+        composeTestRule.onNodeWithText("On this map").assertIsDisplayed()
+        composeTestRule.openTab("circles")
         composeTestRule.onNodeWithText("No circles yet").assertIsDisplayed()
-        composeTestRule.onNodeWithText("You").performClick()
+        composeTestRule.openTab("you")
+        composeTestRule.onNodeWithTag("you.account").performClick()
         composeTestRule.onNodeWithText("You're signed in").assertIsDisplayed()
         // Offline account area: nothing is presented as known, sign-out still works.
         composeTestRule.onNodeWithText("Couldn't reach Cirava").assertIsDisplayed()
@@ -201,7 +205,8 @@ class CiravaNavHostTest {
             )
         )
         host(CiravaDestinations.Main.GRAPH, state, account = account)
-        composeTestRule.onNodeWithText("You").performClick()
+        composeTestRule.openTab("you")
+        composeTestRule.onNodeWithTag("you.account").performClick()
         composeTestRule.onNodeWithTag("account.email").assertTextEquals("ana@example.com")
         composeTestRule.onNodeWithContentDescription("Passkey Xiaomi 14").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Device Tablet").assertIsDisplayed()

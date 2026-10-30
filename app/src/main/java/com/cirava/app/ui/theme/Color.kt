@@ -3,13 +3,18 @@ package com.cirava.app.ui.theme
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
-
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+// Cirava's own palette: a deep lagoon teal for primary actions, a warm coral kept for
+// the moments that ask for attention (asking for help), and warm paper surfaces in
+// light / near-black ink with a teal cast in dark. Chosen so the brand never reads as
+// a status: teal is not "success" green, coral is not "danger" red.
+val Lagoon = Color(0xFF0E6B66)
+val LagoonLight = Color(0xFF7FD6CC)
+val Coral = Color(0xFFA8442A)
+val CoralLight = Color(0xFFFFB4A1)
+val Slate = Color(0xFF44525A)
+val SlateLight = Color(0xFFB9C8D0)
+val Paper = Color(0xFFFBF8F4)
+val Ink = Color(0xFF121615)
 
 /**
  * Semantic status roles that sit alongside Material 3's color scheme. Safety/alert

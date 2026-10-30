@@ -112,5 +112,11 @@ object CiravaDestinations {
 
         /** Privacy & data (docs/adr/0051). */
         const val PRIVACY = "main/account/privacy"
+
+        /** The "You" hub: everything about this person, as one settings list. */
+        const val YOU = "main/you"
+
+        /** Membership (Phase 23). Never in front of anything safety-related. */
+        const val MEMBERSHIP = "main/you/membership"
     }
 }

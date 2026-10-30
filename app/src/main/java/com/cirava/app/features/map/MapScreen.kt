@@ -7,25 +7,42 @@ import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,8 +50,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,22 +61,31 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cirava.app.core.design.CiravaElevation
+import com.cirava.app.core.design.CiravaIcons
 import com.cirava.app.core.design.CiravaSpacing
+import com.cirava.app.core.design.component.ActionPill
 import com.cirava.app.core.design.component.CiravaStateContainer
 import com.cirava.app.core.design.component.DegradedBanner
 import com.cirava.app.core.design.component.FreshnessBadge
+import com.cirava.app.core.design.component.PersonAvatar
+import com.cirava.app.core.design.component.RoundIconButton
 import com.cirava.app.core.design.component.SecureWindow
+import com.cirava.app.core.design.component.SectionHeader
+import com.cirava.app.core.design.component.SheetHandle
+import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.location.LocationRemediation
 import com.cirava.app.domain.map.MapAvailability
 import com.cirava.app.domain.map.MapMarker
 import com.cirava.app.domain.map.MapViewport
 import com.cirava.app.domain.map.MarkerKind
+import com.cirava.app.features.location.ActivityCopy
 import com.cirava.app.features.location.LocationCopy
 import com.cirava.app.features.location.LocationHost
 import com.cirava.app.features.location.PermissionResult
@@ -70,30 +98,34 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /**
- * The spatial surface. The canvas is Google's; every mark on it is Cirava's, built by
- * `MapPresenter` from the same truth the location screen shows — so the map can never
- * claim more than that screen would.
+ * The spatial surface, and Cirava's home. The canvas is Google's; every mark on it is
+ * Cirava's, built by `MapPresenter` from the same truth the location screen shows — so the
+ * map can never claim more than that screen would.
  *
- * Below the canvas is the non-map equivalent of everything on it and everything
- * deliberately *not* on it: this device's state and what it is publishing, the people
- * in scope (drawn, with their freshness; hidden, with the one reason the viewer may
- * know), and the saved places. TalkBack never depends on the canvas, and a build
- * without a key loses only the tiles.
+ * The sheet over the map is the non-map equivalent of everything on it and everything
+ * deliberately *not* on it: the people in scope (drawn, with their freshness; hidden, with
+ * the one reason the viewer may know), this device's state and what it is publishing, and
+ * the saved places. TalkBack never depends on the canvas, and a build without a key loses
+ * only the tiles.
  *
- * Collection follows this screen exactly as it follows the location screen, through
- * the same [LocationHost]; the "Show my location" button is the tap that starts it.
+ * Collection follows this screen exactly as it follows the location screen, through the
+ * same [LocationHost]; the "Show my location" button is the tap that starts it.
  */
 @Composable
 fun MapScreen(
     map: MapHost,
     location: LocationHost,
-    onBack: () -> Unit,
+    onOpenCircles: () -> Unit,
     onOpenPlaces: () -> Unit,
     onOpenSearch: (() -> Unit)?,
     modifier: Modifier = Modifier,
     /** Trips and turn-by-turn (Phase 14). Null on a stack without them: no route, no trip section. */
     trip: com.cirava.app.features.navigation.TripHost? = null,
-    onOpenNavigation: (() -> Unit)? = null
+    onOpenNavigation: (() -> Unit)? = null,
+    /** The names this person gave others (messaging labels). Anyone unnamed shows a short id. */
+    names: Map<AccountId, String> = emptyMap(),
+    onCheckIn: (() -> Unit)? = null,
+    onOpenSafety: (() -> Unit)? = null
 ) {
     val state by map.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -137,11 +169,11 @@ fun MapScreen(
 
     val tripUi = trip?.state?.collectAsStateWithLifecycle()
     MapScreenContent(
-        state = state,
+        state = state.withNames(names),
         trip = trip,
         tripUi = tripUi?.value,
         onOpenNavigation = onOpenNavigation,
-        onBack = onBack,
+        onOpenCircles = onOpenCircles,
         onOpenPlaces = onOpenPlaces,
         onOpenSearch = onOpenSearch,
         onRemediate = onRemediate,
@@ -154,6 +186,8 @@ fun MapScreen(
         onLoaded = { map.mapLoaded(true) },
         onPick = map::pick,
         onCancelPick = map::cancelPick,
+        onCheckIn = onCheckIn,
+        onOpenSafety = onOpenSafety,
         modifier = modifier
     )
 }
@@ -162,7 +196,7 @@ fun MapScreen(
 @Composable
 fun MapScreenContent(
     state: MapScreenState,
-    onBack: () -> Unit,
+    onOpenCircles: () -> Unit,
     onOpenPlaces: () -> Unit,
     onOpenSearch: (() -> Unit)?,
     onRemediate: (LocationRemediation) -> Unit,
@@ -180,24 +214,49 @@ fun MapScreenContent(
     now: Instant = Instant.now(),
     trip: com.cirava.app.features.navigation.TripHost? = null,
     tripUi: com.cirava.app.features.navigation.TripUi? = null,
-    onOpenNavigation: (() -> Unit)? = null
+    onOpenNavigation: (() -> Unit)? = null,
+    onCheckIn: (() -> Unit)? = null,
+    onOpenSafety: (() -> Unit)? = null
 ) {
-    Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
-        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val peek = maxHeight * PEEK_FRACTION
+        val full = maxHeight * FULL_FRACTION
+        var expanded by rememberSaveable { mutableStateOf(false) }
+        val sheetHeight by animateDpAsState(if (expanded) full else peek, label = "sheet")
+        val aboveSheet = sheetHeight + CiravaSpacing.sm
+
+        when (state.availability) {
+            MapAvailability.NotConfigured -> Box(
+                modifier = Modifier.fillMaxWidth().height(maxHeight - sheetHeight + SHEET_CORNER)
+                    .padding(bottom = SHEET_CORNER).statusBarsPadding().padding(top = 64.dp)
             ) {
-                TextButton(onClick = onBack) { Text("Circles") }
-                Text("Map", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-                TextButton(onClick = onOpenPlaces) { Text("Places") }
+                CiravaStateContainer {
+                    Text(MapCopy.NOT_CONFIGURED_TITLE, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(MapCopy.NOT_CONFIGURED_BODY, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
+            MapAvailability.Available -> MapCanvas(
+                state, renderCanvas, onUserMovedCamera, onSelect, onPick, onLoaded,
+                routeShape = trip?.routeShape.orEmpty(),
+                contentPadding = PaddingValues(bottom = sheetHeight - SHEET_CORNER),
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
-            if (state.hasBackend && state.circles.isNotEmpty()) {
-                ScopeChips(state, onSetScope)
+        // Top: whose map this is, and the places list.
+        Column(
+            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = CiravaSpacing.md, vertical = CiravaSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
+                if (state.hasBackend && state.circles.isNotEmpty()) {
+                    ScopeSwitcher(state, onSetScope, onOpenCircles, modifier = Modifier.weight(1f, fill = false))
+                } else {
+                    ActionPill(text = "Circles", icon = CiravaIcons.Group, onClick = onOpenCircles)
+                }
+                Spacer(Modifier.weight(1f))
+                ActionPill(text = "Places", icon = Icons.Filled.Place, onClick = onOpenPlaces)
             }
-
             state.pickTarget?.let { target ->
                 DegradedBanner(
                     message = "Choose the new spot for “${target.placeName}”",
@@ -207,87 +266,164 @@ fun MapScreenContent(
                 )
             }
             PlaceCopy.storeStatus(state.storeStatus)?.let { (message, detail) -> DegradedBanner(message = message, detail = detail) }
+        }
 
-            when (state.availability) {
-                MapAvailability.NotConfigured -> CiravaStateContainer(modifier = Modifier.weight(1f)) {
-                    Text(MapCopy.NOT_CONFIGURED_TITLE, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text(MapCopy.NOT_CONFIGURED_BODY, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                MapAvailability.Available -> MapCanvas(state, renderCanvas, onUserMovedCamera, onSelect, onPick, onLoaded, onRecenter, onShowEveryone, trip?.routeShape.orEmpty())
+        // Just above the sheet: the safety shortcuts on the left, the camera on the right.
+        Row(
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = CiravaSpacing.md, bottom = aboveSheet),
+            horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
+        ) {
+            onCheckIn?.let { ActionPill(text = "Check in", icon = Icons.Filled.Check, onClick = it, modifier = Modifier.testTag("map.checkin")) }
+            onOpenSafety?.let {
+                ActionPill(
+                    text = "Safety",
+                    icon = CiravaIcons.Shield,
+                    onClick = it,
+                    container = MaterialTheme.colorScheme.tertiary,
+                    content = MaterialTheme.colorScheme.onTertiary,
+                    modifier = Modifier.testTag("map.safety")
+                )
             }
-
+        }
+        if (state.availability == MapAvailability.Available) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 300.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = CiravaSpacing.md, bottom = aboveSheet),
+                verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm),
+                horizontalAlignment = Alignment.End
             ) {
-                state.note?.let { Text(MapCopy.note(it, now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.note")) }
-                tripUi?.let { ui ->
-                    com.cirava.app.features.navigation.TripSection(
-                        ui = ui,
-                        onChoose = { trip?.choose(it) },
-                        onStart = { trip?.start() },
-                        onStartGuidance = { trip?.startGuidance(); onOpenNavigation?.invoke() },
-                        onStopGuidance = { trip?.stopGuidance() },
-                        onCancel = { trip?.cancel() },
-                        onClear = { trip?.clear() },
-                        onOverview = onShowEveryone,
-                        onToggleAudience = { trip?.toggleAudience(it) },
-                        onWatchArrival = { trip?.watchArrival() },
-                        now = now
-                    )
+                (state.camera as? com.cirava.app.domain.map.CameraTarget.Point)?.let { p ->
+                    if (state.pickTarget == null) {
+                        RoundIconButton(Icons.Filled.Add, "Save this spot", onClick = { onPick(p.viewport.center) })
+                    } else {
+                        ActionPill(text = "Here", onClick = { onPick(p.viewport.center) })
+                    }
                 }
-                state.selected?.let { marker ->
-                    SelectedCard(
-                        marker,
-                        onClear = { onSelect(null) },
-                        onRouteHere = if (trip != null && tripUi?.routingAvailable == true && tripUi.snapshot.trip == null) {
-                            { trip.plan(com.cirava.app.features.map.destinationOf(marker)) }
-                        } else null
-                    )
+                if (state.memberCount > 0) RoundIconButton(CiravaIcons.Group, "Everyone", onClick = onShowEveryone, modifier = Modifier.testTag("map.everyone"))
+                if (!state.followsUser) RoundIconButton(CiravaIcons.MyLocation, "Recenter", onClick = onRecenter, modifier = Modifier.testTag("map.recenter"))
+            }
+        }
+
+        // The sheet: people first, because people are what this app is for.
+        Surface(
+            shape = RoundedCornerShape(topStart = SHEET_CORNER, topEnd = SHEET_CORNER),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 12.dp,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(sheetHeight)
+        ) {
+            Column {
+                var drag by remember { mutableFloatStateOf(0f) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { drag += it },
+                            onDragStarted = { drag = 0f },
+                            onDragStopped = {
+                                if (drag < -DRAG_THRESHOLD) expanded = true
+                                if (drag > DRAG_THRESHOLD) expanded = false
+                            }
+                        )
+                        .clickable { expanded = !expanded }
+                        .semantics {
+                            contentDescription = "People and places sheet"
+                            stateDescription = if (expanded) "Expanded" else "Collapsed"
+                        }
+                        .testTag("map.sheet.handle"),
+                    contentAlignment = Alignment.Center
+                ) { SheetHandle() }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = CiravaSpacing.md, end = CiravaSpacing.md, bottom = CiravaSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
+                ) {
+                    state.note?.let { Text(MapCopy.note(it, now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.note")) }
+                    tripUi?.let { ui ->
+                        com.cirava.app.features.navigation.TripSection(
+                            ui = ui,
+                            onChoose = { trip?.choose(it) },
+                            onStart = { trip?.start() },
+                            onStartGuidance = { trip?.startGuidance(); onOpenNavigation?.invoke() },
+                            onStopGuidance = { trip?.stopGuidance() },
+                            onCancel = { trip?.cancel() },
+                            onClear = { trip?.clear() },
+                            onOverview = onShowEveryone,
+                            onToggleAudience = { trip?.toggleAudience(it) },
+                            onWatchArrival = { trip?.watchArrival() },
+                            now = now
+                        )
+                    }
+                    state.selected?.let { marker ->
+                        SelectedCard(
+                            marker,
+                            onClear = { onSelect(null) },
+                            onRouteHere = if (trip != null && tripUi?.routingAvailable == true && tripUi.snapshot.trip == null) {
+                                { trip.plan(com.cirava.app.features.map.destinationOf(marker)) }
+                            } else null
+                        )
+                    }
+                    PeopleSection(state, now, onFocus, onOpenCircles)
+                    OwnCard(state, now, onRemediate, onSaveHere = { state.own.coordinate?.let(onPick) })
+                    PlacesSection(state, onFocus, onOpenSearch)
                 }
-                OwnCard(state, now, onRemediate, onSaveHere = { state.own.coordinate?.let(onPick) })
-                PeopleSection(state, onFocus, onBack)
-                PlacesSection(state, onFocus, onOpenSearch)
             }
         }
     }
 }
 
+/** The pill at the top: whose locations the map shows, and a way to the circles themselves. */
 @Composable
-private fun ScopeChips(state: MapScreenState, onSetScope: (MapScope) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = CiravaSpacing.lg),
-        horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
-    ) {
-        FilterChip(selected = state.scope == MapScope.Everyone, onClick = { onSetScope(MapScope.Everyone) }, label = { Text("Everyone") }, modifier = Modifier.testTag("map.scope.everyone"))
-        state.circles.forEach { c ->
-            FilterChip(
-                selected = (state.scope as? MapScope.Circle)?.id == c.id,
-                onClick = { onSetScope(MapScope.Circle(c.id)) },
-                label = { Text(c.name) },
-                modifier = Modifier.testTag("map.scope.${c.id.value}")
+private fun ScopeSwitcher(state: MapScreenState, onSetScope: (MapScope) -> Unit, onOpenCircles: () -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val current = when (val scope = state.scope) {
+        MapScope.Everyone -> "Everyone"
+        is MapScope.Circle -> state.circles.firstOrNull { it.id == scope.id }?.name ?: "Everyone"
+    }
+    Box(modifier = modifier) {
+        ActionPill(
+            text = current,
+            icon = CiravaIcons.Group,
+            trailingIcon = Icons.Filled.ArrowDropDown,
+            onClick = { open = true },
+            modifier = Modifier.testTag("map.scope").semantics { contentDescription = "Showing $current. Change whose locations are shown" }
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Everyone") },
+                onClick = { open = false; onSetScope(MapScope.Everyone) },
+                trailingIcon = { if (state.scope == MapScope.Everyone) Icon(Icons.Filled.Check, contentDescription = "Selected") },
+                modifier = Modifier.testTag("map.scope.everyone")
             )
+            state.circles.forEach { c ->
+                val selected = (state.scope as? MapScope.Circle)?.id == c.id
+                DropdownMenuItem(
+                    text = { Text(c.name) },
+                    onClick = { open = false; onSetScope(MapScope.Circle(c.id)) },
+                    trailingIcon = { if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected") },
+                    modifier = Modifier.testTag("map.scope.${c.id.value}")
+                )
+            }
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text("Manage circles") }, onClick = { open = false; onOpenCircles() })
         }
     }
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.MapCanvas(
+private fun MapCanvas(
     state: MapScreenState,
     renderCanvas: Boolean,
     onUserMovedCamera: (MapViewport) -> Unit,
     onSelect: (String?) -> Unit,
     onPick: (Coordinate) -> Unit,
     onLoaded: () -> Unit,
-    onRecenter: () -> Unit,
-    onShowEveryone: () -> Unit,
-    routeShape: List<Coordinate> = emptyList()
+    routeShape: List<Coordinate>,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier
 ) {
-    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+    Box(modifier = modifier) {
         if (renderCanvas) {
             CiravaGoogleMap(
                 markers = state.markers,
@@ -297,6 +433,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.MapCanvas(
                 onSelect = { onSelect(it) },
                 onLongPress = onPick,
                 onLoaded = onLoaded,
+                contentPadding = contentPadding,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -305,23 +442,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.MapCanvas(
             var slow by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { delay(SLOW_AFTER_MILLIS); slow = true }
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f), modifier = Modifier.fillMaxSize()) {
-                CiravaStateContainer {
-                    CircularProgressIndicator()
-                    Text(MapCopy.LOADING, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (slow) Text(MapCopy.SLOW, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        Column(
-            modifier = Modifier.align(Alignment.BottomEnd).padding(CiravaSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs),
-            horizontalAlignment = Alignment.End
-        ) {
-            if (!state.followsUser) FilledTonalButton(onClick = onRecenter, modifier = Modifier.testTag("map.recenter")) { Text("Recenter") }
-            if (state.memberCount > 0) FilledTonalButton(onClick = onShowEveryone, modifier = Modifier.testTag("map.everyone")) { Text("Everyone") }
-            (state.camera as? com.cirava.app.domain.map.CameraTarget.Point)?.let { p ->
-                FilledTonalButton(onClick = { onPick(p.viewport.center) }) {
-                    Text(if (state.pickTarget == null) "Save this spot" else "Here")
+                Box(modifier = Modifier.padding(contentPadding)) {
+                    CiravaStateContainer {
+                        CircularProgressIndicator()
+                        Text(MapCopy.LOADING, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (slow) Text(MapCopy.SLOW, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
@@ -330,11 +456,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.MapCanvas(
 
 @Composable
 private fun SelectedCard(marker: MapMarker, onClear: () -> Unit, onRouteHere: (() -> Unit)? = null) {
-    Surface(tonalElevation = CiravaElevation.raised, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(CiravaSpacing.md), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(marker.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                Text(marker.accessibleDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(marker.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(marker.accessibleDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
             onRouteHere?.let { route ->
                 TextButton(onClick = route, modifier = Modifier.testTag("map.routehere")) { Text("Route here") }
@@ -349,10 +475,21 @@ private fun SelectedCard(marker: MapMarker, onClear: () -> Unit, onRouteHere: ((
 private fun OwnCard(state: MapScreenState, now: Instant, onRemediate: (LocationRemediation) -> Unit, onSaveHere: () -> Unit) {
     val p = state.own
     val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
-    Surface(tonalElevation = CiravaElevation.raised, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+    SectionHeader("You")
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
-            Text(p.headline, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            p.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.md)) {
+                Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(44.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(CiravaIcons.MyLocation, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(22.dp))
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(p.headline, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    p.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                p.freshness?.let { FreshnessBadge(freshness = it, ageLabel = p.ageLabel ?: "") }
+            }
             p.caveats.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             // The own marker in words — the accessible twin of what the canvas draws (docs/adr/0013 §8).
             state.markers.firstOrNull { it.kind == MarkerKind.OwnLocation }?.let {
@@ -361,7 +498,7 @@ private fun OwnCard(state: MapScreenState, now: Instant, onRemediate: (LocationR
             if (state.hasBackend) {
                 Text(publicationLine(state.publication, now, time), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.publication"))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm), modifier = Modifier.padding(top = CiravaSpacing.xs)) {
                 p.remediation?.let { r ->
                     val label = when (r) {
                         LocationRemediation.StartCollecting -> "Show my location"
@@ -385,17 +522,23 @@ private fun OwnCard(state: MapScreenState, now: Instant, onRemediate: (LocationR
 }
 
 @Composable
-private fun PeopleSection(state: MapScreenState, onFocus: (String) -> Unit, onOpenCircles: () -> Unit) {
-    Text("On this map", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+private fun PeopleSection(state: MapScreenState, now: Instant, onFocus: (String) -> Unit, onOpenCircles: () -> Unit) {
+    SectionHeader("On this map")
     val people = state.markers.filter { it.kind == MarkerKind.Member }
     when {
         // Whoever is known is listed first; the explanations below are only for an absence.
         people.isNotEmpty() || state.hidden.isNotEmpty() -> {
-            people.forEach { m -> PersonRow(m, onFocus) }
+            people.forEach { m -> PersonRow(m, now, onFocus) }
             state.hidden.forEach { h ->
-                Row(modifier = Modifier.fillMaxWidth().padding(vertical = CiravaSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                val name = state.nameOf(h.account)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = CiravaSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
+                ) {
+                    PersonAvatar(name = name, key = h.account.value, dimmed = true)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(h.account.value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(h.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.hidden.${h.account.value}"))
                     }
                 }
@@ -416,15 +559,23 @@ private fun PeopleSection(state: MapScreenState, onFocus: (String) -> Unit, onOp
 }
 
 @Composable
-private fun PersonRow(m: MapMarker, onFocus: (String) -> Unit) {
+private fun PersonRow(m: MapMarker, now: Instant, onFocus: (String) -> Unit) {
+    val name = m.label.substringBefore(" · ")
+    // What they are doing, if the phone said so; otherwise that the position is theirs to give.
+    val status = ActivityCopy.labelAt(m.activity, now) ?: "Sharing with you"
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { onFocus(m.id) }.padding(vertical = CiravaSpacing.xs).semantics { contentDescription = m.accessibleDescription },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onFocus(m.id) }
+            .padding(vertical = CiravaSpacing.sm)
+            .semantics { contentDescription = m.accessibleDescription },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
+        horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
     ) {
+        PersonAvatar(name = name, key = m.account?.value ?: m.id, freshness = m.freshness)
         Column(modifier = Modifier.weight(1f)) {
-            Text(m.account?.value ?: m.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(m.accessibleDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         m.freshness?.let { FreshnessBadge(freshness = it, ageLabel = m.ageLabel ?: "") }
     }
@@ -433,7 +584,15 @@ private fun PersonRow(m: MapMarker, onFocus: (String) -> Unit) {
 @Composable
 private fun PlacesSection(state: MapScreenState, onFocus: (String) -> Unit, onOpenSearch: (() -> Unit)?) {
     val places = state.markers.filter { it.kind == MarkerKind.Place }
-    Text("Saved places", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+    SectionHeader("Saved places") {
+        if (onOpenSearch != null) {
+            TextButton(onClick = onOpenSearch, modifier = Modifier.testTag("map.search")) {
+                Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(CiravaSpacing.xs))
+                Text("Search for a place")
+            }
+        }
+    }
     if (places.isEmpty() && state.own.coordinate == null) {
         Text("Nothing yet — no position and no saved places.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else if (places.isEmpty()) {
@@ -445,19 +604,53 @@ private fun PlacesSection(state: MapScreenState, onFocus: (String) -> Unit, onOp
     }
     places.forEach { p ->
         Row(
-            modifier = Modifier.fillMaxWidth().clickable { onFocus(p.id) }.padding(vertical = CiravaSpacing.xs).semantics { contentDescription = p.accessibleDescription },
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.fillMaxWidth().clickable { onFocus(p.id) }.padding(vertical = CiravaSpacing.sm).semantics { contentDescription = p.accessibleDescription },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(44.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Place, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
-                Text(p.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(p.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 Text(p.accessibleDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
-    if (onOpenSearch != null) TextButton(onClick = onOpenSearch, modifier = Modifier.testTag("map.search")) { Text("Search for a place") }
 }
 
 private const val SLOW_AFTER_MILLIS = 8_000L
+private const val PEEK_FRACTION = 0.42f
+private const val FULL_FRACTION = 0.86f
+private const val DRAG_THRESHOLD = 40f
+private val SHEET_CORNER = 28.dp
+
+/**
+ * The map's people under the names this person gave them. Cirava has no global display
+ * names — an account is an id — so a person's name is the reader's own label for them, and
+ * someone unnamed is shown by a short form of their id rather than a made-up name.
+ * Only the leading id is replaced; freshness, age and activity stay exactly as presented.
+ */
+internal fun MapScreenState.withNames(names: Map<AccountId, String>): MapScreenState {
+    val named = this.copy(names = names)
+    return named.copy(
+        markers = markers.map { m ->
+            val account = m.account ?: return@map m
+            val name = named.nameOf(account)
+            m.copy(
+                label = if (m.label.startsWith(account.value)) name + m.label.removePrefix(account.value) else m.label,
+                accessibleDescription = if (m.accessibleDescription.startsWith(account.value)) name + m.accessibleDescription.removePrefix(account.value) else m.accessibleDescription
+            )
+        }
+    )
+}
+
+internal fun MapScreenState.nameOf(account: AccountId): String =
+    names[account]?.takeIf { it.isNotBlank() } ?: "Member ${account.value.take(SHORT_ID)}"
+
+private const val SHORT_ID = 6
 
 /**
  * A marker turned into a destination. A place keeps its identity; a person's marker keeps
@@ -471,7 +664,7 @@ internal fun destinationOf(marker: MapMarker): com.cirava.app.domain.navigation.
             member = account,
             coordinate = marker.coordinate,
             capturedAt = marker.capturedAt ?: java.time.Instant.now(),
-            label = account.value
+            label = marker.label.substringBefore(" ·")
         )
         marker.placeId != null -> com.cirava.app.domain.navigation.NavigationDestination(
             label = marker.label.substringBefore(" ·"),

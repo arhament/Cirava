@@ -1,5 +1,6 @@
 package com.cirava.app.features.map
 
+import com.cirava.app.testing.openTab
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -127,7 +128,7 @@ class MapScreenStateTest {
                 )
             }
         }
-        composeTestRule.onNodeWithText("Map").performClick()
+        composeTestRule.openTab("map")
         composeTestRule.onNodeWithText("On this map").assertIsDisplayed()
         println("CIRAVA-MAP availability=$availability permission=$realPermission services=$realServices")
     }

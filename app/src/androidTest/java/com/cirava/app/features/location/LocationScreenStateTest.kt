@@ -1,5 +1,6 @@
 package com.cirava.app.features.location
 
+import com.cirava.app.testing.openTab
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -99,6 +101,7 @@ class LocationScreenStateTest {
                 )
             }
         }
+        composeTestRule.openTab("you")
         composeTestRule.onNodeWithText("Your location").performClick()
         composeTestRule.onNodeWithText("Who may see this").assertIsDisplayed()
     }

@@ -1,9 +1,6 @@
 package com.cirava.app.ui.theme
 
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.ui.graphics.Color
 import com.cirava.app.testing.contrastRatio
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,12 +20,12 @@ class ThemeContrastTest {
 
     @Test
     fun lightSchemeTextPairs_meetAaForNormalText() {
-        assertTextPairsMeetAa(CiravaLightSchemeForTest, theme = "light")
+        assertTextPairsMeetAa(CiravaLightColorScheme, theme = "light")
     }
 
     @Test
     fun darkSchemeTextPairs_meetAaForNormalText() {
-        assertTextPairsMeetAa(CiravaDarkSchemeForTest, theme = "dark")
+        assertTextPairsMeetAa(CiravaDarkColorScheme, theme = "dark")
     }
 
     private fun assertTextPairsMeetAa(scheme: ColorScheme, theme: String) {
@@ -50,6 +47,22 @@ class ThemeContrastTest {
                 scheme.onPrimaryContainer
             ),
             Triple(
+                "secondaryContainer/onSecondaryContainer",
+                scheme.secondaryContainer,
+                scheme.onSecondaryContainer
+            ),
+            Triple(
+                "tertiaryContainer/onTertiaryContainer",
+                scheme.tertiaryContainer,
+                scheme.onTertiaryContainer
+            ),
+            Triple("surfaceContainer/onSurface", scheme.surfaceContainer, scheme.onSurface),
+            Triple(
+                "surfaceContainerHighest/onSurfaceVariant",
+                scheme.surfaceContainerHighest,
+                scheme.onSurfaceVariant
+            ),
+            Triple(
                 "errorContainer/onErrorContainer",
                 scheme.errorContainer,
                 scheme.onErrorContainer
@@ -67,25 +80,5 @@ class ThemeContrastTest {
 
     private companion object {
         const val AA_NORMAL_TEXT = 4.5
-
-        /**
-         * Mirrors the schemes in Theme.kt, which are private. Kept in sync deliberately:
-         * if branding changes there, this must change here and the assertions re-run.
-         */
-        val CiravaLightSchemeForTest: ColorScheme = lightColorScheme(
-            primary = Purple40,
-            secondary = PurpleGrey40,
-            tertiary = Pink40,
-            background = Color(0xFFFFFBFE),
-            surface = Color(0xFFFFFBFE)
-        )
-
-        val CiravaDarkSchemeForTest: ColorScheme = darkColorScheme(
-            primary = Purple80,
-            secondary = PurpleGrey80,
-            tertiary = Pink80,
-            background = Color(0xFF1C1B1F),
-            surface = Color(0xFF1C1B1F)
-        )
     }
 }

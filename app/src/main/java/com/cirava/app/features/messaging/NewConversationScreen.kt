@@ -73,7 +73,7 @@ fun NewConversationContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onBack) { Text("Messages") }
+                com.cirava.app.core.design.component.BackLink("Messages", onClick = onBack)
                 Text("New conversation", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                 TextButton(onClick = {}, enabled = false) { Text(" ") }
             }

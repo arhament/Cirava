@@ -68,7 +68,7 @@ fun SafetySettingsContent(
                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            TextButton(onClick = onBack) { Text("Safety") }
+            com.cirava.app.core.design.component.BackLink("Safety", onClick = onBack)
             Text("Safety settings", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
 
             onEmergencyContacts?.let { open ->

@@ -1,5 +1,6 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.testing.openTab
 import android.app.Notification
 import android.app.NotificationManager
 import android.graphics.Bitmap
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -155,7 +157,7 @@ class SafetyFlowTest {
     }
 
     private fun openSafety() {
-        composeTestRule.onNodeWithText("Safety").performClick()
+        composeTestRule.openTab("safety")
         waitForText("Alerts stay on this phone for now")
     }
 
@@ -194,7 +196,7 @@ class SafetyFlowTest {
         assertEquals(SafetySessionState.Active, running.state)
 
         // The circles screen carries one calm line about it.
-        composeTestRule.onNodeWithText("Circles").performClick()
+        composeTestRule.openTab("circles")
         waitForText("Safety: check-in running")
         composeTestRule.onNodeWithText("Safety: check-in running", substring = true).performClick()
         waitForText("Check-in running")
@@ -307,7 +309,7 @@ class SafetyFlowTest {
     }
 
     private fun openSafetyExpecting(text: String) {
-        composeTestRule.onNodeWithText("Safety").performClick()
+        composeTestRule.openTab("safety")
         waitForText(text)
     }
 

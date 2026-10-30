@@ -69,7 +69,7 @@ fun NavigationScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onBack) { Text("Map") }
+                com.cirava.app.core.design.component.BackLink("Map", onClick = onBack)
                 Text("Navigation", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                 TextButton(onClick = { host.stopGuidance(); onBack() }, modifier = Modifier.testTag("nav.exit")) { Text("Exit") }
             }

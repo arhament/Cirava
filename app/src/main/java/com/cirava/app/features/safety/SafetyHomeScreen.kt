@@ -58,7 +58,7 @@ import java.time.Instant
 @Composable
 fun SafetyHomeScreen(
     host: SafetyHost,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onStartCheckIn: () -> Unit,
     onOpenAlert: (SafetyAlertId) -> Unit,
     onOpenSettings: () -> Unit,
@@ -90,7 +90,7 @@ fun SafetyHomeContent(
     /** Whether Cirava can actually carry an alert to another phone (docs/adr/0045). */
     remoteDeliveryAvailable: Boolean,
     state: SafetyOverviewState,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onStartCheckIn: () -> Unit,
     onCompleteSession: (SafetySessionId) -> Unit,
     onCancelSession: (SafetySessionId) -> Unit,
@@ -103,15 +103,7 @@ fun SafetyHomeContent(
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onBack) { Text("Circles") }
-                Text("Safety", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            com.cirava.app.core.design.component.ScreenHeader(title = "Safety", onBack = onBack) {
                 TextButton(onClick = onOpenSettings) { Text("Settings") }
             }
 

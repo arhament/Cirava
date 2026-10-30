@@ -3,7 +3,26 @@ package com.cirava.app.features.circles
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import com.cirava.app.core.design.CiravaIcons
+import com.cirava.app.core.design.component.ListCard
+import com.cirava.app.core.design.component.ListRow
+import com.cirava.app.core.design.component.ScreenHeader
+import com.cirava.app.core.design.component.SectionHeader
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,10 +57,20 @@ import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.ui.theme.CiravaTheme
 import java.time.Instant
 
+/** The planner's front doors (docs/adr/0044), each a section of the shared family planner. */
+data class PlanShortcuts(
+    val today: () -> Unit,
+    val calendar: () -> Unit,
+    val tasks: () -> Unit,
+    val shopping: () -> Unit,
+    val birthdays: () -> Unit,
+    val announcements: () -> Unit
+)
+
 /**
- * What circles am I in, what am I in them, and which ones end. Not a dashboard: a
- * list where the kind, the role, and the ending are readable at a glance and never
- * encoded by colour alone.
+ * What circles am I in, what am I in them, and which ones end — and what we are planning
+ * together. Not a dashboard: a list where the kind, the role, and the ending are readable
+ * at a glance and never encoded by colour alone.
  */
 @Composable
 fun CirclesOverviewScreen(
@@ -49,100 +78,58 @@ fun CirclesOverviewScreen(
     now: Instant,
     onCreate: () -> Unit,
     onOpen: (CircleId) -> Unit,
-    onOpenAccount: () -> Unit,
-    onOpenLocation: () -> Unit,
-    onOpenMap: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenSafety: (() -> Unit)? = null,
     /** One line about a running check-in or an open alert; null keeps the screen a plain list. */
     safetyStatus: String? = null,
     onOpenDriving: (() -> Unit)? = null,
-    /** Automation (docs/adr/0046). Null when this build has no automation stack at all. */
-    onOpenAutomations: (() -> Unit)? = null,
     /** One line while driving mode is on; null otherwise. */
     drivingStatus: String? = null,
-    onOpenMessages: (() -> Unit)? = null,
-    /** One line while there are unread messages; null otherwise. */
-    messagesStatus: String? = null,
     /** Whether what is shown is what the server currently says; null hides the line (docs/adr/0034). */
     syncStatus: SyncStatusLine? = null,
-    onJoin: (() -> Unit)? = null
+    onJoin: (() -> Unit)? = null,
+    /** The family planner. Null on a build without it: no planning section. */
+    plan: PlanShortcuts? = null
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
-        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Circles", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-                // Wraps onto a second line on narrow phones rather than clipping the last entry.
-                FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
-                    if (onOpenSafety != null) TextButton(onClick = onOpenSafety) { Text("Safety") }
-                    if (onOpenDriving != null) TextButton(onClick = onOpenDriving) { Text("Driving") }
-                    if (onOpenAutomations != null) TextButton(onClick = onOpenAutomations, modifier = Modifier.testTag("circles.automations")) { Text("Automations") }
-                    if (onOpenMessages != null) TextButton(onClick = onOpenMessages) { Text("Messages") }
-                    TextButton(onClick = onOpenMap) { Text("Map") }
-                    TextButton(onClick = onOpenLocation) { Text("Your location") }
-                    TextButton(onClick = onOpenAccount) { Text("You") }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            contentPadding = PaddingValues(start = CiravaSpacing.md, end = CiravaSpacing.md, bottom = CiravaSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
+        ) {
+            item {
+                ScreenHeader(title = "Circles") {
+                    if (onJoin != null) TextButton(onClick = onJoin, modifier = Modifier.testTag("circles.join")) { Text("Join") }
                 }
             }
             if (safetyStatus != null && onOpenSafety != null) {
-                Text(
-                    safetyStatus,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenSafety)
-                        .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)
-                )
+                item { StatusCard(safetyStatus, attention = true, onClick = onOpenSafety) }
             }
             if (drivingStatus != null && onOpenDriving != null) {
-                Text(
-                    drivingStatus,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenDriving)
-                        .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)
-                )
+                item { StatusCard(drivingStatus, attention = false, onClick = onOpenDriving) }
             }
-            if (messagesStatus != null && onOpenMessages != null) {
-                Text(
-                    messagesStatus,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenMessages)
-                        .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)
-                )
-            }
-
             syncStatus?.let { line ->
-                Text(
-                    line.text,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (line.degraded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (line.onRetry != null) Modifier.clickable(onClick = line.onRetry) else Modifier)
-                        .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.xs)
-                        .testTag("circles.sync")
-                )
+                item {
+                    Text(
+                        line.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (line.degraded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (line.onRetry != null) Modifier.clickable(onClick = line.onRetry) else Modifier)
+                            .padding(horizontal = CiravaSpacing.sm, vertical = CiravaSpacing.xs)
+                            .testTag("circles.sync")
+                    )
+                }
             }
 
             when (state) {
-                CirclesOverviewState.NoSession -> CiravaStateContainer {
-                    Text("Sign in to see your circles", style = MaterialTheme.typography.titleMedium)
+                CirclesOverviewState.NoSession -> item {
+                    CiravaStateContainer { Text("Sign in to see your circles", style = MaterialTheme.typography.titleMedium) }
                 }
                 CirclesOverviewState.Loading -> Unit
                 is CirclesOverviewState.Content -> if (state.circles.isEmpty()) {
-                    Column {
+                    item {
                         EmptyState(
                             title = "No circles yet",
                             description = "A circle is a group of people who agree to share with each other. " +
@@ -150,32 +137,47 @@ fun CirclesOverviewScreen(
                             actionLabel = "Create a circle",
                             onAction = onCreate
                         )
-                        if (onJoin != null) {
-                            TextButton(onClick = onJoin, modifier = Modifier.padding(horizontal = CiravaSpacing.lg).testTag("circles.join")) { Text("Join with an invitation link") }
-                        }
                     }
                 } else {
-                    LazyColumn(
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
-                    ) {
-                        items(state.circles, key = { it.circle.id.value }) { summary ->
-                            CircleRow(summary, now, onClick = { onOpen(summary.circle.id) })
-                        }
-                        item {
-                            Button(
-                                onClick = onCreate,
-                                modifier = Modifier.padding(top = CiravaSpacing.md)
-                            ) { Text("Create a circle") }
-                            if (onJoin != null) {
-                                TextButton(onClick = onJoin, modifier = Modifier.testTag("circles.join")) { Text("Join with an invitation link") }
-                            }
-                        }
+                    items(state.circles, key = { it.circle.id.value }) { summary ->
+                        CircleRow(summary, now, onClick = { onOpen(summary.circle.id) })
+                    }
+                    item {
+                        Button(onClick = onCreate, modifier = Modifier.padding(top = CiravaSpacing.sm)) { Text("Create a circle") }
                     }
                 }
             }
+
+            plan?.let { p ->
+                item { SectionHeader("Plan together", modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
+                item {
+                    ListCard {
+                        ListRow("Today", icon = Icons.Filled.Star, subtitle = "What is on for your circles today", onClick = p.today)
+                        ListRow("Calendar", icon = Icons.Filled.DateRange, subtitle = "Gatherings, by month", onClick = p.calendar)
+                        ListRow("Tasks", icon = Icons.AutoMirrored.Filled.List, onClick = p.tasks)
+                        ListRow("Shopping lists", icon = Icons.Filled.ShoppingCart, onClick = p.shopping)
+                        ListRow("Birthdays", icon = Icons.Filled.Favorite, onClick = p.birthdays)
+                        ListRow("Announcements", icon = Icons.Filled.Notifications, onClick = p.announcements)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusCard(text: String, attention: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        color = if (attention) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = if (attention) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(modifier = Modifier.padding(CiravaSpacing.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.md)) {
+            Icon(if (attention) CiravaIcons.Shield else CiravaIcons.Car, contentDescription = null)
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
     }
 }
@@ -190,20 +192,30 @@ private fun CircleRow(summary: CircleSummary, now: Instant, onClick: () -> Unit)
     val description = "${summary.circle.displayName}, $kindLabel, you are ${CircleCopy.role(summary.myRole)}, $statusLabel"
 
     Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         tonalElevation = CiravaElevation.raised,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = description }
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = description }
     ) {
-        Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
-            Text(summary.circle.displayName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                "$kindLabel · ${CircleCopy.role(summary.myRole)} · $statusLabel",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Row(
+            modifier = Modifier.padding(CiravaSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
+        ) {
+            Box(
+                modifier = Modifier.size(48.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) { Icon(CiravaIcons.Group, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(summary.circle.displayName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "$kindLabel · ${CircleCopy.role(summary.myRole)} · $statusLabel",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -224,7 +236,7 @@ private fun OverviewPreview() {
                     CircleSummary(trip, CircleLifecycle.Active, Role.Member, m(trip.id, Role.Member))
                 )
             ),
-            now = now, onCreate = {}, onOpen = {}, onOpenAccount = {}, onOpenLocation = {}, onOpenMap = {}
+            now = now, onCreate = {}, onOpen = {}
         )
     }
 }
@@ -235,7 +247,7 @@ private fun OverviewEmptyPreview() {
     CiravaTheme(darkTheme = true) {
         CirclesOverviewScreen(
             state = CirclesOverviewState.Content(emptyList()),
-            now = Instant.EPOCH, onCreate = {}, onOpen = {}, onOpenAccount = {}, onOpenLocation = {}, onOpenMap = {}
+            now = Instant.EPOCH, onCreate = {}, onOpen = {}
         )
     }
 }

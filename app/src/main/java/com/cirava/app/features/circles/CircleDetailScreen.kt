@@ -100,7 +100,7 @@ private fun Content(
             .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
         verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
     ) {
-        TextButton(onClick = onBack) { Text("Circles") }
+        com.cirava.app.core.design.component.BackLink("Circles", onClick = onBack)
 
         // Identity
         Text(circle.displayName, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)

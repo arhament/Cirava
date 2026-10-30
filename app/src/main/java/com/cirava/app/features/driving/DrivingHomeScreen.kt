@@ -54,7 +54,7 @@ import com.cirava.app.features.safety.SafetyCopy
 fun DrivingHomeScreen(
     host: DrivingHost,
     location: LocationHost,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onOpenSafety: () -> Unit,
     modifier: Modifier = Modifier
@@ -109,7 +109,7 @@ fun DrivingHomeScreen(
 fun DrivingHomeContent(
     state: DrivingOverviewState,
     location: LocationPresentationModel,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onStart: () -> Unit,
     onEnd: (DrivingSessionId) -> Unit,
     onOpenSettings: () -> Unit,
@@ -119,13 +119,7 @@ fun DrivingHomeContent(
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onBack) { Text("Circles") }
-                Text("Driving", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            com.cirava.app.core.design.component.ScreenHeader(title = "Driving", onBack = onBack) {
                 TextButton(onClick = onOpenSettings) { Text("Settings") }
             }
             when (state) {

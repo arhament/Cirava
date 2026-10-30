@@ -71,7 +71,7 @@ fun PlacesListScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onBack) { Text("Circles") }
+                com.cirava.app.core.design.component.BackLink("Back", onClick = onBack)
                 Text("Places", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                 TextButton(onClick = onOpenMap) { Text("Map") }
             }

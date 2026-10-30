@@ -51,7 +51,7 @@ import java.time.Instant
 @Composable
 fun ConversationsScreen(
     host: MessagingHost,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onOpen: (ConversationId) -> Unit,
     onNew: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -69,7 +69,7 @@ fun ConversationsScreen(
 fun ConversationsContent(
     state: ConversationsState,
     remoteConnected: Boolean,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onOpen: (ConversationId) -> Unit,
     onNew: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -78,17 +78,9 @@ fun ConversationsContent(
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onBack) { Text("Circles") }
-                Text("Messages", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-                Row {
-                    TextButton(onClick = onOpenSettings) { Text("Settings") }
-                    TextButton(onClick = onNew) { Text("New") }
-                }
+            com.cirava.app.core.design.component.ScreenHeader(title = "Messages", onBack = onBack) {
+                TextButton(onClick = onOpenSettings) { Text("Settings") }
+                TextButton(onClick = onNew) { Text("New") }
             }
             when (state) {
                 ConversationsState.NoSession -> CiravaStateContainer { Text("Sign in to see your messages", style = MaterialTheme.typography.titleMedium) }
