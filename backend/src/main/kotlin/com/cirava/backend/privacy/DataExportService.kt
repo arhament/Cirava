@@ -87,7 +87,9 @@ class DataExportService(private val db: Db, private val clock: Clock) {
             Section("automations", "SELECT id, circle_id, trigger_type, definition, enabled, version, created_at, updated_at FROM automations WHERE owner = ? ORDER BY created_at"),
             Section("automationRuns", "SELECT e.automation_id, e.version, e.outcome, e.at FROM automation_executions e JOIN automations a ON a.id = e.automation_id WHERE a.owner = ? ORDER BY e.at"),
             Section("calls", "SELECT id, conversation_id, (caller = ?) AS you_called, media, state, created_at, answered_at, ended_at, (ended_by = ?) AS you_ended FROM calls WHERE caller = ? OR callee = ? ORDER BY created_at"),
-            Section("assistantToolCalls", "SELECT circle_id, tool, outcome, called_at FROM assistant_tool_calls WHERE account_id = ? ORDER BY called_at")
+            Section("assistantToolCalls", "SELECT circle_id, tool, outcome, called_at FROM assistant_tool_calls WHERE account_id = ? ORDER BY called_at"),
+            // The purchase token is a credential for the purchase, like a session token: not exported.
+            Section("membership", "SELECT product_id, state, expires_at, auto_renewing, test_purchase, family_circle_id, created_at, updated_at FROM billing_purchases WHERE account_id = ? ORDER BY created_at")
         )
     }
 }

@@ -33,6 +33,7 @@ fun Route.v1Routes(backend: Backend) {
         assistantRoutes(backend)
         callRoutes(backend)
         privacyRoutes(backend)
+        billingRoutes(backend)
     }
 }
 

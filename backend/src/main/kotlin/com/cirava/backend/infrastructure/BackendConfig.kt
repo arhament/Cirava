@@ -25,7 +25,9 @@ data class BackendConfig(
     val location: Location,
     val assistant: Assistant = Assistant.NONE,
     /** The calls' network path (docs/adr/0050): STUN and TURN from the environment only, none by default. */
-    val ice: com.cirava.backend.calls.CallService.Ice = com.cirava.backend.calls.CallService.Ice()
+    val ice: com.cirava.backend.calls.CallService.Ice = com.cirava.backend.calls.CallService.Ice(),
+    /** Membership (docs/adr/0052). No billing and nothing enforced by default. */
+    val billing: Billing = Billing.NONE
 ) {
     enum class Profile { Local, Test, Staging, Production }
 
@@ -99,6 +101,21 @@ data class BackendConfig(
         companion object {
             const val DEFAULT_MODEL = "claude-opus-5-5"
             val NONE = Assistant("none", null, DEFAULT_MODEL)
+        }
+    }
+
+    /**
+     * Membership (docs/adr/0052). `play` verifies purchases with the Google Play Developer API as a service
+     * account (a backend secret, environment only). [enforced] turns the Plus gates on; it is refused
+     * without `play`, because a gate nobody can pass would take features away from everyone.
+     * [rtdnSecret] guards the Pub/Sub push endpoint for Play's notifications.
+     */
+    data class Billing(val provider: String, val playServiceAccountJson: String?, val packageName: String?, val enforced: Boolean, val rtdnSecret: String?) {
+        val configured: Boolean get() = provider == "play"
+        override fun toString() = "Billing(provider=$provider, packageName=$packageName, enforced=$enforced, serviceAccount=${if (playServiceAccountJson == null) "absent" else "<redacted>"}, rtdnSecret=${if (rtdnSecret == null) "absent" else "<redacted>"})"
+
+        companion object {
+            val NONE = Billing("none", null, null, enforced = false, rtdnSecret = null)
         }
     }
 
@@ -243,6 +260,14 @@ data class BackendConfig(
                     apiKey = env["ANTHROPIC_API_KEY"]?.takeIf { it.isNotBlank() },
                     model = str("cirava.assistant.model", "CIRAVA_ASSISTANT_MODEL", Assistant.DEFAULT_MODEL)
                 ),
+                billing = Billing(
+                    provider = str("cirava.billing.provider", "CIRAVA_BILLING_PROVIDER", "none").lowercase(),
+                    playServiceAccountJson = env["CIRAVA_PLAY_SERVICE_ACCOUNT_JSON"]?.takeIf { it.isNotBlank() }
+                        ?: env["CIRAVA_PLAY_SERVICE_ACCOUNT_FILE"]?.takeIf { it.isNotBlank() }?.let { java.io.File(it).readText() },
+                    packageName = str("cirava.billing.packageName", "CIRAVA_PLAY_PACKAGE_NAME", "com.cirava.app").takeIf { it.isNotBlank() },
+                    enforced = str("cirava.billing.enforced", "CIRAVA_BILLING_ENFORCED", "false").toBoolean(),
+                    rtdnSecret = env["CIRAVA_PLAY_RTDN_SECRET"]?.takeIf { it.isNotBlank() }
+                ),
                 ice = com.cirava.backend.calls.CallService.Ice(
                     stunUrls = env["CIRAVA_ICE_STUN_URLS"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() },
                     turnUrls = env["CIRAVA_TURN_URLS"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() },
@@ -284,6 +309,15 @@ data class BackendConfig(
             "none" -> Unit
             "anthropic" -> if (assistant.apiKey == null) throw ConfigurationException("CIRAVA_ASSISTANT_PROVIDER=anthropic needs ANTHROPIC_API_KEY")
             else -> throw ConfigurationException("CIRAVA_ASSISTANT_PROVIDER must be none or anthropic")
+        }
+        when (billing.provider) {
+            "none" -> if (billing.enforced) throw ConfigurationException("CIRAVA_BILLING_ENFORCED=true needs CIRAVA_BILLING_PROVIDER=play: nobody could buy what the gates require")
+            "play" -> {
+                if (billing.playServiceAccountJson == null) throw ConfigurationException("CIRAVA_BILLING_PROVIDER=play needs CIRAVA_PLAY_SERVICE_ACCOUNT_JSON or CIRAVA_PLAY_SERVICE_ACCOUNT_FILE")
+                if (billing.packageName == null) throw ConfigurationException("CIRAVA_BILLING_PROVIDER=play needs CIRAVA_PLAY_PACKAGE_NAME")
+                if ((profile == Profile.Production || profile == Profile.Staging) && (billing.rtdnSecret?.length ?: 0) < 32) throw ConfigurationException("CIRAVA_PLAY_RTDN_SECRET of at least 32 characters is required in $profile")
+            }
+            else -> throw ConfigurationException("CIRAVA_BILLING_PROVIDER must be none or play")
         }
         require(outbox.inlineTimeoutMillis in 100..30_000) { "inlineTimeoutMillis out of range" }
         require(auth.emailStartsPerClient in 3..100) { "emailStartsPerClient out of range" }

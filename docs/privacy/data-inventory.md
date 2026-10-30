@@ -60,6 +60,7 @@ What the phone keeps (encrypted with a Keystore key, wiped at sign-out) is liste
 | `automation_cooldowns` | Last run time per rule | The owner | With the rule | With the rule | Not exported (a timestamp in `automationRuns`) |
 | `calls` | Call state, times; session descriptions only while live | Both people | 30 days; descriptions erased at the end | Cascade | `calls` (no descriptions) |
 | `assistant_tool_calls` | Which assistant tool ran, for whom, outcome; no content | The person | 30 days | Cascade | `assistantToolCalls` |
+| `billing_purchases` | Play subscription purchases Cirava verified: product, state, expiry, family circle; the purchase token | The purchaser | Until the account is deleted (Google keeps its own order record) | Cascade | `membership` (no purchase token) |
 
 ## Accepted remainders after deletion
 

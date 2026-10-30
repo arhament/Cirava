@@ -28,6 +28,8 @@ enum class ErrorCode(val status: HttpStatusCode) {
     NotFound(HttpStatusCode.NotFound),
     Conflict(HttpStatusCode.Conflict),
     ValidationFailed(HttpStatusCode.BadRequest),
+    /** A Cirava Plus feature asked for without Plus (docs/adr/0052). Never a safety feature. */
+    PaymentRequired(HttpStatusCode.PaymentRequired),
     PayloadTooLarge(HttpStatusCode.PayloadTooLarge),
     RateLimited(HttpStatusCode.TooManyRequests),
     Unavailable(HttpStatusCode.ServiceUnavailable),

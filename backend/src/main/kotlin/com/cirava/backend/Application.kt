@@ -99,7 +99,9 @@ class Backend(
      * The assistant's model (docs/adr/0049). Null is the default and the state of every deployment
      * until the owner configures a provider: the assistant then answers that it is not set up.
      */
-    private val assistantModel: com.cirava.backend.assistant.AssistantModel? = null
+    private val assistantModel: com.cirava.backend.assistant.AssistantModel? = null,
+    /** Google Play purchase verification (docs/adr/0052). Null where billing is not configured. */
+    private val playPurchases: com.cirava.backend.billing.PlayPurchases? = null
 ) : AutoCloseable {
     // Declared first: members below register themselves here during construction.
     private val closers = ArrayDeque<AutoCloseable>()
@@ -210,6 +212,8 @@ class Backend(
      * each of them authorizes the read exactly as it would for the app; the only write is a proposed
      * task, created through the planner when that person confirms it.
      */
+    /** Membership (docs/adr/0052). Consulted by Plus features only; no safety path reads it. */
+    val billing = com.cirava.backend.billing.BillingService(db, clock, playPurchases, enforced = config.billing.enforced)
     val assistantProposals = com.cirava.backend.assistant.RedisProposalStore(redis, clock)
     val assistant = com.cirava.backend.assistant.AssistantService(
         assistantModel,
@@ -251,7 +255,10 @@ fun Application.module() {
         "anthropic" -> com.cirava.backend.assistant.AnthropicAssistantModel.create(config.assistant.apiKey!!, config.assistant.model)
         else -> null
     }
-    val backend = Backend(config, db, redis, otel, email = email, pushSender = push, routesProvider = routing, assistantModel = assistantModel)
+    val play = if (config.billing.configured) {
+        com.cirava.backend.billing.GooglePlayPurchases(GoogleServiceAccount.parse(config.billing.playServiceAccountJson!!), outbound, config.billing.packageName!!)
+    } else null
+    val backend = Backend(config, db, redis, otel, email = email, pushSender = push, routesProvider = routing, assistantModel = assistantModel, playPurchases = play)
         .also { it.onClose(otelCloser); it.onClose(outbound) }
     installBackend(backend, backend.pushFanOut)
     // The module created the graph, so the module closes it; installBackend never owns what it was handed.

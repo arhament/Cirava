@@ -158,6 +158,14 @@ class SafetyFlowTest {
         }
     }
 
+/** In-app banners sit over the top of the screen, where header actions are; a person would dismiss them first. */
+    private fun dismissBanners() {
+        composeTestRule.waitUntil(5_000) {
+            notifications.service.inApp.value.forEach { notifications.service.dismissInApp(it.id) }
+            composeTestRule.onAllNodes(hasText("Dismiss")).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     private fun openSafety() {
         composeTestRule.openTab("safety")
         waitForText("Alerts stay on this phone for now")
@@ -320,6 +328,7 @@ class SafetyFlowTest {
         launch(foreground = true)
         val c = familyWith(me, sara)
         openSafety()
+        dismissBanners()
         composeTestRule.onNodeWithText("Settings").performClick()
         waitForText("Default circle for check-ins")
         composeTestRule.onNodeWithText("Family").performClick()

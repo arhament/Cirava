@@ -31,6 +31,7 @@ every release that adds a table, a permission or a provider.
 | App activity — in-app interactions | Yes | No | No | Security, app functionality | Sign-in and security events |
 | Device or other IDs | Yes | **Yes** (Firebase Cloud Messaging) | No | App functionality | Push token per session, when push is configured |
 | Diagnostics | No | No | — | — | Server telemetry carries no user content (OpenTelemetry, ids only) |
+| Financial info — purchase history | Yes, **only once membership is on sale** | No | Yes | App functionality | Which Plus subscription a person bought, its state and expiry, from Google Play (docs/adr/0052). Payment details stay with Google; Cirava never sees a card |
 
 ## Providers that receive data, when configured
 

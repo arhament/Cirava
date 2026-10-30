@@ -40,9 +40,9 @@ enum class CiravaTab(val route: String, val label: String, val icon: ImageVector
 fun CiravaBottomBar(
     current: CiravaTab?,
     onSelect: (CiravaTab) -> Unit,
+    modifier: Modifier = Modifier,
     unread: Int = 0,
-    safetyAttention: Boolean = false,
-    modifier: Modifier = Modifier
+    safetyAttention: Boolean = false
 ) {
     NavigationBar(modifier = modifier, containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
         CiravaTab.entries.forEach { tab ->

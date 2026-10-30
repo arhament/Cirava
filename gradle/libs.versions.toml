@@ -1,4 +1,6 @@
 [versions]
+# Play Billing 8: required for app updates from 2026-08-31 (docs/adr/0052).
+playBilling = "8.0.0"
 agp = "9.4.0"
 coreKtx = "1.19.0"
 junit = "4.13.2"
@@ -76,6 +78,7 @@ androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-te
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 # BOM-managed; core only (~0.8 MB), not material-icons-extended (~30 MB before R8).
 androidx-compose-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
+play-billing = { group = "com.android.billingclient", name = "billing", version.ref = "playBilling" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
 hilt-android-compiler = { group = "com.google.dagger", name = "hilt-android-compiler", version.ref = "hilt" }

@@ -524,6 +524,11 @@ person-led accessibility review, anything on hosted infrastructure.
 Subscription model that never paywalls basic safety (product principle), Play Billing,
 entitlement service server-side, grace periods, family plans.
 
+**Status (2026-10-30): implemented, not yet sold** — ADR 0052. Plus = the assistant and more than three
+automations; safety is never gated. Server-side entitlements from Play-verified purchases, grace and
+hold, family plans, real-time notifications. A real purchase awaits the owner's Play Console setup;
+enforcement stays off until then.
+
 ---
 
 ## 6. Decisions — taken 2026-09-18

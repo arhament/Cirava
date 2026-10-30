@@ -86,7 +86,9 @@ fun Route.automationRoutes(backend: Backend) {
                     when (
                         val outcome = automations.create(
                             actor.accountId, request.automationId, request.circleId, request.subjectId,
-                            request.trigger, request.conditions, request.action, request.cooldownSeconds
+                            request.trigger, request.conditions, request.action, request.cooldownSeconds,
+                            planLimit = if (backend.billing.allows(actor.accountId, com.cirava.contract.v1.PlusFeatures.MORE_AUTOMATIONS)) null
+                            else com.cirava.contract.v1.BillingLimits.FREE_AUTOMATIONS
                         )
                     ) {
                         is AutomationService.Outcome.Ok -> call.respond(
@@ -96,7 +98,9 @@ fun Route.automationRoutes(backend: Backend) {
                             if (outcome.value.duplicate) HttpStatusCode.OK else HttpStatusCode.Created,
                             AutomationResponseBody(outcome.value.automation, outcome.value.duplicate, backend.clock.instant())
                         )
-                        is AutomationService.Outcome.Refused -> throw outcome.failure.toApi()
+                        is AutomationService.Outcome.Refused -> throw (outcome.failure as? AutomationService.Failure.Denied)
+                            ?.takeIf { it.reason == com.cirava.contract.v1.BillingReasons.PLUS_REQUIRED }?.let { plusRequired() }
+                            ?: outcome.failure.toApi()
                     }
                 }
 

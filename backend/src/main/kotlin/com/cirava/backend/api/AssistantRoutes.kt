@@ -53,6 +53,8 @@ fun Route.assistantRoutes(backend: Backend) {
                     val actor = call.actor
                     // Refused before the body is even read: a deployment without a provider has nothing to spend.
                     if (!assistant.available) throw notConfigured()
+                    // Plus (docs/adr/0052): every question is paid for. Checked before the body is read too.
+                    if (!backend.billing.allows(actor.accountId, com.cirava.contract.v1.PlusFeatures.ASSISTANT)) throw plusRequired()
                     val request = try {
                         json.decodeFromString(AskAssistantRequest.serializer(), call.receiveText())
                     } catch (e: SerializationException) {

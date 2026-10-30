@@ -79,7 +79,12 @@ class AutomationService(
         trigger: TriggerDto,
         conditions: List<ConditionDto>,
         action: ActionDto,
-        cooldownSeconds: Long?
+        cooldownSeconds: Long?,
+        /**
+         * The plan's limit on rules (docs/adr/0052): [com.cirava.contract.v1.BillingLimits.FREE_AUTOMATIONS]
+         * without Plus, null with it. Only creating is limited; rules a person already has keep running.
+         */
+        planLimit: Int? = null
     ): Outcome<Created> = db.transaction { tx ->
         val now = clock.instant()
         val id = uuid(automationId) ?: return@transaction invalid(AutomationReasons.MALFORMED)
@@ -106,8 +111,12 @@ class AutomationService(
             return@transaction invalid(AutomationReasons.DEVICE_ONLY_CONDITION)
         }
 
-        if (AutomationStore.countForOwner(tx, actor) >= AutomationLimits.MAX_PER_OWNER) {
+        val owned = AutomationStore.countForOwner(tx, actor)
+        if (owned >= AutomationLimits.MAX_PER_OWNER) {
             return@transaction invalid(AutomationReasons.TOO_MANY)
+        }
+        if (planLimit != null && owned >= planLimit) {
+            return@transaction Outcome.Refused(Failure.Denied(com.cirava.contract.v1.BillingReasons.PLUS_REQUIRED))
         }
 
         // Creating a rule in a circle needs membership — and the subject must be a member too, since

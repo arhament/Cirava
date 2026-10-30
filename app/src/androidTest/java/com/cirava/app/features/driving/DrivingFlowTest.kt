@@ -151,6 +151,14 @@ class DrivingFlowTest {
         composeTestRule.waitUntil(5_000) { composeTestRule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isEmpty() }
     }
 
+/** In-app banners sit over the top of the screen, where header actions are; a person would dismiss them first. */
+    private fun dismissBanners() {
+        composeTestRule.waitUntil(5_000) {
+            notifications.service.inApp.value.forEach { notifications.service.dismissInApp(it.id) }
+            composeTestRule.onAllNodes(hasText("Dismiss")).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     private fun openDriving() {
         composeTestRule.openTab("you")
         composeTestRule.onNodeWithText("Driving").performClick()
@@ -269,6 +277,7 @@ class DrivingFlowTest {
         openDriving()
         // Evidence for a sequence-dependent flake: nothing may be running before the person opens settings.
         println("CIRAVA-DRIVING settings-test sessions-before=${runBlocking { driving.repository.get().sessions.size }}")
+        dismissBanners()
         composeTestRule.onNodeWithText("Settings").printToLog("CIRAVA-DRIVING-SETTINGS-NODE")
         composeTestRule.onNodeWithText("Settings").performClick()
         waitForText("Share driving state with")

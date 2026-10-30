@@ -1,4 +1,4 @@
-# Google Play readiness (Phase 22)
+# Google Play readiness (Phases 22–23)
 
 What exists, what the owner must do, and what is not ready. Checked against the build of 2026-10-30.
 
@@ -26,6 +26,7 @@ What exists, what the owner must do, and what is not ready. Checked against the 
 | `USE_FULL_SCREEN_INTENT` | An incoming call over the lock screen | Full-screen intent declaration: calling functionality |
 | `POST_NOTIFICATIONS` | Safety alerts, messages, calls | — |
 | `INTERNET` | — | — |
+| `com.android.vending.BILLING` (added by Play Billing 8) | Cirava Plus, a subscription (docs/adr/0052) | Monetization: subscriptions `cirava_plus`, `cirava_plus_family` — **owner creates them in Play Console** |
 
 ## Policy texts and forms
 
@@ -49,4 +50,9 @@ What exists, what the owner must do, and what is not ready. Checked against the 
   "every target is at least 48 dp" on the phone (`infra/local/a11y-audit.mjs`); contrast, focus order
   and a TalkBack walkthrough have not been done by a person.
 - **Penetration test.** Needs an external tester and a hosted staging environment.
-- **Names (R11)** — people are still shown by account id outside the labels a person sets.
+- **Names (R11)** — partly addressed 2026-10-30: the map, conversation list and new-conversation list show
+  the reader's own label or a short "Member 32c08f"; the Your location screen and circle member lists
+  still show the raw account id.
+- **Membership sales** (Phase 23). Built and tested against a controlled Play API; a real purchase
+  needs the owner's Play Console products, license testers, a service account and a Pub/Sub topic
+  (steps in docs/adr/0052). Until then the app says plans aren't on sale and charges nothing.

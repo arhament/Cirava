@@ -30,6 +30,9 @@ driving.
 *Your data is yours.* See what Cirava keeps and for how long, download all of it, delete your location
 trail, or delete your account, from inside the app.
 
+*Cirava Plus.* Optional. Adds the circle assistant and more automations. Every safety feature is free
+for everyone, with or without Plus. **Add this paragraph only once Plus is on sale in Play Console.**
+
 **Not in the listing until true:** the assistant (off until a provider is configured), calls between
 different networks (needs a relay), SMS to contacts who don't use Cirava (needs an SMS provider).
 

@@ -3,6 +3,8 @@ package com.cirava.app.core.navigation
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.cirava.app.features.auth.AccountUiState
 import androidx.compose.foundation.layout.Box
@@ -135,6 +137,8 @@ fun CiravaNavHost(
     calls: com.cirava.app.features.calls.CallViewModel? = null,
     /** Privacy & data (docs/adr/0051). Null in tests that do not exercise it; the account screen then offers no entry. */
     privacy: com.cirava.app.features.privacy.PrivacyViewModel? = null,
+    /** Membership (docs/adr/0052). Null in tests that do not exercise it; the You hub then offers no entry. */
+    membership: com.cirava.app.features.membership.MembershipViewModel? = null,
     auth: AuthActions = AuthActions(),
     codeFailure: AuthFailure? = null,
     navController: NavHostController = rememberNavController(),
@@ -154,12 +158,14 @@ fun CiravaNavHost(
                 it is com.cirava.app.domain.calls.CallPhase.Incoming
         }
         LaunchedEffect(showsCall) {
+            if (showsCall) navController.awaitGraph()
             if (showsCall && navController.currentDestination?.route != CiravaDestinations.Main.CALL) {
                 navController.navigate(CiravaDestinations.Main.CALL) { launchSingleTop = true }
             }
         }
     }
     LaunchedEffect(sessionState) {
+        navController.awaitGraph()
         val current = navController.currentDestination?.parent?.route ?: startGraph
         val target = when (sessionState) {
             is SessionState.Authenticated -> CiravaDestinations.Main.GRAPH
@@ -226,6 +232,7 @@ fun CiravaNavHost(
     val target = pendingTarget ?: tapped
     LaunchedEffect(target) {
         val t = target ?: return@LaunchedEffect
+        navController.awaitGraph()
         when (val resolution = notifications.resolve(t)) {
             is TargetResolution.Navigate -> navController.navigate(routeFor(resolution.target)) { launchSingleTop = true }
             TargetResolution.Unavailable -> navController.navigate(CiravaDestinations.Main.UNAVAILABLE) { launchSingleTop = true }
@@ -239,6 +246,15 @@ fun CiravaNavHost(
     val drivingOverview by driving.overview.collectAsStateWithLifecycle()
     val conversationsOverview by messaging.conversations.collectAsStateWithLifecycle()
     // The names this person gave others; the map shows people by them (Cirava has no global names).
+    val membershipBadge = membership?.state?.collectAsStateWithLifecycle()?.value?.let { s ->
+        (s as? com.cirava.app.features.membership.MembershipState.Content)?.entitlements?.let { e ->
+            when {
+                !e.enforced -> null
+                e.plan == com.cirava.contract.v1.BillingPlans.PLUS -> "Plus"
+                else -> "Free"
+            }
+        }
+    }
     val personNames = (conversationsOverview as? ConversationsState.Content)?.view?.labels.orEmpty().mapValues { it.value.label }
     // A tab keeps its own back stack: leaving and returning restores where the person was.
     val selectTab: (CiravaTab) -> Unit = { tab ->
@@ -737,10 +753,35 @@ fun CiravaNavHost(
                             driving = { navController.navigate(CiravaDestinations.Main.DRIVING) },
                             emergencyContacts = emergencyContacts?.let { { navController.navigate(CiravaDestinations.Main.EMERGENCY_CONTACTS) } },
                             automations = automation?.let { { navController.navigate(CiravaDestinations.Main.AUTOMATIONS) } },
-                            privacy = privacy?.let { { navController.navigate(CiravaDestinations.Main.PRIVACY) } }
+                            privacy = privacy?.let { { navController.navigate(CiravaDestinations.Main.PRIVACY) } },
+                            membership = membership?.let { { navController.navigate(CiravaDestinations.Main.MEMBERSHIP) } }
                         ),
+                        membershipBadge = membershipBadge,
                         onSignOut = onSignOut
                     )
+                }
+
+                composable(CiravaDestinations.Main.MEMBERSHIP) {
+                    membership?.let { vm ->
+                        LaunchedEffect(Unit) { vm.refresh() }
+                        val membershipState by vm.state.collectAsStateWithLifecycle()
+                        val membershipMessage by vm.message.collectAsStateWithLifecycle()
+                        val overview by circles.overview.collectAsStateWithLifecycle()
+                        val activity = androidx.activity.compose.LocalActivity.current
+                        com.cirava.app.features.membership.MembershipScreen(
+                            state = membershipState,
+                            message = membershipMessage,
+                            // A family plan may cover a circle this person owns and that is still going.
+                            ownedCircles = (overview as? com.cirava.app.features.circles.CirclesOverviewState.Content)?.circles.orEmpty()
+                                .filter { it.myRole == com.cirava.app.domain.circle.Role.Owner && it.lifecycle == com.cirava.app.domain.circle.CircleLifecycle.Active }
+                                .map { com.cirava.app.features.membership.OwnedCircle(it.circle.id.value, it.circle.displayName) },
+                            onBack = { navController.popBackStack() },
+                            onRetry = vm::refresh,
+                            onBuy = { offer, family -> activity?.let { a -> vm.buy({ a }, offer, family) } },
+                            onSetFamilyCircle = vm::setFamilyCircle,
+                            onConsumeMessage = vm::consumeMessage
+                        )
+                    }
                 }
 
                 composable(CiravaDestinations.Main.PRIVACY) {
@@ -995,11 +1036,21 @@ fun CiravaNavHost(
             messages = if (sessionState is SessionState.Authenticated) inApp else emptyList(),
             onOpen = { tapped = it.target },
             onDismiss = { notifications.dismissInApp(it.id) },
-            modifier = Modifier.align(Alignment.TopCenter)
+            // Below the status bar: the app draws edge to edge, and a banner over the clock hides both.
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
         )
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
     }
+}
+
+/**
+ * Suspends until the NavHost has set its graph. The host sits inside the app shell's Scaffold, whose
+ * content is composed after these effects first run: navigating before then throws (seen with a
+ * notification tap that opens the app).
+ */
+private suspend fun NavHostController.awaitGraph() {
+    currentBackStackEntryFlow.first()
 }
 
 /** The one mapping from a typed target to a route. Lives here, next to the routes. */
