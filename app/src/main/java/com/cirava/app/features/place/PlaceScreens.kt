@@ -1,5 +1,7 @@
 package com.cirava.app.features.place
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -71,20 +73,20 @@ fun PlacesListScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                com.cirava.app.core.design.component.BackLink("Back", onClick = onBack)
-                Text("Places", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-                TextButton(onClick = onOpenMap) { Text("Map") }
+                com.cirava.app.core.design.component.BackLink(stringResource(R.string.place_screens_back), onClick = onBack)
+                Text(stringResource(R.string.place_screens_places), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                TextButton(onClick = onOpenMap) { Text(stringResource(R.string.place_screens_map)) }
             }
 
             PlaceCopy.storeStatus(state.status)?.let { (message, detail) ->
-                DegradedBanner(message = message, detail = detail, actionLabel = "Clear saved places", onAction = onReset)
+                DegradedBanner(message = message, detail = detail, actionLabel = stringResource(R.string.place_screens_clear_saved_places), onAction = onReset)
             }
 
             if (onSearch != null) {
-                Button(onClick = onSearch, modifier = Modifier.padding(horizontal = CiravaSpacing.lg).testTag("places.search")) { Text("Find a place") }
+                Button(onClick = onSearch, modifier = Modifier.padding(horizontal = CiravaSpacing.lg).testTag("places.search")) { Text(stringResource(R.string.place_screens_find_a_place)) }
             } else {
                 Text(
-                    "Place search isn't available on this build yet. Add a place by choosing a spot on the map.",
+                    stringResource(R.string.place_screens_place_search_isn_t_available_on_this_bui),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = CiravaSpacing.lg)
@@ -94,9 +96,9 @@ fun PlacesListScreen(
             when {
                 state.status == PlaceStoreStatus.Loading -> Unit
                 state.places.isEmpty() && state.status == PlaceStoreStatus.Ready -> EmptyState(
-                    title = "No saved places",
-                    description = "A place is somewhere that matters — home, school, a friend's. It stays private to you unless you choose otherwise, and it never leaves this phone.",
-                    actionLabel = "Choose a spot on the map",
+                    title = stringResource(R.string.place_screens_no_saved_places),
+                    description = stringResource(R.string.place_screens_a_place_is_somewhere_that_matters_home_s),
+                    actionLabel = stringResource(R.string.place_screens_choose_a_spot_on_the_map),
                     onAction = onOpenMap
                 )
                 else -> LazyColumn(
@@ -146,31 +148,31 @@ fun CreatePlaceScreen(
             modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            Text("New place", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.place_screens_new_place), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Name") },
+                label = { Text(stringResource(R.string.place_screens_name)) },
                 singleLine = true,
                 isError = name.isNotEmpty() && !valid,
                 supportingText = { if (name.trim().length > Place.MAX_NAME_LENGTH) Text("Keep it under ${Place.MAX_NAME_LENGTH} characters") },
                 modifier = Modifier.fillMaxWidth()
             )
             Text("Spot: ${PlaceCopy.coordinate(coordinate)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("This place is my…", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.place_screens_this_place_is_my), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                 PlaceKind.entries.forEach { k ->
                     FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(PlaceCopy.kind(k)) }, modifier = Modifier.testTag("place.new.kind.${k.name}"))
                 }
             }
             Text(
-                "Private — only you. Stored encrypted on this phone; nothing is sent anywhere.",
+                stringResource(R.string.place_screens_private_only_you_stored_encrypted_on_thi),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm, Alignment.End)) {
-                TextButton(onClick = onCancel) { Text("Cancel") }
-                Button(enabled = valid, onClick = { onSave(name.trim(), kind) }) { Text("Save place") }
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.place_screens_cancel)) }
+                Button(enabled = valid, onClick = { onSave(name.trim(), kind) }) { Text(stringResource(R.string.place_screens_save_place)) }
             }
         }
     }
@@ -190,8 +192,8 @@ fun PlaceDetailScreen(
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         if (place == null) {
             CiravaStateContainer(modifier = Modifier.padding(innerPadding)) {
-                Text("This place no longer exists", style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = onBack) { Text("Back to places") }
+                Text(stringResource(R.string.place_screens_this_place_no_longer_exists), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = onBack) { Text(stringResource(R.string.place_screens_back_to_places)) }
             }
             return@Scaffold
         }
@@ -204,7 +206,7 @@ fun PlaceDetailScreen(
                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            TextButton(onClick = onBack) { Text("Places") }
+            TextButton(onClick = onBack) { Text(stringResource(R.string.place_screens_places)) }
             Text(place.name, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "${PlaceCopy.scope(place.scope)} · ${PlaceCopy.source(place.source)}",
@@ -217,7 +219,7 @@ fun PlaceDetailScreen(
             HorizontalDivider()
 
             // What this place is to its owner. One Home, School and Work each; the service refuses a second and says which place holds it.
-            Text("This place is my…", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.place_screens_this_place_is_my), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                 PlaceKind.entries.forEach { k ->
                     FilterChip(selected = place.kind == k, onClick = { if (place.kind != k) onSetKind(k) }, label = { Text(PlaceCopy.kind(k)) }, modifier = Modifier.testTag("place.kind.${k.name}"))
@@ -227,18 +229,18 @@ fun PlaceDetailScreen(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Name") },
+                label = { Text(stringResource(R.string.place_screens_name)) },
                 singleLine = true,
                 isError = name.isNotEmpty() && !Place.isValidName(name),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                Button(enabled = Place.isValidName(name) && name.trim() != place.name, onClick = { onRename(name.trim()) }) { Text("Rename") }
-                OutlinedButton(onClick = onMove) { Text("Move on map") }
+                Button(enabled = Place.isValidName(name) && name.trim() != place.name, onClick = { onRename(name.trim()) }) { Text(stringResource(R.string.place_screens_rename)) }
+                OutlinedButton(onClick = onMove) { Text(stringResource(R.string.place_screens_move_on_map)) }
             }
-            OutlinedButton(onClick = onDelete) { Text("Delete place") }
+            OutlinedButton(onClick = onDelete) { Text(stringResource(R.string.place_screens_delete_place)) }
             Text(
-                "Deleting removes it from this phone. It was never anywhere else.",
+                stringResource(R.string.place_screens_deleting_removes_it_from_this_phone_it_w),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

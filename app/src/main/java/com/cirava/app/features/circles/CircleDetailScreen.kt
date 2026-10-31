@@ -1,5 +1,7 @@
 package com.cirava.app.features.circles
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,8 +68,8 @@ fun CircleDetailScreen(
         when (state) {
             CircleDetailState.Loading -> Unit
             CircleDetailState.NotFound -> CiravaStateContainer(modifier = Modifier.padding(innerPadding)) {
-                Text("This circle no longer exists", style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = onBack) { Text("Back to circles") }
+                Text(stringResource(R.string.circle_detail_this_circle_no_longer_exists), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = onBack) { Text(stringResource(R.string.circle_detail_back_to_circles)) }
             }
             is CircleDetailState.Content -> Content(
                 state, now, innerPadding, onBack, onInvite, onLeave, onDissolve, onRemove, onConfirm, onChangeRole, onTransferOwnership, onAskAssistant
@@ -100,7 +102,7 @@ private fun Content(
             .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
         verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
     ) {
-        com.cirava.app.core.design.component.BackLink("Circles", onClick = onBack)
+        com.cirava.app.core.design.component.BackLink(stringResource(R.string.circle_detail_circles), onClick = onBack)
 
         // Identity
         Text(circle.displayName, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
@@ -111,28 +113,28 @@ private fun Content(
         )
         if (circle.kind is CircleKind.Temporary) {
             DegradedBanner(
-                message = if (state.lifecycle == CircleLifecycle.Active) "This circle ends on its own" else "This circle has ended",
+                message = if (state.lifecycle == CircleLifecycle.Active) stringResource(R.string.circle_detail_this_circle_ends_on_its_own) else stringResource(R.string.circle_detail_this_circle_has_ended),
                 detail = if (state.lifecycle == CircleLifecycle.Active)
                     "${CircleCopy.kind(circle.kind, now)}. When it ends, everyone's membership ends with it."
-                else "Nothing in it is shared any more."
+                else stringResource(R.string.circle_detail_nothing_in_it_is_shared_any_more)
             )
         }
         if (state.lifecycle == CircleLifecycle.Dissolved) {
-            DegradedBanner(message = "This circle was dissolved", detail = "Nothing in it is shared any more.")
+            DegradedBanner(message = stringResource(R.string.circle_detail_this_circle_was_dissolved), detail = stringResource(R.string.circle_detail_nothing_in_it_is_shared_any_more))
         }
         if (onAskAssistant != null && state.lifecycle == CircleLifecycle.Active) {
-            OutlinedButton(onClick = onAskAssistant) { Text("Ask about this circle") }
+            OutlinedButton(onClick = onAskAssistant) { Text(stringResource(R.string.circle_detail_ask_about_this_circle)) }
         }
 
         HorizontalDivider()
 
         // People
-        Section("People")
+        Section(stringResource(R.string.circle_detail_people))
         state.members.forEach { row ->
             MemberRowView(row, onRemove, onConfirm, onChangeRole, onTransferOwnership)
         }
         if (state.canInvite.isAllowed) {
-            OutlinedButton(onClick = onInvite) { Text("Invite people") }
+            OutlinedButton(onClick = onInvite) { Text(stringResource(R.string.circle_detail_invite_people)) }
         }
         if (state.pendingInvitations.isNotEmpty()) {
             Text(
@@ -145,7 +147,7 @@ private fun Content(
         HorizontalDivider()
 
         // What is shared — read from real grants, in both directions, never from roles.
-        Section("What is shared")
+        Section(stringResource(R.string.circle_detail_what_is_shared))
         if (state.sharing.isEmpty()) {
             Text(
                 "No location is being shared." +
@@ -162,7 +164,7 @@ private fun Content(
             }
         }
         Text(
-            "Choosing to share, and seeing who looked, arrive with the Cirava service — not yet.",
+            stringResource(R.string.circle_detail_choosing_to_share_and_seeing_who_looked),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -170,7 +172,7 @@ private fun Content(
         HorizontalDivider()
 
         // What I can do — the evaluator's real decisions
-        Section("What you can do here")
+        Section(stringResource(R.string.circle_detail_what_you_can_do_here))
         state.permissions.forEach { row ->
             Column(modifier = Modifier.semantics { contentDescription = "${CircleCopy.action(row.action)}: ${CircleCopy.decision(row.decision)}" }) {
                 Text(CircleCopy.action(row.action), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
@@ -181,13 +183,13 @@ private fun Content(
         HorizontalDivider()
 
         // Actions — only the ones the evaluator allows are enabled, and denials say why.
-        Section("Actions")
+        Section(stringResource(R.string.circle_detail_actions))
         val leave = state.permissions.first { it.action == Action.LeaveCircle }.decision
         val dissolve = state.permissions.first { it.action == Action.DissolveCircle }.decision
         Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-            OutlinedButton(onClick = onLeave, enabled = leave.isAllowed) { Text("Leave") }
+            OutlinedButton(onClick = onLeave, enabled = leave.isAllowed) { Text(stringResource(R.string.circle_detail_leave)) }
             if (dissolve.isAllowed) {
-                Button(onClick = onDissolve) { Text("Dissolve circle") }
+                Button(onClick = onDissolve) { Text(stringResource(R.string.circle_detail_dissolve_circle)) }
             }
         }
         if (leave is Decision.Denied) {
@@ -219,7 +221,7 @@ private fun MemberRowView(
         Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
             if (m.state == MembershipState.Pending && row.canRemove.isAllowed) {
-                TextButton(onClick = { onConfirm(m.accountId) }) { Text("Confirm") }
+                TextButton(onClick = { onConfirm(m.accountId) }) { Text(stringResource(R.string.circle_detail_confirm)) }
             }
             if (row.canChangeRole.isAllowed) {
                 val next = if (m.role == Role.Admin) Role.Member else Role.Admin
@@ -228,10 +230,10 @@ private fun MemberRowView(
                 }
             }
             if (row.canTransferOwnership.isAllowed) {
-                TextButton(onClick = { onTransferOwnership(m.accountId) }) { Text("Make owner") }
+                TextButton(onClick = { onTransferOwnership(m.accountId) }) { Text(stringResource(R.string.circle_detail_make_owner)) }
             }
             if (row.canRemove.isAllowed) {
-                TextButton(onClick = { onRemove(m.accountId) }) { Text("Remove") }
+                TextButton(onClick = { onRemove(m.accountId) }) { Text(stringResource(R.string.circle_detail_remove)) }
             }
         }
     }

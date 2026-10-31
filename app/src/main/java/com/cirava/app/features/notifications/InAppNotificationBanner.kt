@@ -1,5 +1,7 @@
 package com.cirava.app.features.notifications
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,8 +49,8 @@ fun InAppNotificationBanners(
                     Text(m.title, style = MaterialTheme.typography.bodyMedium, color = colors.onInfo)
                     Text(m.text, style = MaterialTheme.typography.bodySmall, color = colors.onInfo)
                 }
-                TextButton(onClick = { onOpen(m); onDismiss(m) }) { Text("Open", color = colors.onInfo) }
-                TextButton(onClick = { onDismiss(m) }) { Text("Dismiss", color = colors.onInfo) }
+                TextButton(onClick = { onOpen(m); onDismiss(m) }) { Text(stringResource(R.string.in_app_notification_banner_open), color = colors.onInfo) }
+                TextButton(onClick = { onDismiss(m) }) { Text(stringResource(R.string.in_app_notification_banner_dismiss), color = colors.onInfo) }
             }
         }
     }

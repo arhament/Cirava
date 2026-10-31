@@ -1,5 +1,7 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -67,7 +69,7 @@ fun TasksScreen(
         OutlinedTextField(
             value = draft,
             onValueChange = { draft = it },
-            label = { Text("Add a task") },
+            label = { Text(stringResource(R.string.tasks_add_a_task)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = {
@@ -78,8 +80,8 @@ fun TasksScreen(
 
         if (ui.tasks.isEmpty()) {
             EmptyState(
-                title = "Nothing to do",
-                description = "Tasks your circle adds show up here. Anyone can tick one off.",
+                title = stringResource(R.string.tasks_nothing_to_do),
+                description = stringResource(R.string.tasks_tasks_your_circle_adds_show_up_here_anyo),
                 modifier = Modifier.testTag("tasks.empty")
             )
             return@Column
@@ -140,7 +142,7 @@ private fun TaskLine(
             }
         }
         TextButton(onClick = { onDelete(task.id) }, modifier = Modifier.testTag("task.delete.${task.id.value}")) {
-            Text("Remove")
+            Text(stringResource(R.string.tasks_remove))
         }
     }
 }

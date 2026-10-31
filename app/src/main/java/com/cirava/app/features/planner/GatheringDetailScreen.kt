@@ -1,5 +1,7 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -63,9 +65,9 @@ fun GatheringDetailScreen(
 ) {
     if (view == null) {
         EmptyState(
-            title = "That gathering isn't here",
-            description = "It may have been called off, or you may not have been invited to it.",
-            actionLabel = "Back",
+            title = stringResource(R.string.gathering_detail_that_gathering_isn_t_here),
+            description = stringResource(R.string.gathering_detail_it_may_have_been_called_off_or_you_may_n),
+            actionLabel = stringResource(R.string.gathering_detail_back),
             onAction = onBack,
             modifier = modifier.testTag("gathering.absent")
         )
@@ -117,7 +119,7 @@ fun GatheringDetailScreen(
                     }
                     // Hands the venue to the existing trip flow; this screen plans no route itself.
                     if (onNavigate != null) {
-                        Button(onClick = onNavigate, modifier = Modifier.testTag("gathering.navigate")) { Text("Navigate") }
+                        Button(onClick = onNavigate, modifier = Modifier.testTag("gathering.navigate")) { Text(stringResource(R.string.gathering_detail_navigate)) }
                     }
                 }
             }
@@ -128,13 +130,13 @@ fun GatheringDetailScreen(
         if (view.myRsvp == null) {
             // Never asked is not the same as not answered, and the screen says which.
             Text(
-                "You're not invited to this one — you can see it because it's your circle's.",
+                stringResource(R.string.gathering_detail_you_re_not_invited_to_this_one_you_can_s),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("gathering.notinvited")
             )
         } else if (!gathering.isCancelled) {
-            Text("Are you going?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.gathering_detail_are_you_going), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                 for (answer in listOf(Rsvp.Going, Rsvp.Maybe, Rsvp.Declined)) {
                     FilterChip(
@@ -151,9 +153,9 @@ fun GatheringDetailScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Let them see you on the way", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.gathering_detail_let_them_see_you_on_the_way), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        "Only for this gathering, and only until it ends.",
+                        stringResource(R.string.gathering_detail_only_for_this_gathering_and_only_until_i),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -187,7 +189,7 @@ fun GatheringDetailScreen(
 
         if (canEdit && !gathering.isCancelled) {
             OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().testTag("gathering.cancel")) {
-                Text("Call this off")
+                Text(stringResource(R.string.gathering_detail_call_this_off))
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.cirava.app.features.automation
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,19 +55,19 @@ fun AutomationsScreen(
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = onBack) { Text("Back") }
+                TextButton(onClick = onBack) { Text(stringResource(R.string.automations_back)) }
                 Text(AutomationCopy.TITLE, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-                TextButton(onClick = onNew, enabled = state is AutomationListState.Content, modifier = Modifier.testTag("automations.new")) { Text("New") }
+                TextButton(onClick = onNew, enabled = state is AutomationListState.Content, modifier = Modifier.testTag("automations.new")) { Text(stringResource(R.string.automations_new)) }
             }
 
             when (state) {
                 AutomationListState.Loading ->
-                    Text("Checking with Cirava…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.automations_checking_with_cirava), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                 AutomationListState.Offline -> DegradedBanner(
                     message = AutomationCopy.OFFLINE_HEADLINE,
                     detail = AutomationCopy.OFFLINE_DETAIL,
-                    actionLabel = "Try again",
+                    actionLabel = stringResource(R.string.automations_try_again),
                     onAction = onRetry,
                     modifier = Modifier.testTag("automations.offline")
                 )
@@ -79,26 +81,26 @@ fun AutomationsScreen(
                 )
 
                 is AutomationListState.Failed -> DegradedBanner(
-                    message = "Something went wrong", detail = state.message, actionLabel = "Try again", onAction = onRetry
+                    message = stringResource(R.string.automations_something_went_wrong), detail = state.message, actionLabel = stringResource(R.string.automations_try_again), onAction = onRetry
                 )
 
                 is AutomationListState.Content -> if (state.isEmpty) {
                     EmptyState(title = AutomationCopy.EMPTY_HEADLINE, description = AutomationCopy.EMPTY_DETAIL)
-                    Button(onClick = onNew, modifier = Modifier.fillMaxWidth().testTag("automations.newEmpty")) { Text("Create an automation") }
+                    Button(onClick = onNew, modifier = Modifier.fillMaxWidth().testTag("automations.newEmpty")) { Text(stringResource(R.string.automations_create_an_automation)) }
                 } else {
                     if (state.mine.isNotEmpty()) {
-                        Text("Yours", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(stringResource(R.string.automations_yours), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         state.mine.forEach { row ->
                             AutomationRowView(row, busy, onOpen, onSetEnabled, onDelete, canChange = true)
                         }
                     }
                     if (state.theirs.isNotEmpty()) {
                         HorizontalDivider()
-                        Text("In your circles", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(stringResource(R.string.automations_in_your_circles), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         // Visible but not changeable: a member who cannot see the circle's rules
                         // cannot understand why their phone buzzed, and a rule is still its author's.
                         Text(
-                            "Set up by other people. You can see what they do, and only the person who set one up can change it.",
+                            stringResource(R.string.automations_set_up_by_other_people_you_can_see_what),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         state.theirs.forEach { row ->
@@ -146,10 +148,10 @@ private fun AutomationRowView(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-            TextButton(onClick = { onOpen(row.id) }, modifier = Modifier.testTag("automation.open.${row.id}")) { Text("What it did") }
+            TextButton(onClick = { onOpen(row.id) }, modifier = Modifier.testTag("automation.open.${row.id}")) { Text(stringResource(R.string.automations_what_it_did)) }
             if (canChange) {
                 TextButton(onClick = { onDelete(row.id) }, enabled = !busy) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.automations_delete), color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -173,14 +175,14 @@ fun AutomationHistoryScreen(
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text("Back") }
+                TextButton(onClick = onBack) { Text(stringResource(R.string.automations_back)) }
                 Text(AutomationCopy.HISTORY_TITLE, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             }
 
             when (state) {
-                AutomationHistoryState.Loading -> Text("Checking…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AutomationHistoryState.Loading -> Text(stringResource(R.string.automations_checking), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 AutomationHistoryState.Offline -> DegradedBanner(message = AutomationCopy.OFFLINE_HEADLINE, detail = AutomationCopy.OFFLINE_DETAIL)
-                is AutomationHistoryState.Failed -> DegradedBanner(message = "Something went wrong", detail = state.message)
+                is AutomationHistoryState.Failed -> DegradedBanner(message = stringResource(R.string.automations_something_went_wrong), detail = state.message)
                 is AutomationHistoryState.Content -> {
                     if (state.summary.isNotBlank()) {
                         Text(state.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("automationHistory.summary"))

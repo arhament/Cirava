@@ -1,5 +1,7 @@
 package com.cirava.app.features.messaging
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -120,9 +122,9 @@ fun ConversationDetailContent(
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding).imePadding()) {
             when (state) {
-                ConversationDetailState.Loading -> Header("Conversation", onBack, null)
+                ConversationDetailState.Loading -> Header(stringResource(R.string.conversation_detail_conversation), onBack, null)
                 ConversationDetailState.Unavailable -> {
-                    Header("Conversation", onBack, null)
+                    Header(stringResource(R.string.conversation_detail_conversation), onBack, null)
                     ErrorState(title = MessagingCopy.UNAVAILABLE_TITLE, description = MessagingCopy.UNAVAILABLE_BODY)
                 }
                 is ConversationDetailState.Content -> {
@@ -133,8 +135,8 @@ fun ConversationDetailContent(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg),
                             horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
                         ) {
-                            OutlinedButton(onClick = { onCall(false) }) { Text("Call") }
-                            OutlinedButton(onClick = { onCall(true) }) { Text("Video call") }
+                            OutlinedButton(onClick = { onCall(false) }) { Text(stringResource(R.string.conversation_detail_call)) }
+                            OutlinedButton(onClick = { onCall(true) }) { Text(stringResource(R.string.conversation_detail_video_call)) }
                         }
                     }
                     MessageList(state.me, view, onRead, onRetry, onEdit, onDeleteForMe, onDeleteForEveryone, onReact, Modifier.weight(1f))
@@ -152,9 +154,9 @@ private fun Header(title: String, onBack: () -> Unit, onOpenSettings: (() -> Uni
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        com.cirava.app.core.design.component.BackLink("Messages", onClick = onBack)
+        com.cirava.app.core.design.component.BackLink(stringResource(R.string.conversation_detail_messages), onClick = onBack)
         Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, modifier = Modifier.weight(1f, fill = false).padding(horizontal = CiravaSpacing.sm))
-        if (onOpenSettings != null) TextButton(onClick = onOpenSettings) { Text("Details") } else Spacer(Modifier.width(72.dp))
+        if (onOpenSettings != null) TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.conversation_detail_details)) } else Spacer(Modifier.width(72.dp))
     }
 }
 
@@ -312,7 +314,7 @@ private fun MessageActionsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 if (editing) {
-                    OutlinedTextField(value = editText, onValueChange = { editText = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6, label = { Text("Message") })
+                    OutlinedTextField(value = editText, onValueChange = { editText = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6, label = { Text(stringResource(R.string.conversation_detail_message)) })
                 } else {
                     if (!message.isDeleted && canSend) {
                         Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
@@ -323,18 +325,18 @@ private fun MessageActionsDialog(
                             }
                         }
                     }
-                    if (mine && message.delivery is DeliveryState.Failed) TextButton(onClick = onRetry) { Text("Retry sending") }
-                    if (mine && !message.isDeleted && canSend) TextButton(onClick = { editing = true }) { Text("Edit") }
-                    TextButton(onClick = onDeleteForMe) { Text("Delete for me") }
-                    if (mine && !message.isDeleted) TextButton(onClick = onDeleteForEveryone) { Text("Delete for everyone") }
+                    if (mine && message.delivery is DeliveryState.Failed) TextButton(onClick = onRetry) { Text(stringResource(R.string.conversation_detail_retry_sending)) }
+                    if (mine && !message.isDeleted && canSend) TextButton(onClick = { editing = true }) { Text(stringResource(R.string.conversation_detail_edit)) }
+                    TextButton(onClick = onDeleteForMe) { Text(stringResource(R.string.conversation_detail_delete_for_me)) }
+                    if (mine && !message.isDeleted) TextButton(onClick = onDeleteForEveryone) { Text(stringResource(R.string.conversation_detail_delete_for_everyone)) }
                 }
             }
         },
         confirmButton = {
-            if (editing) TextButton(onClick = { onEdit(editText) }, enabled = editText.isNotBlank()) { Text("Save") }
-            else TextButton(onClick = onDismiss) { Text("Close") }
+            if (editing) TextButton(onClick = { onEdit(editText) }, enabled = editText.isNotBlank()) { Text(stringResource(R.string.conversation_detail_save)) }
+            else TextButton(onClick = onDismiss) { Text(stringResource(R.string.conversation_detail_close)) }
         },
-        dismissButton = { if (editing) TextButton(onClick = { editing = false }) { Text("Cancel") } }
+        dismissButton = { if (editing) TextButton(onClick = { editing = false }) { Text(stringResource(R.string.conversation_detail_cancel)) } }
     )
 }
 
@@ -367,7 +369,7 @@ private fun Composer(conversationId: ConversationId, view: ConversationView, onS
                 value = text,
                 onValueChange = { text = it },
                 modifier = Modifier.weight(1f).semantics { contentDescription = "Message" },
-                placeholder = { Text("Message") },
+                placeholder = { Text(stringResource(R.string.conversation_detail_message)) },
                 enabled = view.canSend,
                 maxLines = 5,
                 supportingText = if (length > max - 200) { { Text("$length / $max") } } else null
@@ -377,7 +379,7 @@ private fun Composer(conversationId: ConversationId, view: ConversationView, onS
                 onClick = { val out = text; text = ""; lastSaved = ""; onSend(out) },
                 enabled = canSend,
                 modifier = Modifier.height(56.dp).semantics { contentDescription = "Send message" }
-            ) { Text("Send") }
+            ) { Text(stringResource(R.string.conversation_detail_send)) }
         }
     }
 }

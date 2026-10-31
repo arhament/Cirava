@@ -1,5 +1,7 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,25 +52,25 @@ fun BirthdaysScreen(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Whose birthday?") },
+                label = { Text(stringResource(R.string.birthdays_whose_birthday)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("birthday.name")
             )
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                 OutlinedTextField(
                     value = day, onValueChange = { day = it.filter(Char::isDigit).take(2) },
-                    label = { Text("Day") }, singleLine = true,
+                    label = { Text(stringResource(R.string.birthdays_day)) }, singleLine = true,
                     modifier = Modifier.weight(1f).testTag("birthday.day")
                 )
                 OutlinedTextField(
                     value = month, onValueChange = { month = it.filter(Char::isDigit).take(2) },
-                    label = { Text("Month") }, singleLine = true,
+                    label = { Text(stringResource(R.string.birthdays_month)) }, singleLine = true,
                     modifier = Modifier.weight(1f).testTag("birthday.month")
                 )
                 OutlinedTextField(
                     // Optional, because knowing someone's birthday does not require knowing their age.
                     value = year, onValueChange = { year = it.filter(Char::isDigit).take(4) },
-                    label = { Text("Year (optional)") }, singleLine = true,
+                    label = { Text(stringResource(R.string.birthdays_year_optional)) }, singleLine = true,
                     modifier = Modifier.weight(1.2f).testTag("birthday.year")
                 )
             }
@@ -82,13 +84,13 @@ fun BirthdaysScreen(
                     }
                 },
                 modifier = Modifier.testTag("birthday.add")
-            ) { Text("Add birthday") }
+            ) { Text(stringResource(R.string.birthdays_add_birthday)) }
         }
 
         if (ui.birthdays.isEmpty()) {
             EmptyState(
-                title = "No birthdays yet",
-                description = "Add the ones your circle wants reminding about. Cirava never reads your contacts.",
+                title = stringResource(R.string.birthdays_no_birthdays_yet),
+                description = stringResource(R.string.birthdays_add_the_ones_your_circle_wants_reminding),
                 modifier = Modifier.testTag("birthdays.empty")
             )
             return@Column
@@ -128,7 +130,7 @@ private fun BirthdayLine(birthday: Birthday, today: LocalDate) {
             )
         }
         if (next == today) {
-            Text("Today", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.birthdays_today), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
     }
 }

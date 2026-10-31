@@ -1,5 +1,7 @@
 package com.cirava.app.core.design.component
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -123,15 +125,15 @@ private fun BannersPreviewLight() {
     CiravaTheme(darkTheme = false) {
         Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
             OfflineBanner(
-                message = "You're offline",
-                detail = "Showing the last locations Cirava received.",
-                actionLabel = "Retry",
+                message = stringResource(R.string.banners_you_re_offline),
+                detail = stringResource(R.string.banners_showing_the_last_locations_cirava_receiv),
+                actionLabel = stringResource(R.string.banners_retry),
                 onAction = {}
             )
             DegradedBanner(
-                message = "Background location is off",
-                detail = "Cirava can only update while the app is open.",
-                actionLabel = "Fix",
+                message = stringResource(R.string.banners_background_location_is_off),
+                detail = stringResource(R.string.banners_cirava_can_only_update_while_the_app_is),
+                actionLabel = stringResource(R.string.banners_fix),
                 onAction = {}
             )
         }
@@ -144,15 +146,15 @@ private fun BannersPreviewDark() {
     CiravaTheme(darkTheme = true) {
         Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
             OfflineBanner(
-                message = "You're offline",
-                detail = "Showing the last locations Cirava received.",
-                actionLabel = "Retry",
+                message = stringResource(R.string.banners_you_re_offline),
+                detail = stringResource(R.string.banners_showing_the_last_locations_cirava_receiv),
+                actionLabel = stringResource(R.string.banners_retry),
                 onAction = {}
             )
             DegradedBanner(
-                message = "Background location is off",
-                detail = "Cirava can only update while the app is open.",
-                actionLabel = "Fix",
+                message = stringResource(R.string.banners_background_location_is_off),
+                detail = stringResource(R.string.banners_cirava_can_only_update_while_the_app_is),
+                actionLabel = stringResource(R.string.banners_fix),
                 onAction = {}
             )
         }

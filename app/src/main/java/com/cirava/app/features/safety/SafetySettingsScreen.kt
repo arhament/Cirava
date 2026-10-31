@@ -1,5 +1,7 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,16 +70,16 @@ fun SafetySettingsContent(
                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            com.cirava.app.core.design.component.BackLink("Safety", onClick = onBack)
-            Text("Safety settings", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            com.cirava.app.core.design.component.BackLink(stringResource(R.string.safety_settings_safety), onClick = onBack)
+            Text(stringResource(R.string.safety_settings_safety_settings), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
 
             onEmergencyContacts?.let { open ->
-                OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth()) { Text("Emergency contacts") }
+                OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.safety_settings_emergency_contacts)) }
             }
 
-            Text("Default circle for check-ins", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.safety_settings_default_circle_for_check_ins), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             if (state.audiences.isEmpty()) {
-                Text("You're not in any circle yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.safety_settings_you_re_not_in_any_circle_yet), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 state.audiences.forEach { option ->
                     Row(
@@ -90,10 +92,10 @@ fun SafetySettingsContent(
                         Text(option.circle.displayName, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = CiravaSpacing.sm))
                     }
                 }
-                Text("Pre-selected when you start a check-in. You can always pick another.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.safety_settings_pre_selected_when_you_start_a_check_in_y), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            Text("Default length", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.safety_settings_default_length), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 SafetyPreferences.DURATION_CHOICES.forEach { choice ->
                     FilterChip(selected = p.defaultDuration == choice, onClick = { onDefaultDuration(choice) }, label = { Text(SafetyCopy.duration(choice)) })
@@ -101,24 +103,24 @@ fun SafetySettingsContent(
             }
 
             HorizontalDivider()
-            Text("How this works", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            Explanation("A check-in is yours to start, confirm or cancel. Nobody can start one for you, and no one's role in a circle changes that.")
+            Text(stringResource(R.string.safety_settings_how_this_works), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Explanation(stringResource(R.string.safety_settings_a_check_in_is_yours_to_start_confirm_or))
             // Rewritten in the recovery audit (R4): the old text said notes stayed on this phone and only
             // this phone noticed a missed deadline. Both stopped being true once check-ins went to the
             // server (Phase 16, and its sweep in Phase 18). Each sentence now follows the build.
             if (remoteDeliveryAvailable) {
-                Explanation("If the time passes without your confirmation, Cirava's server notices and raises an alert for the circle you chose — even if this phone is off or out of battery.")
+                Explanation(stringResource(R.string.safety_settings_if_the_time_passes_without_your_confirma_2))
             } else {
-                Explanation("If the time passes without your confirmation, this phone records it and raises an alert for the circle you chose — the moment Cirava next notices: while a safety screen is open, when the app comes to the front, or when it is next opened.")
+                Explanation(stringResource(R.string.safety_settings_if_the_time_passes_without_your_confirma))
             }
             SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let { Explanation(it) }
-            Explanation("Alerts carry no location. Anyone in your circle sees where you are only through location sharing you have turned on, on the map.")
+            Explanation(stringResource(R.string.safety_settings_alerts_carry_no_location_anyone_in_your))
             if (remoteDeliveryAvailable) {
-                Explanation("A note you add is shared with the circle you chose. Cirava's server removes ended check-ins and resolved alerts after 3 days; this phone keeps its own encrypted copy for 7 days.")
+                Explanation(stringResource(R.string.safety_settings_a_note_you_add_is_shared_with_the_circle))
             } else {
-                Explanation("Notes stay on this phone, encrypted. Ended check-ins and resolved alerts are kept for 7 days, then removed.")
+                Explanation(stringResource(R.string.safety_settings_notes_stay_on_this_phone_encrypted_ended))
             }
-            Explanation("Safety alerts can't be muted in Cirava's notification settings; routine check-in activity can. Android's own channel settings still apply.")
+            Explanation(stringResource(R.string.safety_settings_safety_alerts_can_t_be_muted_in_cirava_s))
             Explanation(SafetyCopy.EMERGENCY_LINE)
         }
     }

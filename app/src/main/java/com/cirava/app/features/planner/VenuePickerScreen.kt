@@ -1,5 +1,7 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -83,7 +85,7 @@ fun VenuePickerScreen(
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.venue_picker_cancel)) }
                 Text(PlannerVenueCopy.VENUE_TITLE, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             }
 
@@ -122,7 +124,7 @@ fun VenuePickerScreen(
                                 PlannerVenueCopy.VENUE_SEARCH_HINT,
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            PlaceSearchState.Searching -> Text("Searching…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            PlaceSearchState.Searching -> Text(stringResource(R.string.venue_picker_searching), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             is PlaceSearchState.Results -> s.results.forEach { result -> ResultRow(result) { search!!.select(result) } }
                             is PlaceSearchState.Failed -> DegradedBanner(message = PlannerVenueCopy.venueSearchError(s.error))
                             is PlaceSearchState.Selected -> {
@@ -142,7 +144,7 @@ fun VenuePickerScreen(
                                     },
                                     modifier = Modifier.fillMaxWidth().testTag("venue.useSelected")
                                 ) { Text(PlannerVenueCopy.VENUE_USE) }
-                                TextButton(onClick = search!!::clearSelection) { Text("Choose a different place") }
+                                TextButton(onClick = search!!::clearSelection) { Text(stringResource(R.string.venue_picker_choose_a_different_place)) }
                             }
                         }
                     }

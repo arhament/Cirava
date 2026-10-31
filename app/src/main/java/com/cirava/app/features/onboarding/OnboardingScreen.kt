@@ -1,5 +1,7 @@
 package com.cirava.app.features.onboarding
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -74,7 +76,7 @@ fun OnboardingScreen(
                 horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
             ) {
                 if (page > 0) {
-                    TextButton(onClick = { page -= 1 }) { Text("Back") }
+                    TextButton(onClick = { page -= 1 }) { Text(stringResource(R.string.onboarding_back)) }
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Button(onClick = { if (isLast) onFinished() else page += 1 }) {

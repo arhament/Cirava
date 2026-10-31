@@ -1,5 +1,7 @@
 package com.cirava.app.features.auth
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -92,7 +94,7 @@ fun SessionScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("You're signed in", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.session_you_re_signed_in), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
             Text(
                 text = "Signed in with $method on this device. This session ends ${dateTime.format(session.expiresAt)} unless you sign out first.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
@@ -106,13 +108,13 @@ fun SessionScreen(
             }
 
             when (state) {
-                AccountUiState.Loading -> Text("Checking with Cirava…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AccountUiState.Loading -> Text(stringResource(R.string.session_checking_with_cirava), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 AccountUiState.Offline -> DegradedBanner(
-                    message = "Couldn't reach Cirava",
-                    detail = "Your devices and passkeys can't be shown right now. You can still sign out of this device.",
-                    actionLabel = "Try again", onAction = onRetry
+                    message = stringResource(R.string.session_couldn_t_reach_cirava),
+                    detail = stringResource(R.string.session_your_devices_and_passkeys_can_t_be_shown),
+                    actionLabel = stringResource(R.string.session_try_again), onAction = onRetry
                 )
-                is AccountUiState.Failed -> DegradedBanner(message = "Something went wrong", detail = state.message, actionLabel = "Try again", onAction = onRetry)
+                is AccountUiState.Failed -> DegradedBanner(message = stringResource(R.string.session_something_went_wrong), detail = state.message, actionLabel = stringResource(R.string.session_try_again), onAction = onRetry)
                 is AccountUiState.Content -> AccountSections(
                     state, busy, dateTime, onRevokeSession, onSignOutEverywhereElse,
                     { name -> onAddPasskey(activity, name) },
@@ -124,11 +126,11 @@ fun SessionScreen(
             }
 
             HorizontalDivider()
-            onOpenNotifications?.let { open -> OutlinedButton(onClick = open) { Text("Notifications") } }
-            onOpenPrivacy?.let { open -> OutlinedButton(onClick = open, modifier = Modifier.testTag("account.privacy")) { Text("Privacy & data") } }
-            OutlinedButton(onClick = onSignOut, modifier = Modifier.testTag("account.signOut")) { Text("Sign out of this device") }
+            onOpenNotifications?.let { open -> OutlinedButton(onClick = open) { Text(stringResource(R.string.session_notifications)) } }
+            onOpenPrivacy?.let { open -> OutlinedButton(onClick = open, modifier = Modifier.testTag("account.privacy")) { Text(stringResource(R.string.session_privacy_data)) } }
+            OutlinedButton(onClick = onSignOut, modifier = Modifier.testTag("account.signOut")) { Text(stringResource(R.string.session_sign_out_of_this_device)) }
             TextButton(onClick = { confirmDelete = true }, enabled = state is AccountUiState.Content && !busy, modifier = Modifier.testTag("account.delete")) {
-                Text("Delete my account", color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.session_delete_my_account), color = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -136,15 +138,14 @@ fun SessionScreen(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete your account?") },
+            title = { Text(stringResource(R.string.session_delete_your_account)) },
             text = {
                 Text(
-                    "Cirava will sign out every device now and delete the account, with everything in it, after seven days. " +
-                        "If you change your mind in that time, sign in again with your email and nothing is lost."
+                    stringResource(R.string.session_cirava_will_sign_out_every_device_now_an)
                 )
             },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDeleteAccount() }, modifier = Modifier.testTag("account.delete.confirm")) { Text("Delete in 7 days", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep my account") } }
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDeleteAccount() }, modifier = Modifier.testTag("account.delete.confirm")) { Text(stringResource(R.string.session_delete_in_7_days), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.session_keep_my_account)) } }
         )
     }
 }
@@ -164,13 +165,13 @@ private fun AccountSections(
 ) {
     val shortDate = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
 
-    SectionTitle("Account")
+    SectionTitle(stringResource(R.string.session_account))
     Text(content.account.email, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("account.email"))
     Text("Member since ${shortDate.format(content.account.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-    SectionTitle("Passkeys")
+    SectionTitle(stringResource(R.string.session_passkeys))
     if (content.account.passkeys.isEmpty()) {
-        Text("No passkey yet. A passkey lets you sign in with your fingerprint or face — nothing to type, nothing to phish.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.session_no_passkey_yet_a_passkey_lets_you_sign_i), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
     content.account.passkeys.forEach { key ->
         Row(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Passkey ${key.name}" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -181,18 +182,18 @@ private fun AccountSections(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            TextButton(onClick = { onRemovePasskey(key.credentialId) }, enabled = !busy) { Text("Remove") }
+            TextButton(onClick = { onRemovePasskey(key.credentialId) }, enabled = !busy) { Text(stringResource(R.string.session_remove)) }
         }
     }
-    OutlinedButton(onClick = { onAddPasskey(android.os.Build.MODEL ?: "This phone") }, enabled = !busy, modifier = Modifier.testTag("account.addPasskey")) { Text("Add a passkey on this phone") }
+    OutlinedButton(onClick = { onAddPasskey(android.os.Build.MODEL ?: "This phone") }, enabled = !busy, modifier = Modifier.testTag("account.addPasskey")) { Text(stringResource(R.string.session_add_a_passkey_on_this_phone)) }
     if (content.account.passkeys.size > 1) {
         TextButton(onClick = onRemoveAllPasskeys, enabled = !busy, modifier = Modifier.testTag("account.removeAllPasskeys")) {
-            Text("Remove every passkey", color = MaterialTheme.colorScheme.error)
+            Text(stringResource(R.string.session_remove_every_passkey), color = MaterialTheme.colorScheme.error)
         }
     }
     PasskeySetupSection(passkeyReadiness, onCheckPasskeySetup, busy)
 
-    SectionTitle("Devices")
+    SectionTitle(stringResource(R.string.session_devices))
     content.sessions.forEach { s ->
         Row(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Device ${s.deviceName}${if (s.current) ", this device" else ""}" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Column(modifier = Modifier.weight(1f)) {
@@ -202,14 +203,14 @@ private fun AccountSections(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (!s.current) TextButton(onClick = { onRevokeSession(s.sessionId, s.deviceName) }, enabled = !busy) { Text("Sign out") }
+            if (!s.current) TextButton(onClick = { onRevokeSession(s.sessionId, s.deviceName) }, enabled = !busy) { Text(stringResource(R.string.session_sign_out)) }
         }
     }
     if (content.sessions.count { !it.current } > 0) {
-        OutlinedButton(onClick = onSignOutEverywhereElse, enabled = !busy, modifier = Modifier.testTag("account.signOutOthers")) { Text("Sign out everywhere else") }
+        OutlinedButton(onClick = onSignOutEverywhereElse, enabled = !busy, modifier = Modifier.testTag("account.signOutOthers")) { Text(stringResource(R.string.session_sign_out_everywhere_else)) }
     }
 
-    SectionTitle("Security history")
+    SectionTitle(stringResource(R.string.session_security_history))
     content.history.take(10).forEach { e ->
         Text(
             "${dateTime.format(e.at)} — ${historyLine(e)}",
@@ -303,7 +304,7 @@ private fun PasskeySetupSection(readiness: PasskeyReadiness?, onCheck: (() -> Un
         return
     }
     DegradedBanner(
-        message = "Passkeys can't work on this build yet",
+        message = stringResource(R.string.session_passkeys_can_t_work_on_this_build_yet),
         detail = readiness.problems.joinToString(" ") { problemText(it) },
         modifier = Modifier.testTag("account.passkeySetup.problems")
     )

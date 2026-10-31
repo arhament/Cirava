@@ -1,5 +1,7 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -51,7 +53,7 @@ fun TodayScreen(
 ) {
     if (!ui.available) {
         EmptyState(
-            title = "Planner isn't available",
+            title = stringResource(R.string.today_planner_isn_t_available),
             description = PlannerCopy.NO_BACKEND,
             modifier = modifier.testTag("planner.unavailable")
         )
@@ -109,7 +111,7 @@ fun TodayScreen(
             EmptyState(
                 title = PlannerCopy.EMPTY_TODAY_TITLE,
                 description = PlannerCopy.EMPTY_TODAY_BODY,
-                actionLabel = "Open the calendar",
+                actionLabel = stringResource(R.string.today_open_the_calendar),
                 onAction = onOpenCalendar,
                 modifier = Modifier.testTag("planner.today.empty")
             )
@@ -135,19 +137,19 @@ fun TodayScreen(
             section("Tomorrow", today.tomorrow, readerZone, onOpenGathering, "planner.tomorrow")
 
             if (today.overdue.isNotEmpty()) {
-                item { SectionHeading("Overdue", "planner.overdue") }
+                item { SectionHeading(stringResource(R.string.today_overdue), "planner.overdue") }
                 items(today.overdue, key = { it.id.value }) { TaskRow(it, onToggleTask, overdue = true) }
             }
             if (today.dueToday.isNotEmpty()) {
-                item { SectionHeading("Due today", "planner.due") }
+                item { SectionHeading(stringResource(R.string.today_due_today), "planner.due") }
                 items(today.dueToday, key = { it.id.value }) { TaskRow(it, onToggleTask, overdue = false) }
             }
             if (today.birthdays.isNotEmpty()) {
-                item { SectionHeading("Birthdays", "planner.birthdays") }
+                item { SectionHeading(stringResource(R.string.today_birthdays), "planner.birthdays") }
                 items(today.birthdays, key = { it.id.value }) { BirthdayRow(it) }
             }
             if (today.announcements.isNotEmpty()) {
-                item { SectionHeading("Announcements", "planner.announcements") }
+                item { SectionHeading(stringResource(R.string.today_announcements), "planner.announcements") }
                 items(today.announcements, key = { it.id.value }) { AnnouncementRow(it) }
             }
             if (today.unfinishedShopping > 0) {
@@ -234,7 +236,7 @@ private fun TaskRow(task: Task, onToggle: (Task) -> Unit, overdue: Boolean) {
                 if (overdue) {
                     // Stated in words as well as colour, so it is not carried by colour alone.
                     Text(
-                        "Overdue",
+                        stringResource(R.string.today_overdue),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.semantics { contentDescription = "Overdue" }

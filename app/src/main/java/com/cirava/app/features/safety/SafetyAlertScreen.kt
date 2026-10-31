@@ -1,5 +1,7 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -80,13 +82,13 @@ fun SafetyAlertContent(
                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            com.cirava.app.core.design.component.BackLink("Safety", onClick = onBack)
+            com.cirava.app.core.design.component.BackLink(stringResource(R.string.safety_alert_safety), onClick = onBack)
             when (state) {
                 SafetyAlertDetailState.Loading -> Unit
                 SafetyAlertDetailState.Unavailable -> CiravaStateContainer {
-                    Text("This isn't available to you any more", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.safety_alert_this_isn_t_available_to_you_any_more), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        "The alert no longer exists, or you're no longer in the circle it was for. Nothing from it is shown.",
+                        stringResource(R.string.safety_alert_the_alert_no_longer_exists_or_you_re_no),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -107,28 +109,28 @@ fun SafetyAlertContent(
                     }
 
                     HorizontalDivider()
-                    Text("Who's been told", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.safety_alert_who_s_been_told), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     Text(SafetyCopy.delivery(alert), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let {
-                        DegradedBanner(message = "No remote delivery yet", detail = it)
+                        DegradedBanner(message = stringResource(R.string.safety_alert_no_remote_delivery_yet), detail = it)
                     }
 
                     if (alert.state != SafetyAlertState.Resolved) {
                         HorizontalDivider()
                         if (row.isMine) {
                             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                                Button(onClick = onConfirmOkay) { Text("I'm okay") }
-                                OutlinedButton(onClick = onWithdraw) { Text("Withdraw") }
+                                Button(onClick = onConfirmOkay) { Text(stringResource(R.string.safety_alert_i_m_okay)) }
+                                OutlinedButton(onClick = onWithdraw) { Text(stringResource(R.string.safety_alert_withdraw)) }
                             }
                         } else {
                             if (row.acknowledgedByMe) {
-                                Text("You've acknowledged this.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                                Text(stringResource(R.string.safety_alert_you_ve_acknowledged_this), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                             } else {
-                                Button(onClick = onAcknowledge, modifier = Modifier.fillMaxWidth()) { Text("I've seen this") }
+                                Button(onClick = onAcknowledge, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.safety_alert_i_ve_seen_this)) }
                             }
-                            OutlinedButton(onClick = onOpenMap, modifier = Modifier.fillMaxWidth()) { Text("Open the map") }
+                            OutlinedButton(onClick = onOpenMap, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.safety_alert_open_the_map)) }
                             Text(
-                                "Their position is on the map only if they chose to share it with you. This alert carries no location.",
+                                stringResource(R.string.safety_alert_their_position_is_on_the_map_only_if_the),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

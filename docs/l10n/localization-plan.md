@@ -1,10 +1,27 @@
 # Localization plan
 
-**Status (2026-10-30): not complete.** English only. Measured with `node infra/local/string-audit.mjs`:
-**1,258 user-facing literals in 72 Kotlin files** were in code before this pass. The app shell has moved to
-`res/values/strings.xml` and is the pattern for the rest: the tab bar (labels and their spoken forms,
-with a real plural for the unread count), the You hub and its name dialog, and the back arrow's
-spoken name. Cirava must not be described as localized while the audit reports literals.
+**Status (2026-10-31): not complete.** English is the default and the only shipped language.
+
+| Measure (`node infra/local/string-audit.mjs`) | Count |
+|---|---|
+| User-facing literals in Kotlin, 2026-10-30 | 1,258 in 72 files |
+| User-facing literals in Kotlin, 2026-10-31 | **756 in 54 files** |
+| Resources in `res/values/strings.xml` | 603 (602 strings + 1 plural) |
+
+What moved: the app shell (tab bar with a real plural, You hub, name dialog) by hand, then every plain
+literal at a composable call site by `node infra/local/extract-strings.mjs --write` — `Text`,
+`ListRow`, `SectionHeader`, `BackLink`, `ScreenHeader`, `ActionPill`, `EmptyState`/`ErrorState`
+arguments, and plain-text arguments of the app's own `@Composable` functions (`SwitchRow("Pinned", …)`).
+The English is byte-for-byte unchanged, so screen tests keep their meaning.
+
+What remains (the 756) is the hand-migration work below: `*Copy` objects, strings built with
+`$` interpolation (they need placeholders and often `<plurals>`), `semantics { contentDescription }`
+labels, and view-model messages. Cirava must not be described as localized while the audit reports literals.
+
+**Guards against regression:** `HardcodedStringGuardTest` (unit tests) fails on a plain literal in
+`Text`/`ListRow`/`SectionHeader`/`ScreenHeader`/`BackLink`/`ActionPill`; `node
+infra/local/extract-strings.mjs --check` exits 1 when any call site the extractor understands holds a
+literal (it currently reports 0).
 
 ## Order of work (largest user impact first)
 
@@ -34,7 +51,11 @@ spoken name. Cirava must not be described as localized while the audit reports l
 Cirava's first market (Pakistan) makes Urdu the obvious second language. Readiness today:
 `android:supportsRtl="true"`; directional icons use `Icons.AutoMirrored`; layouts use start/end, not
 left/right; display names accept Urdu script (`ProfileFlowTest` checks it). **No Urdu strings ship**
-until a fluent reviewer has translated and checked them on a device: an unreviewed safety message in
+until a fluent reviewer has translated and checked them on a device. The review sheet is
+`docs/l10n/ur-review.csv` (regenerate with `node infra/local/l10n-review-sheet.mjs`; a row a reviewer
+marks `reviewed by <name>` survives regeneration). 29 shell strings carry **unreviewed drafts** from
+`docs/l10n/ur-drafts.json`; the other rows are untranslated. There is deliberately no
+`res/values-ur` yet: an unreviewed safety message in
 the wrong register is worse than English. Before shipping Urdu: Noto Nastaliq Urdu or the system font
 at line heights that do not clip Nastaliq's tall ascenders, and an RTL pass on every screen (the map
 sheet, the pills and the bottom bar mirror automatically; custom drawing does not).

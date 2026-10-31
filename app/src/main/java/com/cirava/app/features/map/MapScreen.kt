@@ -1,5 +1,7 @@
 package com.cirava.app.features.map
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -254,16 +256,16 @@ fun MapScreenContent(
                 if (state.hasBackend && state.circles.isNotEmpty()) {
                     ScopeSwitcher(state, onSetScope, onOpenCircles, modifier = Modifier.weight(1f, fill = false))
                 } else {
-                    ActionPill(text = "Circles", icon = CiravaIcons.Group, onClick = onOpenCircles)
+                    ActionPill(text = stringResource(R.string.map_circles), icon = CiravaIcons.Group, onClick = onOpenCircles)
                 }
                 Spacer(Modifier.weight(1f))
-                ActionPill(text = "Places", icon = Icons.Filled.Place, onClick = onOpenPlaces)
+                ActionPill(text = stringResource(R.string.map_places), icon = Icons.Filled.Place, onClick = onOpenPlaces)
             }
             state.pickTarget?.let { target ->
                 DegradedBanner(
                     message = "Choose the new spot for “${target.placeName}”",
-                    detail = "Long-press the map, or use “Here” for the centre of the view.",
-                    actionLabel = "Cancel",
+                    detail = stringResource(R.string.map_long_press_the_map_or_use_here_for_the_c),
+                    actionLabel = stringResource(R.string.map_cancel),
                     onAction = onCancelPick
                 )
             }
@@ -275,10 +277,10 @@ fun MapScreenContent(
             modifier = Modifier.align(Alignment.BottomStart).padding(start = CiravaSpacing.md, bottom = aboveSheet),
             horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
         ) {
-            onCheckIn?.let { ActionPill(text = "Check in", icon = Icons.Filled.Check, onClick = it, modifier = Modifier.testTag("map.checkin")) }
+            onCheckIn?.let { ActionPill(text = stringResource(R.string.map_check_in), icon = Icons.Filled.Check, onClick = it, modifier = Modifier.testTag("map.checkin")) }
             onOpenSafety?.let {
                 ActionPill(
-                    text = "Safety",
+                    text = stringResource(R.string.map_safety),
                     icon = CiravaIcons.Shield,
                     onClick = it,
                     container = MaterialTheme.colorScheme.tertiary,
@@ -295,13 +297,13 @@ fun MapScreenContent(
             ) {
                 (state.camera as? com.cirava.app.domain.map.CameraTarget.Point)?.let { p ->
                     if (state.pickTarget == null) {
-                        RoundIconButton(Icons.Filled.Add, "Save this spot", onClick = { onPick(p.viewport.center) })
+                        RoundIconButton(Icons.Filled.Add, stringResource(R.string.map_save_this_spot), onClick = { onPick(p.viewport.center) })
                     } else {
-                        ActionPill(text = "Here", onClick = { onPick(p.viewport.center) })
+                        ActionPill(text = stringResource(R.string.map_here), onClick = { onPick(p.viewport.center) })
                     }
                 }
-                if (state.memberCount > 0) RoundIconButton(CiravaIcons.Group, "Everyone", onClick = onShowEveryone, modifier = Modifier.testTag("map.everyone"))
-                if (!state.followsUser) RoundIconButton(CiravaIcons.MyLocation, "Recenter", onClick = onRecenter, modifier = Modifier.testTag("map.recenter"))
+                if (state.memberCount > 0) RoundIconButton(CiravaIcons.Group, stringResource(R.string.map_everyone), onClick = onShowEveryone, modifier = Modifier.testTag("map.everyone"))
+                if (!state.followsUser) RoundIconButton(CiravaIcons.MyLocation, stringResource(R.string.map_recenter), onClick = onRecenter, modifier = Modifier.testTag("map.recenter"))
             }
         }
 
@@ -394,7 +396,7 @@ private fun ScopeSwitcher(state: MapScreenState, onSetScope: (MapScope) -> Unit,
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
-                text = { Text("Everyone") },
+                text = { Text(stringResource(R.string.map_everyone)) },
                 onClick = { open = false; onSetScope(MapScope.Everyone) },
                 trailingIcon = { if (state.scope == MapScope.Everyone) Icon(Icons.Filled.Check, contentDescription = "Selected") },
                 modifier = Modifier.testTag("map.scope.everyone")
@@ -409,7 +411,7 @@ private fun ScopeSwitcher(state: MapScreenState, onSetScope: (MapScope) -> Unit,
                 )
             }
             HorizontalDivider()
-            DropdownMenuItem(text = { Text("Manage circles") }, onClick = { open = false; onOpenCircles() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.map_manage_circles)) }, onClick = { open = false; onOpenCircles() })
         }
     }
 }
@@ -466,9 +468,9 @@ private fun SelectedCard(marker: MapMarker, onClear: () -> Unit, onRouteHere: ((
                 Text(marker.accessibleDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
             onRouteHere?.let { route ->
-                TextButton(onClick = route, modifier = Modifier.testTag("map.routehere")) { Text("Route here") }
+                TextButton(onClick = route, modifier = Modifier.testTag("map.routehere")) { Text(stringResource(R.string.map_route_here)) }
             }
-            TextButton(onClick = onClear) { Text("Close") }
+            TextButton(onClick = onClear) { Text(stringResource(R.string.map_close)) }
         }
     }
 }
@@ -478,7 +480,7 @@ private fun SelectedCard(marker: MapMarker, onClear: () -> Unit, onRouteHere: ((
 private fun OwnCard(state: MapScreenState, now: Instant, onRemediate: (LocationRemediation) -> Unit, onSaveHere: () -> Unit) {
     val p = state.own
     val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
-    SectionHeader("You")
+    SectionHeader(stringResource(R.string.map_you))
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.md)) {
@@ -526,7 +528,7 @@ private fun OwnCard(state: MapScreenState, now: Instant, onRemediate: (LocationR
 
 @Composable
 private fun PeopleSection(state: MapScreenState, now: Instant, onFocus: (String) -> Unit, onOpenCircles: () -> Unit) {
-    SectionHeader("On this map")
+    SectionHeader(stringResource(R.string.map_on_this_map))
     val people = state.markers.filter { it.kind == MarkerKind.Member }
     when {
         // Whoever is known is listed first; the explanations below are only for an absence.
@@ -550,7 +552,7 @@ private fun PeopleSection(state: MapScreenState, now: Instant, onFocus: (String)
         !state.hasBackend -> Text(MapCopy.NO_BACKEND, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         state.circles.isEmpty() -> {
             Text(MapCopy.NO_CIRCLES, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = onOpenCircles) { Text("Go to circles") }
+            TextButton(onClick = onOpenCircles) { Text(stringResource(R.string.map_go_to_circles)) }
         }
         else -> Text(
             MapCopy.nobodyInScope(state.scope, state.circles),
@@ -587,17 +589,17 @@ private fun PersonRow(m: MapMarker, now: Instant, onFocus: (String) -> Unit) {
 @Composable
 private fun PlacesSection(state: MapScreenState, onFocus: (String) -> Unit, onOpenSearch: (() -> Unit)?) {
     val places = state.markers.filter { it.kind == MarkerKind.Place }
-    SectionHeader("Saved places") {
+    SectionHeader(stringResource(R.string.map_saved_places)) {
         if (onOpenSearch != null) {
             TextButton(onClick = onOpenSearch, modifier = Modifier.testTag("map.search")) {
                 Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(CiravaSpacing.xs))
-                Text("Search for a place")
+                Text(stringResource(R.string.map_search_for_a_place))
             }
         }
     }
     if (places.isEmpty() && state.own.coordinate == null) {
-        Text("Nothing yet — no position and no saved places.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.map_nothing_yet_no_position_and_no_saved_pla), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else if (places.isEmpty()) {
         Text(
             if (onOpenSearch != null) "No saved places yet. Search for one, or save a spot on the map." else "No saved places yet. Save a spot on the map, or your position.",

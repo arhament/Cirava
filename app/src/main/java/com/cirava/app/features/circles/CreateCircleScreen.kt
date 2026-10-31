@@ -1,5 +1,7 @@
 package com.cirava.app.features.circles
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,12 +59,12 @@ fun CreateCircleScreen(
                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            Text("New circle", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.create_circle_new_circle), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
 
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Name") },
+                label = { Text(stringResource(R.string.create_circle_name)) },
                 singleLine = true,
                 isError = name.isNotEmpty() && !nameValid,
                 supportingText = {
@@ -71,24 +73,24 @@ fun CreateCircleScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Text("Is this ongoing, or for a specific occasion?", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.create_circle_is_this_ongoing_or_for_a_specific_occasi), style = MaterialTheme.typography.titleMedium)
             Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                 KindOption(
                     selected = !temporary,
-                    title = "Ongoing",
-                    body = "Family, a household, close friends. It stays until someone dissolves it.",
+                    title = stringResource(R.string.create_circle_ongoing),
+                    body = stringResource(R.string.create_circle_family_a_household_close_friends_it_stay),
                     onClick = { temporary = false }
                 )
                 KindOption(
                     selected = temporary,
-                    title = "For an occasion",
-                    body = "A trip, a wedding, an evening. It ends on its own and everyone's sharing ends with it.",
+                    title = stringResource(R.string.create_circle_for_an_occasion),
+                    body = stringResource(R.string.create_circle_a_trip_a_wedding_an_evening_it_ends_on_i),
                     onClick = { temporary = true }
                 )
             }
 
             if (temporary) {
-                Text("Ends after", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.create_circle_ends_after), style = MaterialTheme.typography.titleSmall)
                 Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                     DurationOptions.forEachIndexed { index, (label, _) ->
                         KindOption(selected = durationIndex == index, title = label, body = null, onClick = { durationIndex = index })
@@ -100,7 +102,7 @@ fun CreateCircleScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm, Alignment.End)
             ) {
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.create_circle_cancel)) }
                 Button(
                     enabled = nameValid,
                     onClick = {
@@ -108,7 +110,7 @@ fun CreateCircleScreen(
                         else CircleKind.Permanent
                         onCreate(name.trim(), kind)
                     }
-                ) { Text("Create") }
+                ) { Text(stringResource(R.string.create_circle_create)) }
             }
         }
     }

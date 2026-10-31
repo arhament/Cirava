@@ -1,5 +1,7 @@
 package com.cirava.app.features.auth
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -79,7 +81,7 @@ fun AuthEntryScreen(
 
             when (attemptState) {
                 is AuthAttemptState.AwaitingCode -> CodeStep(attemptState, codeFailure, onVerifyCode, onCancel)
-                is AuthAttemptState.InProgress -> Text("Working…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                is AuthAttemptState.InProgress -> Text(stringResource(R.string.auth_entry_working), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> {
                     AttemptBanner(attemptState)
                     if (sessionState != SessionState.Locked) {
@@ -101,17 +103,17 @@ private fun EmailStep(enabled: Boolean, onRequestCode: (String) -> Unit, onUsePa
     OutlinedTextField(
         value = email,
         onValueChange = { email = it },
-        label = { Text("Email") },
+        label = { Text(stringResource(R.string.auth_entry_email)) },
         singleLine = true,
         enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
         modifier = Modifier.fillMaxWidth().testTag("auth.email")
     )
     Button(onClick = { onRequestCode(email) }, enabled = enabled && email.isNotBlank(), modifier = Modifier.testTag("auth.sendCode")) {
-        Text("Send me a code")
+        Text(stringResource(R.string.auth_entry_send_me_a_code))
     }
     OutlinedButton(onClick = onUsePasskey, enabled = enabled, modifier = Modifier.testTag("auth.passkey")) {
-        Text("Use a passkey")
+        Text(stringResource(R.string.auth_entry_use_a_passkey))
     }
 }
 
@@ -129,13 +131,13 @@ private fun CodeStep(state: AuthAttemptState.AwaitingCode, failure: AuthFailure?
     OutlinedTextField(
         value = code,
         onValueChange = { code = it.filter { c -> c.isDigit() }.take(6) },
-        label = { Text("Code") },
+        label = { Text(stringResource(R.string.auth_entry_code)) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
         modifier = Modifier.fillMaxWidth().testTag("auth.code")
     )
-    Button(onClick = { onVerify(code) }, enabled = code.length == 6, modifier = Modifier.testTag("auth.verify")) { Text("Sign in") }
-    TextButton(onClick = onCancel, modifier = Modifier.testTag("auth.cancel")) { Text("Use a different email") }
+    Button(onClick = { onVerify(code) }, enabled = code.length == 6, modifier = Modifier.testTag("auth.verify")) { Text(stringResource(R.string.auth_entry_sign_in)) }
+    TextButton(onClick = onCancel, modifier = Modifier.testTag("auth.cancel")) { Text(stringResource(R.string.auth_entry_use_a_different_email)) }
 }
 
 @Composable

@@ -1,5 +1,7 @@
 package com.cirava.app.features.navigation
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,27 +71,27 @@ fun NavigationScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                com.cirava.app.core.design.component.BackLink("Map", onClick = onBack)
-                Text("Navigation", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-                TextButton(onClick = { host.stopGuidance(); onBack() }, modifier = Modifier.testTag("nav.exit")) { Text("Exit") }
+                com.cirava.app.core.design.component.BackLink(stringResource(R.string.navigation_map), onClick = onBack)
+                Text(stringResource(R.string.navigation_navigation), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                TextButton(onClick = { host.stopGuidance(); onBack() }, modifier = Modifier.testTag("nav.exit")) { Text(stringResource(R.string.navigation_exit)) }
             }
 
             val trip = ui.snapshot.trip
             when {
                 trip == null -> CiravaStateContainer(modifier = Modifier.weight(1f)) {
-                    Text("No trip to navigate", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.navigation_no_trip_to_navigate), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        "Choose a destination on the map and start a trip first.",
+                        stringResource(R.string.navigation_choose_a_destination_on_the_map_and_star),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Button(onClick = onBack) { Text("Back to the map") }
+                    Button(onClick = onBack) { Text(stringResource(R.string.navigation_back_to_the_map)) }
                 }
 
                 ui.guidance.availability == GuidanceAvailability.TermsNotAccepted -> CiravaStateContainer(modifier = Modifier.weight(1f)) {
-                    Text("Navigation needs Google's terms", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.navigation_navigation_needs_google_s_terms), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        "Turn-by-turn guidance is provided by Google. Their navigation terms have to be accepted on this device before it can start — Cirava can't accept them for you.",
+                        stringResource(R.string.navigation_turn_by_turn_guidance_is_provided_by_goo),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -101,11 +103,11 @@ fun NavigationScreen(
                             }
                         },
                         modifier = Modifier.testTag("nav.terms")
-                    ) { Text("Review the terms") }
+                    ) { Text(stringResource(R.string.navigation_review_the_terms)) }
                 }
 
                 ui.guidance.availability != GuidanceAvailability.Ready -> CiravaStateContainer(modifier = Modifier.weight(1f)) {
-                    Text("Turn-by-turn isn't available", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.navigation_turn_by_turn_isn_t_available), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
                         GuidanceCopy.unavailable(ui.guidance) ?: GuidanceCopy.NAV_NOT_CONFIGURED,
                         style = MaterialTheme.typography.bodyMedium,
@@ -113,11 +115,11 @@ fun NavigationScreen(
                         modifier = Modifier.testTag("nav.unavailable")
                     )
                     Text(
-                        "The trip, its route and its ETA still work on the map.",
+                        stringResource(R.string.navigation_the_trip_its_route_and_its_eta_still_wor),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Button(onClick = onBack) { Text("Back to the map") }
+                    Button(onClick = onBack) { Text(stringResource(R.string.navigation_back_to_the_map)) }
                 }
 
                 else -> Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -153,9 +155,9 @@ fun NavigationScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                             if (ui.guidance.state == GuidanceState.Guiding) {
-                                OutlinedButton(onClick = { host.stopGuidance() }, modifier = Modifier.testTag("nav.stop")) { Text("Stop navigation") }
+                                OutlinedButton(onClick = { host.stopGuidance() }, modifier = Modifier.testTag("nav.stop")) { Text(stringResource(R.string.navigation_stop_navigation)) }
                             } else if (ui.guidance.canStart) {
-                                Button(onClick = { host.startGuidance() }, modifier = Modifier.testTag("nav.start")) { Text("Navigate") }
+                                Button(onClick = { host.startGuidance() }, modifier = Modifier.testTag("nav.start")) { Text(stringResource(R.string.navigation_navigate)) }
                             }
                         }
                     }

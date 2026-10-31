@@ -1,5 +1,7 @@
 package com.cirava.app.features.assistant
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,7 +59,7 @@ fun AssistantScreen(
     Scaffold(modifier = modifier.fillMaxSize()) { inner ->
         Column(modifier = Modifier.fillMaxSize().padding(inner).imePadding()) {
             Column(modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)) {
-                TextButton(onClick = onBack) { Text("Back") }
+                TextButton(onClick = onBack) { Text(stringResource(R.string.assistant_back)) }
                 Text(
                     state.circleName?.let { "Ask about $it" } ?: "Ask about this circle",
                     style = MaterialTheme.typography.headlineSmall,
@@ -66,17 +68,17 @@ fun AssistantScreen(
             }
             when (state.availability) {
                 AssistantAvailabilityState.NoBackend -> Notice(
-                    "There is no assistant in this build",
-                    "It runs on a Cirava server, and this build isn't connected to one."
+                    stringResource(R.string.assistant_there_is_no_assistant_in_this_build),
+                    stringResource(R.string.assistant_it_runs_on_a_cirava_server_and_this_buil)
                 )
-                AssistantAvailabilityState.Checking -> Notice("Checking whether the assistant is available…", null)
+                AssistantAvailabilityState.Checking -> Notice(stringResource(R.string.assistant_checking_whether_the_assistant_is_availa), null)
                 AssistantAvailabilityState.NotSetUp -> Notice(
-                    "The assistant isn't set up on this server",
-                    "Nothing you type here would be answered, so there is nowhere to type it."
+                    stringResource(R.string.assistant_the_assistant_isn_t_set_up_on_this_serve),
+                    stringResource(R.string.assistant_nothing_you_type_here_would_be_answered)
                 )
                 AssistantAvailabilityState.Unreachable -> CiravaStateContainer {
-                    Text("Cirava can't be reached right now", style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = onRetry) { Text("Try again") }
+                    Text(stringResource(R.string.assistant_cirava_can_t_be_reached_right_now), style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = onRetry) { Text(stringResource(R.string.assistant_try_again)) }
                 }
                 AssistantAvailabilityState.Available -> Conversation(state, onAsk, onConfirm, onOpenMap, zone)
             }
@@ -109,7 +111,7 @@ private fun Conversation(
         ) {
             item {
                 DegradedBanner(
-                    message = "Answers are written by an AI model (Anthropic's Claude) on Cirava's server",
+                    message = stringResource(R.string.assistant_answers_are_written_by_an_ai_model_anthr),
                     detail = "Your question, the earlier questions in this chat and the names you've given people are sent to it. " +
                         "Locations, messages and contact details are not. The cards under each answer are Cirava's own records; " +
                         "the assistant's wording can still be wrong. It can't contact anyone or change anything without your tap."
@@ -127,7 +129,7 @@ private fun Conversation(
                 value = draft,
                 onValueChange = { draft = it.take(AssistantLimits.MAX_MESSAGE_CHARS) },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("e.g. Is anyone on their way home?") },
+                placeholder = { Text(stringResource(R.string.assistant_e_g_is_anyone_on_their_way_home)) },
                 enabled = !state.asking
             )
             Button(onClick = { onAsk(draft); draft = "" }, enabled = !state.asking && draft.isNotBlank()) {
@@ -140,14 +142,14 @@ private fun Conversation(
 @Composable
 private fun ExchangeView(exchange: AssistantExchange, state: AssistantState, onConfirm: (Long, String) -> Unit, onOpenMap: () -> Unit, zone: ZoneId) {
     Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-        Text("You asked", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.assistant_you_asked), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(exchange.question, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         when (val reply = exchange.reply) {
-            AssistantReply.Pending -> Text("Checking Cirava…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            is AssistantReply.Failed -> DegradedBanner(message = "No answer", detail = reply.message)
+            AssistantReply.Pending -> Text(stringResource(R.string.assistant_checking_cirava), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            is AssistantReply.Failed -> DegradedBanner(message = stringResource(R.string.assistant_no_answer), detail = reply.message)
             is AssistantReply.Answered -> {
                 val r = reply.response
-                Text("Assistant", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.assistant_assistant), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (r.text.isNotBlank()) Text(r.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 AssistantCopy.outcomeNote(r.outcome, r.grounded)?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -187,11 +189,11 @@ private fun CardView(
                 )
             }
             when (card) {
-                is AssistantCardDto.MemberLocation -> OutlinedButton(onClick = onOpenMap) { Text("Open the map") }
+                is AssistantCardDto.MemberLocation -> OutlinedButton(onClick = onOpenMap) { Text(stringResource(R.string.assistant_open_the_map)) }
                 is AssistantCardDto.ProposedTask -> when (confirmation) {
-                    null -> Button(onClick = { onConfirm(card.proposalId) }) { Text("Add this task") }
-                    AssistantConfirmation.Confirming -> Text("Adding…", style = MaterialTheme.typography.bodyMedium)
-                    is AssistantConfirmation.Confirmed -> Text("Added to the circle's tasks.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    null -> Button(onClick = { onConfirm(card.proposalId) }) { Text(stringResource(R.string.assistant_add_this_task)) }
+                    AssistantConfirmation.Confirming -> Text(stringResource(R.string.assistant_adding), style = MaterialTheme.typography.bodyMedium)
+                    is AssistantConfirmation.Confirmed -> Text(stringResource(R.string.assistant_added_to_the_circle_s_tasks), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                     is AssistantConfirmation.Failed -> Text(confirmation.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 }
                 else -> Unit

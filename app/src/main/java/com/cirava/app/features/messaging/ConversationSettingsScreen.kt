@@ -1,5 +1,7 @@
 package com.cirava.app.features.messaging
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -94,8 +96,8 @@ fun ConversationSettingsContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onBack) { Text("Back") }
-                Text("Conversation", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                TextButton(onClick = onBack) { Text(stringResource(R.string.conversation_settings_back)) }
+                Text(stringResource(R.string.conversation_settings_conversation), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                 TextButton(onClick = {}, enabled = false) { Text(" ") }
             }
             when (state) {
@@ -110,11 +112,11 @@ fun ConversationSettingsContent(
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.xs)
                     )
                     HorizontalDivider(modifier = Modifier.padding(vertical = CiravaSpacing.sm), color = MaterialTheme.colorScheme.outlineVariant)
-                    SwitchRow("Pinned", "Keeps it at the top of your messages.", org.pinned, onPinned)
-                    SwitchRow("Muted", "No notifications for new messages here. Security and safety alerts are never muted.", org.muted, onMuted)
-                    SwitchRow("Archived", "Moves it out of the main list. Nothing is deleted and nobody is told.", org.archived, onArchived)
+                    SwitchRow(stringResource(R.string.conversation_settings_pinned), stringResource(R.string.conversation_settings_keeps_it_at_the_top_of_your_messages), org.pinned, onPinned)
+                    SwitchRow(stringResource(R.string.conversation_settings_muted), stringResource(R.string.conversation_settings_no_notifications_for_new_messages_here_s), org.muted, onMuted)
+                    SwitchRow(stringResource(R.string.conversation_settings_archived), stringResource(R.string.conversation_settings_moves_it_out_of_the_main_list_nothing_is), org.archived, onArchived)
                     HorizontalDivider(modifier = Modifier.padding(vertical = CiravaSpacing.sm), color = MaterialTheme.colorScheme.outlineVariant)
-                    Text("People", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.xs))
+                    Text(stringResource(R.string.conversation_settings_people), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.xs))
                     view.participants.filter { it.state == ConversationMembershipState.Active }.forEach { m ->
                         val shown = MessagingCopy.person(m.accountId, state.me, view.labels)
                         Row(
@@ -128,10 +130,10 @@ fun ConversationSettingsContent(
                     if (view.summary.conversation.kind == ConversationKind.Direct && view.summary.membership.state == ConversationMembershipState.Active) {
                         HorizontalDivider(modifier = Modifier.padding(vertical = CiravaSpacing.sm), color = MaterialTheme.colorScheme.outlineVariant)
                         TextButton(onClick = { confirmLeave = true }, modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) {
-                            Text("Leave conversation", color = MaterialTheme.colorScheme.error)
+                            Text(stringResource(R.string.conversation_settings_leave_conversation), color = MaterialTheme.colorScheme.error)
                         }
                     } else if (view.summary.conversation.kind == ConversationKind.Circle) {
-                        Text("To leave this conversation, leave the circle.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm))
+                        Text(stringResource(R.string.conversation_settings_to_leave_this_conversation_leave_the_cir), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm))
                     }
                     Text(MessagingCopy.PRIVATE_LIMITATION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(CiravaSpacing.lg))
                     labelling?.let { account ->
@@ -144,10 +146,10 @@ fun ConversationSettingsContent(
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
-            title = { Text("Leave this conversation?") },
-            text = { Text("You'll stop seeing it and its messages will be removed from this phone. The other person keeps their copy.") },
-            confirmButton = { TextButton(onClick = { confirmLeave = false; onLeave() }) { Text("Leave") } },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel") } }
+            title = { Text(stringResource(R.string.conversation_settings_leave_this_conversation)) },
+            text = { Text(stringResource(R.string.conversation_settings_you_ll_stop_seeing_it_and_its_messages_w)) },
+            confirmButton = { TextButton(onClick = { confirmLeave = false; onLeave() }) { Text(stringResource(R.string.conversation_settings_leave)) } },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.conversation_settings_cancel)) } }
         )
     }
 }
@@ -181,13 +183,13 @@ fun MessagingSettingsScreen(host: MessagingHost, onBack: () -> Unit, onOpenNotif
                 modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
             ) {
-                com.cirava.app.core.design.component.BackLink("Messages", onClick = onBack)
-                Text("Messaging", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                com.cirava.app.core.design.component.BackLink(stringResource(R.string.conversation_settings_messages), onClick = onBack)
+                Text(stringResource(R.string.conversation_settings_messaging), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                 TextButton(onClick = {}, enabled = false) { Text(" ") }
             }
             SwitchRow(MessagingCopy.READ_RECEIPTS_TITLE, MessagingCopy.READ_RECEIPTS_BODY, state.preferences.shareReadReceipts, host::setShareReadReceipts)
             HorizontalDivider(modifier = Modifier.padding(vertical = CiravaSpacing.sm), color = MaterialTheme.colorScheme.outlineVariant)
-            TextButton(onClick = onOpenNotifications, modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) { Text("Notification settings") }
+            TextButton(onClick = onOpenNotifications, modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) { Text(stringResource(R.string.conversation_settings_notification_settings)) }
             Text(MessagingCopy.SYNC_LIMITATION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(CiravaSpacing.lg))
         }
     }

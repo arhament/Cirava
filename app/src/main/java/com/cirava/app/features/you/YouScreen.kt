@@ -219,7 +219,7 @@ private fun YouPreview() {
             versionName = "1.0",
             go = YouDestinations({}, {}, {}, {}, {}, {}, {}, {}, {}),
             onSignOut = {},
-            membershipBadge = "Free"
+            membershipBadge = stringResource(R.string.you_free)
         )
     }
 }

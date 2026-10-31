@@ -1,5 +1,7 @@
 package com.cirava.app.features.membership
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
@@ -89,17 +91,17 @@ fun MembershipScreen(
     }
     Scaffold(modifier = modifier.fillMaxSize(), snackbarHost = { SnackbarHost(snackbar) }) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            ScreenHeader(title = "Membership", onBack = onBack)
+            ScreenHeader(title = stringResource(R.string.membership_membership), onBack = onBack)
             when (state) {
                 MembershipState.NoBackend -> CiravaStateContainer {
-                    Text("Membership isn't available on this build", style = MaterialTheme.typography.titleMedium)
-                    Text("Every feature this build has is free to use.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.membership_membership_isn_t_available_on_this_build), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.membership_every_feature_this_build_has_is_free_to), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 MembershipState.Loading -> CiravaStateContainer { CircularProgressIndicator() }
                 MembershipState.Unreachable -> CiravaStateContainer {
-                    Text("Cirava couldn't be reached", style = MaterialTheme.typography.titleMedium)
-                    Text("Your plan is unknown right now. Safety features work either way.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = onRetry) { Text("Try again") }
+                    Text(stringResource(R.string.membership_cirava_couldn_t_be_reached), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.membership_your_plan_is_unknown_right_now_safety_fe), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = onRetry) { Text(stringResource(R.string.membership_try_again)) }
                 }
                 is MembershipState.Content -> Content(state, ownedCircles, onBuy, onSetFamilyCircle)
             }
@@ -117,59 +119,59 @@ private fun Content(state: MembershipState.Content, ownedCircles: List<OwnedCirc
     ) {
         item { PlanCard(e) }
 
-        item { SectionHeader("Always free", modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
+        item { SectionHeader(stringResource(R.string.membership_always_free), modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
         item {
             ListCard {
-                ListRow("Location sharing", icon = Icons.Filled.LocationOn, subtitle = "With the people you choose, for as long as you choose", showChevron = false)
-                ListRow("Check-ins and asking for help", icon = CiravaIcons.Shield, subtitle = "Alerts, emergency contacts, and being told when someone needs you", showChevron = false)
-                ListRow("Driving mode", icon = CiravaIcons.Car, showChevron = false)
-                ListRow("Messages and calls", icon = Icons.Filled.Call, showChevron = false)
-                ListRow("Places, trips and the planner", icon = Icons.Filled.DateRange, showChevron = false)
-                ListRow("Your data", icon = Icons.Filled.Lock, subtitle = "See it, download it, delete it", showChevron = false)
+                ListRow(stringResource(R.string.membership_location_sharing), icon = Icons.Filled.LocationOn, subtitle = "With the people you choose, for as long as you choose", showChevron = false)
+                ListRow(stringResource(R.string.membership_check_ins_and_asking_for_help), icon = CiravaIcons.Shield, subtitle = "Alerts, emergency contacts, and being told when someone needs you", showChevron = false)
+                ListRow(stringResource(R.string.membership_driving_mode), icon = CiravaIcons.Car, showChevron = false)
+                ListRow(stringResource(R.string.membership_messages_and_calls), icon = Icons.Filled.Call, showChevron = false)
+                ListRow(stringResource(R.string.membership_places_trips_and_the_planner), icon = Icons.Filled.DateRange, showChevron = false)
+                ListRow(stringResource(R.string.membership_your_data), icon = Icons.Filled.Lock, subtitle = "See it, download it, delete it", showChevron = false)
             }
         }
         item {
             Text(
-                "Safety never needs Plus. If a membership ends, nothing that keeps you safe stops.",
+                stringResource(R.string.membership_safety_never_needs_plus_if_a_membership),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = CiravaSpacing.sm, vertical = CiravaSpacing.xs)
             )
         }
 
-        item { SectionHeader("Plus adds", modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
+        item { SectionHeader(stringResource(R.string.membership_plus_adds), modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
         item {
             val tint = MaterialTheme.colorScheme.tertiary
             val tile = MaterialTheme.colorScheme.tertiaryContainer
             ListCard {
-                ListRow("Ask about your circle", icon = Icons.Filled.Star, subtitle = "The assistant answers from what your circle shares with you", tint = tint, tileColor = tile, showChevron = false)
-                ListRow("More automations", icon = CiravaIcons.Bolt, subtitle = "Free includes ${e.freeAutomations}. Rules you already have keep running if Plus ends.", tint = tint, tileColor = tile, showChevron = false)
-                ListRow("Family plan", icon = CiravaIcons.Group, subtitle = "Plus for up to ${BillingLimits.FAMILY_MAX_MEMBERS} people in one circle you own", tint = tint, tileColor = tile, showChevron = false)
+                ListRow(stringResource(R.string.membership_ask_about_your_circle), icon = Icons.Filled.Star, subtitle = "The assistant answers from what your circle shares with you", tint = tint, tileColor = tile, showChevron = false)
+                ListRow(stringResource(R.string.membership_more_automations), icon = CiravaIcons.Bolt, subtitle = "Free includes ${e.freeAutomations}. Rules you already have keep running if Plus ends.", tint = tint, tileColor = tile, showChevron = false)
+                ListRow(stringResource(R.string.membership_family_plan), icon = CiravaIcons.Group, subtitle = "Plus for up to ${BillingLimits.FAMILY_MAX_MEMBERS} people in one circle you own", tint = tint, tileColor = tile, showChevron = false)
             }
         }
 
         if (e.source == EntitlementSources.OWN && e.purchase?.productId == BillingProducts.PLUS_FAMILY && ownedCircles.isNotEmpty()) {
-            item { SectionHeader("Your family plan covers", modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
+            item { SectionHeader(stringResource(R.string.membership_your_family_plan_covers), modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
             item {
                 CirclePicker(ownedCircles, e.familyCircleId, onPick = { onSetFamilyCircle(it) }, busy = state.busy)
             }
         }
 
         if (e.source != EntitlementSources.OWN) {
-            item { SectionHeader("Plans", modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
+            item { SectionHeader(stringResource(R.string.membership_plans), modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
             when (val store = state.store) {
                 StoreState.Checking -> item { Row(Modifier.padding(CiravaSpacing.md)) { CircularProgressIndicator() } }
-                StoreState.NotOnSale -> item { Note("Plans aren't on sale yet. Everything above is included for now.") }
-                StoreState.PlayUnavailable -> item { Note("Google Play isn't available on this phone, so plans can't be shown. Safety features work either way.") }
+                StoreState.NotOnSale -> item { Note(stringResource(R.string.membership_plans_aren_t_on_sale_yet_everything_abov)) }
+                StoreState.PlayUnavailable -> item { Note(stringResource(R.string.membership_google_play_isn_t_available_on_this_phon)) }
                 is StoreState.Ready -> if (store.offers.isEmpty()) {
-                    item { Note("Google Play didn't offer any plans to this phone yet.") }
+                    item { Note(stringResource(R.string.membership_google_play_didn_t_offer_any_plans_to_th)) }
                 } else {
                     items(store.offers, key = { it.productId }) { offer ->
                         OfferCard(offer, state.busy, onBuy = { onBuy(offer, if (offer.productId == BillingProducts.PLUS_FAMILY) familyCircle else null) })
                     }
                     if (store.offers.any { it.productId == BillingProducts.PLUS_FAMILY } && ownedCircles.isNotEmpty()) {
                         item {
-                            Text("A family plan covers", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = CiravaSpacing.sm, top = CiravaSpacing.sm))
+                            Text(stringResource(R.string.membership_a_family_plan_covers), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = CiravaSpacing.sm, top = CiravaSpacing.sm))
                             CirclePicker(ownedCircles, familyCircle, onPick = { familyCircle = it }, busy = state.busy, allowNone = false)
                         }
                     }
@@ -185,10 +187,10 @@ private fun Content(state: MembershipState.Content, ownedCircles: List<OwnedCirc
                         runCatching {
                             context.startActivity(Intent(Intent.ACTION_VIEW, "https://play.google.com/store/account/subscriptions?sku=${purchase.productId}&package=${context.packageName}".toUri()))
                         }
-                    }) { Text("Manage in Google Play") }
+                    }) { Text(stringResource(R.string.membership_manage_in_google_play)) }
                 }
                 if (e.purchasable || e.purchase != null) Text(
-                    "Paid through Google Play and renews until you cancel. Cancel any time in Google Play; Plus stays on until the time you paid for ends.",
+                    stringResource(R.string.membership_paid_through_google_play_and_renews_unti),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -214,7 +216,7 @@ private fun PlanCard(e: EntitlementsResponse) {
         modifier = Modifier.fillMaxWidth().testTag("membership.plan")
     ) {
         Column(modifier = Modifier.padding(CiravaSpacing.lg), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
-            Text("Your plan", style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.membership_your_plan), style = MaterialTheme.typography.labelLarge)
             Text(title, style = MaterialTheme.typography.headlineSmall)
             Text(line, style = MaterialTheme.typography.bodyMedium)
         }
@@ -241,7 +243,7 @@ private fun OfferCard(offer: PlanOffer, busy: Boolean, onBuy: () -> Unit) {
                 Text(offer.name, style = MaterialTheme.typography.titleMedium)
                 Text("${offer.price} ${period(offer.period)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Button(onClick = onBuy, enabled = !busy, modifier = Modifier.testTag("membership.buy.${offer.productId}")) { Text("Choose") }
+            Button(onClick = onBuy, enabled = !busy, modifier = Modifier.testTag("membership.buy.${offer.productId}")) { Text(stringResource(R.string.membership_choose)) }
         }
     }
 }
@@ -268,7 +270,7 @@ private fun CirclePicker(circles: List<OwnedCircle>, selected: String?, onPick: 
                 leadingIcon = if (selected == c.id) ({ androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = null) }) else null
             )
         }
-        if (allowNone) FilterChip(selected = selected == null, enabled = !busy, onClick = { onPick(null) }, label = { Text("Only me") })
+        if (allowNone) FilterChip(selected = selected == null, enabled = !busy, onClick = { onPick(null) }, label = { Text(stringResource(R.string.membership_only_me)) })
     }
 }
 

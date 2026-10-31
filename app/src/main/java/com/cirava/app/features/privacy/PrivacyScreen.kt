@@ -1,5 +1,7 @@
 package com.cirava.app.features.privacy
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -66,23 +68,23 @@ fun PrivacyScreen(
             modifier = Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            TextButton(onClick = onBack) { Text("Account") }
-            Text("Privacy & data", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            TextButton(onClick = onBack) { Text(stringResource(R.string.privacy_account)) }
+            Text(stringResource(R.string.privacy_privacy_data), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
             when (state) {
                 PrivacyState.NoBackend -> Text(
-                    "This build isn't connected to a Cirava server, so nothing about you is kept anywhere but this phone.",
+                    stringResource(R.string.privacy_this_build_isn_t_connected_to_a_cirava_s),
                     style = MaterialTheme.typography.bodyMedium
                 )
-                PrivacyState.Loading -> Text("Reading what Cirava keeps…", style = MaterialTheme.typography.bodyMedium)
+                PrivacyState.Loading -> Text(stringResource(R.string.privacy_reading_what_cirava_keeps), style = MaterialTheme.typography.bodyMedium)
                 PrivacyState.Unreachable -> CiravaStateContainer {
-                    Text("Cirava can't be reached right now", style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = onRetry) { Text("Try again") }
+                    Text(stringResource(R.string.privacy_cirava_can_t_be_reached_right_now), style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = onRetry) { Text(stringResource(R.string.privacy_try_again)) }
                 }
                 is PrivacyState.Content -> {
                     state.summary.deletionScheduledFor?.let { at ->
                         DegradedBanner(
-                            message = "Your account is waiting to be deleted",
+                            message = stringResource(R.string.privacy_your_account_is_waiting_to_be_deleted),
                             detail = "On ${PrivacyCopy.date(at)}. Signing in again before then cancels it."
                         )
                     }
@@ -93,10 +95,10 @@ fun PrivacyScreen(
                         onClick = { save.launch("cirava-data-${LocalDate.now()}.json") },
                         enabled = !state.busy,
                         modifier = Modifier.testTag("privacy.export")
-                    ) { Text("Download my data") }
+                    ) { Text(stringResource(R.string.privacy_download_my_data)) }
                     Text(PrivacyCopy.EXPORT_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { confirmTrail = true }, enabled = !state.busy, modifier = Modifier.testTag("privacy.deleteTrail")) {
-                        Text("Delete my location trail")
+                        Text(stringResource(R.string.privacy_delete_my_location_trail))
                     }
                     Text(PrivacyCopy.ACCOUNT_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -106,10 +108,10 @@ fun PrivacyScreen(
     if (confirmTrail) {
         AlertDialog(
             onDismissRequest = { confirmTrail = false },
-            title = { Text("Delete your location trail?") },
+            title = { Text(stringResource(R.string.privacy_delete_your_location_trail)) },
             text = { Text(PrivacyCopy.TRAIL_CONFIRM) },
-            confirmButton = { TextButton(onClick = { confirmTrail = false; onDeleteLocationData() }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmTrail = false }) { Text("Keep it") } }
+            confirmButton = { TextButton(onClick = { confirmTrail = false; onDeleteLocationData() }) { Text(stringResource(R.string.privacy_delete)) } },
+            dismissButton = { TextButton(onClick = { confirmTrail = false }) { Text(stringResource(R.string.privacy_keep_it)) } }
         )
     }
 }

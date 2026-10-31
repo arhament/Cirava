@@ -1,5 +1,7 @@
 package com.cirava.app.features.driving
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,18 +58,17 @@ fun DrivingSettingsContent(
                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            com.cirava.app.core.design.component.BackLink("Driving", onClick = onBack)
-            Text("Driving settings", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            com.cirava.app.core.design.component.BackLink(stringResource(R.string.driving_settings_driving), onClick = onBack)
+            Text(stringResource(R.string.driving_settings_driving_settings), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
 
-            Text("Share driving state with", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.driving_settings_share_driving_state_with), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             val current = state.share?.circleId
-            ChoiceRow("Private", selected = current == null) { onShareWith(null) }
+            ChoiceRow(stringResource(R.string.driving_settings_private), selected = current == null) { onShareWith(null) }
             state.circles.forEach { circle ->
                 ChoiceRow(circle.displayName, selected = current == circle.id) { onShareWith(circle.id) }
             }
             Text(
-                "Whether you're in driving mode — never where you are. The active members of the circle you choose can see it, whatever their role; " +
-                    "your position stays behind location sharing. Right now nobody else's phone can be told (no remote delivery yet).",
+                stringResource(R.string.driving_settings_whether_you_re_in_driving_mode_never_whe),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -81,9 +82,9 @@ fun DrivingSettingsContent(
                     .semantics(mergeDescendants = true) { contentDescription = "Phone use awareness, ${if (state.preferences.distractionAwareness) "on" else "off"}" }
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Phone use awareness", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.driving_settings_phone_use_awareness), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        "Count how often the screen turns on, and how often Cirava is opened, while driving mode is on. Counts only — never what was on the screen.",
+                        stringResource(R.string.driving_settings_count_how_often_the_screen_turns_on_and),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -92,12 +93,12 @@ fun DrivingSettingsContent(
             }
 
             HorizontalDivider()
-            Text("How this works", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            Explanation("Driving mode starts only when you start it. Cirava never decides you are driving on its own.")
+            Text(stringResource(R.string.driving_settings_how_this_works), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Explanation(stringResource(R.string.driving_settings_driving_mode_starts_only_when_you_start))
             Explanation(DrivingCopy.OBSERVATION_LIMIT)
-            Explanation("Movement is read from the phone's location fixes while this screen is open: fresh, precise and not mocked, or it isn't used for any claim about now.")
-            Explanation("A session that hasn't been observed for two hours ends on its own, marked as such.")
-            Explanation("Cirava keeps a summary of recent sessions for 7 days — how long, up to what kind of movement, how many interactions — and never a route, a position or a speed trace.")
+            Explanation(stringResource(R.string.driving_settings_movement_is_read_from_the_phone_s_locati))
+            Explanation(stringResource(R.string.driving_settings_a_session_that_hasn_t_been_observed_for))
+            Explanation(stringResource(R.string.driving_settings_cirava_keeps_a_summary_of_recent_session))
             Explanation(DrivingCopy.NOT_NAVIGATION)
         }
     }

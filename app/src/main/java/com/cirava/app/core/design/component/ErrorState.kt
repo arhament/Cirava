@@ -1,5 +1,7 @@
 package com.cirava.app.core.design.component
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,9 +52,9 @@ fun ErrorState(
 private fun ErrorStatePreviewLight() {
     CiravaTheme(darkTheme = false) {
         ErrorState(
-            title = "Couldn't refresh",
-            description = "Cirava couldn't reach the server. Locations shown may be out of date.",
-            retryLabel = "Try again",
+            title = stringResource(R.string.error_state_couldn_t_refresh),
+            description = stringResource(R.string.error_state_cirava_couldn_t_reach_the_server_locatio),
+            retryLabel = stringResource(R.string.error_state_try_again),
             onRetry = {}
         )
     }
@@ -63,9 +65,9 @@ private fun ErrorStatePreviewLight() {
 private fun ErrorStatePreviewDark() {
     CiravaTheme(darkTheme = true) {
         ErrorState(
-            title = "Couldn't refresh",
-            description = "Cirava couldn't reach the server. Locations shown may be out of date.",
-            retryLabel = "Try again",
+            title = stringResource(R.string.error_state_couldn_t_refresh),
+            description = stringResource(R.string.error_state_cirava_couldn_t_reach_the_server_locatio),
+            retryLabel = stringResource(R.string.error_state_try_again),
             onRetry = {}
         )
     }

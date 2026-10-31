@@ -1,5 +1,7 @@
 package com.cirava.app.features.auth
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
@@ -26,26 +28,25 @@ import com.cirava.app.core.design.CiravaSpacing
 fun PasskeyOfferDialog(onCreate: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Skip the code next time?") },
+        title = { Text(stringResource(R.string.passkey_offer_skip_the_code_next_time)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 Text(
-                    "A passkey signs you in with your fingerprint, face or PIN — nothing to read out of " +
-                        "your email, and nothing anyone can phish.",
+                    stringResource(R.string.passkey_offer_a_passkey_signs_you_in_with_your_fingerp),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    "It stays in your password manager, not on Cirava's servers. You can remove it any time.",
+                    stringResource(R.string.passkey_offer_it_stays_in_your_password_manager_not_on),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = onCreate, modifier = Modifier.testTag("passkeyOffer.create")) { Text("Create a passkey") }
+            TextButton(onClick = onCreate, modifier = Modifier.testTag("passkeyOffer.create")) { Text(stringResource(R.string.passkey_offer_create_a_passkey)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("passkeyOffer.later")) { Text("Not now") }
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag("passkeyOffer.later")) { Text(stringResource(R.string.passkey_offer_not_now)) }
         },
         modifier = Modifier.testTag("passkeyOffer")
     )

@@ -1,5 +1,7 @@
 package com.cirava.app.features.circles
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -99,8 +101,8 @@ fun CirclesOverviewScreen(
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
         ) {
             item {
-                ScreenHeader(title = "Circles", inset = CiravaSpacing.sm) {
-                    if (onJoin != null) TextButton(onClick = onJoin, modifier = Modifier.testTag("circles.join")) { Text("Join") }
+                ScreenHeader(title = stringResource(R.string.circles_overview_circles), inset = CiravaSpacing.sm) {
+                    if (onJoin != null) TextButton(onClick = onJoin, modifier = Modifier.testTag("circles.join")) { Text(stringResource(R.string.circles_overview_join)) }
                 }
             }
             if (safetyStatus != null && onOpenSafety != null) {
@@ -126,16 +128,16 @@ fun CirclesOverviewScreen(
 
             when (state) {
                 CirclesOverviewState.NoSession -> item {
-                    CiravaStateContainer { Text("Sign in to see your circles", style = MaterialTheme.typography.titleMedium) }
+                    CiravaStateContainer { Text(stringResource(R.string.circles_overview_sign_in_to_see_your_circles), style = MaterialTheme.typography.titleMedium) }
                 }
                 CirclesOverviewState.Loading -> Unit
                 is CirclesOverviewState.Content -> if (state.circles.isEmpty()) {
                     item {
                         EmptyState(
-                            title = "No circles yet",
+                            title = stringResource(R.string.circles_overview_no_circles_yet),
                             description = "A circle is a group of people who agree to share with each other. " +
                                 "Start with the people closest to you.",
-                            actionLabel = "Create a circle",
+                            actionLabel = stringResource(R.string.circles_overview_create_a_circle),
                             onAction = onCreate
                         )
                     }
@@ -144,21 +146,21 @@ fun CirclesOverviewScreen(
                         CircleRow(summary, now, onClick = { onOpen(summary.circle.id) })
                     }
                     item {
-                        Button(onClick = onCreate, modifier = Modifier.padding(top = CiravaSpacing.sm)) { Text("Create a circle") }
+                        Button(onClick = onCreate, modifier = Modifier.padding(top = CiravaSpacing.sm)) { Text(stringResource(R.string.circles_overview_create_a_circle)) }
                     }
                 }
             }
 
             plan?.let { p ->
-                item { SectionHeader("Plan together", modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
+                item { SectionHeader(stringResource(R.string.circles_overview_plan_together), modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
                 item {
                     ListCard {
-                        ListRow("Today", icon = Icons.Filled.Star, subtitle = "What is on for your circles today", onClick = p.today)
-                        ListRow("Calendar", icon = Icons.Filled.DateRange, subtitle = "Gatherings, by month", onClick = p.calendar)
-                        ListRow("Tasks", icon = Icons.AutoMirrored.Filled.List, onClick = p.tasks)
-                        ListRow("Shopping lists", icon = Icons.Filled.ShoppingCart, onClick = p.shopping)
-                        ListRow("Birthdays", icon = Icons.Filled.Favorite, onClick = p.birthdays)
-                        ListRow("Announcements", icon = Icons.Filled.Notifications, onClick = p.announcements)
+                        ListRow(stringResource(R.string.circles_overview_today), icon = Icons.Filled.Star, subtitle = "What is on for your circles today", onClick = p.today)
+                        ListRow(stringResource(R.string.circles_overview_calendar), icon = Icons.Filled.DateRange, subtitle = "Gatherings, by month", onClick = p.calendar)
+                        ListRow(stringResource(R.string.circles_overview_tasks), icon = Icons.AutoMirrored.Filled.List, onClick = p.tasks)
+                        ListRow(stringResource(R.string.circles_overview_shopping_lists), icon = Icons.Filled.ShoppingCart, onClick = p.shopping)
+                        ListRow(stringResource(R.string.circles_overview_birthdays), icon = Icons.Filled.Favorite, onClick = p.birthdays)
+                        ListRow(stringResource(R.string.circles_overview_announcements), icon = Icons.Filled.Notifications, onClick = p.announcements)
                     }
                 }
             }

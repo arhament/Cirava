@@ -1,5 +1,7 @@
 package com.cirava.app.features.driving
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -119,16 +121,16 @@ fun DrivingHomeContent(
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            com.cirava.app.core.design.component.ScreenHeader(title = "Driving", onBack = onBack) {
-                TextButton(onClick = onOpenSettings) { Text("Settings") }
+            com.cirava.app.core.design.component.ScreenHeader(title = stringResource(R.string.driving_home_driving), onBack = onBack) {
+                TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.driving_home_settings)) }
             }
             when (state) {
-                DrivingOverviewState.NoSession -> CiravaStateContainer { Text("Sign in to use driving mode", style = MaterialTheme.typography.titleMedium) }
+                DrivingOverviewState.NoSession -> CiravaStateContainer { Text(stringResource(R.string.driving_home_sign_in_to_use_driving_mode), style = MaterialTheme.typography.titleMedium) }
                 DrivingOverviewState.Loading -> Unit
                 is DrivingOverviewState.Unavailable -> ErrorState(
-                    title = if (state.status == DrivingStoreStatus.KeyUnavailable) "Driving records can't be unlocked" else "Driving records can't be read",
-                    description = "The stored driving records on this phone failed their integrity check. Nothing from them is shown. You can clear them and start again.",
-                    retryLabel = "Clear driving records",
+                    title = if (state.status == DrivingStoreStatus.KeyUnavailable) stringResource(R.string.driving_home_driving_records_can_t_be_unlocked) else stringResource(R.string.driving_home_driving_records_can_t_be_read),
+                    description = stringResource(R.string.driving_home_the_stored_driving_records_on_this_phone),
+                    retryLabel = stringResource(R.string.driving_home_clear_driving_records),
                     onRetry = onReset
                 )
                 is DrivingOverviewState.Content -> Content(state, location, onStart, onEnd, onOpenSafety)
@@ -162,19 +164,19 @@ private fun Content(
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Driving mode on, $elapsed" }
             ) {
                 Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                    Text("Driving mode on", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.driving_home_driving_mode_on), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                     Text("Since ${DrivingCopy.time(active.startedAt)} · $elapsed", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     state.shareCircleName?.let { Text("$it can see this", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        ?: Text("Private — nobody else can see this", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ?: Text(stringResource(R.string.driving_home_private_nobody_else_can_see_this), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             // One large control; ending needs no confirmation, because a session can simply be started again.
             Button(onClick = { onEnd(active.id) }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
-                Text("End driving", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.driving_home_end_driving), style = MaterialTheme.typography.titleMedium)
             }
         } else {
             Button(onClick = onStart, modifier = Modifier.fillMaxWidth().height(64.dp)) {
-                Text("Start driving", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.driving_home_start_driving), style = MaterialTheme.typography.titleMedium)
             }
             Text(DrivingCopy.NOT_NAVIGATION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -183,13 +185,13 @@ private fun Content(
             Surface(tonalElevation = CiravaElevation.raised, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                     Text("Check-in running · ${SafetyCopy.remaining(session, state.now).lowercase()}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                    TextButton(onClick = onOpenSafety) { Text("Open safety") }
+                    TextButton(onClick = onOpenSafety) { Text(stringResource(R.string.driving_home_open_safety)) }
                 }
             }
         }
 
         HorizontalDivider()
-        Text("What Cirava can see right now", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(stringResource(R.string.driving_home_what_cirava_can_see_right_now), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         val a = state.assessment
         Text(DrivingCopy.confidence(a.confidence), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         a.reasons.forEach { Text("· ${DrivingCopy.reason(it)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -197,22 +199,22 @@ private fun Content(
         Text("Location: ${location.headline}${location.ageLabel?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         location.caveats.forEach { Text("· $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (a.confidence == DrivingConfidence.Unknown && location.remediation != null && active != null) {
-            DegradedBanner(message = "Cirava can't see movement", detail = location.detail ?: location.headline)
+            DegradedBanner(message = stringResource(R.string.driving_home_cirava_can_t_see_movement), detail = location.detail ?: location.headline)
         }
         Text(DrivingCopy.OBSERVATION_LIMIT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         if (active != null && state.preferences.distractionAwareness) {
             HorizontalDivider()
-            Text("Phone use", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.driving_home_phone_use), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(DrivingCopy.interactions(active), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(DrivingCopy.INTERACTION_CAVEAT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         if (state.recent.isNotEmpty()) {
             HorizontalDivider()
-            Text("Recent", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.driving_home_recent), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             state.recent.forEach { Text(DrivingCopy.sessionSummary(it, state.now), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Text("Kept for 7 days on this phone as a summary — no route, no positions.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.driving_home_kept_for_7_days_on_this_phone_as_a_summa), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(DrivingCopy.REMOTE_LIMITATION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

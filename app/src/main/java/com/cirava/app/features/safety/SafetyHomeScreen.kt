@@ -1,5 +1,7 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -103,20 +105,20 @@ fun SafetyHomeContent(
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            com.cirava.app.core.design.component.ScreenHeader(title = "Safety", onBack = onBack) {
-                TextButton(onClick = onOpenSettings) { Text("Settings") }
+            com.cirava.app.core.design.component.ScreenHeader(title = stringResource(R.string.safety_home_safety), onBack = onBack) {
+                TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.safety_home_settings)) }
             }
 
             when (state) {
                 SafetyOverviewState.NoSession -> CiravaStateContainer {
-                    Text("Sign in to use safety features", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.safety_home_sign_in_to_use_safety_features), style = MaterialTheme.typography.titleMedium)
                 }
                 SafetyOverviewState.Loading -> Unit
                 is SafetyOverviewState.Unavailable -> ErrorState(
-                    title = if (state.status == SafetyStoreStatus.KeyUnavailable) "Safety records can't be unlocked" else "Safety records can't be read",
+                    title = if (state.status == SafetyStoreStatus.KeyUnavailable) stringResource(R.string.safety_home_safety_records_can_t_be_unlocked) else stringResource(R.string.safety_home_safety_records_can_t_be_read),
                     description = "The stored safety records on this phone failed their integrity check. Nothing from them is shown. " +
                         "You can clear them and start again; nothing else in Cirava is affected.",
-                    retryLabel = "Clear safety records",
+                    retryLabel = stringResource(R.string.safety_home_clear_safety_records),
                     onRetry = onReset
                 )
                 is SafetyOverviewState.Content -> OverviewContent(state, remoteDeliveryAvailable, onStartCheckIn, onCompleteSession, onCancelSession, onResolveAlert, onRequestHelp, onOpenAlert)
@@ -147,7 +149,7 @@ private fun OverviewContent(
         verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
     ) {
         SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let {
-            DegradedBanner(message = "Alerts stay on this phone for now", detail = it)
+            DegradedBanner(message = stringResource(R.string.safety_home_alerts_stay_on_this_phone_for_now), detail = it)
         }
 
         state.activeSession?.let { session ->
@@ -155,28 +157,28 @@ private fun OverviewContent(
         }
 
         // Each card acts on its own alert, by id: never "whatever is open".
-        state.myOpenAlerts.forEach { row -> AlertCard(row, onOpenAlert, actionLabel = "I'm okay", onAction = { onResolveAlert(row.alert.id) }) }
+        state.myOpenAlerts.forEach { row -> AlertCard(row, onOpenAlert, actionLabel = stringResource(R.string.safety_home_i_m_okay), onAction = { onResolveAlert(row.alert.id) }) }
         state.audienceOpenAlerts.forEach { row -> AlertCard(row, onOpenAlert, actionLabel = null, onAction = null) }
 
         if (state.activeSession == null) {
             if (state.audiences.isEmpty()) {
                 EmptyState(
-                    title = "A check-in needs someone to check on you",
-                    description = "Create or join a circle first. The people in it are who Cirava will wait on."
+                    title = stringResource(R.string.safety_home_a_check_in_needs_someone_to_check_on_you),
+                    description = stringResource(R.string.safety_home_create_or_join_a_circle_first_the_people)
                 )
             } else {
-                Button(onClick = onStartCheckIn, modifier = Modifier.fillMaxWidth()) { Text("Start a check-in") }
-                OutlinedButton(onClick = { helpDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Ask for help") }
+                Button(onClick = onStartCheckIn, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.safety_home_start_a_check_in)) }
+                OutlinedButton(onClick = { helpDialog = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.safety_home_ask_for_help)) }
             }
         } else if (state.audiences.isNotEmpty()) {
-            OutlinedButton(onClick = { helpDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Ask for help") }
+            OutlinedButton(onClick = { helpDialog = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.safety_home_ask_for_help)) }
         }
 
         Text(SafetyCopy.EMERGENCY_LINE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         if (state.recentSessions.isNotEmpty() || state.recentAlerts.isNotEmpty()) {
             HorizontalDivider()
-            Text("Recent", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.safety_home_recent), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             state.recentAlerts.forEach { row ->
                 Text(
                     "${SafetyCopy.alertTitle(row)} · ${SafetyCopy.alertState(row.alert)}",
@@ -188,7 +190,7 @@ private fun OverviewContent(
             state.recentSessions.forEach { session ->
                 Text(SafetyCopy.sessionSummary(session), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Kept for 7 days on this phone, then removed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.safety_home_kept_for_7_days_on_this_phone_then_remov), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
@@ -218,7 +220,7 @@ private fun ActiveSessionCard(
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = description }
     ) {
         Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-            Text("Check-in running", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.safety_home_check_in_running), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "${SafetyCopy.kind(session.kind)} · ${circleName ?: "a circle"} is waiting · until ${SafetyCopy.time(session.expectedUntil)}",
                 style = MaterialTheme.typography.bodyMedium,
@@ -227,8 +229,8 @@ private fun ActiveSessionCard(
             Text(remaining, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             session.note?.let { Text("Note: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                Button(onClick = { onComplete(session.id) }) { Text("I'm okay") }
-                TextButton(onClick = { onCancel(session.id) }) { Text("Cancel check-in") }
+                Button(onClick = { onComplete(session.id) }) { Text(stringResource(R.string.safety_home_i_m_okay)) }
+                TextButton(onClick = { onCancel(session.id) }) { Text(stringResource(R.string.safety_home_cancel_check_in)) }
             }
         }
     }
@@ -252,7 +254,7 @@ private fun AlertCard(row: AlertRow, onOpen: (SafetyAlertId) -> Unit, actionLabe
             if (actionLabel != null && onAction != null) {
                 Button(onClick = onAction, modifier = Modifier.padding(top = CiravaSpacing.xs)) { Text(actionLabel) }
             } else {
-                TextButton(onClick = { onOpen(row.alert.id) }) { Text("Open") }
+                TextButton(onClick = { onOpen(row.alert.id) }) { Text(stringResource(R.string.safety_home_open)) }
             }
         }
     }
@@ -280,7 +282,7 @@ internal fun AskForHelpDialog(
     val selected = if (chosenGone) null else audiences.firstOrNull { it.circle.id == chosen } ?: audiences.firstOrNull()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Ask for help?") },
+        title = { Text(stringResource(R.string.safety_home_ask_for_help_2)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 if (selected == null) {
@@ -301,7 +303,7 @@ internal fun AskForHelpDialog(
                         }
                     }
                 } else {
-                    Text("This records a request for help for the circle you choose. It is not an emergency call.")
+                    Text(stringResource(R.string.safety_home_this_records_a_request_for_help_for_the))
                     if (audiences.size > 1) {
                         audiences.forEach { option ->
                             Row(
@@ -322,7 +324,7 @@ internal fun AskForHelpDialog(
             }
         },
         confirmButton = {
-            if (selected != null) Button(onClick = { onConfirm(selected.circle.id) }) { Text("Yes, ask for help") }
+            if (selected != null) Button(onClick = { onConfirm(selected.circle.id) }) { Text(stringResource(R.string.safety_home_yes_ask_for_help)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(if (selected == null) "Close" else "Not now") } }
     )
@@ -338,7 +340,7 @@ private fun ActivePreview() {
         SafetyHomeContent(
             state = SafetyOverviewState.Content(
                 activeSession = SafetySession(SafetySessionId("s1"), me, circle.id, SafetySessionKind.Journey("the station"), "Back by ten", now, now.plusSeconds(2520)),
-                activeCircleName = "Family",
+                activeCircleName = stringResource(R.string.safety_home_family),
                 myOpenAlerts = emptyList(),
                 audienceOpenAlerts = emptyList(),
                 recentSessions = emptyList(),

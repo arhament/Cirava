@@ -1,5 +1,7 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -110,18 +112,18 @@ fun StartCheckInContent(
                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            com.cirava.app.core.design.component.BackLink("Safety", onClick = onCancel)
-            Text("Start a check-in", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            com.cirava.app.core.design.component.BackLink(stringResource(R.string.start_check_in_safety), onClick = onCancel)
+            Text(stringResource(R.string.start_check_in_start_a_check_in), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                "If you haven't confirmed you're okay by the time you choose, Cirava records that and raises an alert for the circle you pick.",
+                stringResource(R.string.start_check_in_if_you_haven_t_confirmed_you_re_okay_by),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Text("Who should be waiting", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.start_check_in_who_should_be_waiting), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             if (choiceGone) {
                 Text(
-                    "The circle you chose is no longer available. Pick another, or go back.",
+                    stringResource(R.string.start_check_in_the_circle_you_chose_is_no_longer_availa),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -146,7 +148,7 @@ fun StartCheckInContent(
                 }
             }
 
-            Text("How long", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.start_check_in_how_long), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 SafetyPreferences.DURATION_CHOICES.forEach { choice ->
                     FilterChip(
@@ -157,17 +159,17 @@ fun StartCheckInContent(
                 }
             }
 
-            Text("What kind", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.start_check_in_what_kind), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                FilterChip(selected = !journey, onClick = { journey = false }, label = { Text("Check-in") })
-                FilterChip(selected = journey, onClick = { journey = true }, label = { Text("Heading somewhere") })
+                FilterChip(selected = !journey, onClick = { journey = false }, label = { Text(stringResource(R.string.start_check_in_check_in)) })
+                FilterChip(selected = journey, onClick = { journey = true }, label = { Text(stringResource(R.string.start_check_in_heading_somewhere)) })
             }
             if (journey) {
                 OutlinedTextField(
                     value = label,
                     onValueChange = { label = it },
-                    label = { Text("Where to (a word or two)") },
-                    supportingText = { Text("A label for your circle to read — not a place on the map, not an address.") },
+                    label = { Text(stringResource(R.string.start_check_in_where_to_a_word_or_two)) },
+                    supportingText = { Text(stringResource(R.string.start_check_in_a_label_for_your_circle_to_read_not_a_pl)) },
                     isError = !labelValid && label.isNotEmpty(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -175,14 +177,14 @@ fun StartCheckInContent(
             }
 
             if (places.isNotEmpty()) {
-                Text("End it when I arrive (optional)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.start_check_in_end_it_when_i_arrive_optional), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    "Your phone notices when you reach the place and ends the check-in. Only which saved place it is goes to Cirava — never where it is.",
+                    stringResource(R.string.start_check_in_your_phone_notices_when_you_reach_the_pl),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    FilterChip(selected = arriveAt == null, onClick = { arriveAt = null }, label = { Text("No") })
+                    FilterChip(selected = arriveAt == null, onClick = { arriveAt = null }, label = { Text(stringResource(R.string.start_check_in_no)) })
                     places.forEach { place ->
                         FilterChip(selected = arriveAt == place.id, onClick = { arriveAt = place.id }, label = { Text(place.name) })
                     }
@@ -192,7 +194,7 @@ fun StartCheckInContent(
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                label = { Text("Note (optional)") },
+                label = { Text(stringResource(R.string.start_check_in_note_optional)) },
                 // It used to say "Stays on this phone", which stopped being true when Phase 16 began
                 // sending the session to the server: the note goes with it, and the circle reads it.
                 supportingText = { Text("${note.length}/${SafetySession.MAX_NOTE_LENGTH}. The circle you pick can read this.") },
@@ -211,7 +213,7 @@ fun StartCheckInContent(
                 },
                 enabled = canStart,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Start check-in") }
+            ) { Text(stringResource(R.string.start_check_in_start_check_in)) }
             Text(
                 "Check on me if I haven't confirmed in ${SafetyCopy.duration(duration)}.",
                 style = MaterialTheme.typography.bodySmall,

@@ -1,5 +1,7 @@
 package com.cirava.app.features.circles
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,8 +51,8 @@ fun InviteMemberScreen(
         val content = state as? CircleDetailState.Content
         if (content == null) {
             CiravaStateContainer(modifier = Modifier.padding(innerPadding)) {
-                Text("This circle no longer exists", style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = onBack) { Text("Back") }
+                Text(stringResource(R.string.invite_member_this_circle_no_longer_exists), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = onBack) { Text(stringResource(R.string.invite_member_back)) }
             }
             return@Scaffold
         }
@@ -63,7 +65,7 @@ fun InviteMemberScreen(
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
             TextButton(onClick = onBack) { Text(content.circle.displayName) }
-            Text("Invite people", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.invite_member_invite_people), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
 
             Text(
                 "Someone who joins ${content.circle.displayName} becomes a member. They'll see who else " +
@@ -76,28 +78,27 @@ fun InviteMemberScreen(
 
             if (!linksShareable) {
                 DegradedBanner(
-                    message = "Invitations can't be sent from this build",
+                    message = stringResource(R.string.invite_member_invitations_can_t_be_sent_from_this_buil),
                     detail = "This build has no account service configured. You can create and cancel " +
                         "invitations, but nothing can deliver them to another person."
                 )
             } else {
                 Text(
-                    "Share a link through whatever you already use to reach that person. The link is the whole " +
-                        "invitation: anyone who has it can join once, so send it only to them.",
+                    stringResource(R.string.invite_member_share_a_link_through_whatever_you_alread),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            Button(onClick = onCreateLink, enabled = content.canInvite.isAllowed) { Text("Create invitation link") }
+            Button(onClick = onCreateLink, enabled = content.canInvite.isAllowed) { Text(stringResource(R.string.invite_member_create_invitation_link)) }
             if (content.canInvite is Decision.Denied) {
                 Text(CircleCopy.decision(content.canInvite), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             HorizontalDivider()
-            Text("Pending", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.invite_member_pending), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             if (content.pendingInvitations.isEmpty()) {
-                Text("No pending invitations", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.invite_member_no_pending_invitations), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             content.pendingInvitations.forEach { inv ->
                 val left = Duration.between(now, inv.expiresAt)
@@ -120,10 +121,10 @@ fun InviteMemberScreen(
                     }
                     Row {
                         if (linksShareable && inv.recipient == null && inv.token.expose() != com.cirava.app.data.circle.CircleCache.UNKNOWN_TOKEN) {
-                            TextButton(onClick = { onShare(InvitationLink.build(inv.token)) }, modifier = Modifier.testTag("invite.share")) { Text("Share") }
+                            TextButton(onClick = { onShare(InvitationLink.build(inv.token)) }, modifier = Modifier.testTag("invite.share")) { Text(stringResource(R.string.invite_member_share)) }
                         }
                         if (content.canRevokeInvitation(inv).isAllowed) {
-                            TextButton(onClick = { onRevoke(inv.id) }) { Text("Cancel") }
+                            TextButton(onClick = { onRevoke(inv.id) }) { Text(stringResource(R.string.invite_member_cancel)) }
                         }
                     }
                 }

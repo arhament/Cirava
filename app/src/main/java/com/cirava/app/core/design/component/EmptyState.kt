@@ -1,5 +1,7 @@
 package com.cirava.app.core.design.component
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,9 +50,9 @@ fun EmptyState(
 private fun EmptyStatePreviewLight() {
     CiravaTheme(darkTheme = false) {
         EmptyState(
-            title = "No circles yet",
-            description = "A circle is a group of people who agree to share with each other.",
-            actionLabel = "Create a circle",
+            title = stringResource(R.string.empty_state_no_circles_yet),
+            description = stringResource(R.string.empty_state_a_circle_is_a_group_of_people_who_agree),
+            actionLabel = stringResource(R.string.empty_state_create_a_circle),
             onAction = {}
         )
     }
@@ -61,9 +63,9 @@ private fun EmptyStatePreviewLight() {
 private fun EmptyStatePreviewDark() {
     CiravaTheme(darkTheme = true) {
         EmptyState(
-            title = "No circles yet",
-            description = "A circle is a group of people who agree to share with each other.",
-            actionLabel = "Create a circle",
+            title = stringResource(R.string.empty_state_no_circles_yet),
+            description = stringResource(R.string.empty_state_a_circle_is_a_group_of_people_who_agree),
+            actionLabel = stringResource(R.string.empty_state_create_a_circle),
             onAction = {}
         )
     }

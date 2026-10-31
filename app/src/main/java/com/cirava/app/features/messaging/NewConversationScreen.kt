@@ -1,5 +1,7 @@
 package com.cirava.app.features.messaging
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -73,17 +75,17 @@ fun NewConversationContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                com.cirava.app.core.design.component.BackLink("Messages", onClick = onBack)
-                Text("New conversation", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                com.cirava.app.core.design.component.BackLink(stringResource(R.string.new_conversation_messages), onClick = onBack)
+                Text(stringResource(R.string.new_conversation_new_conversation), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                 TextButton(onClick = {}, enabled = false) { Text(" ") }
             }
             if (state.circles.isEmpty() && state.people.isEmpty()) {
-                EmptyState(title = "Nobody to message yet", description = "Conversations happen inside your circles. Create one, or accept an invitation, and the people in it appear here.")
+                EmptyState(title = stringResource(R.string.new_conversation_nobody_to_message_yet), description = stringResource(R.string.new_conversation_conversations_happen_inside_your_circles))
                 return@Column
             }
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 if (state.circles.isNotEmpty()) {
-                    item { Section("Circle conversations") }
+                    item { Section(stringResource(R.string.new_conversation_circle_conversations)) }
                     items(state.circles, key = { "c-" + it.circle.id.value }) { option ->
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable { onOpenCircle(option.circle.id) }
@@ -100,7 +102,7 @@ fun NewConversationContent(
                     }
                 }
                 if (state.people.isNotEmpty()) {
-                    item { Section("People you share a circle with") }
+                    item { Section(stringResource(R.string.new_conversation_people_you_share_a_circle_with)) }
                     items(state.people, key = { "p-" + it.account.value }) { candidate ->
                         val shown = com.cirava.app.domain.identity.PersonNames.of(candidate.account, candidate.label?.label)
                         Row(
@@ -142,14 +144,14 @@ fun LabelDialog(current: PersonLabel?, onDismiss: () -> Unit, onSave: (String) -
     var text by rememberSaveable { mutableStateOf(current?.label ?: "") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Name on this phone") },
+        title = { Text(stringResource(R.string.new_conversation_name_on_this_phone)) },
         text = {
             Column {
-                Text("Only you see this name. It stays on this phone and is never shared.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(value = text, onValueChange = { if (it.length <= PersonLabel.MAX_LENGTH) text = it }, singleLine = true, label = { Text("Name") }, modifier = Modifier.padding(top = CiravaSpacing.sm))
+                Text(stringResource(R.string.new_conversation_only_you_see_this_name_it_stays_on_this), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(value = text, onValueChange = { if (it.length <= PersonLabel.MAX_LENGTH) text = it }, singleLine = true, label = { Text(stringResource(R.string.new_conversation_name)) }, modifier = Modifier.padding(top = CiravaSpacing.sm))
             }
         },
         confirmButton = { TextButton(onClick = { onSave(text) }) { Text(if (text.isBlank()) "Clear" else "Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.new_conversation_cancel)) } }
     )
 }

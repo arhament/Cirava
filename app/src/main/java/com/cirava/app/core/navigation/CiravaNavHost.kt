@@ -1,5 +1,7 @@
 package com.cirava.app.core.navigation
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -758,7 +760,7 @@ fun CiravaNavHost(
                         accountLine = (accountState as? AccountUiState.Content)?.account?.email,
                         accountKey = session?.accountId?.value ?: "me",
                         versionName = com.cirava.app.BuildConfig.VERSION_NAME,
-                        drivingBadge = if ((drivingOverview as? DrivingOverviewState.Content)?.active != null) "On" else null,
+                        drivingBadge = if ((drivingOverview as? DrivingOverviewState.Content)?.active != null) stringResource(R.string.cirava_nav_host_on) else null,
                         go = com.cirava.app.features.you.YouDestinations(
                             location = { navController.navigate(CiravaDestinations.Main.LOCATION) },
                             safetySettings = { navController.navigate(CiravaDestinations.Main.SAFETY_SETTINGS) },
@@ -1036,13 +1038,13 @@ fun CiravaNavHost(
 
                 composable(CiravaDestinations.Main.UNAVAILABLE) {
                     CiravaStateContainer {
-                        Text("This isn't available to you any more", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(stringResource(R.string.cirava_nav_host_this_isn_t_available_to_you_any_more), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text(
-                            "The notification pointed at something you can no longer see — for example a circle you're not in now. Nothing from it is shown.",
+                            stringResource(R.string.cirava_nav_host_the_notification_pointed_at_something_yo),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        TextButton(onClick = { navController.popBackStack(CiravaDestinations.Main.MAP, inclusive = false) }) { Text("Back to the map") }
+                        TextButton(onClick = { navController.popBackStack(CiravaDestinations.Main.MAP, inclusive = false) }) { Text(stringResource(R.string.cirava_nav_host_back_to_the_map)) }
                     }
                 }
             }

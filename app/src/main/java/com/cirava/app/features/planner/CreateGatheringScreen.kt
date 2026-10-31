@@ -1,5 +1,7 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -83,7 +85,7 @@ fun CreateGatheringScreen(
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.create_gathering_cancel)) }
                 Text(PlannerVenueCopy.CREATE_TITLE, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             }
             circleName?.let {
@@ -103,25 +105,25 @@ fun CreateGatheringScreen(
                 // Stepper buttons rather than a picker dialog: this screen has to work with TalkBack
                 // and at a phone's width, and a date is read back in the content description so the
                 // choice is never only visual.
-                StepperButton("−", "Earlier day", "gatheringCreate.dateBack", enabled = date.isAfter(today)) { date = date.minusDays(1) }
+                StepperButton("−", stringResource(R.string.create_gathering_earlier_day), "gatheringCreate.dateBack", enabled = date.isAfter(today)) { date = date.minusDays(1) }
                 Text(
                     dateText,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f).semantics { contentDescription = "Date $dateText" }.testTag("gatheringCreate.date")
                 )
-                StepperButton("+", "Later day", "gatheringCreate.dateForward") { date = date.plusDays(1) }
+                StepperButton("+", stringResource(R.string.create_gathering_later_day), "gatheringCreate.dateForward") { date = date.plusDays(1) }
             }
             if (!allDay) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                    StepperButton("−", "Half an hour earlier", "gatheringCreate.timeBack") { time = time.minusMinutes(30) }
+                    StepperButton("−", stringResource(R.string.create_gathering_half_an_hour_earlier), "gatheringCreate.timeBack") { time = time.minusMinutes(30) }
                     Text(
                         timeText,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f).semantics { contentDescription = "Time $timeText" }.testTag("gatheringCreate.time")
                     )
-                    StepperButton("+", "Half an hour later", "gatheringCreate.timeForward") { time = time.plusMinutes(30) }
+                    StepperButton("+", stringResource(R.string.create_gathering_half_an_hour_later), "gatheringCreate.timeForward") { time = time.plusMinutes(30) }
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -143,7 +145,7 @@ fun CreateGatheringScreen(
                 venue.address?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                     TextButton(onClick = onPickVenue) { Text(PlannerVenueCopy.CHANGE_VENUE) }
-                    TextButton(onClick = onClearVenue) { Text("Remove") }
+                    TextButton(onClick = onClearVenue) { Text(stringResource(R.string.create_gathering_remove)) }
                 }
             }
 
@@ -162,7 +164,7 @@ fun CreateGatheringScreen(
                 }
             }
 
-            blocker?.let { DegradedBanner(message = "Not ready yet", detail = it, modifier = Modifier.testTag("gatheringCreate.blocker")) }
+            blocker?.let { DegradedBanner(message = stringResource(R.string.create_gathering_not_ready_yet), detail = it, modifier = Modifier.testTag("gatheringCreate.blocker")) }
 
             Button(
                 onClick = {

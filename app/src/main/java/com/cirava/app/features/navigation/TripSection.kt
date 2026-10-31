@@ -1,5 +1,7 @@
 package com.cirava.app.features.navigation
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,7 +60,7 @@ fun TripSection(
                 modifier = modifier.testTag("trip.unavailable")
             )
         } else if (snapshot.planning) {
-            Text("Planning a route…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.testTag("trip.planning"))
+            Text(stringResource(R.string.trip_planning_a_route), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.testTag("trip.planning"))
         } else {
             snapshot.error?.let {
                 Text(GuidanceCopy.routeError(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.testTag("trip.error"))
@@ -76,7 +78,7 @@ fun TripSection(
             // A member's position is a snapshot, and an old one must be called old.
             if (trip.destination.isSnapshotStale(now)) {
                 Text(
-                    "This was their position a while ago — they may have moved.",
+                    stringResource(R.string.trip_this_was_their_position_a_while_ago_they),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("trip.stale.destination")
@@ -117,7 +119,7 @@ fun TripSection(
             // Alternatives are only meaningful before departure, and they cost nothing to switch.
             val alternatives = snapshot.routes?.alternatives.orEmpty()
             if (trip.state == TripState.Planned && alternatives.isNotEmpty()) {
-                Text("Other ways", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.trip_other_ways), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                     snapshot.routes!!.all.forEach { option ->
                         FilterChip(
@@ -164,7 +166,7 @@ fun TripSection(
             when (val watch = ui.watch) {
                 TripWatchState.NotOffered -> Unit
                 TripWatchState.NeedsSharing -> Text(
-                    "Share this trip with a circle to have them told if you don't arrive.",
+                    stringResource(R.string.trip_share_this_trip_with_a_circle_to_have_th),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("trip.watch.needsshare")
@@ -189,20 +191,20 @@ fun TripSection(
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                 when {
                     trip.state == TripState.Planned -> {
-                        Button(onClick = onStart, modifier = Modifier.testTag("trip.start")) { Text("Start trip") }
-                        OutlinedButton(onClick = onClear, modifier = Modifier.testTag("trip.discard")) { Text("Discard") }
+                        Button(onClick = onStart, modifier = Modifier.testTag("trip.start")) { Text(stringResource(R.string.trip_start_trip)) }
+                        OutlinedButton(onClick = onClear, modifier = Modifier.testTag("trip.discard")) { Text(stringResource(R.string.trip_discard)) }
                     }
                     trip.state.isLive -> {
                         if (ui.guidance.state == GuidanceState.Guiding) {
-                            OutlinedButton(onClick = onStopGuidance, modifier = Modifier.testTag("trip.stopnav")) { Text("Stop navigation") }
+                            OutlinedButton(onClick = onStopGuidance, modifier = Modifier.testTag("trip.stopnav")) { Text(stringResource(R.string.trip_stop_navigation)) }
                         } else if (ui.guidance.canStart) {
-                            Button(onClick = onStartGuidance, modifier = Modifier.testTag("trip.startnav")) { Text("Navigate") }
+                            Button(onClick = onStartGuidance, modifier = Modifier.testTag("trip.startnav")) { Text(stringResource(R.string.trip_navigate)) }
                         }
-                        OutlinedButton(onClick = onCancel, modifier = Modifier.testTag("trip.cancel")) { Text("End trip") }
+                        OutlinedButton(onClick = onCancel, modifier = Modifier.testTag("trip.cancel")) { Text(stringResource(R.string.trip_end_trip)) }
                     }
-                    else -> OutlinedButton(onClick = onClear, modifier = Modifier.testTag("trip.done")) { Text("Done") }
+                    else -> OutlinedButton(onClick = onClear, modifier = Modifier.testTag("trip.done")) { Text(stringResource(R.string.trip_done)) }
                 }
-                TextButton(onClick = onOverview, modifier = Modifier.testTag("trip.overview")) { Text("Overview") }
+                TextButton(onClick = onOverview, modifier = Modifier.testTag("trip.overview")) { Text(stringResource(R.string.trip_overview)) }
             }
 
             // When guidance cannot be offered, say why rather than showing a dead button.

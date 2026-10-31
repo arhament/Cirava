@@ -1,5 +1,7 @@
 package com.cirava.app.features.calls
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -96,14 +98,14 @@ fun CallScreen(
             Box(Modifier.weight(1f))
             when (phase) {
                 is CallPhase.Incoming -> Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.lg)) {
-                    OutlinedButton(onClick = onDecline) { Text("Decline") }
+                    OutlinedButton(onClick = onDecline) { Text(stringResource(R.string.call_decline)) }
                     Button(onClick = {
                         val needed = listOfNotNull(Manifest.permission.RECORD_AUDIO, if (incomingVideo) Manifest.permission.CAMERA else null)
                         if (needed.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) onAccept()
                         else askToAnswer.launch(needed.toTypedArray())
-                    }) { Text("Answer") }
+                    }) { Text(stringResource(R.string.call_answer)) }
                 }
-                is CallPhase.Ended -> Button(onClick = onClose) { Text("Close") }
+                is CallPhase.Ended -> Button(onClick = onClose) { Text(stringResource(R.string.call_close)) }
                 CallPhase.Idle -> Unit
                 else -> {
                     if (phase is CallPhase.Connecting || phase is CallPhase.Connected) {

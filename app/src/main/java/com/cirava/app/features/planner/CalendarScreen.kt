@@ -1,5 +1,7 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -84,7 +86,7 @@ fun CalendarScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(onClick = { onMonth(ui.month.minusMonths(1)) }, modifier = Modifier.testTag("calendar.previous")) {
-                Text("Previous")
+                Text(stringResource(R.string.calendar_previous))
             }
             Text(
                 PlannerCopy.monthOf(ui.month),
@@ -93,7 +95,7 @@ fun CalendarScreen(
                 modifier = Modifier.testTag("calendar.month")
             )
             TextButton(onClick = { onMonth(ui.month.plusMonths(1)) }, modifier = Modifier.testTag("calendar.next")) {
-                Text("Next")
+                Text(stringResource(R.string.calendar_next))
             }
         }
         // Any active member can plan something, so the control is here rather than behind a role
@@ -160,7 +162,7 @@ fun CalendarScreen(
         )
         if (agenda.isEmpty()) {
             Text(
-                "Nothing planned",
+                stringResource(R.string.calendar_nothing_planned),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(CiravaSpacing.md).testTag("calendar.empty")

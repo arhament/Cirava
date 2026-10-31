@@ -1,5 +1,7 @@
 package com.cirava.app.features.place.search
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -101,20 +103,20 @@ fun PlaceSearchContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onBack) { Text("Back") }
-                Text("Find a place", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-                TextButton(onClick = onOpenMap) { Text("Map") }
+                TextButton(onClick = onBack) { Text(stringResource(R.string.place_search_back)) }
+                Text(stringResource(R.string.place_search_find_a_place), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                TextButton(onClick = onOpenMap) { Text(stringResource(R.string.place_search_map)) }
             }
 
             if (!state.available) {
                 CiravaStateContainer(modifier = Modifier.fillMaxWidth()) {
-                    Text("Place search isn't available on this build", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.place_search_place_search_isn_t_available_on_this_bui), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        "No Maps key was provided when this build was made, so nothing can be looked up. You can still add a place by choosing a spot on the map or saving your position.",
+                        stringResource(R.string.place_search_no_maps_key_was_provided_when_this_build),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Button(onClick = onOpenMap) { Text("Choose a spot on the map") }
+                    Button(onClick = onOpenMap) { Text(stringResource(R.string.place_search_choose_a_spot_on_the_map)) }
                 }
                 return@Scaffold
             }
@@ -135,11 +137,11 @@ fun PlaceSearchContent(
                 )
                 PlaceSearchState.Searching -> Row(modifier = Modifier.padding(CiravaSpacing.lg), horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.padding(end = CiravaSpacing.xs))
-                    Text("Searching…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.place_search_searching), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 is PlaceSearchState.Failed -> Column(modifier = Modifier.padding(CiravaSpacing.lg), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                     Text(PlaceCopy.searchError(s.error), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("search.error"))
-                    if (s.error == PlaceSearchError.NoResults) Text("Try a different spelling, or add the town.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (s.error == PlaceSearchError.NoResults) Text(stringResource(R.string.place_search_try_a_different_spelling_or_add_the_town), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 is PlaceSearchState.Results -> LazyColumn(
                     contentPadding = PaddingValues(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm),
@@ -160,8 +162,8 @@ private fun SearchBox(query: String, onQueryChanged: (String) -> Unit) {
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChanged,
-        label = { Text("Search") },
-        placeholder = { Text("Name or address") },
+        label = { Text(stringResource(R.string.place_search_search)) },
+        placeholder = { Text(stringResource(R.string.place_search_name_or_address)) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg).testTag("search.query")
@@ -205,25 +207,25 @@ private fun ConfirmPlace(details: PlaceDetails, saving: Boolean, onClearSelectio
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("Name") },
+            label = { Text(stringResource(R.string.place_search_name)) },
             singleLine = true,
             isError = name.isNotEmpty() && !valid,
             supportingText = { if (name.trim().length > Place.MAX_NAME_LENGTH) Text("Keep it under ${Place.MAX_NAME_LENGTH} characters") },
             modifier = Modifier.fillMaxWidth()
         )
-        Text("This place is my…", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Text(stringResource(R.string.place_search_this_place_is_my), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
         Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             PlaceKind.entries.forEach { k ->
                 FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(PlaceRules.label(k)) }, modifier = Modifier.testTag("search.kind.${k.name}"))
             }
         }
         Text(
-            "Stored on this phone, encrypted, private to you: the name, the spot, the address and the provider's place id. Nothing else from the search is kept.",
+            stringResource(R.string.place_search_stored_on_this_phone_encrypted_private_t),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm, Alignment.End)) {
-            TextButton(onClick = onClearSelection, enabled = !saving) { Text("Back to search") }
+            TextButton(onClick = onClearSelection, enabled = !saving) { Text(stringResource(R.string.place_search_back_to_search)) }
             Button(enabled = valid && !saving, onClick = { onSave(name.trim(), kind) }, modifier = Modifier.testTag("search.save")) { Text(if (saving) "Saving…" else "Save place") }
         }
     }

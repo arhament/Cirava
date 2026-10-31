@@ -1,5 +1,7 @@
 package com.cirava.app.features.messaging
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
@@ -81,17 +83,17 @@ fun ConversationsContent(
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            com.cirava.app.core.design.component.ScreenHeader(title = "Messages", onBack = onBack) {
-                TextButton(onClick = onOpenSettings) { Text("Settings") }
-                TextButton(onClick = onNew) { Text("New") }
+            com.cirava.app.core.design.component.ScreenHeader(title = stringResource(R.string.conversations_messages), onBack = onBack) {
+                TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.conversations_settings)) }
+                TextButton(onClick = onNew) { Text(stringResource(R.string.conversations_new)) }
             }
             when (state) {
-                ConversationsState.NoSession -> CiravaStateContainer { Text("Sign in to see your messages", style = MaterialTheme.typography.titleMedium) }
+                ConversationsState.NoSession -> CiravaStateContainer { Text(stringResource(R.string.conversations_sign_in_to_see_your_messages), style = MaterialTheme.typography.titleMedium) }
                 ConversationsState.Loading -> Unit
                 is ConversationsState.Unavailable -> ErrorState(
-                    title = if (state.status == MessagingStoreStatus.KeyUnavailable) "Messages can't be unlocked" else MessagingCopy.STORE_UNAVAILABLE_TITLE,
+                    title = if (state.status == MessagingStoreStatus.KeyUnavailable) stringResource(R.string.conversations_messages_can_t_be_unlocked) else MessagingCopy.STORE_UNAVAILABLE_TITLE,
                     description = MessagingCopy.STORE_UNAVAILABLE_BODY,
-                    retryLabel = "Clear conversations",
+                    retryLabel = stringResource(R.string.conversations_clear_conversations),
                     onRetry = onReset
                 )
                 is ConversationsState.Content -> ConversationList(state, remoteConnected, onOpen, onNew)
@@ -107,7 +109,7 @@ private fun ConversationList(state: ConversationsState.Content, remoteConnected:
     val archived = view.summaries.filter { it.organization.archived }
     var showArchived by rememberSaveable { mutableStateOf(false) }
     if (view.summaries.isEmpty()) {
-        EmptyState(title = MessagingCopy.EMPTY_LIST_TITLE, description = MessagingCopy.EMPTY_LIST_BODY, actionLabel = "Start a conversation", onAction = onNew)
+        EmptyState(title = MessagingCopy.EMPTY_LIST_TITLE, description = MessagingCopy.EMPTY_LIST_BODY, actionLabel = stringResource(R.string.conversations_start_a_conversation), onAction = onNew)
         return
     }
     LazyColumn(modifier = Modifier.fillMaxSize()) {

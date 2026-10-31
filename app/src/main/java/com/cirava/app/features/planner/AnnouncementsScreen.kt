@@ -1,5 +1,7 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,7 +57,7 @@ fun AnnouncementsScreen(
             OutlinedTextField(
                 value = body,
                 onValueChange = { body = it.take(com.cirava.app.domain.planner.Announcement.MAX_BODY_LENGTH) },
-                label = { Text("Tell the circle") },
+                label = { Text(stringResource(R.string.announcements_tell_the_circle)) },
                 modifier = Modifier.fillMaxWidth().testTag("announcement.input")
             )
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
@@ -76,14 +78,14 @@ fun AnnouncementsScreen(
                     }
                 },
                 modifier = Modifier.testTag("announcement.post")
-            ) { Text("Post") }
+            ) { Text(stringResource(R.string.announcements_post)) }
         }
 
         val live = ui.announcements.filter { it.isVisibleAt(now) }
         if (live.isEmpty()) {
             EmptyState(
-                title = "Nothing announced",
-                description = "Short notices for the circle — \"dinner is at 7\", \"school is closed tomorrow\".",
+                title = stringResource(R.string.announcements_nothing_announced),
+                description = stringResource(R.string.announcements_short_notices_for_the_circle_dinner_is_a),
                 modifier = Modifier.testTag("announcements.empty")
             )
             return@Column

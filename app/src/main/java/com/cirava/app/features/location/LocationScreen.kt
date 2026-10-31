@@ -1,5 +1,7 @@
 package com.cirava.app.features.location
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -132,8 +134,8 @@ fun LocationScreenContent(
                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            com.cirava.app.core.design.component.BackLink("Back", onClick = onBack)
-            Text("Your location", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            com.cirava.app.core.design.component.BackLink(stringResource(R.string.location_back), onClick = onBack)
+            Text(stringResource(R.string.location_your_location), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
 
             SharingIndicator(
                 mode = if (viewers.isEmpty()) SharingMode.Off else SharingMode.Precise,
@@ -158,10 +160,10 @@ fun LocationScreenContent(
                 CloudSharingSection(cloud, now = java.time.Instant.now())
             } else {
                 HorizontalDivider()
-                Text("Who may see this", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.location_who_may_see_this), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 if (viewers.isEmpty()) {
                     Text(
-                        "No one. Being in a circle never shares your location by itself — sharing is a separate choice you make per person.",
+                        stringResource(R.string.location_no_one_being_in_a_circle_never_shares_yo),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -176,7 +178,7 @@ fun LocationScreenContent(
                     }
                 }
                 Text(
-                    "Nothing leaves this phone on this build: no Cirava service is configured.",
+                    stringResource(R.string.location_nothing_leaves_this_phone_on_this_build),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -203,7 +205,7 @@ private fun StatusCard(p: LocationPresentationModel, onRemediate: (LocationRemed
                     modifier = Modifier.semantics { contentDescription = if (p.isLastKnown) "Last known coordinates $coords" else "Coordinates $coords" }
                 )
                 if (p.isLastKnown) {
-                    Text("Last known — not from this session", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.location_last_known_not_from_this_session), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 

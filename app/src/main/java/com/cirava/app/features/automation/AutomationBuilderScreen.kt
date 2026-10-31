@@ -1,5 +1,7 @@
 package com.cirava.app.features.automation
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -69,7 +71,7 @@ fun AutomationBuilderScreen(
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.automation_builder_cancel)) }
                 Text(
                     if (state.editing == null) AutomationCopy.BUILDER_NEW_TITLE else AutomationCopy.BUILDER_EDIT_TITLE,
                     style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface
@@ -84,7 +86,7 @@ fun AutomationBuilderScreen(
                 modifier = Modifier.testTag("builder.authorizationNote")
             )
 
-            Section("Who can see it") {
+            Section(stringResource(R.string.automation_builder_who_can_see_it)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                     Chip(AutomationCopy.PERSONAL_SCOPE, state.circleId == null) { onChooseCircle(null) }
                     circles.forEach { circle ->
@@ -106,31 +108,31 @@ fun AutomationBuilderScreen(
                     // `DeviceFactDeviceTest`: the real `DeviceFactPublisher` and
                     // `BackendDeviceFactGateway` on a Xiaomi, publishing over real HTTP, with the
                     // rule's own server-side execution history recording `Executed`. OK (5 tests).
-                    Chip("A trip starts", state.trigger == AutomationTrigger.TripStarts) { onChooseTrigger(AutomationTrigger.TripStarts) }
-                    Chip("I arrive", state.trigger == AutomationTrigger.TripArrives) { onChooseTrigger(AutomationTrigger.TripArrives) }
-                    Chip("10 minutes from arriving", state.trigger == AutomationTrigger.TripWithin(Duration.ofMinutes(10))) {
+                    Chip(stringResource(R.string.automation_builder_a_trip_starts), state.trigger == AutomationTrigger.TripStarts) { onChooseTrigger(AutomationTrigger.TripStarts) }
+                    Chip(stringResource(R.string.automation_builder_i_arrive), state.trigger == AutomationTrigger.TripArrives) { onChooseTrigger(AutomationTrigger.TripArrives) }
+                    Chip(stringResource(R.string.automation_builder_10_minutes_from_arriving), state.trigger == AutomationTrigger.TripWithin(Duration.ofMinutes(10))) {
                         onChooseTrigger(AutomationTrigger.TripWithin(Duration.ofMinutes(10)))
                     }
-                    Chip("A plan starts in 30 minutes", state.trigger == AutomationTrigger.GatheringSoon(Duration.ofMinutes(30))) {
+                    Chip(stringResource(R.string.automation_builder_a_plan_starts_in_30_minutes), state.trigger == AutomationTrigger.GatheringSoon(Duration.ofMinutes(30))) {
                         onChooseTrigger(AutomationTrigger.GatheringSoon(Duration.ofMinutes(30)))
                     }
-                    Chip("A plan begins", state.trigger == AutomationTrigger.GatheringBegins) { onChooseTrigger(AutomationTrigger.GatheringBegins) }
-                    Chip("A plan is cancelled", state.trigger == AutomationTrigger.GatheringCancelled) { onChooseTrigger(AutomationTrigger.GatheringCancelled) }
+                    Chip(stringResource(R.string.automation_builder_a_plan_begins), state.trigger == AutomationTrigger.GatheringBegins) { onChooseTrigger(AutomationTrigger.GatheringBegins) }
+                    Chip(stringResource(R.string.automation_builder_a_plan_is_cancelled), state.trigger == AutomationTrigger.GatheringCancelled) { onChooseTrigger(AutomationTrigger.GatheringCancelled) }
                     // The zone is this phone's, carried with the rule so it cannot fire an hour early
                     // on a server in another one.
                     val everyDay = DayOfWeek.entries.toSet()
                     val eightAm = AutomationTrigger.AtTime(LocalTime.of(8, 0), everyDay, zone)
-                    Chip("Every day at 8:00", state.trigger == eightAm) { onChooseTrigger(eightAm) }
+                    Chip(stringResource(R.string.automation_builder_every_day_at_8_00), state.trigger == eightAm) { onChooseTrigger(eightAm) }
 
                     // Observed on this phone and published to the server (docs/adr/0046, "Gap C
                     // closed"). `BecomesActivity(Walking)` rather than every kind: Cycling is offered
                     // nowhere because the classifier will not claim it with confidence from location
                     // alone, and a chip for a state the product refuses to assert would fire rarely
                     // and look broken.
-                    Chip("I start driving", state.trigger == AutomationTrigger.StartsDriving) { onChooseTrigger(AutomationTrigger.StartsDriving) }
-                    Chip("I stop driving", state.trigger == AutomationTrigger.StopsDriving) { onChooseTrigger(AutomationTrigger.StopsDriving) }
+                    Chip(stringResource(R.string.automation_builder_i_start_driving), state.trigger == AutomationTrigger.StartsDriving) { onChooseTrigger(AutomationTrigger.StartsDriving) }
+                    Chip(stringResource(R.string.automation_builder_i_stop_driving), state.trigger == AutomationTrigger.StopsDriving) { onChooseTrigger(AutomationTrigger.StopsDriving) }
                     val walking = AutomationTrigger.BecomesActivity(ActivityKind.Walking)
-                    Chip("I start walking", state.trigger == walking) { onChooseTrigger(walking) }
+                    Chip(stringResource(R.string.automation_builder_i_start_walking), state.trigger == walking) { onChooseTrigger(walking) }
 
                     // One pair per saved place. Offered only for places that exist, so a chip always
                     // names something real — and nothing is offered at all to somebody with no saved
@@ -151,32 +153,32 @@ fun AutomationBuilderScreen(
                     val driving = AutomationCondition.IsActivity(ActivityKind.Driving)
                     val onTrip = AutomationCondition.OnATrip
                     val lowBattery = AutomationCondition.BatteryBelow(20)
-                    Toggle("On weekdays", weekdays, state, onAddCondition, onRemoveCondition)
-                    Toggle("After 18:00", evening, state, onAddCondition, onRemoveCondition)
-                    Toggle("While driving", driving, state, onAddCondition, onRemoveCondition)
-                    Toggle("While on a trip", onTrip, state, onAddCondition, onRemoveCondition)
-                    Toggle("Battery under 20%", lowBattery, state, onAddCondition, onRemoveCondition)
+                    Toggle(stringResource(R.string.automation_builder_on_weekdays), weekdays, state, onAddCondition, onRemoveCondition)
+                    Toggle(stringResource(R.string.automation_builder_after_18_00), evening, state, onAddCondition, onRemoveCondition)
+                    Toggle(stringResource(R.string.automation_builder_while_driving), driving, state, onAddCondition, onRemoveCondition)
+                    Toggle(stringResource(R.string.automation_builder_while_on_a_trip), onTrip, state, onAddCondition, onRemoveCondition)
+                    Toggle(stringResource(R.string.automation_builder_battery_under_20), lowBattery, state, onAddCondition, onRemoveCondition)
                 }
             }
 
             Section(AutomationCopy.BUILDER_THEN) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                    Chip("Remind me", state.action == AutomationAction.RemindMe) { onChooseAction(AutomationAction.RemindMe) }
+                    Chip(stringResource(R.string.automation_builder_remind_me), state.action == AutomationAction.RemindMe) { onChooseAction(AutomationAction.RemindMe) }
                     // Only offered for a circle rule, because only a circle rule can do it. Hidden
                     // rather than shown-and-refused: an option that cannot work is not an option.
                     if (state.circleId != null) {
-                        Chip("Tell my circle", state.action == AutomationAction.NotifyCircle) { onChooseAction(AutomationAction.NotifyCircle) }
+                        Chip(stringResource(R.string.automation_builder_tell_my_circle), state.action == AutomationAction.NotifyCircle) { onChooseAction(AutomationAction.NotifyCircle) }
                         val task = AutomationAction.CreateTask("Follow up")
-                        Chip("Add a task", state.action == task) { onChooseAction(task) }
+                        Chip(stringResource(R.string.automation_builder_add_a_task), state.action == task) { onChooseAction(task) }
                         val announce = AutomationAction.Announce("Heads up")
-                        Chip("Post an announcement", state.action == announce) { onChooseAction(announce) }
+                        Chip(stringResource(R.string.automation_builder_post_an_announcement), state.action == announce) { onChooseAction(announce) }
                         val message = AutomationAction.SendMessage("On my way")
-                        Chip("Send a message", state.action == message) { onChooseAction(message) }
+                        Chip(stringResource(R.string.automation_builder_send_a_message), state.action == message) { onChooseAction(message) }
                         // Only about yourself: nobody can start a check-in for somebody else
                         // (docs/adr/0048). A rule about another member never offers it.
                         if (state.subjectId == null || state.action is AutomationAction.StartCheckIn) {
                             val checkIn = AutomationAction.StartCheckIn(java.time.Duration.ofHours(1))
-                            Chip("Check on me for an hour", state.action == checkIn) { onChooseAction(checkIn) }
+                            Chip(stringResource(R.string.automation_builder_check_on_me_for_an_hour), state.action == checkIn) { onChooseAction(checkIn) }
                         }
                     }
                 }
@@ -194,7 +196,7 @@ fun AutomationBuilderScreen(
 
             // The one thing to fix next, not a list of everything incomplete.
             state.blocker?.let {
-                DegradedBanner(message = "Not ready yet", detail = it, modifier = Modifier.testTag("builder.blocker"))
+                DegradedBanner(message = stringResource(R.string.automation_builder_not_ready_yet), detail = it, modifier = Modifier.testTag("builder.blocker"))
             }
 
             Button(

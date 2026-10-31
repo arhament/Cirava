@@ -1,5 +1,7 @@
 package com.cirava.app.core.design.component
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,12 +62,12 @@ fun PermissionPrompt(
 private fun PermissionPromptPreviewLight() {
     CiravaTheme(darkTheme = false) {
         PermissionPrompt(
-            title = "Share your location with your circle",
+            title = stringResource(R.string.permission_prompt_share_your_location_with_your_circle),
             benefit = "Your circle sees where you are only while you're sharing, and you can " +
                 "see exactly who's looking.",
-            grantLabel = "Choose what to share",
+            grantLabel = stringResource(R.string.permission_prompt_choose_what_to_share),
             onGrant = {},
-            dismissLabel = "Not now",
+            dismissLabel = stringResource(R.string.permission_prompt_not_now),
             onDismiss = {}
         )
     }
@@ -76,12 +78,12 @@ private fun PermissionPromptPreviewLight() {
 private fun PermissionPromptPreviewDark() {
     CiravaTheme(darkTheme = true) {
         PermissionPrompt(
-            title = "Share your location with your circle",
+            title = stringResource(R.string.permission_prompt_share_your_location_with_your_circle),
             benefit = "Your circle sees where you are only while you're sharing, and you can " +
                 "see exactly who's looking.",
-            grantLabel = "Choose what to share",
+            grantLabel = stringResource(R.string.permission_prompt_choose_what_to_share),
             onGrant = {},
-            dismissLabel = "Not now",
+            dismissLabel = stringResource(R.string.permission_prompt_not_now),
             onDismiss = {}
         )
     }

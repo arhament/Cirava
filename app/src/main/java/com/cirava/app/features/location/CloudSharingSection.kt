@@ -1,5 +1,7 @@
 package com.cirava.app.features.location
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,9 +54,9 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
     val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
         HorizontalDivider()
-        Text("Sharing with Cirava", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(stringResource(R.string.cloud_sharing_sharing_with_cirava), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         if (!ui.available) {
-            Text("This build has no Cirava service configured, so nothing can leave this phone.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.cloud_sharing_this_build_has_no_cirava_service_configu), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@Column
         }
         Text(publicationLine(ui.publication, now, time), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("location.cloud.status"))
@@ -62,39 +64,39 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Share my location", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.cloud_sharing_share_my_location), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 Text(if (ui.given.isEmpty()) "Nobody can see you until you choose someone below." else "Only the people listed below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = ui.enabled, onCheckedChange = host::setEnabled, modifier = Modifier.testTag("location.cloud.enabled").semantics { contentDescription = "Share my location" })
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Keep sharing when the app is closed", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                Text("Shows a notification the whole time, with a Stop button. Uses more battery. Ends if you sign out or stop sharing with everyone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.cloud_sharing_keep_sharing_when_the_app_is_closed), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.cloud_sharing_shows_a_notification_the_whole_time_with), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = ui.continuous, onCheckedChange = host::setContinuous, modifier = Modifier.testTag("location.cloud.continuous").semantics { contentDescription = "Keep sharing when the app is closed" })
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            Text("Share approximately (about a neighbourhood)", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.cloud_sharing_share_approximately_about_a_neighbourhoo), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
             Switch(checked = ui.precision == LocationPrecision.Approximate, onCheckedChange = { host.setPrecision(if (it) LocationPrecision.Approximate else LocationPrecision.Precise) }, modifier = Modifier.semantics { contentDescription = "Share approximately" })
         }
 
-        Text("Who can see me", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Text(stringResource(R.string.cloud_sharing_who_can_see_me), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
         if (ui.given.isEmpty()) {
-            Text("No one. Being in a circle never shares your location by itself.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("location.cloud.nobody"))
+            Text(stringResource(R.string.cloud_sharing_no_one_being_in_a_circle_never_shares_yo), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("location.cloud.nobody"))
         } else ui.given.forEach { g ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(g.grant.recipient.value + (g.circleName?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(com.cirava.app.domain.identity.PersonNames.of(g.grant.recipient) + (g.circleName?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(g.grant.expiresAt?.let { "Until " + time.format(it) + " · " + remaining(it, now) } ?: "Until you stop", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onClick = { host.revoke(g.grant.id.value) }, enabled = !ui.busy, modifier = Modifier.testTag("location.cloud.revoke." + g.grant.id.value)) { Text("Stop") }
+                TextButton(onClick = { host.revoke(g.grant.id.value) }, enabled = !ui.busy, modifier = Modifier.testTag("location.cloud.revoke." + g.grant.id.value)) { Text(stringResource(R.string.cloud_sharing_stop)) }
             }
         }
-        if (ui.given.isNotEmpty()) OutlinedButton(onClick = host::stopSharing, enabled = !ui.busy, modifier = Modifier.testTag("location.cloud.stopAll")) { Text("Stop sharing with everyone") }
+        if (ui.given.isNotEmpty()) OutlinedButton(onClick = host::stopSharing, enabled = !ui.busy, modifier = Modifier.testTag("location.cloud.stopAll")) { Text(stringResource(R.string.cloud_sharing_stop_sharing_with_everyone)) }
 
         if (ui.shareable.isNotEmpty()) {
-            Text("Share with", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.cloud_sharing_share_with), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             ui.shareable.forEach { s ->
                 var picking by remember(s) { mutableStateOf(false) }
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -112,7 +114,7 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
         }
 
         if (ui.receivedFrom.isNotEmpty()) {
-            Text("Sharing with you: " + ui.receivedFrom.joinToString { it.value }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.cloud_sharing_with_you, ui.receivedFrom.joinToString { com.cirava.app.domain.identity.PersonNames.of(it) }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(realtimeLine(ui.realtime, ui.realtimeMode), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("location.cloud.realtime"))
     }

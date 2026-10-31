@@ -1,5 +1,7 @@
 package com.cirava.app.core.design.component
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -147,9 +149,9 @@ private fun FreshnessBadgePreviewLight() {
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
         ) {
             FreshnessBadge(LocationFreshness.Live, "now")
-            FreshnessBadge(LocationFreshness.Recent, "3 min ago")
-            FreshnessBadge(LocationFreshness.Aging, "18 min ago")
-            FreshnessBadge(LocationFreshness.Stale, "2 hours ago")
+            FreshnessBadge(LocationFreshness.Recent, stringResource(R.string.freshness_badge_3_min_ago))
+            FreshnessBadge(LocationFreshness.Aging, stringResource(R.string.freshness_badge_18_min_ago))
+            FreshnessBadge(LocationFreshness.Stale, stringResource(R.string.freshness_badge_2_hours_ago))
         }
     }
 }
@@ -163,9 +165,9 @@ private fun FreshnessBadgePreviewDark() {
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
         ) {
             FreshnessBadge(LocationFreshness.Live, "now")
-            FreshnessBadge(LocationFreshness.Recent, "3 min ago")
-            FreshnessBadge(LocationFreshness.Aging, "18 min ago")
-            FreshnessBadge(LocationFreshness.Stale, "2 hours ago")
+            FreshnessBadge(LocationFreshness.Recent, stringResource(R.string.freshness_badge_3_min_ago))
+            FreshnessBadge(LocationFreshness.Aging, stringResource(R.string.freshness_badge_18_min_ago))
+            FreshnessBadge(LocationFreshness.Stale, stringResource(R.string.freshness_badge_2_hours_ago))
         }
     }
 }

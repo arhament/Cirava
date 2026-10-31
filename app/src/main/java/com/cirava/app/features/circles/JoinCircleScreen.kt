@@ -1,5 +1,7 @@
 package com.cirava.app.features.circles
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,33 +47,31 @@ fun JoinCircleScreen(
             modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            com.cirava.app.core.design.component.BackLink("Back", onClick = onBack)
-            Text("Join a circle", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            com.cirava.app.core.design.component.BackLink(stringResource(R.string.join_circle_back), onClick = onBack)
+            Text(stringResource(R.string.join_circle_join_a_circle), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                "Joining makes you a member: you'll see who else is in the circle and can leave whenever you want. " +
-                    "It does not share your location or anything else — that's always a separate, explicit choice. " +
-                    "A link works once; whoever sent it may need to confirm you.",
+                stringResource(R.string.join_circle_joining_makes_you_a_member_you_ll_see_wh),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (!canJoin) {
                 DegradedBanner(
-                    message = "Joining isn't available on this build",
-                    detail = "This build has no account service configured, so a link has nowhere to go."
+                    message = stringResource(R.string.join_circle_joining_isn_t_available_on_this_build),
+                    detail = stringResource(R.string.join_circle_this_build_has_no_account_service_config)
                 )
             }
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                label = { Text("Invitation link") },
+                label = { Text(stringResource(R.string.join_circle_invitation_link)) },
                 singleLine = true,
                 enabled = canJoin,
                 modifier = Modifier.fillMaxWidth().testTag("join.link")
             )
             if (text.isNotBlank() && token == null) {
-                Text("That doesn't look like a Cirava invitation link.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.join_circle_that_doesn_t_look_like_a_cirava_invitati), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
-            Button(onClick = { onJoin(text) }, enabled = canJoin && token != null, modifier = Modifier.testTag("join.submit")) { Text("Join") }
+            Button(onClick = { onJoin(text) }, enabled = canJoin && token != null, modifier = Modifier.testTag("join.submit")) { Text(stringResource(R.string.join_circle_join)) }
         }
     }
 }

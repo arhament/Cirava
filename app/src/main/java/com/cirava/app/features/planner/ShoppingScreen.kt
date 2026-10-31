@@ -1,5 +1,7 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -72,14 +74,14 @@ fun ShoppingScreen(
             var listName by remember { mutableStateOf("") }
             Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 EmptyState(
-                    title = "No lists yet",
-                    description = "A list can be anything the circle shops for — the weekly shop, the chemist, things to pack.",
+                    title = stringResource(R.string.shopping_no_lists_yet),
+                    description = stringResource(R.string.shopping_a_list_can_be_anything_the_circle_shops),
                     modifier = Modifier.testTag("shopping.empty")
                 )
                 OutlinedTextField(
                     value = listName,
                     onValueChange = { listName = it },
-                    label = { Text("Name a list") },
+                    label = { Text(stringResource(R.string.shopping_name_a_list)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
@@ -113,7 +115,7 @@ fun ShoppingScreen(
         OutlinedTextField(
             value = draft,
             onValueChange = { draft = it },
-            label = { Text("Add an item") },
+            label = { Text(stringResource(R.string.shopping_add_an_item)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = {

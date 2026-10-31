@@ -1,5 +1,7 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -92,33 +94,32 @@ fun EmergencyContactsContent(
                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            TextButton(onClick = onBack) { Text("Safety settings") }
-            Text("Emergency contacts", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            TextButton(onClick = onBack) { Text(stringResource(R.string.emergency_contacts_safety_settings)) }
+            Text(stringResource(R.string.emergency_contacts_emergency_contacts), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                "People Cirava tries when you ask for help, in the order you choose — as well as your circle. " +
-                    "Cirava does not contact emergency services. In an emergency, call your local emergency number.",
+                stringResource(R.string.emergency_contacts_people_cirava_tries_when_you_ask_for_hel),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             when (state) {
                 EmergencyContactsState.NoBackend -> Text(
-                    "This build isn't connected to Cirava's servers, so there are no emergency contacts to manage. Contacts are reached by the server, so a list kept only on this phone would reach nobody.",
+                    stringResource(R.string.emergency_contacts_this_build_isn_t_connected_to_cirava_s_s),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                EmergencyContactsState.Loading -> Text("Loading…", style = MaterialTheme.typography.bodyMedium)
+                EmergencyContactsState.Loading -> Text(stringResource(R.string.emergency_contacts_loading), style = MaterialTheme.typography.bodyMedium)
                 EmergencyContactsState.Unreachable -> {
                     Text(
-                        "Cirava can't be reached right now, so your contacts can't be shown. This doesn't mean you have none.",
+                        stringResource(R.string.emergency_contacts_cirava_can_t_be_reached_right_now_so_you),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    OutlinedButton(onClick = onRetry) { Text("Try again") }
+                    OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.emergency_contacts_try_again)) }
                 }
                 is EmergencyContactsState.Content -> {
                     if (state.stale) {
-                        Text("Couldn't refresh. This is what Cirava last said.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.emergency_contacts_couldn_t_refresh_this_is_what_cirava_las), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     Text(
                         if (state.smsAvailable) "Contacts who use Cirava are told in the app; others with a phone number are sent a text. We can tell you it was sent, not that it was read."
@@ -133,29 +134,29 @@ fun EmergencyContactsContent(
 
                     // First on the screen, because a notification about one lands here (R9).
                     if (state.alertsForMe.isNotEmpty()) {
-                        Text("People who listed you", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text(stringResource(R.string.emergency_contacts_people_who_listed_you), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                         state.alertsForMe.forEach { row -> ContactAlertCard(row) }
                     }
 
                     if (state.requests.isNotEmpty()) {
-                        Text("Asked to be your contact", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text(stringResource(R.string.emergency_contacts_asked_to_be_your_contact), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                         state.requests.forEach { row ->
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                                     Text("${row.askedBy} listed you as an emergency contact.", style = MaterialTheme.typography.bodyLarge)
-                                    Text("If you agree, you may be told when they ask for help or miss a check-in.", style = MaterialTheme.typography.bodySmall)
+                                    Text(stringResource(R.string.emergency_contacts_if_you_agree_you_may_be_told_when_they_a), style = MaterialTheme.typography.bodySmall)
                                     Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                                        Button(onClick = { onAnswer(row, true) }) { Text("Agree") }
-                                        OutlinedButton(onClick = { onAnswer(row, false) }) { Text("Decline") }
+                                        Button(onClick = { onAnswer(row, true) }) { Text(stringResource(R.string.emergency_contacts_agree)) }
+                                        OutlinedButton(onClick = { onAnswer(row, false) }) { Text(stringResource(R.string.emergency_contacts_decline)) }
                                     }
                                 }
                             }
                         }
                     }
 
-                    Text("Your contacts", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.emergency_contacts_your_contacts), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     if (state.contacts.isEmpty()) {
-                        Text("You haven't added anyone yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.emergency_contacts_you_haven_t_added_anyone_yet), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     state.contacts.forEachIndexed { index, contact ->
                         ContactCard(
@@ -171,7 +172,7 @@ fun EmergencyContactsContent(
                         )
                     }
                     if (state.contacts.size < EmergencyContact.MAX_CONTACTS) {
-                        Button(onClick = { draft = Draft(null, "", "", "", null) }, modifier = Modifier.fillMaxWidth()) { Text("Add a contact") }
+                        Button(onClick = { draft = Draft(null, "", "", "", null) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.emergency_contacts_add_a_contact)) }
                     }
 
                     draft?.let { d ->
@@ -196,9 +197,9 @@ fun EmergencyContactsContent(
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${contact.displayName}?") },
-            text = { Text("They won't be told about future alerts.") },
-            confirmButton = { TextButton(onClick = { onRemove(contact); removing = null }) { Text("Remove") } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep") } }
+            text = { Text(stringResource(R.string.emergency_contacts_they_won_t_be_told_about_future_alerts)) },
+            confirmButton = { TextButton(onClick = { onRemove(contact); removing = null }) { Text(stringResource(R.string.emergency_contacts_remove)) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.emergency_contacts_keep)) } }
         )
     }
 }
@@ -222,13 +223,13 @@ private fun ContactCard(
             Text(channels.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(verificationLine(contact, smsAvailable), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
-                TextButton(onClick = { onMove(-1) }, enabled = !isFirst) { Text("Up") }
-                TextButton(onClick = { onMove(1) }, enabled = !isLast) { Text("Down") }
-                TextButton(onClick = onEdit) { Text("Edit") }
-                TextButton(onClick = onRemove) { Text("Remove") }
+                TextButton(onClick = { onMove(-1) }, enabled = !isFirst) { Text(stringResource(R.string.emergency_contacts_up)) }
+                TextButton(onClick = { onMove(1) }, enabled = !isLast) { Text(stringResource(R.string.emergency_contacts_down)) }
+                TextButton(onClick = onEdit) { Text(stringResource(R.string.emergency_contacts_edit)) }
+                TextButton(onClick = onRemove) { Text(stringResource(R.string.emergency_contacts_remove)) }
             }
             if (contact.account != null && contact.verification != EmergencyContactVerification.Verified && contact.verification != EmergencyContactVerification.Pending) {
-                OutlinedButton(onClick = onAskToConfirm) { Text("Ask them to confirm") }
+                OutlinedButton(onClick = onAskToConfirm) { Text(stringResource(R.string.emergency_contacts_ask_them_to_confirm)) }
             }
         }
     }
@@ -292,26 +293,26 @@ private fun ContactEditor(
         title = { Text(if (draft.editing == null) "Add an emergency contact" else "Edit ${draft.editing.displayName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(value = draft.name, onValueChange = { onChange(draft.copy(name = it)) }, label = { Text("Name") }, singleLine = true, isError = !nameOk && draft.name.isNotEmpty())
+                OutlinedTextField(value = draft.name, onValueChange = { onChange(draft.copy(name = it)) }, label = { Text(stringResource(R.string.emergency_contacts_name)) }, singleLine = true, isError = !nameOk && draft.name.isNotEmpty())
                 OutlinedTextField(
-                    value = draft.phone, onValueChange = { onChange(draft.copy(phone = it)) }, label = { Text("Phone (optional)") }, singleLine = true,
+                    value = draft.phone, onValueChange = { onChange(draft.copy(phone = it)) }, label = { Text(stringResource(R.string.emergency_contacts_phone_optional)) }, singleLine = true,
                     isError = !phoneOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
                 )
                 OutlinedTextField(
-                    value = draft.email, onValueChange = { onChange(draft.copy(email = it)) }, label = { Text("Email (optional)") }, singleLine = true,
+                    value = draft.email, onValueChange = { onChange(draft.copy(email = it)) }, label = { Text(stringResource(R.string.emergency_contacts_email_optional)) }, singleLine = true,
                     isError = !emailOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
                 )
                 if (draft.editing == null && linkable.isNotEmpty()) {
-                    Text("Do they use Cirava? Link them so they can confirm.", style = MaterialTheme.typography.bodySmall)
-                    FilterChip(selected = draft.link == null, onClick = { onChange(draft.copy(link = null)) }, label = { Text("Not linked") })
+                    Text(stringResource(R.string.emergency_contacts_do_they_use_cirava_link_them_so_they_can), style = MaterialTheme.typography.bodySmall)
+                    FilterChip(selected = draft.link == null, onClick = { onChange(draft.copy(link = null)) }, label = { Text(stringResource(R.string.emergency_contacts_not_linked)) })
                     linkable.forEach { m ->
                         FilterChip(selected = draft.link == m.account, onClick = { onChange(draft.copy(link = m.account)) }, label = { Text(m.label) })
                     }
                 }
-                if (!reachable) Text("Add a phone, an email, or link them, so they can be reached.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                if (!reachable) Text(stringResource(R.string.emergency_contacts_add_a_phone_an_email_or_link_them_so_the), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         },
-        confirmButton = { TextButton(onClick = onSave, enabled = nameOk && phoneOk && emailOk && reachable) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        confirmButton = { TextButton(onClick = onSave, enabled = nameOk && phoneOk && emailOk && reachable) { Text(stringResource(R.string.emergency_contacts_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.emergency_contacts_cancel)) } }
     )
 }
