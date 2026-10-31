@@ -103,7 +103,7 @@ object SafetyCopy {
     }
 
     /** Added to a confirmation when the server could not be reached; Cirava keeps trying while the app is open. */
-    const val NOT_YET_SENT = "Cirava couldn't be reached, so your circle may not know yet. It's sent as soon as Cirava can be reached, even if you close the app."
+    const val NOT_YET_SENT = "Cirava couldn't be reached, so your circle may not know yet. It's sent as soon as Cirava can be reached, even if you close the app. If you restart your phone, open Cirava once."
 
     /** A line for an ended session in the recent list. */
     fun sessionSummary(session: SafetySession, circleName: String? = null): String {

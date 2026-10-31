@@ -70,9 +70,9 @@ class SafetySync @Inject constructor(
         scope.launch {
             push.wakeUps.collect { w -> if (w.targetType == PushKeys.TARGET_SAFETY) syncAll(CircleId(w.targetId)) }
         }
-        // ...and hand it to WorkManager too, which keeps trying with the app closed, after a force-stop
-        // and after a reboot. Whichever gets there first delivers; the other finds nothing to send.
-        scope.launch { safety.unsentToServer.collect { if (it) SafetyDeliveryWorker.schedule(context) } }
+        // ...and hand it to a persisted system job too, which keeps trying with the app closed, after
+        // the process dies and after a reboot. Whichever gets there first delivers; the other finds nothing.
+        scope.launch { safety.unsentToServer.collect { if (it) SafetyDeliveryJob.schedule(context) } }
         // Something this phone did has not reached the server: try again while the app is open,
         // backing off, and at once when the network comes back. Only while something is waiting —
         // with nothing unsent this never runs, so it is not a poll.

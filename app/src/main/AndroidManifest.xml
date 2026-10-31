@@ -28,6 +28,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- A persisted job (SafetyDeliveryJob) needs it: the system keeps the job across a reboot so an
+         unsent safety act is still delivered. Nothing else listens for boot. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
@@ -71,6 +74,11 @@
             android:name=".data.location.cloud.ContinuousSharingService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <service
+            android:name=".data.safety.SafetyDeliveryJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service
             android:name=".data.calls.OngoingCallService"
