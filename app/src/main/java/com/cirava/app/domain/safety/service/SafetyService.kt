@@ -98,6 +98,16 @@ class SafetyService @Inject constructor(
      */
     val unsentToServer: StateFlow<Boolean> = unsent.asStateFlow()
 
+    /**
+     * Sends a recorded act to the server once the lock is released. Recorded first, sent after: with
+     * the server unreachable a connect can take ten seconds, and found on the phone that held every
+     * safety screen frozen after "I'm okay" — the person's own act has to show at once.
+     */
+    private suspend inline fun <T> SafetyOutcome<T>.thenSend(act: (SafetySyncGateway, T) -> Boolean): SafetyOutcome<T> {
+        if (this is SafetyOutcome.Ok) send { act(it, value) }
+        return this
+    }
+
     /** Hands one act to the server, remembering when it could not be. */
     private inline fun send(act: (SafetySyncGateway) -> Boolean) {
         val remote = gateway.orElse(null) ?: return
@@ -165,23 +175,22 @@ class SafetyService @Inject constructor(
         // because a request failed. The server then lets the audience see it — and lets the *server*
         // notice a missed deadline, which until now only this phone could, so a flat battery meant
         // nobody was told at all (docs/adr/0045).
-        send { it.publishSession(session) }
         SafetyOutcome.Ok(session)
-    }
+    }.thenSend { remote, s -> remote.publishSession(s) }
 
     suspend fun complete(actor: AccountId, sessionId: SafetySessionId): SafetyOutcome<SafetySession> = mutex.withLock {
         val now = clock.instant()
         reconcileLocked(now)
         val session = repository.getSession(sessionId) ?: return SafetyOutcome.Err(SafetyError.SessionNotFound)
         endSessionLocked(actor, session, SafetySessionState.Completed, now)
-    }
+    }.thenSend { remote, s -> remote.publishSessionEnd(s) }
 
     suspend fun cancel(actor: AccountId, sessionId: SafetySessionId): SafetyOutcome<SafetySession> = mutex.withLock {
         val now = clock.instant()
         reconcileLocked(now)
         val session = repository.getSession(sessionId) ?: return SafetyOutcome.Err(SafetyError.SessionNotFound)
         endSessionLocked(actor, session, SafetySessionState.Cancelled, now)
-    }
+    }.thenSend { remote, s -> remote.publishSessionEnd(s) }
 
     /**
      * Records "help requested" for the audience circle. Idempotent: a second request
@@ -277,7 +286,7 @@ class SafetyService @Inject constructor(
     suspend fun resolve(actor: AccountId, alertId: SafetyAlertId, resolution: SafetyAlertResolution): SafetyOutcome<SafetyAlert> = mutex.withLock {
         val alert = repository.getAlert(alertId) ?: return SafetyOutcome.Err(SafetyError.AlertNotFound)
         resolveLocked(actor, alert, resolution, clock.instant())
-    }
+    }.thenSend { remote, a -> remote.resolve(a.id, resolution) }
 
     /**
      * Finds every running session whose deadline has passed, records the miss and
@@ -505,7 +514,6 @@ class SafetyService @Inject constructor(
             if (to == SafetySessionState.Completed) SafetyEvent.SessionCompleted(session.subject, session.audience, now, session.id)
             else SafetyEvent.SessionCancelled(session.subject, session.audience, now, session.id)
         )
-        send { it.publishSessionEnd(ended) }
         return SafetyOutcome.Ok(ended)
     }
 
@@ -517,7 +525,6 @@ class SafetyService @Inject constructor(
         val resolved = alert.copy(state = SafetyAlertState.Resolved, resolvedAt = now, resolution = resolution)
         storage { repository.saveAlert(resolved) }.let { if (it is SafetyOutcome.Err) return it }
         repository.appendEvent(SafetyEvent.AlertResolved(alert.subject, alert.audience, now, alert.id, resolution))
-        send { it.resolve(alert.id, resolution) }
         return SafetyOutcome.Ok(resolved)
     }
 
