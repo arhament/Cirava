@@ -234,3 +234,35 @@ help request the contact-sentinel exercise opened were cancelled and confirmed o
 Cirava is **not production-ready**: every item in docs/ops/external-integrations.md is still the
 owner's to set up, the hardware scenarios in §9 remain unverified, localization is incomplete, and no
 person has walked the app with TalkBack.
+
+## 11. Every-screen walkthrough (2026-10-31, later)
+
+Every tab and every You page was opened on the phone and each feature exercised; the code was searched
+for unfinished markers (none) and for user-visible "not yet" claims, each checked against this build.
+
+| Found | Severity | Now |
+|---|---|---|
+| A check-in cancelled, or "I'm okay" given, while the server was unreachable said it was done; the resend ran only on the next foreground, sign-out erased it, and the server later told the circle the person had **missed** the check-in | Safety | **Fixed** — unsent acts are remembered, retried with backoff while the app is open and at once when the network returns, flushed before sign-out; the confirmation says the circle may not know yet; the send happens after the lock, so the screen never freezes. On the phone: a cancel made with the server down reached it 52 s after it returned, untouched |
+| Driving mode "shared" with a circle reached no other phone (the grant lived only on the device) | Feature missing | **Built** — `driving_presence` (V025), `PUT /v1/driving/presence`, `GET /v1/circles/{id}/driving` for active members only; circle detail shows who is driving; in the data export and inventory |
+| Circle rename existed on the server but had no button | Feature unreachable | **Fixed**; renamed on the phone, confirmed in the database, renamed back |
+| Planner screens had no title, back arrow or circle picker — always the first circle | Feature unreachable | **Fixed** (`PlannerFrame`) |
+| Birthdays and announcements could not be removed ("Until removed" with no remove) | Feature missing | **Built** — server routes (birthdays: any member; announcements: author or owner/admin); removal checked on the phone and in the database |
+| Gathering invites always empty; member birthdays read "Someone in your circle" | Feature incomplete | **Fixed** — names through `PersonNames` |
+| Circle detail said sharing arrives "not yet"; temporary-sharing expiry printed a raw timestamp | Wrong text | **Fixed** |
+| An in-app "confirm you're okay" banner stayed up after the alert was resolved | UX | **Fixed** (`NotificationServiceTest`) |
+
+Unchanged and honest, because they need the owner's accounts: live notifications while the app is
+closed (Firebase), place search and release-signed maps (Maps keys), the assistant (Anthropic key),
+texts to contacts who don't use Cirava (Twilio), passkeys (HTTPS domain), paid plans (Play Console).
+Without Firebase, other phones see a driving change or a planner change when they next open the screen.
+
+### Fresh runs after the walkthrough fixes
+
+| Suite | Result |
+|---|---|
+| `:shared:test` | 443 / 443 |
+| `:backend:test` | 401 / 401 (includes `DrivingPresenceFlowTest` 3, planner removals 2) |
+| `:app:testDebugUnitTest` | 491 / 491 |
+| `:app:lintDebug` | 0 issues, no baseline |
+| `:app:assembleReleaseCheck` (R8) | builds; **not run on the phone this round** (wireless debugging went off) |
+| Instrumented suite on the phone | Two full runs, each **177 / 178**: one different test failed each time (`DrivingFlowTest.aCorruptStore…`, then `MessagingFlowTest.messageActions…`), both with "no compose hierarchies" — the app was not in front. Each passed every isolated re-run (driving 3/3, 6/6 tests each). The phone's log had rotated past both moments, so the cause is **not established**; the phone was in use during the runs. Not counted as a pass. |

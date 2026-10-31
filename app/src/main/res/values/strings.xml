@@ -109,7 +109,6 @@
     <string name="planner_title_announcements">Announcements</string>
     <string name="planner_remove_named">Remove %1$s</string>
     <string name="planner_take_down">Take down</string>
-    <string name="planner_invite_title">Invite</string>
     <string name="circle_detail_rename_title">Rename the circle</string>
     <string name="circle_detail_rename_field">Circle name</string>
     <string name="circle_detail_driving_since">driving since %1$s</string>
