@@ -235,3 +235,30 @@ End-to-end encryption (and no claim of it), media of any kind, voice and video, 
 presence, disappearing-message cryptography, public profiles, user search, autonomous safety
 escalation, emergency dispatch, AI anything, and any second location collector, realtime transport
 or notification pipeline.
+
+## Findings, 2026-10-31 — sync on a fresh install
+
+A cross-app test (the debug app and the shrunk `releaseCheck` app, one account, one phone) found that
+messaging sync worked for sending and for changes in conversations a phone already held, but **not
+for a phone that starts empty** — a fresh install, a reinstall, a sign-in after sign-out, a second
+device. Four defects, all in the existing path, all fixed without a new mechanism:
+
+1. **Conversations were never adopted.** `pull` listed the account's conversations and paged their
+   history; `ingest` then skipped every change for a conversation the phone did not already hold. The
+   batch now carries the listing (`RemoteBatch.conversations`) and `ingest` adopts unknown ones under
+   the server's id, with the server's membership intervals (so the join-forward boundary uses the
+   server's dates). Adopting raises no "conversation started" event.
+2. **Own messages from elsewhere were dropped.** A message by this account that the phone did not hold
+   was ignored instead of shown; it is now history, `Sent`, with no "received" event.
+3. **The cursor skipped what was dropped.** Positions advanced even for conversations `ingest` passed
+   over, so their history was never fetched again. The cursor now advances only when every listed
+   conversation including this account is held; re-reading is safe because message ids dedupe.
+4. **Nothing pulled on open.** Pulls ran only on a realtime nudge (somebody else sending). Opening
+   Messages now pulls, and a send that failed only because the server was unreachable is offered again
+   after a successful pull, within the retry policy. Refusals stay failed.
+
+Also: the Messages screen said "Messages stay on this device until messaging sync is available" on
+every build, because `remoteConnected` was hard-coded `false`. It now reflects whether a gateway is
+bound. Verified on the phone: a message sent from the debug app reached the server, appeared in the
+`releaseCheck` app with all earlier history, a reply from `releaseCheck` appeared in the debug app,
+and both survived killing and restarting both apps.

@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +51,9 @@ fun ShoppingScreen(
     onCreateList: (String) -> Unit,
     onAddItem: (ShoppingListId, String) -> Unit,
     onToggleItem: (ShoppingItemId, Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Takes an item off the list. Null where removing is not offered. */
+    onRemoveItem: ((ShoppingItemId) -> Unit)? = null
 ) {
     var selected by remember(ui.lists) { mutableStateOf(ui.lists.firstOrNull()?.id) }
     var draft by remember { mutableStateOf("") }
@@ -136,14 +139,14 @@ fun ShoppingScreen(
                         )
                     }
                 }
-                items(lines, key = { it.id.value }) { ItemLine(it, onToggleItem) }
+                items(lines, key = { it.id.value }) { ItemLine(it, onToggleItem, onRemoveItem) }
             }
         }
     }
 }
 
 @Composable
-private fun ItemLine(item: ShoppingItem, onToggle: (ShoppingItemId, Boolean) -> Unit) {
+private fun ItemLine(item: ShoppingItem, onToggle: (ShoppingItemId, Boolean) -> Unit, onRemove: ((ShoppingItemId) -> Unit)?) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = CiravaSpacing.xs).testTag("item.${item.id.value}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -153,7 +156,7 @@ private fun ItemLine(item: ShoppingItem, onToggle: (ShoppingItemId, Boolean) -> 
             checked = item.isCompleted,
             onCheckedChange = { onToggle(item.id, it) },
             modifier = Modifier
-                .semantics { contentDescription = if (item.isCompleted) "Got it" else "Still to get" }
+                .semantics { contentDescription = item.name + if (item.isCompleted) ", got it" else ", still to get" }
                 .testTag("item.check.${item.id.value}")
         )
         Column(Modifier.weight(1f)) {
@@ -166,6 +169,18 @@ private fun ItemLine(item: ShoppingItem, onToggle: (ShoppingItemId, Boolean) -> 
             )
             item.quantity?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        onRemove?.let { remove ->
+            androidx.compose.material3.IconButton(
+                onClick = { remove(item.id) },
+                modifier = Modifier.semantics { contentDescription = "Remove ${item.name}" }.testTag("item.remove.${item.id.value}")
+            ) {
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Filled.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

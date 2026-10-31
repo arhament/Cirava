@@ -49,6 +49,7 @@ object StoredOutboxCodec {
     private const val KIND_ITEM_ADD: Byte = 4
     private const val KIND_ITEM_COMPLETE: Byte = 5
     private const val KIND_ANNOUNCEMENT: Byte = 6
+    private const val KIND_ITEM_REMOVE: Byte = 7
 
     fun encode(operations: List<PendingOperation>): ByteArray {
         val bytes = ByteArrayOutputStream()
@@ -91,6 +92,10 @@ object StoredOutboxCodec {
                         out.writeByte(KIND_ITEM_COMPLETE.toInt())
                         out.writeUTF(operation.itemId.value)
                         out.writeBoolean(operation.completed)
+                    }
+                    is PendingOperation.RemoveShoppingItem -> {
+                        out.writeByte(KIND_ITEM_REMOVE.toInt())
+                        out.writeUTF(operation.itemId.value)
                     }
                     is PendingOperation.PostAnnouncement -> {
                         out.writeByte(KIND_ANNOUNCEMENT.toInt())
@@ -171,6 +176,7 @@ object StoredOutboxCodec {
                 )
             }
             KIND_ITEM_COMPLETE -> PendingOperation.SetItemCompleted(ShoppingItemId(readUTF()), readBoolean(), queuedAt)
+            KIND_ITEM_REMOVE -> PendingOperation.RemoveShoppingItem(ShoppingItemId(readUTF()), queuedAt)
             KIND_ANNOUNCEMENT -> {
                 val circleId = CircleId(readUTF())
                 val id = AnnouncementId(readUTF())

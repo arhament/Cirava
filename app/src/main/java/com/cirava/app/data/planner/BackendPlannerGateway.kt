@@ -240,6 +240,9 @@ class BackendPlannerGateway(
             UpdateShoppingItemRequest.serializer(), UpdateShoppingItemRequest(completed = completed)
         ) { it.toItem() }
 
+    override suspend fun removeShoppingItem(itemId: ShoppingItemId): PlannerOutcome<Unit> =
+        unit { access -> client.delete(url("/v1/shopping-items/${itemId.value}")) { bearer(access) } }
+
     // ---- birthdays and announcements ------------------------------------------------------------------
 
     override suspend fun birthdays(circleId: CircleId): PlannerOutcome<List<Birthday>> =

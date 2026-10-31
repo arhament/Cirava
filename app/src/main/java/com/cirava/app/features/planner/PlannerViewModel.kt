@@ -315,6 +315,11 @@ class PlannerViewModel @Inject constructor(
             gateway.setItemCompleted(itemId, completed)
         }
 
+    override fun removeShoppingItem(itemId: ShoppingItemId) =
+        mutate(PendingOperation.RemoveShoppingItem(itemId, clock.instant())) {
+            gateway.removeShoppingItem(itemId)
+        }
+
     override fun addBirthday(name: String, month: Int, day: Int, year: Int?) {
         val circleId = state.value.selected ?: return
         val me = subject.value ?: return
@@ -444,6 +449,7 @@ class PlannerViewModel @Inject constructor(
         is PendingOperation.SetTaskCompleted -> gateway.setTaskCompleted(operation.taskId, operation.completed)
         is PendingOperation.AddShoppingItem -> gateway.addShoppingItem(operation.listId, operation.item)
         is PendingOperation.SetItemCompleted -> gateway.setItemCompleted(operation.itemId, operation.completed)
+        is PendingOperation.RemoveShoppingItem -> gateway.removeShoppingItem(operation.itemId)
         is PendingOperation.PostAnnouncement -> gateway.postAnnouncement(operation.circleId, operation.announcement)
     }
 

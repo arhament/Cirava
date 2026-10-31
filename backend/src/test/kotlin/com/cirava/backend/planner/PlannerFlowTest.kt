@@ -386,6 +386,32 @@ class PlannerFlowTest {
     }
 
     @Test
+    fun `a shopping item can be removed by anyone who keeps the list, once, and never by a stranger`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cai = signIn(client, "cai")
+        val family = client.family(ana, ben)
+        val listId = UUID.randomUUID().toString()
+        val itemId = UUID.randomUUID().toString()
+        client.post("/v1/circles/$family/shopping") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(CreateShoppingListRequest.serializer(), CreateShoppingListRequest(listId, "Groceries")))
+        }
+        client.post("/v1/shopping/$listId/items") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(CreateShoppingItemRequest.serializer(), CreateShoppingItemRequest(itemId, "Milk")))
+        }
+        // Not in the circle: refused, and the item is still there.
+        val stranger = client.delete("/v1/shopping-items/$itemId") { auth(cai) }.status
+        assertTrue(stranger == HttpStatusCode.Forbidden || stranger == HttpStatusCode.NotFound, "a stranger is refused: $stranger")
+        val items = suspend { client.get("/v1/shopping/$listId/items") { auth(ana) }.parse(ShoppingItemsResponse.serializer()).items.map { it.itemId } }
+        assertEquals(listOf(itemId), items())
+        // Ben, who did not add it, may still take it off the shared list.
+        assertEquals(HttpStatusCode.NoContent, client.delete("/v1/shopping-items/$itemId") { auth(ben) }.status)
+        assertEquals(emptyList<String>(), items())
+        // Removing again (a replay of a removal queued offline) is not an error.
+        assertEquals(HttpStatusCode.NoContent, client.delete("/v1/shopping-items/$itemId") { auth(ben) }.status)
+    }
+
+    @Test
     fun `an announcement is the circle's, and expires without anything having to run`() = TestInfra.app(backend) {
         val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
         val family = client.family(ana, ben)

@@ -29,6 +29,7 @@ import com.cirava.app.domain.messaging.MessagePolicy
 import com.cirava.app.domain.messaging.MessageState
 import com.cirava.app.domain.messaging.MessagingError
 import com.cirava.app.domain.messaging.MessagingEvent
+import com.cirava.app.domain.messaging.RemoteConversation
 import com.cirava.app.domain.messaging.MessagingIndex
 import com.cirava.app.domain.messaging.MessagingOutcome
 import com.cirava.app.domain.messaging.MessagingPreferences
@@ -676,7 +677,33 @@ class MessagingService @Inject constructor(
         val gw = gateway.orElse(null) ?: return 0
         val cursor = mutex.withLock { repository.owner.value?.let { runCatching { repository.getIndex().cursor }.getOrNull() } }
         val batch = runCatching { gw.pull(cursor) }.getOrNull() ?: return 0
-        return ingest(batch)
+        val applied = ingest(batch)
+        // The server just answered, so a send that failed only because it could not be reached is
+        // worth offering again — up to the retry policy, and safe because the server dedupes by
+        // message id. A send the server refused stays failed: retrying a refusal changes nothing.
+        resendUnreachedLocked()
+        return applied
+    }
+
+    private suspend fun resendUnreachedLocked() = mutex.withLock {
+        val me = repository.owner.value ?: return@withLock
+        val index = boundIndex(me) ?: return@withLock
+        var offered = 0
+        for (conversation in index.conversations) {
+            if (offered >= MAX_AUTOMATIC_RESENDS) break
+            val record = repository.getConversation(conversation.id) ?: continue
+            val unreached = record.messages.filter { m ->
+                val failed = m.delivery as? DeliveryState.Failed
+                m.senderId == me && failed != null && failed.reason == FailureReason.Unavailable && retry.canRetry(m.retryCount, failed)
+            }.sortedBy { it.localSequence }
+            if (unreached.isEmpty()) continue
+            if (authorizeLocked(me, Action.SendMessage, conversation, reconcileLocked(index, conversation, clock.instant())) is Decision.Denied) continue
+            for (m in unreached) {
+                if (offered >= MAX_AUTOMATIC_RESENDS) break
+                offerSendLocked(me, m.copy(retryCount = m.retryCount + 1, delivery = DeliveryState.LocalPending))
+                offered += 1
+            }
+        }
     }
 
     /**
@@ -687,6 +714,7 @@ class MessagingService @Inject constructor(
      */
     suspend fun ingest(batch: RemoteBatch): Int = mutex.withLock {
         val me = repository.owner.value ?: return 0
+        adoptLocked(me, batch.conversations)
         val index = boundIndex(me) ?: return 0
         var applied = 0
         val received = mutableListOf<MessageId>()
@@ -700,8 +728,14 @@ class MessagingService @Inject constructor(
             val record = repository.getConversation(c.id) ?: ConversationRecord.empty(c.id)
             val next: ConversationRecord? = when (change) {
                 is RemoteChange.NewMessage -> when {
-                    change.senderId == me -> record.message(change.messageId)?.let { mine ->
+                    change.senderId == me && record.message(change.messageId) != null -> record.message(change.messageId)!!.let { mine ->
                         record.replace(mine.copy(serverSequence = change.serverSequence, serverCreatedAt = change.serverCreatedAt, delivery = if (mine.delivery.isSettled) mine.delivery else DeliveryState.Sent(change.serverCreatedAt)))
+                    }
+                    // Mine, but written on another device or before this one was signed in: history,
+                    // already on the server, so it is Sent — and never a MessageReceived event.
+                    change.senderId == me -> if (!membership.covers(change.serverCreatedAt)) null else record.append { seq ->
+                        Message(change.messageId, c.id, me, change.serverCreatedAt, change.body, seq, change.operationId,
+                            delivery = DeliveryState.Sent(change.serverCreatedAt), serverSequence = change.serverSequence, serverCreatedAt = change.serverCreatedAt)
                     }
                     record.message(change.messageId) != null -> null
                     !membership.covers(change.serverCreatedAt) -> null
@@ -730,13 +764,59 @@ class MessagingService @Inject constructor(
                 if (written.isSuccess) applied += 1
             }
         }
-        batch.nextCursor?.let { cursor -> runCatching { repository.updateIndex { it.copy(cursor = cursor) } } }
+        val held = repository.getIndex()
+        val waiting = batch.conversations.any { rc -> rc.members.any { it.accountId == me } && held.conversation(rc.id) == null }
+        if (!waiting) batch.nextCursor?.let { cursor -> runCatching { repository.updateIndex { it.copy(cursor = cursor) } } }
         received.forEach { messageId ->
             val change = batch.changes.filterIsInstance<RemoteChange.NewMessage>().first { it.messageId == messageId }
             repository.appendEvent(MessagingEvent.MessageReceived(change.conversationId, messageId, change.senderId, change.serverCreatedAt))
         }
         applied
     }
+
+    /**
+     * Conversations the server lists that this phone has never held — a fresh sign-in, a reinstall, a
+     * second app — taken in under the server's id and with the server's membership intervals, so
+     * history inside each interval can be ingested and nothing before it can (the join-forward rule
+     * still applies, now with the server's dates). Adopting is not creating: no "conversation
+     * started" event, because nobody started anything. A conversation already held, or a circle or
+     * pair this phone already has a conversation for, is left alone.
+     */
+    private suspend fun adoptLocked(me: AccountId, listed: List<RemoteConversation>) {
+        if (listed.isEmpty()) return
+        val now = clock.instant()
+        var index = boundIndex(me) ?: return
+        val start = index
+        for (rc in listed) {
+            if (index.conversation(rc.id) != null) continue
+            if (rc.members.none { it.accountId == me }) continue
+            val lifecycle = rc.closedAt?.let { ConversationLifecycle.Closed(it) } ?: ConversationLifecycle.Active
+            val conversation = Conversation(rc.id, rc.kind, rc.circleId, rc.createdBy, rc.createdAt, lifecycle)
+            when (rc.kind) {
+                ConversationKind.Circle -> {
+                    val circleId = rc.circleId ?: continue
+                    if (index.circleIndex.containsKey(circleId)) continue
+                    // The circle itself arrives through circle sync; until it has, the next pull adopts this.
+                    val circle = circles.getCircle(circleId) ?: continue
+                    var next = index.withConversation(conversation).copy(circleIndex = index.circleIndex + (circleId to rc.id))
+                    rc.members.forEach { next = next.withMembership(it) }
+                    index = reconcileCircleLocked(next, conversation, circle, now)
+                }
+                ConversationKind.Direct -> {
+                    val other = rc.members.firstOrNull { it.accountId != me }?.accountId ?: continue
+                    val key = DirectPairKey.of(me, other)
+                    if (index.directIndex.containsKey(key)) continue
+                    var next = index.withConversation(conversation).copy(directIndex = index.directIndex + (key to rc.id))
+                    rc.members.forEach { next = next.withMembership(it) }
+                    index = next
+                }
+            }
+        }
+        if (index != start) write { index }
+    }
+
+    /** True when this build is connected to a server that carries messages (docs/adr/0045). */
+    val syncsWithServer: Boolean get() = gateway.isPresent
 
     // ---- reconciliation (docs/adr/0027) ----------------------------------------------------------
 
@@ -885,6 +965,11 @@ class MessagingService @Inject constructor(
     }
 
     private fun newId() = ConversationId(UUID.randomUUID().toString())
+
+    private companion object {
+        /** Sends offered again after one successful pull, at most; the next pull takes the rest. */
+        const val MAX_AUTOMATIC_RESENDS = 20
+    }
     private fun newMessageId() = MessageId(UUID.randomUUID().toString())
     private fun newOperationId() = OperationId(UUID.randomUUID().toString())
 }

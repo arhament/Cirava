@@ -589,7 +589,8 @@ fun CiravaNavHost(
                             ui = ui,
                             onCreateList = { planner.createShoppingList(it) },
                             onAddItem = { listId, name -> planner.addShoppingItem(listId, name, null) },
-                            onToggleItem = { itemId, completed -> planner.setItemCompleted(itemId, completed) }
+                            onToggleItem = { itemId, completed -> planner.setItemCompleted(itemId, completed) },
+                            onRemoveItem = planner::removeShoppingItem
                         )
                     }
                     composable(CiravaDestinations.Main.PLANNER_BIRTHDAYS) {

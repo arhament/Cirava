@@ -123,6 +123,7 @@ interface PlannerHost {
     fun createShoppingList(title: String)
     fun addShoppingItem(listId: ShoppingListId, name: String, quantity: String?)
     fun setItemCompleted(itemId: ShoppingItemId, completed: Boolean)
+    fun removeShoppingItem(itemId: ShoppingItemId)
 
     fun addBirthday(name: String, month: Int, day: Int, year: Int?)
     fun postAnnouncement(body: String, expiresAt: Instant?)

@@ -88,7 +88,27 @@ sealed interface RemoteChange {
     ) : RemoteChange
 }
 
-data class RemoteBatch(val changes: List<RemoteChange>, val nextCursor: MessagingSyncCursor?)
+data class RemoteBatch(
+    val changes: List<RemoteChange>,
+    val nextCursor: MessagingSyncCursor?,
+    /**
+     * The conversations the server says this account may see, as the pull listed them. A phone that
+     * signs in fresh (or a second app on the same phone) knows none of them; without these, every
+     * change below would be for a conversation it has never heard of and would be dropped.
+     */
+    val conversations: List<RemoteConversation> = emptyList()
+)
+
+/** A conversation as the server lists it, with the membership intervals this reader may know. */
+data class RemoteConversation(
+    val id: ConversationId,
+    val kind: ConversationKind,
+    val circleId: CircleId?,
+    val createdBy: AccountId,
+    val createdAt: Instant,
+    val closedAt: Instant?,
+    val members: List<ConversationMembership>
+)
 
 /**
  * The boundary a backend fills in: carrying this phone's operations out, and other

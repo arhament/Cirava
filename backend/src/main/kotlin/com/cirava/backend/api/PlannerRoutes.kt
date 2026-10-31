@@ -336,6 +336,14 @@ fun Route.plannerRoutes(backend: Backend) {
                     hub.publishPlanner(result.circleId, result.recipients, PlannerChangeKinds.SHOPPING_ITEM, id.toString())
                     call.respond(result.value.toDto())
                 }
+                delete {
+                    val actor = call.actor
+                    val id = itemParam(call)
+                    planner.removeItem(actor.accountId, id).unwrap()?.let { result ->
+                        hub.publishPlanner(result.circleId, result.recipients, PlannerChangeKinds.SHOPPING_ITEM, id.toString())
+                    }
+                    call.respond(HttpStatusCode.NoContent)
+                }
             }
         }
     }

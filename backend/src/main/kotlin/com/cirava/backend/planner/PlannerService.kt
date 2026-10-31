@@ -499,6 +499,23 @@ class PlannerService(
             PlannerOutcome.Ok(PlannerFanOut(PlannerStore.getItem(tx, itemId)!!, circleId, recipients(tx, circleId, actor)))
         }
 
+    /**
+     * Takes an item off its list, for anybody who may edit the list (the same rule as adding and
+     * ticking). Idempotent: an item already gone answers Ok(null), so a removal queued offline and
+     * replayed later never fails — and an unknown id reveals nothing about any list.
+     */
+    suspend fun removeItem(actor: UUID, itemId: UUID): PlannerOutcome<PlannerFanOut<com.cirava.app.domain.planner.ShoppingItemId>?> =
+        db.transaction { tx ->
+            val item = PlannerStore.getItem(tx, itemId, forUpdate = true) ?: return@transaction PlannerOutcome.Ok(null)
+            val list = PlannerStore.getList(tx, UUID.fromString(item.listId.value))
+                ?: return@transaction PlannerOutcome.Ok(null)
+            val circleId = UUID.fromString(list.circleId.value)
+            val gate = authorize(tx, actor, Action.ManageShoppingList, Resource.CircleResource(list.circleId))
+            if (gate != null) return@transaction PlannerOutcome.Err(gate)
+            PlannerStore.deleteItem(tx, itemId)
+            PlannerOutcome.Ok(PlannerFanOut(item.id, circleId, recipients(tx, circleId, actor)))
+        }
+
     suspend fun birthdays(actor: UUID, circleId: UUID): PlannerOutcome<List<com.cirava.app.domain.planner.Birthday>> = db.read { tx ->
         val gate = authorize(tx, actor, Action.ViewPlanner, Resource.CircleResource(CircleId(circleId.toString())))
         if (gate != null) return@read PlannerOutcome.Err(gate)

@@ -10,6 +10,7 @@ import com.cirava.app.domain.identity.AccountOutcome
 import com.cirava.app.domain.messaging.ConversationHandle
 import com.cirava.app.domain.messaging.ConversationId
 import com.cirava.app.domain.messaging.MessagingError
+import com.cirava.app.domain.messaging.RemoteConversation
 import com.cirava.app.domain.permission.DenialReason
 import com.cirava.app.domain.messaging.FailureReason
 import com.cirava.app.domain.messaging.MessageId
@@ -173,7 +174,8 @@ class BackendMessagingSyncGateway(
      */
     override suspend fun pull(cursor: MessagingSyncCursor?): RemoteBatch {
         val positions = Positions.decode(cursor)
-        val listed = listConversations() ?: return RemoteBatch(emptyList(), cursor)
+        val conversations = listConversations() ?: return RemoteBatch(emptyList(), cursor)
+        val listed = conversations.map { it.conversationId }
         val changes = mutableListOf<RemoteChange>()
         val next = Positions()
         var more = false
@@ -193,12 +195,33 @@ class BackendMessagingSyncGateway(
         }
         // A cursor that reports more is still returned: the caller pulls again rather than the
         // gateway looping here and holding a transaction of its own open indefinitely.
-        return RemoteBatch(changes.sortedBy { it.serverSequence }, next.encode(more))
+        return RemoteBatch(changes.sortedBy { it.serverSequence }, next.encode(more), conversations.mapNotNull { it.toRemote() })
     }
 
-    private suspend fun listConversations(): List<String>? = call(ConversationsResponse.serializer(), { access ->
+    private suspend fun listConversations(): List<com.cirava.contract.v1.ConversationDto>? = call(ConversationsResponse.serializer(), { access ->
         client.get(url("/v1/conversations")) { bearer(access) }
-    }) { it.conversations.map { c -> c.conversationId } }
+    }) { it.conversations }
+
+    /** The server's listing as the domain's; a row this build cannot read is skipped, never guessed. */
+    private fun com.cirava.contract.v1.ConversationDto.toRemote(): RemoteConversation? = runCatching {
+        val id = ConversationId(conversationId)
+        RemoteConversation(
+            id = id,
+            kind = if (kind == com.cirava.contract.v1.ConversationKinds.CIRCLE) com.cirava.app.domain.messaging.ConversationKind.Circle else com.cirava.app.domain.messaging.ConversationKind.Direct,
+            circleId = circleId?.let { CircleId(it) },
+            createdBy = AccountId(createdBy),
+            createdAt = createdAt,
+            closedAt = closedAt,
+            members = members.map { m ->
+                val state = when (m.state) {
+                    com.cirava.contract.v1.ConversationMemberStates.ACTIVE -> com.cirava.app.domain.messaging.ConversationMembershipState.Active
+                    com.cirava.contract.v1.ConversationMemberStates.LEFT -> com.cirava.app.domain.messaging.ConversationMembershipState.Left
+                    else -> com.cirava.app.domain.messaging.ConversationMembershipState.Removed
+                }
+                com.cirava.app.domain.messaging.ConversationMembership(id, AccountId(m.accountId), state, m.joinedAt, if (state.isTerminal) (m.leftAt ?: m.joinedAt) else null)
+            }
+        )
+    }.getOrNull()
 
     private suspend fun syncPage(id: ConversationId, after: Long): ConversationSyncPage? =
         call(ConversationSyncPage.serializer(), { access ->
@@ -294,7 +317,7 @@ class BackendMessagingSyncGateway(
         val wanted = messageIds.map { it.value }.toMutableSet()
         for (raw in conversations) {
             if (wanted.isEmpty()) break
-            val id = ConversationId(raw)
+            val id = ConversationId(raw.conversationId)
             val page = syncPage(id, 0) ?: continue
             val here = page.messages.map { it.messageId }.filter { it in wanted }
             if (here.isEmpty()) continue

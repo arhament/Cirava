@@ -113,10 +113,16 @@ class MessagingViewModel @Inject constructor(
     override val opened: StateFlow<ConversationId?> = openedFlow.asStateFlow()
     override fun consumeOpened() { openedFlow.value = null }
 
-    override val remoteConnected: Boolean = false
+    override val remoteConnected: Boolean get() = service.syncsWithServer
 
     override fun now(): Instant = clock.instant()
-    override fun screenStarted() { visibleScreens.value += 1 }
+    override fun screenStarted() {
+        visibleScreens.value += 1
+        // Opening Messages asks the server what changed: the realtime nudge only fires while
+        // somebody is sending, so a phone that was offline, or signed in fresh, would otherwise wait
+        // for the next message to see the ones it missed.
+        if (visibleScreens.value == 1) viewModelScope.launch { repeat(PULL_PAGES) { if (service.pull() == 0) return@launch } }
+    }
     override fun screenStopped() { visibleScreens.value = (visibleScreens.value - 1).coerceAtLeast(0) }
 
     override fun select(id: ConversationId?) {
@@ -175,6 +181,8 @@ class MessagingViewModel @Inject constructor(
     }
 
     private companion object {
+        /** Pages fetched when Messages opens; a cursor that still reports more is fetched on the next open or frame. */
+        const val PULL_PAGES = 5
         const val TICK_MILLIS = 60_000L
     }
 }

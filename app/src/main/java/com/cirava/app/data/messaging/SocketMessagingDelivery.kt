@@ -39,7 +39,7 @@ class SocketMessagingDelivery(
             // it back after ingesting, so each frame costs one page at most.
             val cursor = runCatching { repository.getIndex().cursor }.getOrNull()
             val batch = runCatching { gateway.pull(cursor) }.getOrNull() ?: return@collect
-            if (batch.changes.isNotEmpty()) emit(batch)
+            if (batch.changes.isNotEmpty() || batch.conversations.isNotEmpty()) emit(batch)
         }
     }
 }

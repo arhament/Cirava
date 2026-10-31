@@ -47,6 +47,7 @@ class StoredOutboxCodecTest {
             at.plusSeconds(3)
         ),
         PendingOperation.SetItemCompleted(ShoppingItemId("i2"), completed = false, queuedAt = at.plusSeconds(4)),
+        PendingOperation.RemoveShoppingItem(ShoppingItemId("i3"), queuedAt = at.plusSeconds(4)),
         PendingOperation.PostAnnouncement(
             circle,
             Announcement(AnnouncementId("a1"), circle, me, "Dinner is at 7", postedAt = at, expiresAt = at.plusSeconds(86_400)),

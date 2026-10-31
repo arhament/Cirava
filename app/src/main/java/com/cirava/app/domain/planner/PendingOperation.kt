@@ -68,6 +68,13 @@ sealed interface PendingOperation {
         override val key: String get() = "item.complete:${itemId.value}"
     }
 
+    data class RemoveShoppingItem(
+        val itemId: ShoppingItemId,
+        override val queuedAt: Instant
+    ) : PendingOperation {
+        override val key: String get() = "item.remove:${itemId.value}"
+    }
+
     data class PostAnnouncement(
         val circleId: CircleId,
         val announcement: Announcement,

@@ -417,6 +417,29 @@ class MessagingServiceTest {
     }
 
     @Test
+    fun `a send that failed only because the server was unreachable goes out on its own once a pull succeeds`() {
+        val gateway = FakeMessagingSyncGateway()
+        world(gateway) { w ->
+            val family = w.circleOwnedBy(me, listOf(sara))
+            val c = w.service.openCircleConversation(me, family.id).getOrNull()!!
+            gateway.script = FakeMessagingSyncGateway.Script.Unavailable
+            val unreached = (w.service.send(me, c.id, "while the server was down").getOrNull() as SendResult.Failed).message
+            gateway.script = FakeMessagingSyncGateway.Script.Reject(FailureReason.Rejected)
+            val refused = (w.service.send(me, c.id, "refused").getOrNull() as SendResult.Failed).message
+
+            // The server answers again: the next pull offers the unreached send, once, with its own id.
+            gateway.script = FakeMessagingSyncGateway.Script.Accept
+            w.service.pull()
+            val after = w.store.storedRecord(c.id)!!.messages
+            assertTrue(after.first { it.id == unreached.id }.delivery is DeliveryState.Sent)
+            // A refusal is not retried automatically: the server already said no.
+            assertTrue(after.first { it.id == refused.id }.delivery is DeliveryState.Failed)
+            w.service.pull()
+            assertEquals("sent once failing, once on recovery — never again", 2, gateway.sent.count { it.operationId == unreached.operationId })
+        }
+    }
+
+    @Test
     fun `a storage failure on send leaves nothing behind and reports it`() = world { w ->
         val family = w.circleOwnedBy(me, listOf(sara))
         val c = w.service.openCircleConversation(me, family.id).getOrNull()!!
@@ -616,6 +639,61 @@ class MessagingServiceTest {
         // Ingesting the same batch again changes nothing.
         assertEquals(0, w.service.ingest(batch))
         assertEquals(2, w.events.count { it is MessagingEvent.MessageReceived })
+    }
+
+    @Test
+    fun `a conversation the server lists but this phone never held is adopted, with the server's intervals and history`() = world { w ->
+        // A fresh sign-in, a reinstall, a second app: the server has the conversation, the phone has nothing.
+        val family = w.circleOwnedBy(me, listOf(sara))
+        val server = ConversationId("server-issued-1")
+        val joined = now.minusSeconds(3600)
+        val listed = RemoteConversation(
+            server, ConversationKind.Circle, family.id, sara, joined, null,
+            listOf(ConversationMembership(server, me, ConversationMembershipState.Active, joined), ConversationMembership(server, sara, ConversationMembershipState.Active, joined))
+        )
+        val batch = RemoteBatch(
+            listOf(
+                remote(server, 1, now.minusSeconds(1800), sara, "sent while this phone was away"),
+                remote(server, 0, joined.minusSeconds(60), sara, "before I joined")
+            ),
+            MessagingSyncCursor("c-1"),
+            listOf(listed, RemoteConversation(ConversationId("not-mine"), ConversationKind.Circle, family.id, sara, joined, null, emptyList()))
+        )
+        assertEquals(1, w.service.ingest(batch))
+        val summary = w.service.conversationsFor(me).summaries.single()
+        assertEquals(server, summary.id)
+        assertEquals(listOf("sent while this phone was away"), w.service.conversation(me, server)!!.messages.map { it.body })
+        // Adopting is not starting: nobody is told a conversation began.
+        assertTrue(w.events.none { it is MessagingEvent.ConversationCreated })
+        // And sending in it goes to the server's id, not a new local one.
+        assertEquals(server, w.service.openCircleConversation(me, family.id).getOrNull()!!.id)
+    }
+
+    @Test
+    fun `a listed conversation whose circle has not synced yet waits for the next pull instead of being guessed`() = world { w ->
+        val unknownCircle = com.cirava.app.domain.circle.CircleId("circle-not-synced")
+        val server = ConversationId("server-issued-2")
+        val listed = RemoteConversation(server, ConversationKind.Circle, unknownCircle, sara, now, null,
+            listOf(ConversationMembership(server, me, ConversationMembershipState.Active, now)))
+        assertEquals(0, w.service.ingest(RemoteBatch(listOf(remote(server, 1, now, sara, "hello")), MessagingSyncCursor("past-it"), listOf(listed))))
+        assertTrue(w.service.conversationsFor(me).summaries.isEmpty())
+        // The position is not moved past a conversation that was skipped: the next pull reads it again.
+        assertEquals(null, w.store.getIndex().cursor)
+    }
+
+    @Test
+    fun `my own messages from another device arrive as sent history, without a received event`() = world { w ->
+        val family = w.circleOwnedBy(me, listOf(sara))
+        val server = ConversationId("server-issued-3")
+        val joined = now.minusSeconds(3600)
+        val listed = RemoteConversation(server, ConversationKind.Circle, family.id, me, joined, null,
+            listOf(ConversationMembership(server, me, ConversationMembershipState.Active, joined)))
+        w.service.ingest(RemoteBatch(listOf(remote(server, 1, now.minusSeconds(60), me, "written on my other phone")), MessagingSyncCursor("c-2"), listOf(listed)))
+        val mine = w.service.conversation(me, server)!!.messages.single()
+        assertEquals("written on my other phone", mine.body)
+        assertTrue(mine.delivery is DeliveryState.Sent)
+        assertTrue(w.events.none { it is MessagingEvent.MessageReceived })
+        assertEquals(MessagingSyncCursor("c-2"), w.store.getIndex().cursor)
     }
 
     @Test
