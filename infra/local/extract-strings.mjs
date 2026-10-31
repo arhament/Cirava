@@ -36,7 +36,10 @@ const SITES = [
 /** Kotlin string literal body -> the text it denotes. */
 const unescapeKotlin = s => s.replace(/\\u([0-9a-fA-F]{4})|\\(.)/g, (_, u, c) => u ? String.fromCharCode(parseInt(u, 16)) : ({ n: '\n', t: '\t', '"': '"', "'": "'", '\\': '\\', $: '$' }[c] ?? c));
 /** Text -> an Android string resource value. */
-const xmlValue = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/^([@?])/, '\\$1');
+const xmlValue = t => quoteEdges(t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/^([@?])/, '\\$1'));
+// A value that starts or ends with a space is joined to other text; Android trims that space unless the
+// value is quoted, which turned "shared. You're" into "shared.You're" on the phone (2026-10-31).
+const quoteEdges = v => /^\s|\s$/.test(v) ? `"${v}"` : v;
 const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40).replace(/_+$/, '') || 'text';
 const prefixOf = f => basename(f, '.kt').replace(/(Screen|Section|Content|Sheet|Dialog)$/, '').replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
 

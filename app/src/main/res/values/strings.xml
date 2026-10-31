@@ -668,7 +668,7 @@
     <string name="session_signedin">SignedIn</string>
     <string name="session_tablet">Tablet</string>
     <string name="session_active">Active</string>
-    <string name="session_synced"> · synced</string>
+    <string name="session_synced">" · synced"</string>
     <string name="session_google">Google</string>
     <string name="session_an_email_code">an email code</string>
     <string name="session_a_passkey">a passkey</string>
@@ -689,8 +689,8 @@
     <string name="circle_detail_make_member">Make member</string>
     <string name="circle_detail_make_admin">Make admin</string>
     <string name="circle_detail_you">You</string>
-    <string name="circle_detail_being_in_a_circle_never_shares_anything"> Being in a circle never shares anything by itself; each person chooses, per person.</string>
-    <string name="circle_detail_you_re_the_only_person_here_and_being_in"> You\'re the only person here — and being in a circle never shares anything by itself.</string>
+    <string name="circle_detail_being_in_a_circle_never_shares_anything">" Being in a circle never shares anything by itself; each person chooses, per person."</string>
+    <string name="circle_detail_you_re_the_only_person_here_and_being_in">" You\'re the only person here — and being in a circle never shares anything by itself."</string>
     <string name="circles_overview_hunza_trip">Hunza trip</string>
     <string name="circles_overview_family">Family</string>
     <string name="circles_overview_gatherings_by_month">Gatherings, by month</string>
@@ -725,7 +725,7 @@
     <string name="membership_with_the_people_you_choose_for_as_long_a">With the people you choose, for as long as you choose</string>
     <string name="conversation_detail_you_can_t_send_here_any_more">You can\'t send here any more.</string>
     <string name="conversation_detail_edit_message">Edit message</string>
-    <string name="conversation_detail_reactions">. Reactions: </string>
+    <string name="conversation_detail_reactions">". Reactions: "</string>
     <string name="conversation_detail_you">You</string>
     <string name="conversation_detail_read">Read</string>
     <string name="conversation_settings_rename">Rename</string>
