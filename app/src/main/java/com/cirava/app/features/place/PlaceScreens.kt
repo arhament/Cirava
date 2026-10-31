@@ -252,7 +252,7 @@ fun PlaceDetailScreen(
 @Composable
 private fun PlacesPreview() {
     val now = Instant.parse("2026-09-16T12:00:00Z")
-    val home = Place(PlaceId("p1"), AccountId("acct_me"), PlaceScope.Private, "Home", Coordinate(48.8, 2.3), null, PlaceSource.UserCreated, now, now)
+    val home = Place(PlaceId("p1"), AccountId("acct_me"), PlaceScope.Private, stringResource(R.string.place_screens_home), Coordinate(48.8, 2.3), null, PlaceSource.UserCreated, now, now)
     CiravaTheme {
         PlacesListScreen(PlacesListState(PlaceStoreStatus.Ready, listOf(home)), onBack = {}, onOpen = {}, onOpenMap = {}, onReset = {})
     }

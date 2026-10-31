@@ -109,7 +109,7 @@ fun InviteMemberScreen(
                 ) {
                     Column {
                         Text(
-                            inv.recipient?.let { "Invitation for ${it.value}" } ?: "Link invitation",
+                            inv.recipient?.let { "Invitation for ${it.value}" } ?: stringResource(R.string.invite_member_link_invitation),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )

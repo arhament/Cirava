@@ -65,7 +65,7 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.cloud_sharing_share_my_location), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                Text(if (ui.given.isEmpty()) "Nobody can see you until you choose someone below." else "Only the people listed below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (ui.given.isEmpty()) stringResource(R.string.cloud_sharing_nobody_can_see_you_until_you_choose_some) else stringResource(R.string.cloud_sharing_only_the_people_listed_below), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = ui.enabled, onCheckedChange = host::setEnabled, modifier = Modifier.testTag("location.cloud.enabled").semantics { contentDescription = "Share my location" })
         }
@@ -88,7 +88,7 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(com.cirava.app.domain.identity.PersonNames.of(g.grant.recipient) + (g.circleName?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text(g.grant.expiresAt?.let { "Until " + time.format(it) + " · " + remaining(it, now) } ?: "Until you stop", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(g.grant.expiresAt?.let { "Until " + time.format(it) + " · " + remaining(it, now) } ?: stringResource(R.string.cloud_sharing_until_you_stop), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { host.revoke(g.grant.id.value) }, enabled = !ui.busy, modifier = Modifier.testTag("location.cloud.revoke." + g.grant.id.value)) { Text(stringResource(R.string.cloud_sharing_stop)) }
             }
@@ -102,7 +102,7 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Text(com.cirava.app.domain.identity.PersonNames.of(s.account) + " · " + s.circleName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { picking = !picking }, enabled = !ui.busy, modifier = Modifier.testTag("location.cloud.share." + s.account.value)) { Text(if (picking) "Cancel" else "Share") }
+                        TextButton(onClick = { picking = !picking }, enabled = !ui.busy, modifier = Modifier.testTag("location.cloud.share." + s.account.value)) { Text(if (picking) stringResource(R.string.cloud_sharing_cancel) else stringResource(R.string.cloud_sharing_share)) }
                     }
                     if (picking) Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                         ShareDuration.entries.forEach { d ->

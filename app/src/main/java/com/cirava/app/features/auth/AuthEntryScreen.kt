@@ -62,13 +62,13 @@ fun AuthEntryScreen(
 
     val (title, body) = when (sessionState) {
         is SessionState.Expired -> "Your session ended" to
-            "For your safety, Cirava signs you out after a while. Sign in again to continue."
+            stringResource(R.string.auth_entry_for_your_safety_cirava_signs_you_out_aft)
         SessionState.Revoked -> "This device was signed out" to
-            "This session was ended from another device, or by you. Sign in again if that was expected."
+            stringResource(R.string.auth_entry_this_session_was_ended_from_another_devi)
         SessionState.RecoveryRequired -> "Let's get you back in" to
-            "Your account is waiting to be deleted. Signing in again with your email keeps it — nothing has been removed yet."
+            stringResource(R.string.auth_entry_your_account_is_waiting_to_be_deleted_si)
         SessionState.Locked -> "This account is paused" to
-            "Cirava paused this account to protect it. Sign-in isn't possible until it's reviewed."
+            stringResource(R.string.auth_entry_cirava_paused_this_account_to_protect_it)
         SessionState.Unauthenticated, is SessionState.Authenticated -> "Sign in to Cirava" to
             "Cirava uses a passkey — no password to remember or to be stolen. If this device " +
             "can't use passkeys yet, sign in with a code sent to your email."
@@ -145,12 +145,12 @@ private fun AttemptBanner(state: AuthAttemptState) {
     when (state) {
         is AuthAttemptState.Unavailable -> DegradedBanner(
             message = when (state.reason) {
-                UnavailableReason.NoBackend -> "Sign-in isn't available on this build"
-                UnavailableReason.ServiceUnavailable -> "Sign-in is temporarily unavailable"
+                UnavailableReason.NoBackend -> stringResource(R.string.auth_entry_sign_in_isn_t_available_on_this_build)
+                UnavailableReason.ServiceUnavailable -> stringResource(R.string.auth_entry_sign_in_is_temporarily_unavailable)
             },
             detail = when (state.reason) {
-                UnavailableReason.NoBackend -> "This build has no account service configured. Nothing was sent."
-                UnavailableReason.ServiceUnavailable -> "Cirava couldn't reach its account service. Try again in a moment."
+                UnavailableReason.NoBackend -> stringResource(R.string.auth_entry_this_build_has_no_account_service_config)
+                UnavailableReason.ServiceUnavailable -> stringResource(R.string.auth_entry_cirava_couldn_t_reach_its_account_servic)
             }
         )
         // One source of copy for every failure (docs/adr/0046): this screen and the account screen

@@ -155,8 +155,8 @@ fun CirclesOverviewScreen(
                 item { SectionHeader(stringResource(R.string.circles_overview_plan_together), modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
                 item {
                     ListCard {
-                        ListRow(stringResource(R.string.circles_overview_today), icon = Icons.Filled.Star, subtitle = "What is on for your circles today", onClick = p.today)
-                        ListRow(stringResource(R.string.circles_overview_calendar), icon = Icons.Filled.DateRange, subtitle = "Gatherings, by month", onClick = p.calendar)
+                        ListRow(stringResource(R.string.circles_overview_today), icon = Icons.Filled.Star, subtitle = stringResource(R.string.circles_overview_what_is_on_for_your_circles_today), onClick = p.today)
+                        ListRow(stringResource(R.string.circles_overview_calendar), icon = Icons.Filled.DateRange, subtitle = stringResource(R.string.circles_overview_gatherings_by_month), onClick = p.calendar)
                         ListRow(stringResource(R.string.circles_overview_tasks), icon = Icons.AutoMirrored.Filled.List, onClick = p.tasks)
                         ListRow(stringResource(R.string.circles_overview_shopping_lists), icon = Icons.Filled.ShoppingCart, onClick = p.shopping)
                         ListRow(stringResource(R.string.circles_overview_birthdays), icon = Icons.Filled.Favorite, onClick = p.birthdays)
@@ -229,8 +229,8 @@ private fun OverviewPreview() {
     val now = Instant.parse("2026-09-15T12:00:00Z")
     val me = AccountId("acct_me")
     fun m(c: CircleId, role: Role) = Membership(c, me, role, MembershipState.Active, now, now)
-    val family = Circle(CircleId("c1"), "Family", CircleKind.Permanent, me, now)
-    val trip = Circle(CircleId("c2"), "Hunza trip", CircleKind.Temporary(now.plusSeconds(3600 * 30)), me, now)
+    val family = Circle(CircleId("c1"), stringResource(R.string.circles_overview_family), CircleKind.Permanent, me, now)
+    val trip = Circle(CircleId("c2"), stringResource(R.string.circles_overview_hunza_trip), CircleKind.Temporary(now.plusSeconds(3600 * 30)), me, now)
     CiravaTheme {
         CirclesOverviewScreen(
             state = CirclesOverviewState.Content(

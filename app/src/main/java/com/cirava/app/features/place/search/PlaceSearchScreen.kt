@@ -226,7 +226,7 @@ private fun ConfirmPlace(details: PlaceDetails, saving: Boolean, onClearSelectio
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm, Alignment.End)) {
             TextButton(onClick = onClearSelection, enabled = !saving) { Text(stringResource(R.string.place_search_back_to_search)) }
-            Button(enabled = valid && !saving, onClick = { onSave(name.trim(), kind) }, modifier = Modifier.testTag("search.save")) { Text(if (saving) "Saving…" else "Save place") }
+            Button(enabled = valid && !saving, onClick = { onSave(name.trim(), kind) }, modifier = Modifier.testTag("search.save")) { Text(if (saving) stringResource(R.string.place_search_saving) else stringResource(R.string.place_search_save_place)) }
         }
     }
 }

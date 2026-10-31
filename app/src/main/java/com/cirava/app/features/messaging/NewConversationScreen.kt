@@ -95,7 +95,7 @@ fun NewConversationContent(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(option.circle.displayName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                                Text(if (option.existing != null) "Everyone in the circle" else "Starts the circle's conversation", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (option.existing != null) stringResource(R.string.new_conversation_everyone_in_the_circle) else stringResource(R.string.new_conversation_starts_the_circle_s_conversation), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -112,11 +112,11 @@ fun NewConversationContent(
                             Column(modifier = Modifier.weight(1f).clickable { onStartDirect(candidate.account) }.semantics { contentDescription = "Message $shown" }) {
                                 Text(shown, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                                 Text(
-                                    if (candidate.existing != null) "Open your conversation" else "Start a private conversation",
+                                    if (candidate.existing != null) stringResource(R.string.new_conversation_open_your_conversation) else stringResource(R.string.new_conversation_start_a_private_conversation),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            TextButton(onClick = { labelling = candidate.account.value }) { Text(if (candidate.label == null) "Name" else "Rename") }
+                            TextButton(onClick = { labelling = candidate.account.value }) { Text(if (candidate.label == null) stringResource(R.string.new_conversation_name) else stringResource(R.string.new_conversation_rename)) }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
@@ -151,7 +151,7 @@ fun LabelDialog(current: PersonLabel?, onDismiss: () -> Unit, onSave: (String) -
                 OutlinedTextField(value = text, onValueChange = { if (it.length <= PersonLabel.MAX_LENGTH) text = it }, singleLine = true, label = { Text(stringResource(R.string.new_conversation_name)) }, modifier = Modifier.padding(top = CiravaSpacing.sm))
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(text) }) { Text(if (text.isBlank()) "Clear" else "Save") } },
+        confirmButton = { TextButton(onClick = { onSave(text) }) { Text(if (text.isBlank()) stringResource(R.string.new_conversation_clear) else stringResource(R.string.new_conversation_save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.new_conversation_cancel)) } }
     )
 }

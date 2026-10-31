@@ -110,16 +110,16 @@ fun CallScreen(
                 else -> {
                     if (phase is CallPhase.Connecting || phase is CallPhase.Connected) {
                         Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                            OutlinedButton(onClick = onMute) { Text(if (state.muted) "Unmute" else "Mute") }
-                            OutlinedButton(onClick = onSpeaker) { Text(if (state.speakerOn) "Earpiece" else "Speaker") }
-                            if (state.video) OutlinedButton(onClick = onCamera) { Text(if (state.cameraOn) "Camera off" else "Camera on") }
+                            OutlinedButton(onClick = onMute) { Text(if (state.muted) stringResource(R.string.call_unmute) else stringResource(R.string.call_mute)) }
+                            OutlinedButton(onClick = onSpeaker) { Text(if (state.speakerOn) stringResource(R.string.call_earpiece) else stringResource(R.string.call_speaker)) }
+                            if (state.video) OutlinedButton(onClick = onCamera) { Text(if (state.cameraOn) stringResource(R.string.call_camera_off) else stringResource(R.string.call_camera_on)) }
                         }
                     }
                     Button(
                         onClick = onHangUp,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.height(56.dp)
-                    ) { Text(if (phase is CallPhase.Calling) "Cancel" else "End call") }
+                    ) { Text(if (phase is CallPhase.Calling) stringResource(R.string.call_cancel) else stringResource(R.string.call_end_call)) }
                 }
             }
         }

@@ -158,8 +158,8 @@ private fun Content(
         if (state.sharing.isEmpty()) {
             Text(
                 "No location is being shared." +
-                    if (state.members.count { !it.isMe } == 0) " You're the only person here — and being in a circle never shares anything by itself."
-                    else " Being in a circle never shares anything by itself; each person chooses, per person.",
+                    if (state.members.count { !it.isMe } == 0) stringResource(R.string.circle_detail_you_re_the_only_person_here_and_being_in)
+                    else stringResource(R.string.circle_detail_being_in_a_circle_never_shares_anything),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -253,7 +253,7 @@ private fun MemberRowView(
     onTransferOwnership: (AccountId) -> Unit
 ) {
     val m = row.membership
-    val label = (if (row.isMe) "You" else com.cirava.app.domain.identity.PersonNames.of(m.accountId)) +
+    val label = (if (row.isMe) stringResource(R.string.circle_detail_you) else com.cirava.app.domain.identity.PersonNames.of(m.accountId)) +
         " · ${CircleCopy.role(m.role)} · ${CircleCopy.membershipState(m.state)}"
     Column(
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
@@ -267,7 +267,7 @@ private fun MemberRowView(
             if (row.canChangeRole.isAllowed) {
                 val next = if (m.role == Role.Admin) Role.Member else Role.Admin
                 TextButton(onClick = { onChangeRole(m.accountId, next) }) {
-                    Text(if (next == Role.Admin) "Make admin" else "Make member")
+                    Text(if (next == Role.Admin) stringResource(R.string.circle_detail_make_admin) else stringResource(R.string.circle_detail_make_member))
                 }
             }
             if (row.canTransferOwnership.isAllowed) {
@@ -287,7 +287,7 @@ private fun DetailPreview() {
     val me = AccountId("acct_me")
     val other = AccountId("acct_sara")
     val id = CircleId("c1")
-    val circle = Circle(id, "Family", CircleKind.Permanent, me, now)
+    val circle = Circle(id, stringResource(R.string.circle_detail_family), CircleKind.Permanent, me, now)
     val mine = Membership(id, me, Role.Owner, MembershipState.Active, now, now)
     val theirs = Membership(id, other, Role.Member, MembershipState.Active, now, now)
     CiravaTheme {

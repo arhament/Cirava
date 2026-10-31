@@ -134,7 +134,7 @@ private fun AutomationRowView(
             Column(modifier = Modifier.weight(1f)) {
                 Text(row.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    listOfNotNull(row.circleName ?: AutomationCopy.PERSONAL_SCOPE, if (row.enabled) "On" else "Off").joinToString(" · "),
+                    listOfNotNull(row.circleName ?: AutomationCopy.PERSONAL_SCOPE, if (row.enabled) stringResource(R.string.automations_on) else stringResource(R.string.automations_off)).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

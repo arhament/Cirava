@@ -1,5 +1,7 @@
 package com.cirava.app.core.design.component
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,16 +38,16 @@ fun AccuracyIndicator(
 ) {
     val colors = LocalCiravaExtendedColors.current
     val modeLabel = when (mode) {
-        LocationAccuracyMode.Precise -> "Precise"
-        LocationAccuracyMode.Approximate -> "Approximate"
-        LocationAccuracyMode.Unknown -> "Accuracy mode unknown"
+        LocationAccuracyMode.Precise -> stringResource(R.string.accuracy_indicator_precise)
+        LocationAccuracyMode.Approximate -> stringResource(R.string.accuracy_indicator_approximate)
+        LocationAccuracyMode.Unknown -> stringResource(R.string.accuracy_indicator_accuracy_mode_unknown)
     }
     val modeTint = when (mode) {
         LocationAccuracyMode.Precise -> MaterialTheme.colorScheme.onSurface
         LocationAccuracyMode.Approximate -> colors.info
         LocationAccuracyMode.Unknown -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val radiusLabel = if (accuracyRadiusMeters == null) "accuracy not reported" else "within ~${accuracyRadiusMeters.toInt()} m"
+    val radiusLabel = if (accuracyRadiusMeters == null) stringResource(R.string.accuracy_indicator_accuracy_not_reported) else "within ~${accuracyRadiusMeters.toInt()} m"
 
     Row(
         modifier = modifier.clearAndSetSemantics { contentDescription = "$modeLabel, $radiusLabel" },

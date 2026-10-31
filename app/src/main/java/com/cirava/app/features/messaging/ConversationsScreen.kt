@@ -149,10 +149,10 @@ private fun ConversationRow(summary: ConversationSummary, me: AccountId, labels:
     val title = MessagingCopy.title(summary, me, labels)
     val preview = MessagingCopy.preview(summary.lastMessage, me, labels, summary.conversation.kind == ConversationKind.Direct)
     val flags = buildList {
-        if (summary.organization.pinned) add("Pinned")
-        if (summary.organization.muted) add("Muted")
+        if (summary.organization.pinned) add(stringResource(R.string.conversations_pinned))
+        if (summary.organization.muted) add(stringResource(R.string.conversations_muted))
         if (summary.hasFailedSend) add(MessagingCopy.FAILED)
-        if (!summary.conversation.isActive) add("Ended")
+        if (!summary.conversation.isActive) add(stringResource(R.string.conversations_ended))
     }
     val description = buildString {
         append(title); append(". "); append(preview)

@@ -168,11 +168,11 @@ fun AutomationBuilderScreen(
                     // rather than shown-and-refused: an option that cannot work is not an option.
                     if (state.circleId != null) {
                         Chip(stringResource(R.string.automation_builder_tell_my_circle), state.action == AutomationAction.NotifyCircle) { onChooseAction(AutomationAction.NotifyCircle) }
-                        val task = AutomationAction.CreateTask("Follow up")
+                        val task = AutomationAction.CreateTask(stringResource(R.string.automation_builder_follow_up))
                         Chip(stringResource(R.string.automation_builder_add_a_task), state.action == task) { onChooseAction(task) }
-                        val announce = AutomationAction.Announce("Heads up")
+                        val announce = AutomationAction.Announce(stringResource(R.string.automation_builder_heads_up))
                         Chip(stringResource(R.string.automation_builder_post_an_announcement), state.action == announce) { onChooseAction(announce) }
-                        val message = AutomationAction.SendMessage("On my way")
+                        val message = AutomationAction.SendMessage(stringResource(R.string.automation_builder_on_my_way))
                         Chip(stringResource(R.string.automation_builder_send_a_message), state.action == message) { onChooseAction(message) }
                         // Only about yourself: nobody can start a check-in for somebody else
                         // (docs/adr/0048). A rule about another member never offers it.

@@ -251,7 +251,7 @@ private fun TaskRow(task: Task, onToggle: (Task) -> Unit, overdue: Boolean) {
 private fun BirthdayRow(birthday: Birthday) {
     val who = when (val s = birthday.subject) {
         is BirthdaySubject.Person -> s.name
-        is BirthdaySubject.Member -> "Someone in your circle"
+        is BirthdaySubject.Member -> stringResource(R.string.today_someone_in_your_circle)
     }
     Text(
         who,

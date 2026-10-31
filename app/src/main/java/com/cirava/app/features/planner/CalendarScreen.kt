@@ -207,9 +207,9 @@ private fun DayCell(
     // Shape carries the meaning as well as colour: selected is filled, today is outlined.
     val description = buildString {
         append(date.dayOfMonth)
-        if (isToday) append(", today")
-        if (isSelected) append(", selected")
-        if (hasSomething) append(", has plans")
+        if (isToday) append(stringResource(R.string.calendar_today))
+        if (isSelected) append(stringResource(R.string.calendar_selected))
+        if (hasSomething) append(stringResource(R.string.calendar_has_plans))
     }
     Box(
         modifier

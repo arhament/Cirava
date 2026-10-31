@@ -252,12 +252,12 @@ private fun MessageRow(message: Message, me: AccountId, labels: Map<AccountId, P
         add(MessagingCopy.time(message.createdAt))
         if (message.editedAt != null && !message.isDeleted) add(MessagingCopy.EDITED)
         if (mine && !message.isDeleted) MessagingCopy.delivery(message)?.let { add(it) }
-        if (mine && readByOther) add("Read")
+        if (mine && readByOther) add(stringResource(R.string.conversation_detail_read))
     }.joinToString(" · ")
     val body = if (message.isDeleted) MessagingCopy.DELETED else message.body
     val description = buildString {
-        append(if (mine) "You" else MessagingCopy.person(message.senderId, me, labels)); append(": "); append(body); append(". "); append(stateLine)
-        if (message.reactions.isNotEmpty()) { append(". Reactions: "); append(message.reactions.joinToString(" ") { it.emoji }) }
+        append(if (mine) stringResource(R.string.conversation_detail_you) else MessagingCopy.person(message.senderId, me, labels)); append(": "); append(body); append(". "); append(stateLine)
+        if (message.reactions.isNotEmpty()) { append(stringResource(R.string.conversation_detail_reactions)); append(message.reactions.joinToString(" ") { it.emoji }) }
     }
     val failed = message.delivery is DeliveryState.Failed
     Column(
@@ -310,7 +310,7 @@ private fun MessageActionsDialog(
     val myReaction = message.reactions.firstOrNull { it.accountId == me }?.emoji
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (editing) "Edit message" else "Message") },
+        title = { Text(if (editing) stringResource(R.string.conversation_detail_edit_message) else stringResource(R.string.conversation_detail_message)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 if (editing) {
@@ -360,7 +360,7 @@ private fun Composer(conversationId: ConversationId, view: ConversationView, onS
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)) {
         if (!view.canSend) {
             Text(
-                if (!view.summary.conversation.isActive) MessagingCopy.CLOSED else "You can't send here any more.",
+                if (!view.summary.conversation.isActive) MessagingCopy.CLOSED else stringResource(R.string.conversation_detail_you_can_t_send_here_any_more),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = CiravaSpacing.xs)
             )
         }

@@ -1,5 +1,7 @@
 package com.cirava.app.core.design.component
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -64,14 +66,14 @@ fun SharingIndicator(
         SharingMode.Off -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val label = when (mode) {
-        SharingMode.Precise -> "Sharing"
-        SharingMode.Approximate -> "Sharing approximately"
-        SharingMode.Temporary -> "Sharing temporarily"
-        SharingMode.Off -> "Not sharing"
+        SharingMode.Precise -> stringResource(R.string.sharing_indicator_sharing)
+        SharingMode.Approximate -> stringResource(R.string.sharing_indicator_sharing_approximately)
+        SharingMode.Temporary -> stringResource(R.string.sharing_indicator_sharing_temporarily)
+        SharingMode.Off -> stringResource(R.string.sharing_indicator_not_sharing)
     }
 
     val detail = buildList {
-        viewerCount?.let { add(if (it == 1) "1 person can see you" else "$it people can see you") }
+        viewerCount?.let { add(if (it == 1) stringResource(R.string.sharing_indicator_1_person_can_see_you) else "$it people can see you") }
         expiresInLabel?.let { add("ends in $it") }
     }.joinToString(" · ")
 

@@ -130,7 +130,7 @@ fun NavigationScreen(
                             modifier = Modifier.align(Alignment.TopCenter).padding(CiravaSpacing.md)
                         ) {
                             Text(
-                                if (ui.guidance.state == GuidanceState.Preparing) "Getting the route ready…" else "Tap Navigate to start guidance",
+                                if (ui.guidance.state == GuidanceState.Preparing) stringResource(R.string.navigation_getting_the_route_ready) else stringResource(R.string.navigation_tap_navigate_to_start_guidance),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(CiravaSpacing.sm).testTag("nav.notguiding")

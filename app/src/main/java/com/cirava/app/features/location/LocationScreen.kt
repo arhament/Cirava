@@ -227,8 +227,8 @@ private fun IdlePreview() {
     CiravaTheme {
         LocationScreenContent(
             presentation = LocationPresentationModel(
-                headline = "Not collecting location",
-                detail = "Nothing is being tracked. Start to see what Cirava would know.",
+                headline = stringResource(R.string.location_not_collecting_location),
+                detail = stringResource(R.string.location_nothing_is_being_tracked_start_to_see_wh),
                 remediation = LocationRemediation.StartCollecting,
                 coordinate = null, accuracyRadiusMeters = null, accuracyMode = null, freshness = null,
                 ageLabel = null, capturedAt = null, source = null, isLastKnown = false, isCollecting = false,

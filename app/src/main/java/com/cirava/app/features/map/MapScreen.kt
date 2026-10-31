@@ -383,8 +383,8 @@ fun MapScreenContent(
 private fun ScopeSwitcher(state: MapScreenState, onSetScope: (MapScope) -> Unit, onOpenCircles: () -> Unit, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     val current = when (val scope = state.scope) {
-        MapScope.Everyone -> "Everyone"
-        is MapScope.Circle -> state.circles.firstOrNull { it.id == scope.id }?.name ?: "Everyone"
+        MapScope.Everyone -> stringResource(R.string.map_everyone)
+        is MapScope.Circle -> state.circles.firstOrNull { it.id == scope.id }?.name ?: stringResource(R.string.map_everyone)
     }
     Box(modifier = modifier) {
         ActionPill(
@@ -398,7 +398,7 @@ private fun ScopeSwitcher(state: MapScreenState, onSetScope: (MapScope) -> Unit,
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.map_everyone)) },
                 onClick = { open = false; onSetScope(MapScope.Everyone) },
-                trailingIcon = { if (state.scope == MapScope.Everyone) Icon(Icons.Filled.Check, contentDescription = "Selected") },
+                trailingIcon = { if (state.scope == MapScope.Everyone) Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.map_selected)) },
                 modifier = Modifier.testTag("map.scope.everyone")
             )
             state.circles.forEach { c ->
@@ -406,7 +406,7 @@ private fun ScopeSwitcher(state: MapScreenState, onSetScope: (MapScope) -> Unit,
                 DropdownMenuItem(
                     text = { Text(c.name) },
                     onClick = { open = false; onSetScope(MapScope.Circle(c.id)) },
-                    trailingIcon = { if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected") },
+                    trailingIcon = { if (selected) Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.map_selected)) },
                     modifier = Modifier.testTag("map.scope.${c.id.value}")
                 )
             }
@@ -506,8 +506,8 @@ private fun OwnCard(state: MapScreenState, now: Instant, onRemediate: (LocationR
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm), modifier = Modifier.padding(top = CiravaSpacing.xs)) {
                 p.remediation?.let { r ->
                     val label = when (r) {
-                        LocationRemediation.StartCollecting -> "Show my location"
-                        LocationRemediation.StopCollecting -> "Hide my location"
+                        LocationRemediation.StartCollecting -> stringResource(R.string.map_show_my_location)
+                        LocationRemediation.StopCollecting -> stringResource(R.string.map_hide_my_location)
                         else -> LocationCopy.remediation(r)
                     }
                     when (r) {
@@ -518,7 +518,7 @@ private fun OwnCard(state: MapScreenState, now: Instant, onRemediate: (LocationR
                 // The non-map way to make a place, and the only way on a build without a key.
                 if (p.coordinate != null) {
                     OutlinedButton(onClick = onSaveHere) {
-                        Text(if (state.pickTarget == null) "Save here as a place" else "Move it to my position")
+                        Text(if (state.pickTarget == null) stringResource(R.string.map_save_here_as_a_place) else stringResource(R.string.map_move_it_to_my_position))
                     }
                 }
             }
@@ -567,7 +567,7 @@ private fun PeopleSection(state: MapScreenState, now: Instant, onFocus: (String)
 private fun PersonRow(m: MapMarker, now: Instant, onFocus: (String) -> Unit) {
     val name = m.label.substringBefore(" · ")
     // What they are doing, if the phone said so; otherwise that the position is theirs to give.
-    val status = ActivityCopy.labelAt(m.activity, now) ?: "Sharing with you"
+    val status = ActivityCopy.labelAt(m.activity, now) ?: stringResource(R.string.map_sharing_with_you)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -602,7 +602,7 @@ private fun PlacesSection(state: MapScreenState, onFocus: (String) -> Unit, onOp
         Text(stringResource(R.string.map_nothing_yet_no_position_and_no_saved_pla), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else if (places.isEmpty()) {
         Text(
-            if (onOpenSearch != null) "No saved places yet. Search for one, or save a spot on the map." else "No saved places yet. Save a spot on the map, or your position.",
+            if (onOpenSearch != null) stringResource(R.string.map_no_saved_places_yet_search_for_one_or_sa) else stringResource(R.string.map_no_saved_places_yet_save_a_spot_on_the_m),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

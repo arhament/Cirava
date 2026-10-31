@@ -1,5 +1,7 @@
 package com.cirava.app.features.place.search
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
@@ -18,7 +20,7 @@ fun PoweredByGoogle(modifier: Modifier = Modifier) {
     val dark = isSystemInDarkTheme()
     Image(
         painter = painterResource(if (dark) PlacesR.drawable.places_powered_by_google_dark else PlacesR.drawable.places_powered_by_google_light),
-        contentDescription = "Powered by Google",
+        contentDescription = stringResource(R.string.google_attribution_powered_by_google),
         modifier = modifier
     )
 }

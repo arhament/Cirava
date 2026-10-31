@@ -140,7 +140,7 @@ fun StartCheckInContent(
                     Column(modifier = Modifier.padding(start = CiravaSpacing.sm)) {
                         Text(option.circle.displayName, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                         Text(
-                            if (option.otherMembers == 0) "Nobody else is in this circle yet" else "${option.otherMembers} other ${if (option.otherMembers == 1) "member" else "members"}",
+                            if (option.otherMembers == 0) stringResource(R.string.start_check_in_nobody_else_is_in_this_circle_yet) else "${option.otherMembers} other ${if (option.otherMembers == 1) "member" else "members"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -137,7 +137,7 @@ fun TripSection(
             // in one place, not a setting buried somewhere else (docs/adr/0043).
             if (!trip.state.isTerminal && ui.audience.isNotEmpty()) {
                 Text(
-                    if (ui.sharing) "Following this trip" else "Let a circle follow this trip",
+                    if (ui.sharing) stringResource(R.string.trip_following_this_trip) else stringResource(R.string.trip_let_a_circle_follow_this_trip),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("trip.share.title")
@@ -153,8 +153,8 @@ fun TripSection(
                     }
                 }
                 Text(
-                    if (ui.sharing) "They can see where you're heading and when you'll arrive — not your route."
-                    else "Nobody can see this trip.",
+                    if (ui.sharing) stringResource(R.string.trip_they_can_see_where_you_re_heading_and_wh)
+                    else stringResource(R.string.trip_nobody_can_see_this_trip),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("trip.share.state")

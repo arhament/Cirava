@@ -82,9 +82,9 @@ fun SessionScreen(
     val activity = LocalActivity.current ?: LocalContext.current
     val dateTime = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
     val method = when (session.method) {
-        AuthenticationMethod.Passkey -> "a passkey"
-        AuthenticationMethod.EmailCode -> "an email code"
-        AuthenticationMethod.Google -> "Google"
+        AuthenticationMethod.Passkey -> stringResource(R.string.session_a_passkey)
+        AuthenticationMethod.EmailCode -> stringResource(R.string.session_an_email_code)
+        AuthenticationMethod.Google -> stringResource(R.string.session_google)
     }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -178,7 +178,7 @@ private fun AccountSections(
             Column(modifier = Modifier.weight(1f)) {
                 Text(key.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    "Added ${shortDate.format(key.createdAt)}" + (key.lastUsedAt?.let { " · last used ${shortDate.format(it)}" } ?: "") + if (key.backedUp) " · synced" else "",
+                    "Added ${shortDate.format(key.createdAt)}" + (key.lastUsedAt?.let { " · last used ${shortDate.format(it)}" } ?: "") + if (key.backedUp) stringResource(R.string.session_synced) else "",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -267,9 +267,9 @@ private fun SessionPreview() {
         SessionScreen(
             session = Session(AccountId("acct_preview"), DeviceId("dev_preview"), AuthenticationMethod.Passkey, now, now.plusSeconds(30L * 86_400)),
             state = AccountUiState.Content(
-                AccountSummary(AccountId("acct_preview"), "ana@example.com", "Active", now, null, listOf(RegisteredPasskey("k1", "Xiaomi 14", now, now, true))),
-                listOf(DeviceSession("s1", DeviceId("d1"), "Xiaomi 14", "android", AuthenticationMethod.Passkey, now, now, true), DeviceSession("s2", DeviceId("d2"), "Tablet", "android", AuthenticationMethod.EmailCode, now, now, false)),
-                listOf(SecurityEvent("SignedIn", now, "Xiaomi 14", AuthenticationMethod.Passkey), SecurityEvent("AccountCreated", now, "Xiaomi 14", AuthenticationMethod.EmailCode))
+                AccountSummary(AccountId("acct_preview"), "ana@example.com", stringResource(R.string.session_active), now, null, listOf(RegisteredPasskey("k1", stringResource(R.string.session_xiaomi_14), now, now, true))),
+                listOf(DeviceSession("s1", DeviceId("d1"), stringResource(R.string.session_xiaomi_14), "android", AuthenticationMethod.Passkey, now, now, true), DeviceSession("s2", DeviceId("d2"), stringResource(R.string.session_tablet), "android", AuthenticationMethod.EmailCode, now, now, false)),
+                listOf(SecurityEvent(stringResource(R.string.session_signedin), now, stringResource(R.string.session_xiaomi_14), AuthenticationMethod.Passkey), SecurityEvent(stringResource(R.string.session_accountcreated), now, stringResource(R.string.session_xiaomi_14), AuthenticationMethod.EmailCode))
             ),
             busy = false, onSignOut = {}, onRevokeSession = { _, _ -> }, onSignOutEverywhereElse = {}, onAddPasskey = { _, _ -> },
             onRemovePasskey = { _, _ -> }, onRemoveAllPasskeys = {}, onDeleteAccount = {}, onRetry = {}
@@ -292,7 +292,7 @@ private fun SessionPreview() {
 private fun PasskeySetupSection(readiness: PasskeyReadiness?, onCheck: (() -> Unit)?, busy: Boolean) {
     if (onCheck == null) return
     TextButton(onClick = onCheck, enabled = !busy, modifier = Modifier.testTag("account.checkPasskeySetup")) {
-        Text(if (readiness == null) "Check passkey setup" else "Check again")
+        Text(if (readiness == null) stringResource(R.string.session_check_passkey_setup) else stringResource(R.string.session_check_again))
     }
     readiness ?: return
     if (readiness.ready) {

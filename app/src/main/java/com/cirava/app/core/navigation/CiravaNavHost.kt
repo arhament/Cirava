@@ -265,8 +265,8 @@ fun CiravaNavHost(
         (s as? com.cirava.app.features.membership.MembershipState.Content)?.entitlements?.let { e ->
             when {
                 !e.enforced -> null
-                e.plan == com.cirava.contract.v1.BillingPlans.PLUS -> "Plus"
-                else -> "Free"
+                e.plan == com.cirava.contract.v1.BillingPlans.PLUS -> stringResource(R.string.cirava_nav_host_plus)
+                else -> stringResource(R.string.cirava_nav_host_free)
             }
         }
     }

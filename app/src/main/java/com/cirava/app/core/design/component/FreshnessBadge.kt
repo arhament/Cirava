@@ -55,10 +55,10 @@ fun FreshnessBadge(
         LocationFreshness.Stale -> colors.warning
     }
     val label = when (freshness) {
-        LocationFreshness.Live -> "Live"
-        LocationFreshness.Recent -> "Recent"
-        LocationFreshness.Aging -> "Aging"
-        LocationFreshness.Stale -> "Stale"
+        LocationFreshness.Live -> stringResource(R.string.freshness_badge_live)
+        LocationFreshness.Recent -> stringResource(R.string.freshness_badge_recent)
+        LocationFreshness.Aging -> stringResource(R.string.freshness_badge_aging)
+        LocationFreshness.Stale -> stringResource(R.string.freshness_badge_stale)
     }
 
     Row(

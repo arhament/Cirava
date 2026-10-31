@@ -326,7 +326,7 @@ internal fun AskForHelpDialog(
         confirmButton = {
             if (selected != null) Button(onClick = { onConfirm(selected.circle.id) }) { Text(stringResource(R.string.safety_home_yes_ask_for_help)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(if (selected == null) "Close" else "Not now") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (selected == null) stringResource(R.string.safety_home_close) else stringResource(R.string.safety_home_not_now)) } }
     )
 }
 
@@ -335,11 +335,11 @@ internal fun AskForHelpDialog(
 private fun ActivePreview() {
     val now = Instant.parse("2026-09-16T12:00:00Z")
     val me = AccountId("acct_me")
-    val circle = Circle(CircleId("c1"), "Family", CircleKind.Permanent, me, now.minusSeconds(3600))
+    val circle = Circle(CircleId("c1"), stringResource(R.string.safety_home_family), CircleKind.Permanent, me, now.minusSeconds(3600))
     CiravaTheme {
         SafetyHomeContent(
             state = SafetyOverviewState.Content(
-                activeSession = SafetySession(SafetySessionId("s1"), me, circle.id, SafetySessionKind.Journey("the station"), "Back by ten", now, now.plusSeconds(2520)),
+                activeSession = SafetySession(SafetySessionId("s1"), me, circle.id, SafetySessionKind.Journey(stringResource(R.string.safety_home_the_station)), stringResource(R.string.safety_home_back_by_ten), now, now.plusSeconds(2520)),
                 activeCircleName = stringResource(R.string.safety_home_family),
                 myOpenAlerts = emptyList(),
                 audienceOpenAlerts = emptyList(),

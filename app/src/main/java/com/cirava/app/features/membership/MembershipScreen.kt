@@ -122,12 +122,12 @@ private fun Content(state: MembershipState.Content, ownedCircles: List<OwnedCirc
         item { SectionHeader(stringResource(R.string.membership_always_free), modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) }
         item {
             ListCard {
-                ListRow(stringResource(R.string.membership_location_sharing), icon = Icons.Filled.LocationOn, subtitle = "With the people you choose, for as long as you choose", showChevron = false)
-                ListRow(stringResource(R.string.membership_check_ins_and_asking_for_help), icon = CiravaIcons.Shield, subtitle = "Alerts, emergency contacts, and being told when someone needs you", showChevron = false)
+                ListRow(stringResource(R.string.membership_location_sharing), icon = Icons.Filled.LocationOn, subtitle = stringResource(R.string.membership_with_the_people_you_choose_for_as_long_a), showChevron = false)
+                ListRow(stringResource(R.string.membership_check_ins_and_asking_for_help), icon = CiravaIcons.Shield, subtitle = stringResource(R.string.membership_alerts_emergency_contacts_and_being_told), showChevron = false)
                 ListRow(stringResource(R.string.membership_driving_mode), icon = CiravaIcons.Car, showChevron = false)
                 ListRow(stringResource(R.string.membership_messages_and_calls), icon = Icons.Filled.Call, showChevron = false)
                 ListRow(stringResource(R.string.membership_places_trips_and_the_planner), icon = Icons.Filled.DateRange, showChevron = false)
-                ListRow(stringResource(R.string.membership_your_data), icon = Icons.Filled.Lock, subtitle = "See it, download it, delete it", showChevron = false)
+                ListRow(stringResource(R.string.membership_your_data), icon = Icons.Filled.Lock, subtitle = stringResource(R.string.membership_see_it_download_it_delete_it), showChevron = false)
             }
         }
         item {
@@ -144,7 +144,7 @@ private fun Content(state: MembershipState.Content, ownedCircles: List<OwnedCirc
             val tint = MaterialTheme.colorScheme.tertiary
             val tile = MaterialTheme.colorScheme.tertiaryContainer
             ListCard {
-                ListRow(stringResource(R.string.membership_ask_about_your_circle), icon = Icons.Filled.Star, subtitle = "The assistant answers from what your circle shares with you", tint = tint, tileColor = tile, showChevron = false)
+                ListRow(stringResource(R.string.membership_ask_about_your_circle), icon = Icons.Filled.Star, subtitle = stringResource(R.string.membership_the_assistant_answers_from_what_your_cir), tint = tint, tileColor = tile, showChevron = false)
                 ListRow(stringResource(R.string.membership_more_automations), icon = CiravaIcons.Bolt, subtitle = "Free includes ${e.freeAutomations}. Rules you already have keep running if Plus ends.", tint = tint, tileColor = tile, showChevron = false)
                 ListRow(stringResource(R.string.membership_family_plan), icon = CiravaIcons.Group, subtitle = "Plus for up to ${BillingLimits.FAMILY_MAX_MEMBERS} people in one circle you own", tint = tint, tileColor = tile, showChevron = false)
             }
@@ -204,10 +204,10 @@ private fun PlanCard(e: EntitlementsResponse) {
     val plus = e.plan == BillingPlans.PLUS
     val date = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
     val (title, line) = when (e.source) {
-        EntitlementSources.NOT_ENFORCED -> "Everything is included" to "Cirava isn't charging for Plus yet. You have every feature."
-        EntitlementSources.FAMILY -> "Cirava Plus" to "Included in a family plan for a circle you're in."
+        EntitlementSources.NOT_ENFORCED -> "Everything is included" to stringResource(R.string.membership_cirava_isn_t_charging_for_plus_yet_you_h)
+        EntitlementSources.FAMILY -> "Cirava Plus" to stringResource(R.string.membership_included_in_a_family_plan_for_a_circle_y)
         EntitlementSources.OWN -> "Cirava Plus" to purchaseLine(e.purchase, date)
-        else -> "Free" to "Every safety feature, for as long as you like."
+        else -> "Free" to stringResource(R.string.membership_every_safety_feature_for_as_long_as_you)
     }
     Surface(
         color = if (plus) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -286,9 +286,9 @@ private fun MembershipPreview() {
         MembershipScreen(
             state = MembershipState.Content(
                 EntitlementsResponse(plan = BillingPlans.FREE, features = emptyList(), enforced = true, purchasable = true, serverTime = Instant.EPOCH),
-                StoreState.Ready(listOf(PlanOffer(BillingProducts.PLUS, "Cirava Plus", "Rs 900", "P1M", Unit), PlanOffer(BillingProducts.PLUS_FAMILY, "Cirava Plus Family", "Rs 1,500", "P1M", Unit)))
+                StoreState.Ready(listOf(PlanOffer(BillingProducts.PLUS, stringResource(R.string.membership_cirava_plus), stringResource(R.string.membership_rs_900), "P1M", Unit), PlanOffer(BillingProducts.PLUS_FAMILY, stringResource(R.string.membership_cirava_plus_family), stringResource(R.string.membership_rs_1_500), "P1M", Unit)))
             ),
-            message = null, ownedCircles = listOf(OwnedCircle("c1", "Family")),
+            message = null, ownedCircles = listOf(OwnedCircle("c1", stringResource(R.string.membership_family))),
             onBack = {}, onRetry = {}, onBuy = { _, _ -> }, onSetFamilyCircle = {}, onConsumeMessage = {}
         )
     }

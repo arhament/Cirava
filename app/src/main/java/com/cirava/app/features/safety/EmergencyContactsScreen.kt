@@ -122,12 +122,12 @@ fun EmergencyContactsContent(
                         Text(stringResource(R.string.emergency_contacts_couldn_t_refresh_this_is_what_cirava_las), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     Text(
-                        if (state.smsAvailable) "Contacts who use Cirava are told in the app; others with a phone number are sent a text. We can tell you it was sent, not that it was read."
+                        if (state.smsAvailable) stringResource(R.string.emergency_contacts_contacts_who_use_cirava_are_told_in_the_2)
                         // It said contacts who use Cirava "can still be reached in the app" -- nothing reaches
                         // them yet (recovery audit R9), so the screen must not promise it.
                         // Since R9 a contact who uses Cirava is reached in the app, so "doesn't reach your
                         // contacts" stopped being true; only contacts reachable solely by text or email wait.
-                        else "Contacts who use Cirava are told in the app. This deployment can't send texts yet, so contacts who don't use Cirava aren't reached until texting is set up.",
+                        else stringResource(R.string.emergency_contacts_contacts_who_use_cirava_are_told_in_the),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -219,7 +219,7 @@ private fun ContactCard(
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             Text("$position. ${contact.displayName}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            val channels = listOfNotNull(contact.phone, contact.email, contact.account?.let { "uses Cirava" })
+            val channels = listOfNotNull(contact.phone, contact.email, contact.account?.let { stringResource(R.string.emergency_contacts_uses_cirava) })
             Text(channels.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(verificationLine(contact, smsAvailable), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
@@ -242,7 +242,7 @@ private fun ContactCard(
 @Composable
 private fun ContactAlertCard(row: ContactAlertRow) {
     val a = row.alert
-    val time = java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm").withZone(java.time.ZoneId.systemDefault()).format(a.createdAt)
+    val time = java.time.format.DateTimeFormatter.ofPattern(stringResource(R.string.emergency_contacts_d_mmm_hh_mm)).withZone(java.time.ZoneId.systemDefault()).format(a.createdAt)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             Text(
@@ -290,7 +290,7 @@ private fun ContactEditor(
     val reachable = draft.phone.isNotBlank() || draft.email.isNotBlank() || draft.link != null || draft.editing?.account != null
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (draft.editing == null) "Add an emergency contact" else "Edit ${draft.editing.displayName}") },
+        title = { Text(if (draft.editing == null) stringResource(R.string.emergency_contacts_add_an_emergency_contact) else "Edit ${draft.editing.displayName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm), modifier = Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(value = draft.name, onValueChange = { onChange(draft.copy(name = it)) }, label = { Text(stringResource(R.string.emergency_contacts_name)) }, singleLine = true, isError = !nameOk && draft.name.isNotEmpty())

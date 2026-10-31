@@ -108,7 +108,7 @@ fun ConversationSettingsContent(
                     val org = view.summary.organization
                     Text(MessagingCopy.title(view.summary, state.me, view.labels), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = CiravaSpacing.lg))
                     Text(
-                        if (view.summary.conversation.kind == ConversationKind.Direct) "A private conversation between the two of you." else "Everyone who is an active member of the circle. Anyone who joins later sees only what comes after they join.",
+                        if (view.summary.conversation.kind == ConversationKind.Direct) stringResource(R.string.conversation_settings_a_private_conversation_between_the_two_o) else stringResource(R.string.conversation_settings_everyone_who_is_an_active_member_of_the),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.xs)
                     )
                     HorizontalDivider(modifier = Modifier.padding(vertical = CiravaSpacing.sm), color = MaterialTheme.colorScheme.outlineVariant)
@@ -124,7 +124,7 @@ fun ConversationSettingsContent(
                             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(shown, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                            if (m.accountId != state.me) TextButton(onClick = { labelling = m.accountId.value }) { Text(if (view.labels[m.accountId] == null) "Name" else "Rename") }
+                            if (m.accountId != state.me) TextButton(onClick = { labelling = m.accountId.value }) { Text(if (view.labels[m.accountId] == null) stringResource(R.string.conversation_settings_name) else stringResource(R.string.conversation_settings_rename)) }
                         }
                     }
                     if (view.summary.conversation.kind == ConversationKind.Direct && view.summary.membership.state == ConversationMembershipState.Active) {

@@ -80,7 +80,7 @@ fun OnboardingScreen(
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Button(onClick = { if (isLast) onFinished() else page += 1 }) {
-                    Text(if (isLast) "Get started" else "Next")
+                    Text(if (isLast) stringResource(R.string.onboarding_get_started) else stringResource(R.string.onboarding_next))
                 }
             }
         }

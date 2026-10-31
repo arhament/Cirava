@@ -125,11 +125,11 @@ private fun TaskLine(
             Text(task.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             val detail = buildList {
                 // Overdue is a word, not a colour, so it survives a colour-blind reader and a screen reader.
-                if (overdue) add("Overdue")
+                if (overdue) add(stringResource(R.string.tasks_overdue))
                 task.dueAt?.let { add(PlannerCopy.dateAndTimeOf(it, readerZone)) }
                 when (val a = task.assignment) {
-                    is Assignment.Member -> add("Assigned")
-                    Assignment.WholeCircle -> add("Anyone")
+                    is Assignment.Member -> add(stringResource(R.string.tasks_assigned))
+                    Assignment.WholeCircle -> add(stringResource(R.string.tasks_anyone))
                     Assignment.Unassigned -> Unit
                 }
             }

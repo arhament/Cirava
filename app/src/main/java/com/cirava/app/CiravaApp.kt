@@ -1,5 +1,7 @@
 package com.cirava.app
 
+import com.cirava.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle

@@ -61,7 +61,7 @@ fun AssistantScreen(
             Column(modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)) {
                 TextButton(onClick = onBack) { Text(stringResource(R.string.assistant_back)) }
                 Text(
-                    state.circleName?.let { "Ask about $it" } ?: "Ask about this circle",
+                    state.circleName?.let { "Ask about $it" } ?: stringResource(R.string.assistant_ask_about_this_circle),
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -133,7 +133,7 @@ private fun Conversation(
                 enabled = !state.asking
             )
             Button(onClick = { onAsk(draft); draft = "" }, enabled = !state.asking && draft.isNotBlank()) {
-                Text(if (state.asking) "Checking…" else "Ask")
+                Text(if (state.asking) stringResource(R.string.assistant_checking) else stringResource(R.string.assistant_ask))
             }
         }
     }
