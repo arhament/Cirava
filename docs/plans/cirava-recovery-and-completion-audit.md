@@ -196,3 +196,41 @@ Automations may start the owner's check-in and never raise or resolve an alert (
 confirms they are okay themselves. The assistant reads only through Cirava's services as the asker,
 proposes tasks that need the person's confirmation, and now names people by labels and display names
 the asker may see — never by id. Membership gates neither safety nor any of these rules.
+
+## 10. Final product completion wave (2026-10-31)
+
+Starting point `8ec45fe`, installed on the phone: `com.cirava.app` (debug), `com.cirava.app.releasecheck`
+(shrunk release check, reinstalled 2026-10-30 at the owner's approval), `com.cirava.app.test`. Test
+accounts and their data were kept; the only test data changed was the audit's own (a check-in and a
+help request the contact-sentinel exercise opened were cancelled and confirmed okay afterwards).
+
+### What was found and done
+
+| Class | Item | State |
+|---|---|---|
+| Product defect | Shopping items could not be removed | **Fixed** — `DELETE /v1/…/shopping-items/{id}` (idempotent, `ManageShoppingList`), app remove button with a spoken label, offline outbox (`RemoveShoppingItem`); `PlannerFlowTest`, `StoredOutboxCodecTest`. On the phone: an item added and removed stayed gone after an app restart, and the database held 0 test items |
+| Product defect | Messaging on a phone that starts empty (fresh install, second app, sign-in again) showed no history, dropped own messages from elsewhere, and never resent a send that failed offline | **Fixed** — ADR 0045 findings. Cross-app test on the phone: send, server persisted, history in the other app, reply back, both apps restarted, offline send resent once the server returned: **all pass** |
+| Wrong claim corrected | "Messages stay on this device until messaging sync is available" was shown on every build | **Fixed** — reflects whether a server is bound |
+| Privacy | Your location → cloud sharing listed raw account ids | **Fixed** — names through `PersonNames` |
+| UX | Recent check-ins dated a cancelled one by when it would have ended | **Fixed** — dated when it ended; a missed one keeps its deadline (`SafetyCopyTest`) |
+| Localization | 1,258 user-facing literals in Kotlin | **Not complete** — 600 strings moved to resources; **756 literals remain** (Copy objects, interpolated text, semantics labels). Guards: `HardcodedStringGuardTest`, `extract-strings.mjs --check`. Urdu: review sheet only, 29 unreviewed drafts, no `values-ur` (docs/l10n/localization-plan.md) |
+| Accessibility | Automated audit on Map (sheet collapsed and expanded), Safety, Messages, a conversation, Shopping, Emergency contacts, You, Privacy | **No defects.** Two short-target readings were rows clipped by the bottom bar (full size when scrolled into view). TalkBack walkthrough for the owner: docs/a11y/talkback-walkthrough.md — **not yet walked by a person** |
+| Reliability | Circle-create crash window | **Re-verified** — `CircleCreateCrashWindowTest` 2/2 in the fresh backend run |
+| Privacy | Emergency-contact sentinels | **Clean, re-run** — 0 hits in backend log, device logcat, outbox, alerts, audit rows, Redis; sentinels proven present in the table and on screen |
+| Security | Shipped dependencies | **Clean, re-run** — OSV: 0 known vulnerabilities in 413 coordinates |
+| Release | R8 keep rule for the Navigation SDK | **Re-verified** — new `releaseCheck` build opens the map, syncs messages, shows shopping removal; no crash in the crash buffer |
+
+### Fresh runs on the final tree
+
+| Suite | Result |
+|---|---|
+| `:shared:test` | 443 / 443 |
+| `:backend:test` | 396 / 396 |
+| `:app:testDebugUnitTest` | 486 / 486 |
+| `:app:lintDebug` | 0 issues, no baseline |
+| `:app:assembleReleaseCheck` (R8) | built, installed, checksum-matched, run on the phone |
+| Instrumented suite on the phone | 178 run, 0 failures (169 executed, 9 staged/manual-gate tests skipped by assumption, as in every run). Two interruptions before this, both environmental and recorded: a map test that waits up to 90 s for a real fix failed when the screen slept (the test now keeps the screen on), and the phone's Developer options, open behind the tests with a debug app selected, force-stopped Cirava when it resumed |
+
+Cirava is **not production-ready**: every item in docs/ops/external-integrations.md is still the
+owner's to set up, the hardware scenarios in §9 remain unverified, localization is incomplete, and no
+person has walked the app with TalkBack.

@@ -105,7 +105,10 @@ object SafetyCopy {
     /** A line for an ended session in the recent list. */
     fun sessionSummary(session: SafetySession, circleName: String? = null): String {
         val who = circleName?.let { " · $it" } ?: ""
-        return "${kind(session.kind)}$who · ${sessionState(session.state)} · ${time(session.expectedUntil)}"
+        // A missed check-in is about its deadline; one the person ended is about when they ended it,
+        // not when it would have run out.
+        val at = if (session.state == SafetySessionState.Missed) session.expectedUntil else session.endedAt ?: session.expectedUntil
+        return "${kind(session.kind)}$who · ${sessionState(session.state)} · ${time(at)}"
     }
 
     fun alertTitle(row: AlertRow): String = when (row.alert.cause) {

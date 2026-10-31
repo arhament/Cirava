@@ -262,3 +262,13 @@ every build, because `remoteConnected` was hard-coded `false`. It now reflects w
 bound. Verified on the phone: a message sent from the debug app reached the server, appeared in the
 `releaseCheck` app with all earlier history, a reply from `releaseCheck` appeared in the debug app,
 and both survived killing and restarting both apps.
+
+Offline queueing, verified on the phone the same day: a message written in the debug app while the
+server was stopped showed "Couldn't send · messaging couldn't be reached". With the resend-after-pull
+build installed and the server running, opening Messages sent it; `infra/local/messages-on-server.mjs`
+then showed all three test messages in the circle conversation on the server, and the shrunk
+`releaseCheck` app received the third. A resend happens on the next successful pull (opening Messages,
+or a realtime nudge), not the instant the network returns.
+
+Upgrade note for test installs only: a phone that ran the earlier build may hold a cursor that already
+moved past history it never adopted. Signing out and in resets it. No released build had the defect.

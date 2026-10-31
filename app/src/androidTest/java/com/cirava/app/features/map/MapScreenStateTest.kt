@@ -5,6 +5,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.location.LocationManager
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
@@ -109,6 +110,9 @@ class MapScreenStateTest {
         mapStack = TestMap.stack(context, identity, clock, location, circles.repository, members)
         availability = mapStack.mapViewModel.state.value.availability
         val sessionState = identity.sessionState.value
+        // The save-a-place test waits up to 90 s for a real fix; a phone whose screen times out in that
+        // wait backgrounds the activity and the test fails for a reason that has nothing to do with Cirava.
+        composeTestRule.runOnUiThread { composeTestRule.activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         composeTestRule.setContent {
             CiravaTheme {
                 CiravaNavHost(

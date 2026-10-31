@@ -25,3 +25,5 @@ start in staging/production with a missing or development value (`BackendConfig.
 Hosting (1) → signing (2) → passkeys (3) and FCM (4) → Play internal testing track → Billing (9) with
 license testers → SMS (5), TURN (6), Anthropic (7) as each is wanted → penetration test (12) → legal (11)
 → production track.
+
+Once an integration is live, prove it with its procedure in docs/ops/device-acceptance.md before calling it done.
