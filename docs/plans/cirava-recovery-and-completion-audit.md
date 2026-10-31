@@ -266,3 +266,12 @@ Without Firebase, other phones see a driving change or a planner change when the
 | `:app:lintDebug` | 0 issues, no baseline |
 | `:app:assembleReleaseCheck` (R8) | built, installed (checksum matched) and run on the phone: map, circle detail with Rename, and driving sharing end to end — shared and driving, ended, made private — each confirmed in the database; no crash |
 | Instrumented suite on the phone | Two full runs, each **177 / 178**: one different test failed each time (`DrivingFlowTest.aCorruptStore…`, then `MessagingFlowTest.messageActions…`), both with "no compose hierarchies" — the app was not in front. Each passed every isolated re-run (driving 3/3, 6/6 tests each). The phone's log had rotated past both moments, so the cause is **not established**; the phone was in use during the runs. Not counted as a pass. A third full run with the phone left alone: **OK (178 tests), 0 failures** (169 executed, the same 9 staged tests skipped by assumption). |
+
+## 12. Release readiness gate (2026-10-31)
+
+The full gate report, with every feature's evidence level and the verdict, is
+[docs/ops/release-readiness.md](../ops/release-readiness.md). **Verdict: Not Ready** — no hosted
+backend or HTTPS domain (the release build has no server address), no Firebase, no feature verified
+across two phones or two networks, Urdu unreviewed, no human TalkBack walkthrough, no legal review
+or penetration test. Final runs on `8802b22`: shared 443/443, backend 401/401, app 493/493, lint 0,
+instrumented OK (179) with 9 skipped by assumption, release APK audit clean, OSV 0 of 413.
