@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -147,10 +148,21 @@ class CircleFlowTest {
     }
 
     @Test
+    fun dissolve_asksFirst_andCancelKeepsTheCircle() {
+        createCircle("Temp")
+        composeTestRule.onNodeWithText("Dissolve circle").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Dissolve this circle?").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cancel").performClick()
+        // Still here: one tap never ends a circle.
+        composeTestRule.onNodeWithText("Dissolve circle").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun dissolve_returnsToEmptyOverview() {
         createCircle("Temp")
         // The Actions section is below the fold on a scrolling screen.
         composeTestRule.onNodeWithText("Dissolve circle").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("circle.confirm").performClick()
         composeTestRule.waitUntil(5_000) {
             composeTestRule.onAllNodes(hasText("No circles yet")).fetchSemanticsNodes().isNotEmpty()
         }

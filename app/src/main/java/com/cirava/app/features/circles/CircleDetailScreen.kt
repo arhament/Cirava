@@ -101,6 +101,23 @@ private fun Content(
     val circle = state.circle
     var renaming by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (renaming) RenameDialog(current = circle.displayName, onDismiss = { renaming = false }, onRename = { renaming = false; onRename(it) })
+    // Leaving and dissolving are asked about first (found on the phone: one tap dissolved a circle
+    // at once). Neither can be undone from this phone, and dissolving ends everyone's sharing in it.
+    var confirming by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    confirming?.let { which ->
+        val dissolving = which == "dissolve"
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirming = null },
+            title = { Text(stringResource(if (dissolving) R.string.circle_detail_dissolve_confirm_title else R.string.circle_detail_leave_confirm_title)) },
+            text = { Text(stringResource(if (dissolving) R.string.circle_detail_dissolve_confirm_body else R.string.circle_detail_leave_confirm_body)) },
+            confirmButton = {
+                TextButton(onClick = { confirming = null; if (dissolving) onDissolve() else onLeave() }, modifier = Modifier.testTag("circle.confirm")) {
+                    Text(stringResource(if (dissolving) R.string.circle_detail_dissolve_confirm else R.string.circle_detail_leave))
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirming = null }) { Text(stringResource(R.string.action_cancel)) } }
+        )
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -207,9 +224,9 @@ private fun Content(
             if (rename.isAllowed) {
                 OutlinedButton(onClick = { renaming = true }, modifier = Modifier.testTag("circle.rename")) { Text(stringResource(R.string.circle_detail_rename)) }
             }
-            OutlinedButton(onClick = onLeave, enabled = leave.isAllowed) { Text(stringResource(R.string.circle_detail_leave)) }
+            OutlinedButton(onClick = { confirming = "leave" }, enabled = leave.isAllowed) { Text(stringResource(R.string.circle_detail_leave)) }
             if (dissolve.isAllowed) {
-                Button(onClick = onDissolve) { Text(stringResource(R.string.circle_detail_dissolve_circle)) }
+                Button(onClick = { confirming = "dissolve" }) { Text(stringResource(R.string.circle_detail_dissolve_circle)) }
             }
         }
         if (leave is Decision.Denied) {
