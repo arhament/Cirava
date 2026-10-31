@@ -54,6 +54,7 @@ What the phone keeps (encrypted with a Keystore key, wiped at sign-out) is liste
 | `emergency_contacts` | Contacts a person listed: name, phone, email, verification | The owner | Until removed | Cascade as owner; a linked contact's account is unlinked (V019) | `emergencyContacts`, `listedYouAsContact` |
 | `emergency_contact_deliveries` | Whether an alert reached a contact | The alert's subject | With the alert | With the contact | Not exported (delivery machinery) |
 | `driving_summaries` | Drives: times, duration, distance; never a route | The driver | 90 days | Cascade | `drivingSummaries` |
+| `driving_presence` | Whether someone is in driving mode and the one circle they let see it; never where or how fast | The driver | Until changed; one row | Cascade | `drivingPresence` |
 | `automations` | Rules: trigger, conditions, action | The owner | Until deleted | Cascade | `automations` |
 | `automation_versions` | Each saved version of a rule | The owner | With the rule | With the rule | Via `automations` |
 | `automation_executions` | When a rule ran and its outcome | The owner | 30 days | With the rule | `automationRuns` |
