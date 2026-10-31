@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -245,7 +246,10 @@ private fun AlertCard(row: AlertRow, onOpen: (SafetyAlertId) -> Unit, actionLabe
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onOpen(row.alert.id) }
-            .semantics { contentDescription = "$title, ${SafetyCopy.alertState(row.alert)}" }
+            .semantics {
+                contentDescription = "$title, ${SafetyCopy.alertState(row.alert)}"
+                liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+            }
     ) {
         Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)

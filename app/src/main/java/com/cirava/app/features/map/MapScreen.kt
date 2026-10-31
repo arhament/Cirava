@@ -225,7 +225,12 @@ fun MapScreenContent(
         val peek = maxHeight * PEEK_FRACTION
         val full = maxHeight * FULL_FRACTION
         var expanded by rememberSaveable { mutableStateOf(false) }
-        val sheetHeight by animateDpAsState(if (expanded) full else peek, label = "sheet")
+        // Reduced motion (Android's "Remove animations"): the sheet jumps rather than slides.
+        val sheetHeight by animateDpAsState(
+            if (expanded) full else peek,
+            animationSpec = androidx.compose.animation.core.tween(com.cirava.app.core.design.motionDuration(com.cirava.app.core.design.CiravaMotion.EXPRESSIVE_MILLIS)),
+            label = "sheet"
+        )
         // A clear gap above the sheet: controls must never sit under its rounded edge or shadow.
         val aboveSheet = sheetHeight + CiravaSpacing.md
 

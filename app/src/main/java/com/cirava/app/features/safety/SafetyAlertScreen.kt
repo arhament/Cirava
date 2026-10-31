@@ -21,6 +21,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cirava.app.core.design.CiravaSpacing
@@ -97,7 +99,7 @@ fun SafetyAlertContent(
                     val row = state.row
                     val alert = row.alert
                     Text(SafetyCopy.alertTitle(row), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Raised at ${SafetyCopy.time(alert.createdAt)} · ${SafetyCopy.alertState(alert)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Raised at ${SafetyCopy.time(alert.createdAt)} · ${SafetyCopy.alertState(alert)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
                     state.session?.let { session ->
                         Text(
                             "${SafetyCopy.kind(session.kind)} · due ${SafetyCopy.time(session.expectedUntil)}",

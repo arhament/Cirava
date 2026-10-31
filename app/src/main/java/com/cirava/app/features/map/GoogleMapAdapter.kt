@@ -92,6 +92,7 @@ fun CiravaGoogleMap(
         position = CameraPosition.fromLatLngZoom(initial.center.toLatLng(), initial.zoom)
     }
     var laidOut by remember { mutableStateOf(false) }
+    val reducedMotion = com.cirava.app.core.design.rememberReducedMotionEnabled()
 
     // Take the camera to the target when it changes; a gesture that was just reported
     // back yields Keep, so it is never re-animated. Bounds wait for the first layout.
@@ -105,12 +106,18 @@ fun CiravaGoogleMap(
                 val same = abs(current.target.latitude - v.center.latitude) < EPSILON &&
                     abs(current.target.longitude - v.center.longitude) < EPSILON &&
                     abs(current.zoom - v.zoom) < ZOOM_EPSILON
-                if (!same) cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(v.center.toLatLng(), v.zoom))
+                if (!same) {
+                    val update = CameraUpdateFactory.newLatLngZoom(v.center.toLatLng(), v.zoom)
+                    if (reducedMotion) cameraPositionState.move(update) else cameraPositionState.animate(update)
+                }
             }
             is CameraTarget.Bounds -> if (laidOut) {
                 val bounds = LatLngBounds.builder().apply { camera.coordinates.forEach { include(it.toLatLng()) } }.build()
                 val padding = with(density) { BOUNDS_PADDING_DP.dp.roundToPx() }
-                runCatching { cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(bounds, padding)) }
+                runCatching {
+                    val update = CameraUpdateFactory.newLatLngBounds(bounds, padding)
+                    if (reducedMotion) cameraPositionState.move(update) else cameraPositionState.animate(update)
+                }
             }
         }
     }
