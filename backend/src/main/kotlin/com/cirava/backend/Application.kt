@@ -198,6 +198,9 @@ class Backend(
      */
     val driving = com.cirava.backend.driving.DrivingService(db, clock)
 
+    /** Driving mode shared with one circle, across phones: the grant the phone used to keep to itself. */
+    val drivingPresence = com.cirava.backend.driving.DrivingPresenceService(db, outboxWriter, clock)
+
     /**
      * Automation (docs/adr/0046). Every action is dispatched through the service that already owns
      * that thing — planner, messaging, the outbox — **as the rule's owner**, so those services

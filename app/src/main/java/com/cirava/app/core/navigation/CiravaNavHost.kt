@@ -421,6 +421,7 @@ fun CiravaNavHost(
                         onInvite = { navController.navigate(CiravaDestinations.Main.circleInvite(id.value)) },
                         onLeave = { circles.leave(id); navController.popBackStack() },
                         onDissolve = { circles.dissolve(id); navController.popBackStack() },
+                        onRename = { circles.rename(id, it) },
                         onRemove = { target -> circles.remove(id, target) },
                         onConfirm = { target -> circles.confirm(id, target) },
                         onChangeRole = { target, role -> circles.changeRole(id, target, role) },
@@ -515,26 +516,42 @@ fun CiravaNavHost(
                     composable(CiravaDestinations.Main.PLANNER) {
                         val ui = planner.state.collectAsStateWithLifecycle().value
                         LaunchedEffect(Unit) { planner.refresh() }
-                        com.cirava.app.features.planner.TodayScreen(
+                        com.cirava.app.features.planner.PlannerFrame(
+                            title = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_title_today),
                             ui = ui,
-                            readerZone = java.time.ZoneId.systemDefault(),
-                            onOpenGathering = { navController.navigate(CiravaDestinations.Main.gathering(it)) },
-                            onToggleTask = { planner.setTaskCompleted(it.id, it.state != com.cirava.app.domain.planner.TaskState.Completed) },
-                            onOpenCalendar = { navController.navigate(CiravaDestinations.Main.PLANNER_CALENDAR) }
-                        )
+                            onBack = { navController.popBackStack() },
+                            onSelectCircle = planner::selectCircle
+                        ) { frame ->
+                            com.cirava.app.features.planner.TodayScreen(
+                                modifier = frame,
+                                ui = ui,
+                                readerZone = java.time.ZoneId.systemDefault(),
+                                onOpenGathering = { navController.navigate(CiravaDestinations.Main.gathering(it)) },
+                                onToggleTask = { planner.setTaskCompleted(it.id, it.state != com.cirava.app.domain.planner.TaskState.Completed) },
+                                onOpenCalendar = { navController.navigate(CiravaDestinations.Main.PLANNER_CALENDAR) }
+                            )
+                        }
                     }
                     composable(CiravaDestinations.Main.PLANNER_CALENDAR) {
                         val ui = planner.state.collectAsStateWithLifecycle().value
-                        com.cirava.app.features.planner.CalendarScreen(
+                        com.cirava.app.features.planner.PlannerFrame(
+                            title = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_title_calendar),
                             ui = ui,
-                            readerZone = java.time.ZoneId.systemDefault(),
-                            onMonth = { planner.showMonth(it) },
-                            onOpenGathering = { navController.navigate(CiravaDestinations.Main.gathering(it)) },
-                            onNewGathering = {
-                                planner.startGatheringDraft()
-                                navController.navigate(CiravaDestinations.Main.GATHERING_NEW)
-                            }
-                        )
+                            onBack = { navController.popBackStack() },
+                            onSelectCircle = planner::selectCircle
+                        ) { frame ->
+                            com.cirava.app.features.planner.CalendarScreen(
+                                modifier = frame,
+                                ui = ui,
+                                readerZone = java.time.ZoneId.systemDefault(),
+                                onMonth = { planner.showMonth(it) },
+                                onOpenGathering = { navController.navigate(CiravaDestinations.Main.gathering(it)) },
+                                onNewGathering = {
+                                    planner.startGatheringDraft()
+                                    navController.navigate(CiravaDestinations.Main.GATHERING_NEW)
+                                }
+                            )
+                        }
                     }
 
                     composable(CiravaDestinations.Main.GATHERING_NEW) {
@@ -543,9 +560,9 @@ fun CiravaNavHost(
                         com.cirava.app.features.planner.CreateGatheringScreen(
                             circleName = ui.circles.firstOrNull { it.circleId == ui.selected }?.name,
                             venue = draft.venue,
-                            // Empty until this app has a source of member names; the gathering is
-                            // still created and still visible to the circle (docs/adr/0046).
-                            invitable = emptyList(),
+                            // The circle's other active members, by the name this reader knows them by
+                            // (ADR 0053): a nickname, their chosen name, or a short code — never an email.
+                            invitable = ui.members.map { it.value to com.cirava.app.domain.identity.PersonNames.of(it) },
                             busy = ui.loading,
                             onPickVenue = { navController.navigate(CiravaDestinations.Main.GATHERING_VENUE) },
                             onClearVenue = planner::clearVenue,
@@ -576,41 +593,75 @@ fun CiravaNavHost(
 
                     composable(CiravaDestinations.Main.PLANNER_TASKS) {
                         val ui = planner.state.collectAsStateWithLifecycle().value
-                        com.cirava.app.features.planner.TasksScreen(
+                        com.cirava.app.features.planner.PlannerFrame(
+                            title = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_title_tasks),
                             ui = ui,
-                            now = java.time.Instant.now(),
-                            readerZone = java.time.ZoneId.systemDefault(),
-                            onCreate = { planner.createTask(it, null) },
-                            onToggle = { planner.setTaskCompleted(it.id, it.state != com.cirava.app.domain.planner.TaskState.Completed) },
-                            onDelete = { planner.deleteTask(it) }
-                        )
+                            onBack = { navController.popBackStack() },
+                            onSelectCircle = planner::selectCircle
+                        ) { frame ->
+                            com.cirava.app.features.planner.TasksScreen(
+                                modifier = frame,
+                                ui = ui,
+                                now = java.time.Instant.now(),
+                                readerZone = java.time.ZoneId.systemDefault(),
+                                onCreate = { planner.createTask(it, null) },
+                                onToggle = { planner.setTaskCompleted(it.id, it.state != com.cirava.app.domain.planner.TaskState.Completed) },
+                                onDelete = { planner.deleteTask(it) }
+                            )
+                        }
                     }
                     composable(CiravaDestinations.Main.PLANNER_SHOPPING) {
                         val ui = planner.state.collectAsStateWithLifecycle().value
-                        com.cirava.app.features.planner.ShoppingScreen(
+                        com.cirava.app.features.planner.PlannerFrame(
+                            title = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_title_shopping),
                             ui = ui,
-                            onCreateList = { planner.createShoppingList(it) },
-                            onAddItem = { listId, name -> planner.addShoppingItem(listId, name, null) },
-                            onToggleItem = { itemId, completed -> planner.setItemCompleted(itemId, completed) },
-                            onRemoveItem = planner::removeShoppingItem
-                        )
+                            onBack = { navController.popBackStack() },
+                            onSelectCircle = planner::selectCircle
+                        ) { frame ->
+                            com.cirava.app.features.planner.ShoppingScreen(
+                                modifier = frame,
+                                ui = ui,
+                                onCreateList = { planner.createShoppingList(it) },
+                                onAddItem = { listId, name -> planner.addShoppingItem(listId, name, null) },
+                                onToggleItem = { itemId, completed -> planner.setItemCompleted(itemId, completed) },
+                                onRemoveItem = planner::removeShoppingItem
+                            )
+                        }
                     }
                     composable(CiravaDestinations.Main.PLANNER_BIRTHDAYS) {
                         val ui = planner.state.collectAsStateWithLifecycle().value
-                        com.cirava.app.features.planner.BirthdaysScreen(
+                        com.cirava.app.features.planner.PlannerFrame(
+                            title = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_title_birthdays),
                             ui = ui,
-                            today = java.time.LocalDate.now(),
-                            onAdd = { name, month, day, year -> planner.addBirthday(name, month, day, year) }
-                        )
+                            onBack = { navController.popBackStack() },
+                            onSelectCircle = planner::selectCircle
+                        ) { frame ->
+                            com.cirava.app.features.planner.BirthdaysScreen(
+                                modifier = frame,
+                                ui = ui,
+                                today = java.time.LocalDate.now(),
+                                onAdd = { name, month, day, year -> planner.addBirthday(name, month, day, year) },
+                                onRemove = planner::removeBirthday
+                            )
+                        }
                     }
                     composable(CiravaDestinations.Main.PLANNER_ANNOUNCEMENTS) {
                         val ui = planner.state.collectAsStateWithLifecycle().value
-                        com.cirava.app.features.planner.AnnouncementsScreen(
+                        com.cirava.app.features.planner.PlannerFrame(
+                            title = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_title_announcements),
                             ui = ui,
-                            now = java.time.Instant.now(),
-                            readerZone = java.time.ZoneId.systemDefault(),
-                            onPost = { body, expiresAt -> planner.postAnnouncement(body, expiresAt) }
-                        )
+                            onBack = { navController.popBackStack() },
+                            onSelectCircle = planner::selectCircle
+                        ) { frame ->
+                            com.cirava.app.features.planner.AnnouncementsScreen(
+                                modifier = frame,
+                                ui = ui,
+                                now = java.time.Instant.now(),
+                                readerZone = java.time.ZoneId.systemDefault(),
+                                onPost = { body, expiresAt -> planner.postAnnouncement(body, expiresAt) },
+                                onRemove = planner::removeAnnouncement
+                            )
+                        }
                     }
                     composable(
                         CiravaDestinations.Main.GATHERING,

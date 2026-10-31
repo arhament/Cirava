@@ -94,7 +94,9 @@ sealed interface CircleDetailState {
         val pendingInvitations: List<Invitation>,
         val sharing: List<SharingRow>,
         val canInvite: Decision,
-        val canRevokeInvitation: (Invitation) -> Decision
+        val canRevokeInvitation: (Invitation) -> Decision,
+        /** Members who let this circle see their driving mode, as the server last answered. */
+        val driving: List<com.cirava.app.domain.driving.MemberDriving> = emptyList()
     ) : CircleDetailState
 }
 
@@ -111,7 +113,8 @@ class CirclesViewModel @Inject constructor(
     private val commands: CircleCommands,
     private val grants: LocationShareRepository,
     private val clock: Clock,
-    private val sync: CircleSyncSource
+    private val sync: CircleSyncSource,
+    private val drivingPresence: java.util.Optional<com.cirava.app.domain.driving.DrivingPresenceGateway> = java.util.Optional.empty()
 ) : ViewModel(), CirclesHost {
 
     override val syncState: StateFlow<CircleSyncState> = sync.state
@@ -130,6 +133,15 @@ class CirclesViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CirclesOverviewState.Loading)
 
     private val selected = MutableStateFlow<CircleId?>(null)
+    private val circleDriving = MutableStateFlow<Map<CircleId, List<com.cirava.app.domain.driving.MemberDriving>>>(emptyMap())
+
+    /** Asks the server who in [circleId] shares driving mode with it; an unreachable server keeps the last answer. */
+    private fun refreshDriving(circleId: CircleId) {
+        val gateway = drivingPresence.orElse(null) ?: return
+        viewModelScope.launch {
+            runCatching { gateway.circle(circleId) }.getOrNull()?.let { list -> circleDriving.value = circleDriving.value + (circleId to list) }
+        }
+    }
 
     override val detail: StateFlow<CircleDetailState> = combine(selected, subject) { id, account -> id to account }
         .flatMapLatest { (id, account) ->
@@ -145,6 +157,7 @@ class CirclesViewModel @Inject constructor(
                 else detail(account, circle, members, invites, given, received)
             }
         }
+        .combine(circleDriving) { d, driving -> if (d is CircleDetailState.Content) d.copy(driving = driving[d.circle.id].orEmpty()) else d }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CircleDetailState.Loading)
 
     private val messageFlow = MutableStateFlow<CirclesMessage?>(null)
@@ -156,10 +169,12 @@ class CirclesViewModel @Inject constructor(
     override fun select(circleId: CircleId) {
         selected.value = circleId
         viewModelScope.launch { commands.reconcileExpiry(circleId) }
+        refreshDriving(circleId)
     }
 
     override fun refresh() {
         viewModelScope.launch { sync.refresh() }
+        selected.value?.let(::refreshDriving)
     }
 
     /** A pasted link or bare token; the server decides what it opens. */
@@ -183,6 +198,7 @@ class CirclesViewModel @Inject constructor(
     }
 
     override fun dissolve(circleId: CircleId) = act("Circle dissolved") { me -> commands.dissolve(me, circleId) }
+    override fun rename(circleId: CircleId, displayName: String) = act("Circle renamed") { me -> commands.rename(me, circleId, displayName) }
     override fun leave(circleId: CircleId) = act("You left the circle") { me -> commands.leave(me, circleId) }
     override fun remove(circleId: CircleId, target: AccountId) = act("Member removed") { me -> commands.remove(me, circleId, target) }
     override fun confirm(circleId: CircleId, target: AccountId) = act("Member confirmed") { me -> commands.confirm(me, circleId, target) }

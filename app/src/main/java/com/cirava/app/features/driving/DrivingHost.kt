@@ -29,7 +29,9 @@ sealed interface DrivingOverviewState {
         val share: DrivingShareGrant?,
         val shareCircleName: String?,
         val preferences: DrivingPreferences,
-        val now: Instant
+        val now: Instant,
+        /** Whether other phones can be told at all on this build (a backend is bound). */
+        val reachesOtherPhones: Boolean = false
     ) : DrivingOverviewState
 }
 

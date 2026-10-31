@@ -530,6 +530,36 @@ class PlannerService(
             PlannerOutcome.Ok(PlannerFanOut(draft, circleId, recipients(tx, circleId, actor)))
         }
 
+    /**
+     * Takes a birthday off the circle's list, for any active member — the same rule as adding one, so
+     * a mistyped date is not stuck there. Idempotent: one already gone answers Ok(null).
+     */
+    suspend fun removeBirthday(actor: UUID, birthdayId: UUID): PlannerOutcome<PlannerFanOut<UUID>?> = db.transaction { tx ->
+        val circleId = tx.queryOne("SELECT circle_id FROM birthdays WHERE id = ? FOR UPDATE", birthdayId) { it.getObject("circle_id", UUID::class.java) }
+            ?: return@transaction PlannerOutcome.Ok(null)
+        val gate = authorize(tx, actor, Action.ViewPlanner, Resource.CircleResource(CircleId(circleId.toString())))
+        if (gate != null) return@transaction PlannerOutcome.Err(gate)
+        PlannerStore.deleteBirthday(tx, birthdayId)
+        PlannerOutcome.Ok(PlannerFanOut(birthdayId, circleId, recipients(tx, circleId, actor)))
+    }
+
+    /**
+     * Takes an announcement down: its author, or whoever may manage the circle (an owner or admin can
+     * remove a notice that has stopped being true). "Until removed" needed a way to be removed.
+     * Idempotent like the other removals.
+     */
+    suspend fun removeAnnouncement(actor: UUID, announcementId: UUID): PlannerOutcome<PlannerFanOut<UUID>?> = db.transaction { tx ->
+        val row = tx.queryOne("SELECT circle_id, author FROM announcements WHERE id = ? FOR UPDATE", announcementId) {
+            it.getObject("circle_id", UUID::class.java) to it.getObject("author", UUID::class.java)
+        } ?: return@transaction PlannerOutcome.Ok(null)
+        val (circleId, author) = row
+        val circle = Resource.CircleResource(CircleId(circleId.toString()))
+        val gate = if (author == actor) authorize(tx, actor, Action.ViewAnnouncement, circle) else authorize(tx, actor, Action.UpdateCircle, circle)
+        if (gate != null) return@transaction PlannerOutcome.Err(gate)
+        PlannerStore.deleteAnnouncement(tx, announcementId)
+        PlannerOutcome.Ok(PlannerFanOut(announcementId, circleId, recipients(tx, circleId, actor)))
+    }
+
     suspend fun announcements(actor: UUID, circleId: UUID): PlannerOutcome<List<Announcement>> = db.read { tx ->
         val gate = authorize(tx, actor, Action.ViewAnnouncement, Resource.CircleResource(CircleId(circleId.toString())))
         if (gate != null) return@read PlannerOutcome.Err(gate)

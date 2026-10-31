@@ -47,7 +47,8 @@ fun AnnouncementsScreen(
     now: Instant,
     readerZone: ZoneId,
     onPost: (body: String, expiresAt: Instant?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRemove: (com.cirava.app.domain.planner.AnnouncementId) -> Unit = {}
 ) {
     var body by remember { mutableStateOf("") }
     var lifetime by remember { mutableStateOf(Lifetime.Today) }
@@ -96,13 +97,16 @@ fun AnnouncementsScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
         ) {
-            items(live, key = { it.id.value }) { AnnouncementLine(it, readerZone) }
+            items(live, key = { it.id.value }) { a ->
+                // The author takes theirs down; an owner or admin may take down anybody's.
+                AnnouncementLine(a, readerZone, canRemove = a.author == ui.me || ui.canManage, onRemove = onRemove)
+            }
         }
     }
 }
 
 @Composable
-private fun AnnouncementLine(announcement: Announcement, readerZone: ZoneId) {
+private fun AnnouncementLine(announcement: Announcement, readerZone: ZoneId, canRemove: Boolean, onRemove: (com.cirava.app.domain.planner.AnnouncementId) -> Unit) {
     Surface(
         tonalElevation = CiravaElevation.raised,
         shape = MaterialTheme.shapes.medium,
@@ -115,6 +119,11 @@ private fun AnnouncementLine(announcement: Announcement, readerZone: ZoneId) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (canRemove) {
+                androidx.compose.material3.TextButton(onClick = { onRemove(announcement.id) }, modifier = Modifier.testTag("announcement.remove.${announcement.id.value}")) {
+                    Text(stringResource(R.string.planner_take_down))
+                }
+            }
         }
     }
 }

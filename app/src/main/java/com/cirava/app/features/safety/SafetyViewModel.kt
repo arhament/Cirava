@@ -222,7 +222,11 @@ class SafetyViewModel @Inject constructor(
 
     private fun <T> SafetyOutcome<T>.report(success: (T) -> String) {
         messageFlow.value = when (this) {
-            is SafetyOutcome.Ok -> SafetyMessage.Success(success(value))
+            // Done here, and said so; but if the server has not heard, the circle may not know yet,
+            // and that is the part of the sentence a person needs most.
+            is SafetyOutcome.Ok -> SafetyMessage.Success(
+                success(value) + if (service.unsentToServer.value) " " + SafetyCopy.NOT_YET_SENT else ""
+            )
             is SafetyOutcome.Err -> SafetyMessage.Failure(SafetyCopy.error(error))
         }
     }

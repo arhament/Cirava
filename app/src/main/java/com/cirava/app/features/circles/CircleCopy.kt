@@ -91,7 +91,14 @@ internal object CircleCopy {
         return "$toThem · $toMe"
     }
 
-    private fun until(expiresAt: Instant?): String = if (expiresAt == null) "" else " until $expiresAt"
+    // A raw instant ("2026-11-01T12:00:00Z") is a log line, not a time a person reads.
+    private fun until(expiresAt: Instant?): String = if (expiresAt == null) "" else " until " +
+        java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
+            .withZone(java.time.ZoneId.systemDefault()).format(expiresAt)
+
+    /** A time of day in the reader's zone and locale, for "driving since 14:05". */
+    fun clock(at: Instant): String =
+        java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT).withZone(java.time.ZoneId.systemDefault()).format(at)
 
     fun action(action: Action): String = when (action) {
         Action.ViewCircle -> "See this circle"

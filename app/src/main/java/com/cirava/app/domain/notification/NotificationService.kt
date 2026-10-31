@@ -46,7 +46,18 @@ class AppForegroundState @Inject constructor() {
 }
 
 /** A line shown inside the app instead of, or as well as, a system notification. */
-data class InAppMessage(val id: String, val title: String, val text: String, val target: NotificationTarget)
+data class InAppMessage(
+    val id: String,
+    val title: String,
+    val text: String,
+    val target: NotificationTarget,
+    /**
+     * The alert this line asks somebody to act on ("confirm you're okay", "try to reach them"). Once
+     * that alert is resolved the line is no longer true, and it goes (found on the phone 2026-10-31:
+     * "Your check-in time passed… confirm you're okay" stayed up after she had).
+     */
+    val actOnAlert: com.cirava.app.domain.safety.SafetyAlertId? = null
+)
 
 /** One decision, kept for diagnostics: reason codes and identifiers only. */
 data class DecisionRecord(val event: CiravaEvent, val decision: NotificationDecision, val at: Instant)
@@ -104,6 +115,12 @@ class NotificationService @Inject constructor(
         scope.launch { identity.sessionState.collect { state -> onSessionState(state) } }
         // Coming back to the app re-evaluates what quiet hours held: it is shown in-app then.
         scope.launch { foreground.isForeground.collect { if (it) flushDeferred() } }
+        scope.launch {
+            safety.observeAlerts().collect { alerts ->
+                val settled = alerts.filter { it.state.isTerminal }.map { it.id }.toSet()
+                if (settled.isNotEmpty()) inAppMutable.update { list -> list.filterNot { it.actOnAlert != null && it.actOnAlert in settled } }
+            }
+        }
     }
 
     private suspend fun onCircleEvent(event: CircleEvent) {
@@ -227,7 +244,13 @@ class NotificationService @Inject constructor(
 
     private suspend fun showInApp(event: CiravaEvent) {
         val n = NotificationTemplates.render(event, circleName(event), null)
-        inAppMutable.update { it + InAppMessage(event.id.value, n.title, n.text, n.target) }
+        val actOn = when (val k = event.kind) {
+            is EventKind.CheckInMissed -> k.alertId
+            is EventKind.HelpRequested -> k.alertId
+            is EventKind.RouteDeviation -> k.alertId
+            else -> null
+        }
+        inAppMutable.update { it + InAppMessage(event.id.value, n.title, n.text, n.target, actOn) }
     }
 
     private suspend fun circleName(event: CiravaEvent): String? =

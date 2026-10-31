@@ -40,5 +40,11 @@ abstract class DrivingModule {
 
         @Provides
         fun provideRetentionPolicy(): DrivingRetentionPolicy = DrivingRetentionPolicy.InitialDefaults
+
+        /** Driving mode shared across phones; absent on a build with no backend, and the screens say so. */
+        @Provides
+        @javax.inject.Singleton
+        fun provideDrivingPresenceGateway(session: com.cirava.app.data.identity.SessionAccess): java.util.Optional<com.cirava.app.domain.driving.DrivingPresenceGateway> =
+            java.util.Optional.ofNullable(BackendAddress.configured()?.let { com.cirava.app.data.driving.BackendDrivingPresenceGateway(it, session) })
     }
 }

@@ -17,6 +17,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +65,8 @@ fun CircleDetailScreen(
     onTransferOwnership: (AccountId) -> Unit,
     modifier: Modifier = Modifier,
     /** Opens the assistant about this circle; null where this build has none, and then nothing is offered. */
-    onAskAssistant: (() -> Unit)? = null
+    onAskAssistant: (() -> Unit)? = null,
+    onRename: (String) -> Unit = {}
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         when (state) {
@@ -72,7 +76,7 @@ fun CircleDetailScreen(
                 TextButton(onClick = onBack) { Text(stringResource(R.string.circle_detail_back_to_circles)) }
             }
             is CircleDetailState.Content -> Content(
-                state, now, innerPadding, onBack, onInvite, onLeave, onDissolve, onRemove, onConfirm, onChangeRole, onTransferOwnership, onAskAssistant
+                state, now, innerPadding, onBack, onInvite, onLeave, onDissolve, onRemove, onConfirm, onChangeRole, onTransferOwnership, onAskAssistant, onRename
             )
         }
     }
@@ -91,9 +95,12 @@ private fun Content(
     onConfirm: (AccountId) -> Unit,
     onChangeRole: (AccountId, Role) -> Unit,
     onTransferOwnership: (AccountId) -> Unit,
-    onAskAssistant: (() -> Unit)?
+    onAskAssistant: (() -> Unit)?,
+    onRename: (String) -> Unit
 ) {
     val circle = state.circle
+    var renaming by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    if (renaming) RenameDialog(current = circle.displayName, onDismiss = { renaming = false }, onRename = { renaming = false; onRename(it) })
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -163,6 +170,15 @@ private fun Content(
                     modifier = Modifier.semantics { contentDescription = line })
             }
         }
+        // Driving mode, for the members who chose to let this circle see it — the fact, never where.
+        state.driving.forEach { d ->
+            val line = com.cirava.app.domain.identity.PersonNames.of(d.accountId) + ": " + (
+                if (d.active) stringResource(R.string.circle_detail_driving_since, d.since?.let { CircleCopy.clock(it) } ?: "")
+                else stringResource(R.string.circle_detail_not_driving)
+            )
+            Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { contentDescription = line })
+        }
         Text(
             stringResource(R.string.circle_detail_choosing_to_share_and_seeing_who_looked),
             style = MaterialTheme.typography.bodySmall,
@@ -186,7 +202,11 @@ private fun Content(
         Section(stringResource(R.string.circle_detail_actions))
         val leave = state.permissions.first { it.action == Action.LeaveCircle }.decision
         val dissolve = state.permissions.first { it.action == Action.DissolveCircle }.decision
+        val rename = state.permissions.first { it.action == Action.UpdateCircle }.decision
         Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
+            if (rename.isAllowed) {
+                OutlinedButton(onClick = { renaming = true }, modifier = Modifier.testTag("circle.rename")) { Text(stringResource(R.string.circle_detail_rename)) }
+            }
             OutlinedButton(onClick = onLeave, enabled = leave.isAllowed) { Text(stringResource(R.string.circle_detail_leave)) }
             if (dissolve.isAllowed) {
                 Button(onClick = onDissolve) { Text(stringResource(R.string.circle_detail_dissolve_circle)) }
@@ -196,6 +216,27 @@ private fun Content(
             Text(CircleCopy.decision(leave), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/** The circle's name, edited in place. Its limits are the server's: 1 to 60 characters. */
+@Composable
+private fun RenameDialog(current: String, onDismiss: () -> Unit, onRename: (String) -> Unit) {
+    var name by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(current) }
+    val trimmed = name.trim()
+    val ok = trimmed.length in 1..60 && trimmed != current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.circle_detail_rename_title)) },
+        text = {
+            androidx.compose.material3.OutlinedTextField(
+                value = name, onValueChange = { name = it.take(60) }, singleLine = true,
+                label = { Text(stringResource(R.string.circle_detail_rename_field)) },
+                modifier = Modifier.testTag("circle.rename.field")
+            )
+        },
+        confirmButton = { TextButton(onClick = { onRename(trimmed) }, enabled = ok) { Text(stringResource(R.string.action_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
+    )
 }
 
 @Composable

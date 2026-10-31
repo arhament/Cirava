@@ -29,6 +29,16 @@ object DrivingCopy {
 
     const val REMOTE_LIMITATION = "Nobody else's phone is told. Cirava can't deliver anything to other phones yet."
 
+    /** The server could not be reached when driving mode changed; it is offered again when this screen opens. */
+    const val NOT_YET_TOLD = "Cirava couldn't be reached, so your circle hasn't been told yet. It's sent again when you open Driving."
+
+
+    /** What crosses when driving mode is shared, said where it is shared. */
+    fun sharedLine(circleName: String?) =
+        "Only whether you're in driving mode reaches ${circleName ?: "the circle you chose"} — never where you are, how fast, or for how long."
+
+    const val PRIVATE_LINE ="Driving mode is private. In Settings you can let one circle see when you're driving."
+
     const val NOT_NAVIGATION = "Driving mode is not navigation, not a speed limit, and not a score."
 
     /** The person's own short time (7:05 PM or 19:05), in their locale and zone at the moment of rendering. */

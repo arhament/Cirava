@@ -216,6 +216,13 @@ private fun Content(
             state.recent.forEach { Text(DrivingCopy.sessionSummary(it, state.now), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text(stringResource(R.string.driving_home_kept_for_7_days_on_this_phone_as_a_summa), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(DrivingCopy.REMOTE_LIMITATION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            when {
+                !state.reachesOtherPhones -> DrivingCopy.REMOTE_LIMITATION
+                state.share != null -> DrivingCopy.sharedLine(state.shareCircleName)
+                else -> DrivingCopy.PRIVATE_LINE
+            },
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

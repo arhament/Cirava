@@ -61,7 +61,11 @@ data class PlannerUi(
     val pending: Int = 0,
     /** The gathering the detail screen is showing, and who is coming to it. */
     val open: GatheringView? = null,
-    val openAttendees: List<AttendeeArrival> = emptyList()
+    val openAttendees: List<AttendeeArrival> = emptyList(),
+    /** Whether the reader is an owner or admin of the selected circle, who may take down anybody's announcement. */
+    val canManage: Boolean = false,
+    /** The selected circle's other active members, so a gathering can invite them by name. */
+    val members: List<com.cirava.app.domain.identity.AccountId> = emptyList()
 )
 
 /**
@@ -124,6 +128,8 @@ interface PlannerHost {
     fun addShoppingItem(listId: ShoppingListId, name: String, quantity: String?)
     fun setItemCompleted(itemId: ShoppingItemId, completed: Boolean)
     fun removeShoppingItem(itemId: ShoppingItemId)
+    fun removeBirthday(birthdayId: com.cirava.app.domain.planner.BirthdayId)
+    fun removeAnnouncement(announcementId: com.cirava.app.domain.planner.AnnouncementId)
 
     fun addBirthday(name: String, month: Int, day: Int, year: Int?)
     fun postAnnouncement(body: String, expiresAt: Instant?)

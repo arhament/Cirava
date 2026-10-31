@@ -3,8 +3,11 @@ package com.cirava.backend.api
 import com.cirava.backend.Backend
 import com.cirava.backend.auth.actor
 import com.cirava.backend.auth.authenticated
+import com.cirava.backend.driving.DrivingPresenceService
 import com.cirava.backend.driving.DrivingService
+import com.cirava.contract.v1.CircleDrivingResponse
 import com.cirava.contract.v1.DrivingLimits
+import com.cirava.contract.v1.DrivingPresenceRequest
 import com.cirava.contract.v1.DrivingSummariesResponse
 import com.cirava.contract.v1.PublishDrivingSummaryRequest
 import io.ktor.http.HttpStatusCode
@@ -14,8 +17,10 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import java.time.Duration
+import java.util.UUID
 
 /**
  * Driving summaries (docs/adr/0046).
@@ -65,6 +70,28 @@ fun Route.drivingRoutes(backend: Backend) {
                 }
             }
 
+            rateLimited(limiter, writePolicy, bySubject) {
+                /**
+                 * Whether this person is in driving mode, and the one circle they let see it. The whole
+                 * state each time, so a retry is harmless; null circle keeps it private.
+                 */
+                put("/presence") {
+                    val actor = call.actor
+                    val request = decodeDriving(DrivingPresenceRequest.serializer(), call.receiveText())
+                    val circleId = request.circleId?.let { runCatching { UUID.fromString(it) }.getOrNull() ?: throw ApiException(
+                        ErrorCode.ValidationFailed, "The request body is not valid.", reason = com.cirava.contract.v1.DrivingReasons.MALFORMED) }
+                    when (val outcome = backend.drivingPresence.put(actor.accountId, circleId, request.active, request.since)) {
+                        is DrivingPresenceService.Outcome.Ok -> call.respond(HttpStatusCode.NoContent)
+                        is DrivingPresenceService.Outcome.Refused -> throw ApiException(
+                            if (outcome.reason == com.cirava.contract.v1.DrivingReasons.NOT_A_MEMBER) ErrorCode.Forbidden else ErrorCode.ValidationFailed,
+                            if (outcome.reason == com.cirava.contract.v1.DrivingReasons.NOT_A_MEMBER) "You can only share driving mode with a circle you're in."
+                            else "The request body is not valid.",
+                            reason = outcome.reason
+                        )
+                    }
+                }
+            }
+
             rateLimited(limiter, readPolicy, bySubject) {
                 /** This person's own drives, newest first. A limit past the maximum is clamped. */
                 get("/summaries") {
@@ -82,6 +109,21 @@ fun Route.drivingRoutes(backend: Backend) {
                     val days = call.request.queryParameters["days"]?.toLongOrNull() ?: 7L
                     call.respond(driving.insights(actor.accountId, days))
                 }
+            }
+        }
+
+        rateLimited(limiter, readPolicy, bySubject) {
+            /**
+             * Who in this circle lets it see their driving mode, and whether they are driving now.
+             * Only for the circle's active members; anybody else is told it does not exist.
+             */
+            get("/circles/{circleId}/driving") {
+                val actor = call.actor
+                val circleId = runCatching { UUID.fromString(call.parameters["circleId"]) }.getOrNull()
+                    ?: throw ApiException(ErrorCode.NotFound, "There is nothing at this address.")
+                val members = backend.drivingPresence.forCircle(actor.accountId, circleId)
+                    ?: throw ApiException(ErrorCode.NotFound, "There is nothing at this address.")
+                call.respond(CircleDrivingResponse(members, backend.clock.instant()))
             }
         }
     }

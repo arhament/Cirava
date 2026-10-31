@@ -53,17 +53,21 @@ class SafetySyncFromServerTest {
     /** The server, scripted: what [state] answers is the test's to set; every write is recorded. */
     private class ScriptedServer : SafetySyncGateway {
         var answer: RemoteSafetyState? = RemoteSafetyState(emptyList(), emptyList())
+        /** False: every call fails as an unreachable server's would. */
+        var reachable = true
         val publishedSessions = mutableListOf<SafetySession>()
         val publishedAlerts = mutableListOf<SafetyAlert>()
         val ended = mutableListOf<SafetySession>()
+        val resolved = mutableListOf<SafetyAlertId>()
+        private fun up() { if (!reachable) throw java.io.IOException("unreachable") }
         override suspend fun publish(alert: SafetyAlert, recipients: Set<AccountId>): Map<AccountId, DeliveryStatus> {
-            publishedAlerts += alert; return emptyMap()
+            up(); publishedAlerts += alert; return emptyMap()
         }
-        override suspend fun publishSession(session: SafetySession): Boolean { publishedSessions += session; return true }
-        override suspend fun publishSessionEnd(session: SafetySession): Boolean { ended += session; return true }
-        override suspend fun acknowledge(alertId: SafetyAlertId) = true
-        override suspend fun resolve(alertId: SafetyAlertId, resolution: SafetyAlertResolution) = true
-        override suspend fun state(circleId: CircleId): RemoteSafetyState? = answer
+        override suspend fun publishSession(session: SafetySession): Boolean { up(); publishedSessions += session; return true }
+        override suspend fun publishSessionEnd(session: SafetySession): Boolean { up(); ended += session; return true }
+        override suspend fun acknowledge(alertId: SafetyAlertId): Boolean { up(); return true }
+        override suspend fun resolve(alertId: SafetyAlertId, resolution: SafetyAlertResolution): Boolean { up(); resolved += alertId; return true }
+        override suspend fun state(circleId: CircleId): RemoteSafetyState? = if (reachable) answer else null
     }
 
     private inner class World(scope: CoroutineScope) {
@@ -88,6 +92,45 @@ class SafetySyncFromServerTest {
         val w = World(scope)
         advanceUntilIdle()
         try { block(w) } finally { scope.cancel() }
+    }
+
+    @Test
+    fun `a check-in cancelled while the server is unreachable is remembered as unsent and delivered when it answers`() = world { w ->
+        // Found on the phone: the cancel said "Check-in cancelled.", never reached the server, and the
+        // server later told the circle she had missed it.
+        val c = w.family()
+        val mine = w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour).getOrNull()!!
+        assertFalse(w.service.unsentToServer.value)
+
+        w.server.reachable = false
+        assertTrue(w.service.cancel(me, mine.id).isOk)
+        assertTrue("the failed send is remembered", w.service.unsentToServer.value)
+        assertTrue(w.server.ended.isEmpty())
+
+        // Still down: a resend pass cannot read the circle, so it stays unsent.
+        assertFalse(w.service.deliverUnsent(me, listOf(c.id)))
+        assertTrue(w.service.unsentToServer.value)
+
+        // Back: the server still holds the session as running, and the end is sent again.
+        w.server.reachable = true
+        w.server.answer = RemoteSafetyState(listOf(mine), emptyList())
+        assertTrue(w.service.deliverUnsent(me, listOf(c.id)))
+        assertEquals(SafetySessionState.Cancelled, w.server.ended.single().state)
+        assertFalse(w.service.unsentToServer.value)
+    }
+
+    @Test
+    fun `an I'm okay given offline reaches the server on the next pass`() = world { w ->
+        val c = w.family()
+        val help = w.service.requestHelp(me, c.id).getOrNull()!!
+        w.server.reachable = false
+        assertTrue(w.service.resolve(me, help.id, SafetyAlertResolution.ConfirmedOkay).isOk)
+        assertTrue(w.service.unsentToServer.value)
+
+        w.server.reachable = true
+        w.server.answer = RemoteSafetyState(emptyList(), listOf(help))
+        assertTrue(w.service.deliverUnsent(me, listOf(c.id)))
+        assertEquals(listOf(help.id), w.server.resolved)
     }
 
     @Test

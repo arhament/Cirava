@@ -99,7 +99,8 @@ class DrivingViewModel @Inject constructor(
                             share = view.share,
                             shareCircleName = view.share?.let { circles.getCircle(it.circleId)?.displayName },
                             preferences = view.preferences,
-                            now = view.now
+                            now = view.now,
+                            reachesOtherPhones = service.reachesOtherPhones
                         )
                     }
                 }
@@ -121,20 +122,24 @@ class DrivingViewModel @Inject constructor(
 
     override fun now(): Instant = clock.instant()
 
-    override fun screenStarted() { visibleScreens.value += 1 }
+    override fun screenStarted() {
+        visibleScreens.value += 1
+        // Whatever an earlier attempt could not deliver (no signal, server down) is offered again.
+        subject.value?.let { me -> viewModelScope.launch { service.publishPresence(me) } }
+    }
     override fun screenStopped() { visibleScreens.value = (visibleScreens.value - 1).coerceAtLeast(0) }
 
     override fun startDriving() = act { me ->
-        service.startSession(me).report { "Driving mode started. End it when you stop." }
+        service.startSession(me).reportTold(me) { "Driving mode started. End it when you stop." }
     }
 
     override fun endDriving(id: DrivingSessionId) = act { me ->
-        service.endSession(me, id).report { s -> "Driving mode ended after ${DrivingCopy.duration(s.elapsedAt(clock.instant()))}." }
+        service.endSession(me, id).reportTold(me) { s -> "Driving mode ended after ${DrivingCopy.duration(s.elapsedAt(clock.instant()))}." }
     }
 
     override fun shareWith(circleId: CircleId?) = act { me ->
-        if (circleId == null) service.stopSharing(me).report { "Driving state is private." }
-        else service.share(me, circleId).report { "This circle can see when you're in driving mode." }
+        if (circleId == null) service.stopSharing(me).reportTold(me) { "Driving state is private." }
+        else service.share(me, circleId).reportTold(me) { "This circle can see when you're in driving mode." }
     }
 
     override fun setDistractionAwareness(enabled: Boolean) = act { me ->
@@ -153,6 +158,23 @@ class DrivingViewModel @Inject constructor(
     private fun act(block: suspend (AccountId) -> Unit) {
         val me = subject.value ?: run { messageFlow.value = DrivingMessage.Failure("Sign in first."); return }
         viewModelScope.launch { block(me) }
+    }
+
+    /**
+     * Reports an act that other phones should learn about, after telling the server. The sentence
+     * says what actually happened: a circle that could not be told is not told it was.
+     */
+    private suspend fun <T> DrivingOutcome<T>.reportTold(me: AccountId, success: (T) -> String) {
+        if (this !is DrivingOutcome.Ok) return report(success)
+        val told = service.publishPresence(me)
+        val shared = service.effectiveShare(me) != null
+        val note = when {
+            !shared -> ""
+            told == null -> " " + DrivingCopy.REMOTE_LIMITATION
+            !told -> " " + DrivingCopy.NOT_YET_TOLD
+            else -> ""
+        }
+        messageFlow.value = DrivingMessage.Success(success(value) + note)
     }
 
     private fun <T> DrivingOutcome<T>.report(success: (T) -> String?) {

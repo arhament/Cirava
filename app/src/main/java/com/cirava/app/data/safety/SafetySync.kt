@@ -8,7 +8,11 @@ import com.cirava.app.domain.notification.AppForegroundState
 import com.cirava.app.domain.notification.RemotePushDelivery
 import com.cirava.app.domain.safety.service.SafetyService
 import com.cirava.contract.v1.PushKeys
+import com.cirava.app.data.location.cloud.DeviceSituationSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -37,10 +41,12 @@ class SafetySync @Inject constructor(
     private val safety: SafetyService,
     private val push: RemotePushDelivery,
     private val foreground: AppForegroundState,
+    private val device: DeviceSituationSource,
     private val scope: CoroutineScope
 ) {
     private val one = Mutex()
     private var started = false
+    private var retrying: Job? = null
 
     fun start() {
         if (started) return
@@ -55,6 +61,46 @@ class SafetySync @Inject constructor(
         scope.launch {
             push.wakeUps.collect { w -> if (w.targetType == PushKeys.TARGET_SAFETY) syncAll(CircleId(w.targetId)) }
         }
+        // Something this phone did has not reached the server: try again while the app is open,
+        // backing off, and at once when the network comes back. Only while something is waiting —
+        // with nothing unsent this never runs, so it is not a poll.
+        scope.launch {
+            var hadNetwork = device.networkAvailable.value
+            combine(safety.unsentToServer, foreground.isForeground, device.networkAvailable) { u, f, n -> Triple(u, f, n) }
+                .distinctUntilChanged().collect { (waiting, inForeground, network) ->
+                    val networkReturned = network && !hadNetwork
+                    hadNetwork = network
+                    if (!waiting || !inForeground) return@collect
+                    if (networkReturned) retrying?.cancel()
+                    if (retrying?.isActive != true) retrying = scope.launch { retryUnsent() }
+                }
+        }
+    }
+
+    private suspend fun retryUnsent() {
+        var wait = FIRST_RETRY_MILLIS
+        while (true) {
+            delay(wait)
+            if (!foreground.isForeground.value) return
+            if (deliverUnsent()) return
+            wait = (wait * 2).coerceAtMost(MAX_RETRY_MILLIS)
+        }
+    }
+
+    /** One resend pass over every circle; true when nothing this phone did is still waiting. */
+    suspend fun deliverUnsent(): Boolean = one.withLock {
+        val account = (identity.sessionState.value as? SessionState.Authenticated)?.session?.accountId ?: return@withLock true
+        safety.deliverUnsent(account, circles.observeCirclesFor(account).first().map { it.id })
+    }
+
+    /**
+     * Called before signing out, while the session can still reach the server: signing out removes
+     * this phone's safety records, so anything unsent would otherwise be lost — and a cancelled
+     * check-in the server never heard about becomes an alarm about somebody who is fine.
+     */
+    suspend fun flushBeforeSignOut() {
+        if (!safety.unsentToServer.value) return
+        withTimeoutOrNull(SIGN_OUT_FLUSH_MILLIS) { deliverUnsent() }
     }
 
     /** One pass; concurrent calls queue rather than interleave. [only] narrows it to one circle. */
@@ -66,5 +112,11 @@ class SafetySync @Inject constructor(
         val targets = if (only != null) listOf(only) else mine
         targets.forEach { safety.syncFromServer(account, it) }
         safety.evaluateDeadlines()
+    }
+
+    private companion object {
+        const val FIRST_RETRY_MILLIS = 15_000L
+        const val MAX_RETRY_MILLIS = 300_000L
+        const val SIGN_OUT_FLUSH_MILLIS = 10_000L
     }
 }

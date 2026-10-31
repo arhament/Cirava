@@ -156,8 +156,16 @@ class PlannerViewModel @Inject constructor(
                     .associate { (id, pending) -> id to pending.await() }
             }
 
+            // Who else is here, and whether this reader runs the circle: the invite list and the
+            // right to take down a notice both come from live membership, never from a cached guess.
+            val me = subject.value
+            val memberships = runCatching { circles.getMemberships(circleId) }.getOrDefault(emptyList())
+            val active = memberships.filter { it.state == com.cirava.app.domain.circle.MembershipState.Active }
+            val mine = active.firstOrNull { it.accountId == me }
             drain()
             content.value = content.value.copy(
+                canManage = mine?.role == com.cirava.app.domain.circle.Role.Owner || mine?.role == com.cirava.app.domain.circle.Role.Admin,
+                members = active.map { it.accountId }.filter { it != me },
                 today = TodayAssembler.assemble(
                     now = now, zone = zone, gatherings = gatherings, tasks = tasks,
                     birthdays = birthdays, announcements = announcements,
@@ -277,6 +285,10 @@ class PlannerViewModel @Inject constructor(
         }
 
     override fun deleteTask(taskId: TaskId) = mutate { gateway.deleteTask(taskId) }
+
+    override fun removeBirthday(birthdayId: com.cirava.app.domain.planner.BirthdayId) = mutate { gateway.removeBirthday(birthdayId) }
+
+    override fun removeAnnouncement(announcementId: com.cirava.app.domain.planner.AnnouncementId) = mutate { gateway.removeAnnouncement(announcementId) }
 
     override fun createShoppingList(title: String) {
         val circleId = state.value.selected ?: return

@@ -284,4 +284,36 @@ object DrivingReasons {
     const val MALFORMED = "DrivingMalformed"
     const val TOO_MANY = "DrivingTooMany"
     const val NOT_FOUND = "DrivingNotFound"
+    /** The circle named for sharing driving mode is not one the person is an active member of. */
+    const val NOT_A_MEMBER = "DrivingNotAMember"
 }
+
+/**
+ * Whether a person is in driving mode, and the one circle they chose to tell (2026-10-31).
+ *
+ * The phone sends its whole current state each time, so a retry or a reordering cannot leave the
+ * server half-updated. Only the fact and its start: never where, how fast, or for how long a drive
+ * went — the same line ADR 0025 drew for the device-local grant this carries to other phones.
+ */
+@Serializable
+data class DrivingPresenceRequest(
+    /** The circle that may see it; null keeps driving mode private. */
+    val circleId: String? = null,
+    val active: Boolean,
+    /** When driving mode started; required when [active], absent otherwise. */
+    @Serializable(InstantIso::class) val since: Instant? = null
+)
+
+@Serializable
+data class MemberDrivingDto(
+    val accountId: String,
+    val active: Boolean,
+    @Serializable(InstantIso::class) val since: Instant? = null
+)
+
+/** The active members of a circle who chose to let it see their driving mode, and whether they are driving. */
+@Serializable
+data class CircleDrivingResponse(
+    val members: List<MemberDrivingDto> = emptyList(),
+    @Serializable(InstantIso::class) val serverTime: Instant
+)

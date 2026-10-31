@@ -31,6 +31,7 @@ interface CirclesHost {
     fun createCircle(displayName: String, kind: CircleKind)
     fun leave(circleId: CircleId)
     fun dissolve(circleId: CircleId)
+    fun rename(circleId: CircleId, displayName: String)
     fun remove(circleId: CircleId, target: AccountId)
     fun confirm(circleId: CircleId, target: AccountId)
     fun changeRole(circleId: CircleId, target: AccountId, role: Role)

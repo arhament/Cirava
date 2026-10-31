@@ -95,9 +95,11 @@ interface PlannerGateway {
 
     suspend fun birthdays(circleId: CircleId): PlannerOutcome<List<Birthday>>
     suspend fun addBirthday(circleId: CircleId, birthday: Birthday): PlannerOutcome<Birthday>
+    suspend fun removeBirthday(birthdayId: BirthdayId): PlannerOutcome<Unit>
 
     suspend fun announcements(circleId: CircleId): PlannerOutcome<List<Announcement>>
     suspend fun postAnnouncement(circleId: CircleId, announcement: Announcement): PlannerOutcome<Announcement>
+    suspend fun removeAnnouncement(announcementId: AnnouncementId): PlannerOutcome<Unit>
 }
 
 /**
@@ -128,6 +130,8 @@ object UnavailablePlannerGateway : PlannerGateway {
     override suspend fun removeShoppingItem(itemId: ShoppingItemId) = no<Unit>()
     override suspend fun birthdays(circleId: CircleId) = no<List<Birthday>>()
     override suspend fun addBirthday(circleId: CircleId, birthday: Birthday) = no<Birthday>()
+    override suspend fun removeBirthday(birthdayId: BirthdayId) = no<Unit>()
     override suspend fun announcements(circleId: CircleId) = no<List<Announcement>>()
     override suspend fun postAnnouncement(circleId: CircleId, announcement: Announcement) = no<Announcement>()
+    override suspend fun removeAnnouncement(announcementId: AnnouncementId) = no<Unit>()
 }

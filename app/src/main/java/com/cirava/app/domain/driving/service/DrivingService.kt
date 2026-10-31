@@ -1,6 +1,8 @@
 package com.cirava.app.domain.driving.service
 
 import com.cirava.app.domain.circle.CircleId
+import com.cirava.app.domain.driving.DrivingPresenceGateway
+import com.cirava.app.domain.driving.MemberDriving
 import com.cirava.app.domain.circle.CircleLifecyclePolicy
 import com.cirava.app.domain.circle.CircleRepository
 import com.cirava.app.domain.circle.MembershipState
@@ -101,9 +103,36 @@ class DrivingService @Inject constructor(
     private val evidencePolicy: DrivingEvidencePolicy,
     private val abandonPolicy: DrivingAbandonPolicy,
     private val clock: Clock,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    /** Driving mode across phones (2026-10-31). Empty with no backend: then nobody else's phone is told, and the screen says so. */
+    private val presence: java.util.Optional<DrivingPresenceGateway> = java.util.Optional.empty()
 ) {
     private val mutex = Mutex()
+    private val publishing = Mutex()
+
+    /** Whether other phones can be told at all on this build. */
+    val reachesOtherPhones: Boolean get() = presence.isPresent
+
+    /**
+     * Tells the server this person's whole current state: the circle they share with, if any, and
+     * whether they are driving. Null with no backend; false when the server could not be reached, so
+     * the caller can say so. Serialised, and always the latest state, so two quick changes cannot land
+     * out of order.
+     */
+    suspend fun publishPresence(actor: AccountId): Boolean? {
+        val gateway = presence.orElse(null) ?: return null
+        return publishing.withLock {
+            val now = clock.instant()
+            val record = current() ?: return@withLock false
+            val active = record.sessions.firstOrNull { it.subject == actor && it.state == DrivingSessionState.Active }
+            val grant = record.grants.firstOrNull { it.granter == actor && DrivingGrantPolicy.isEffective(it, now) }
+            runCatching { gateway.publish(grant?.circleId, active != null, active?.startedAt) }.getOrDefault(false)
+        }
+    }
+
+    /** Who in [circleId] lets it see their driving mode, from the server. Null when it could not be asked. */
+    suspend fun circleDriving(circleId: CircleId): List<MemberDriving>? =
+        presence.orElse(null)?.let { runCatching { it.circle(circleId) }.getOrNull() }
     private var started = false
 
     /** Guarded by [mutex]. */

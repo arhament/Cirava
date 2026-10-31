@@ -489,6 +489,23 @@ class NotificationServiceTest {
     }
 
     @Test
+    fun `an in-app line asking me to confirm I'm okay goes once I have`() = world { w ->
+        // Found on the phone: "Your check-in time passed… confirm you're okay" stayed up after she had.
+        val c = w.familyOwnedBy(me, listOf(sara))
+        settle(w)
+        w.foreground.set(true)
+        w.safetyService.start(me, c.id, com.cirava.app.domain.safety.SafetySessionKind.CheckIn, null, hour).getOrNull()!!
+        now = start.plus(hour)
+        val alert = w.safetyService.evaluateDeadlines().single()
+        advanceUntilIdle()
+        assertEquals("Your check-in time passed", w.service.inApp.value.single().title)
+
+        assertTrue(w.safetyService.resolve(me, alert.id, com.cirava.app.domain.safety.SafetyAlertResolution.ConfirmedOkay).isOk)
+        advanceUntilIdle()
+        assertTrue("the line is no longer true", w.service.inApp.value.isEmpty())
+    }
+
+    @Test
     fun `an acknowledgement reaches the subject, routine safety activity obeys the switch, an alert crosses quiet hours`() = world { w ->
         val c = w.familyOwnedBy(sara, listOf(me))
         settle(w)

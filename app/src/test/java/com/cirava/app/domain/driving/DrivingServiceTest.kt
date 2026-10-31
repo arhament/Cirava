@@ -81,7 +81,19 @@ class DrivingServiceTest {
         fun fix(sample: LocationSample) { flow.value = flow.value.copy(phase = EnginePhase.Running, latest = sample, latestIsLastKnown = false) }
     }
 
+    /** The server's side of driving presence, scripted. */
+    private class RecordingPresence : com.cirava.app.domain.driving.DrivingPresenceGateway {
+        var reachable = true
+        val published = mutableListOf<Triple<com.cirava.app.domain.circle.CircleId?, Boolean, Instant?>>()
+        override suspend fun publish(circleId: com.cirava.app.domain.circle.CircleId?, active: Boolean, since: Instant?): Boolean {
+            if (!reachable) return false
+            published += Triple(circleId, active, since); return true
+        }
+        override suspend fun circle(circleId: com.cirava.app.domain.circle.CircleId) = emptyList<com.cirava.app.domain.driving.MemberDriving>()
+    }
+
     private inner class World(scope: CoroutineScope) {
+        val presence = RecordingPresence()
         val repo = LocalCircleRepository()
         val authz = CircleAuthorization(repo, clock)
         val circles = CircleService(repo, authz, clock)
@@ -94,7 +106,7 @@ class DrivingServiceTest {
         val service = DrivingService(
             driving, repo, location, interactions, foreground,
             FreshnessPolicy.InitialDefaults, MovementPolicy.InitialDefaults, DrivingEvidencePolicy.InitialDefaults, DrivingAbandonPolicy.InitialDefaults,
-            clock, scope
+            clock, scope, java.util.Optional.of(presence)
         ).also { it.start() }
 
         suspend fun familyOwnedBy(owner: AccountId, others: List<AccountId> = emptyList()): Circle {
@@ -118,6 +130,34 @@ class DrivingServiceTest {
 
     private fun sample(ageSeconds: Long = 0, speed: Float? = 12f, mode: LocationAccuracyMode = LocationAccuracyMode.Precise, mocked: Boolean = false) =
         LocationSample(landmark, now.minusSeconds(ageSeconds), now.minusSeconds(ageSeconds), 8f, null, speed, null, LocationSource.Gnss, mode, mocked)
+
+    // ---- presence across phones ---------------------------------------------------------------------
+
+    @Test
+    fun `the server is told the circle and whether they're driving, always the whole current state`() = world { w ->
+        val family = w.familyOwnedBy(me, listOf(sara))
+        assertTrue(w.service.share(me, family.id).isOk)
+        assertEquals(true, w.service.publishPresence(me))
+        assertEquals(Triple(family.id, false, null), w.presence.published.last())
+
+        val s = w.service.startSession(me).getOrNull()!!
+        assertEquals(true, w.service.publishPresence(me))
+        assertEquals(Triple(family.id, true, s.startedAt), w.presence.published.last())
+
+        w.service.endSession(me, s.id)
+        assertTrue(w.service.stopSharing(me).isOk)
+        assertEquals(true, w.service.publishPresence(me))
+        assertEquals(Triple(null, false, null), w.presence.published.last())
+    }
+
+    @Test
+    fun `an unreachable server is reported as not told, never as told`() = world { w ->
+        val family = w.familyOwnedBy(me, listOf(sara))
+        w.service.share(me, family.id)
+        w.presence.reachable = false
+        assertEquals(false, w.service.publishPresence(me))
+        assertTrue(w.presence.published.isEmpty())
+    }
 
     // ---- sessions ------------------------------------------------------------------------------
 

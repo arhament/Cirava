@@ -9,6 +9,8 @@ import com.cirava.backend.testing.MutableClock
 import com.cirava.backend.testing.TestInfra
 import com.cirava.contract.v1.AnnouncementsResponse
 import com.cirava.contract.v1.AttendeesResponse
+import com.cirava.contract.v1.BirthdaysResponse
+import com.cirava.contract.v1.CreateBirthdayRequest
 import com.cirava.contract.v1.CalendarResponse
 import com.cirava.contract.v1.CircleMutationResponse
 import com.cirava.contract.v1.CreateAnnouncementRequest
@@ -409,6 +411,51 @@ class PlannerFlowTest {
         assertEquals(emptyList<String>(), items())
         // Removing again (a replay of a removal queued offline) is not an error.
         assertEquals(HttpStatusCode.NoContent, client.delete("/v1/shopping-items/$itemId") { auth(ben) }.status)
+    }
+
+    @Test
+    fun `a birthday can be taken off by any member, once, and never by a stranger`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cai = signIn(client, "cai")
+        val family = client.family(ana, ben)
+        val id = UUID.randomUUID().toString()
+        assertEquals(HttpStatusCode.Created, client.post("/v1/circles/$family/birthdays") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(CreateBirthdayRequest.serializer(), CreateBirthdayRequest(id, subjectName = "Gran", month = 4, day = 21)))
+        }.status)
+        val birthdays = suspend { client.get("/v1/circles/$family/birthdays") { auth(ana) }.parse(BirthdaysResponse.serializer()).birthdays.map { it.birthdayId } }
+        assertEquals(listOf(id), birthdays())
+
+        val stranger = client.delete("/v1/birthdays/$id") { auth(cai) }.status
+        assertTrue(stranger == HttpStatusCode.Forbidden || stranger == HttpStatusCode.NotFound, "a stranger is refused: $stranger")
+        assertEquals(listOf(id), birthdays())
+
+        assertEquals(HttpStatusCode.NoContent, client.delete("/v1/birthdays/$id") { auth(ben) }.status)
+        assertEquals(emptyList<String>(), birthdays())
+        assertEquals(HttpStatusCode.NoContent, client.delete("/v1/birthdays/$id") { auth(ben) }.status)
+    }
+
+    @Test
+    fun `an announcement is taken down by its author or the circle's owner, not by any member`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cai = signIn(client, "cai")
+        val family = client.family(ana, ben, cai)
+        suspend fun post(author: SessionGrant, body: String): String {
+            val id = UUID.randomUUID().toString()
+            assertEquals(HttpStatusCode.Created, client.post("/v1/circles/$family/announcements") {
+                auth(author); contentType(ContentType.Application.Json)
+                setBody(json.encodeToString(CreateAnnouncementRequest.serializer(), CreateAnnouncementRequest(id, body)))
+            }.status)
+            return id
+        }
+        val bens = post(ben, "School is closed tomorrow")
+        val another = post(ben, "Dinner is at 7")
+
+        // Cai is a member but neither the author nor an owner: refused, and it stays up.
+        assertEquals(HttpStatusCode.Forbidden, client.delete("/v1/announcements/$bens") { auth(cai) }.status)
+        assertEquals(2, client.announcements(ana, family).announcements.size)
+        // The author takes theirs down; the owner may take down anybody's.
+        assertEquals(HttpStatusCode.NoContent, client.delete("/v1/announcements/$bens") { auth(ben) }.status)
+        assertEquals(HttpStatusCode.NoContent, client.delete("/v1/announcements/$another") { auth(ana) }.status)
+        assertTrue(client.announcements(cai, family).announcements.isEmpty())
     }
 
     @Test

@@ -34,6 +34,9 @@ import com.cirava.app.domain.safety.sessionId
 import com.cirava.app.domain.safety.SafetySessionTransitions
 import com.cirava.app.domain.safety.SafetyStorageException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -81,6 +84,38 @@ class SafetyService @Inject constructor(
      * nobody had been reached might not call the one they should have.
      */
     val remoteDeliveryAvailable: Boolean get() = gateway.isPresent
+
+    private val unsent = MutableStateFlow(false)
+
+    /**
+     * True once a safety act this phone made — a start, an end, a resolution, an alert — could not be
+     * handed to the server, until a later pass has read every circle and delivered everything again.
+     *
+     * Found on the phone (2026-10-31): a check-in cancelled while the server was unreachable said
+     * "Check-in cancelled.", was never sent, and the server later told the circle she had missed it.
+     * The resend existed, but only ran when the app next came to the foreground. `SafetySync` now
+     * retries while this is true, and the surfaces say the server has not heard yet.
+     */
+    val unsentToServer: StateFlow<Boolean> = unsent.asStateFlow()
+
+    /** Hands one act to the server, remembering when it could not be. */
+    private inline fun send(act: (SafetySyncGateway) -> Boolean) {
+        val remote = gateway.orElse(null) ?: return
+        if (runCatching { act(remote) }.getOrDefault(false).not()) unsent.value = true
+    }
+
+    /**
+     * Reads every circle in [circles] and resends what the server lacks. True only when every read
+     * succeeded and every resend arrived; then nothing this phone did is waiting any more.
+     */
+    suspend fun deliverUnsent(actor: AccountId, circles: List<CircleId>): Boolean {
+        if (!gateway.isPresent) return true
+        unsent.value = false
+        var read = true
+        for (circle in circles) if (!syncFromServer(actor, circle)) read = false
+        if (!read) unsent.value = true
+        return !unsent.value
+    }
 
     /** Idempotent. Evaluates deadlines whenever the app returns to the foreground (and once now if it already is). */
     fun start() {
@@ -130,7 +165,7 @@ class SafetyService @Inject constructor(
         // because a request failed. The server then lets the audience see it — and lets the *server*
         // notice a missed deadline, which until now only this phone could, so a flat battery meant
         // nobody was told at all (docs/adr/0045).
-        gateway.orElse(null)?.let { remote -> runCatching { remote.publishSession(session) } }
+        send { it.publishSession(session) }
         SafetyOutcome.Ok(session)
     }
 
@@ -176,7 +211,7 @@ class SafetyService @Inject constructor(
         // been attempted" honestly looks like - telling somebody their family has been alerted when
         // nothing left the phone is the worst outcome this feature has (docs/adr/0045).
         val carried = gateway.orElse(null)?.let { remote ->
-            runCatching { remote.publish(alert, alert.deliveries.keys) }.getOrNull()
+            runCatching { remote.publish(alert, alert.deliveries.keys) }.getOrNull().also { if (it == null) unsent.value = true }
         }
         val published = carried?.let { alert.copy(deliveries = alert.deliveries + it) } ?: alert
         if (published !== alert) storage { repository.saveAlert(published) }
@@ -211,7 +246,7 @@ class SafetyService @Inject constructor(
         storage { repository.saveAlert(alert) }.let { if (it is SafetyOutcome.Err) return it }
         repository.appendEvent(SafetyEvent.RouteDeviated(actor, session.audience, now, sessionId, alert.id))
         // Delivery statuses are only ever the server's answer, exactly as for a request for help.
-        val carried = gateway.orElse(null)?.let { remote -> runCatching { remote.publish(alert, alert.deliveries.keys) }.getOrNull() }
+        val carried = gateway.orElse(null)?.let { remote -> runCatching { remote.publish(alert, alert.deliveries.keys) }.getOrNull().also { if (it == null) unsent.value = true } }
         val published = carried?.let { alert.copy(deliveries = alert.deliveries + it) } ?: alert
         if (published !== alert) storage { repository.saveAlert(published) }
         SafetyOutcome.Ok(published)
@@ -294,7 +329,7 @@ class SafetyService @Inject constructor(
     suspend fun syncFromServer(actor: AccountId, circleId: CircleId): Boolean {
         val remote = gateway.orElse(null) ?: return false
         val state = runCatching { remote.state(circleId) }.getOrNull() ?: return false
-        val retries = mutableListOf<suspend () -> Unit>()
+        val retries = mutableListOf<suspend () -> Boolean>()
         mutex.withLock {
             val now = clock.instant()
             val localSessions = runCatching { repository.getSessions() }.getOrElse { return false }.associateBy { it.id }
@@ -336,12 +371,12 @@ class SafetyService @Inject constructor(
                         }
                     }
                     mine.subject == actor && mine.state.isTerminal && theirs.state == SafetySessionState.Active && mine.state != SafetySessionState.Missed ->
-                        retries += { runCatching { remote.publishSessionEnd(mine) } }
+                        retries += { remote.publishSessionEnd(mine) }
                 }
             }
             for (mine in localSessions.values) {
                 if (mine.subject == actor && mine.audience == circleId && mine.state == SafetySessionState.Active && mine.id !in remoteSessionIds) {
-                    retries += { runCatching { remote.publishSession(mine) } }
+                    retries += { remote.publishSession(mine) }
                 }
             }
 
@@ -377,7 +412,7 @@ class SafetyService @Inject constructor(
                 if (mine.state.isTerminal && !theirs.state.isTerminal) {
                     // Resolved here, never received there.
                     val resolution = mine.resolution
-                    if (mine.subject == actor && resolution != null) retries += { runCatching { remote.resolve(mine.id, resolution) } }
+                    if (mine.subject == actor && resolution != null) retries += { remote.resolve(mine.id, resolution) }
                     continue
                 }
                 if (mine == theirs) continue
@@ -393,12 +428,12 @@ class SafetyService @Inject constructor(
             for (mine in localAlerts) {
                 if (mine.id in settled) continue
                 if (mine.subject == actor && mine.audience == circleId && !mine.state.isTerminal && mine.id !in remoteAlertIds) {
-                    retries += { runCatching { remote.publish(mine, mine.deliveries.keys) } }
+                    retries += { remote.publish(mine, mine.deliveries.keys); true }
                 }
             }
         }
         // Outside the lock: these are network calls, and the next read picks up what they changed.
-        retries.forEach { it() }
+        retries.forEach { retry -> if (runCatching { retry() }.getOrDefault(false).not()) unsent.value = true }
         return true
     }
 
@@ -470,7 +505,7 @@ class SafetyService @Inject constructor(
             if (to == SafetySessionState.Completed) SafetyEvent.SessionCompleted(session.subject, session.audience, now, session.id)
             else SafetyEvent.SessionCancelled(session.subject, session.audience, now, session.id)
         )
-        gateway.orElse(null)?.let { remote -> runCatching { remote.publishSessionEnd(ended) } }
+        send { it.publishSessionEnd(ended) }
         return SafetyOutcome.Ok(ended)
     }
 
@@ -482,7 +517,7 @@ class SafetyService @Inject constructor(
         val resolved = alert.copy(state = SafetyAlertState.Resolved, resolvedAt = now, resolution = resolution)
         storage { repository.saveAlert(resolved) }.let { if (it is SafetyOutcome.Err) return it }
         repository.appendEvent(SafetyEvent.AlertResolved(alert.subject, alert.audience, now, alert.id, resolution))
-        gateway.orElse(null)?.let { remote -> runCatching { remote.resolve(alert.id, resolution) } }
+        send { it.resolve(alert.id, resolution) }
         return SafetyOutcome.Ok(resolved)
     }
 

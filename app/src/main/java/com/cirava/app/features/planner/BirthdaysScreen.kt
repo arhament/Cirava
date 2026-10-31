@@ -2,6 +2,7 @@ package com.cirava.app.features.planner
 
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,7 +41,8 @@ fun BirthdaysScreen(
     ui: PlannerUi,
     today: LocalDate,
     onAdd: (name: String, month: Int, day: Int, year: Int?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRemove: (com.cirava.app.domain.planner.BirthdayId) -> Unit = {}
 ) {
     var name by remember { mutableStateOf("") }
     var day by remember { mutableStateOf("") }
@@ -103,16 +105,17 @@ fun BirthdaysScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
         ) {
-            items(upcoming, key = { it.id.value }) { BirthdayLine(it, today) }
+            items(upcoming, key = { it.id.value }) { BirthdayLine(it, today, onRemove) }
         }
     }
 }
 
 @Composable
-private fun BirthdayLine(birthday: Birthday, today: LocalDate) {
+private fun BirthdayLine(birthday: Birthday, today: LocalDate, onRemove: (com.cirava.app.domain.planner.BirthdayId) -> Unit) {
     val who = when (val s = birthday.subject) {
         is BirthdaySubject.Person -> s.name
-        is BirthdaySubject.Member -> "Someone in your circle"
+        // The same name everywhere else shows: their nickname here, their chosen name, or a short code.
+        is BirthdaySubject.Member -> com.cirava.app.domain.identity.PersonNames.of(s.accountId)
     }
     val next = birthday.nextOccurrence(today)
     val age = birthday.turningAgeOn(today)
@@ -131,6 +134,9 @@ private fun BirthdayLine(birthday: Birthday, today: LocalDate) {
         }
         if (next == today) {
             Text(stringResource(R.string.birthdays_today), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+        androidx.compose.material3.IconButton(onClick = { onRemove(birthday.id) }, modifier = Modifier.testTag("birthday.remove.${birthday.id.value}")) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Delete, contentDescription = stringResource(R.string.planner_remove_named, who))
         }
     }
 }

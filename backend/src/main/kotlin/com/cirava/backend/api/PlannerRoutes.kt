@@ -346,6 +346,32 @@ fun Route.plannerRoutes(backend: Backend) {
                 }
             }
         }
+
+        route("/birthdays/{birthdayId}") {
+            rateLimited(limiter, writePolicy, bySubject) {
+                delete {
+                    val actor = call.actor
+                    val id = uuid(call.parameters["birthdayId"]) ?: throw ApiException(ErrorCode.NotFound, "There is no such birthday.")
+                    planner.removeBirthday(actor.accountId, id).unwrap()?.let { result ->
+                        hub.publishPlanner(result.circleId, result.recipients, PlannerChangeKinds.BIRTHDAY, id.toString())
+                    }
+                    call.respond(HttpStatusCode.NoContent)
+                }
+            }
+        }
+
+        route("/announcements/{announcementId}") {
+            rateLimited(limiter, writePolicy, bySubject) {
+                delete {
+                    val actor = call.actor
+                    val id = uuid(call.parameters["announcementId"]) ?: throw ApiException(ErrorCode.NotFound, "There is no such announcement.")
+                    planner.removeAnnouncement(actor.accountId, id).unwrap()?.let { result ->
+                        hub.publishPlanner(result.circleId, result.recipients, PlannerChangeKinds.ANNOUNCEMENT, id.toString())
+                    }
+                    call.respond(HttpStatusCode.NoContent)
+                }
+            }
+        }
     }
 }
 

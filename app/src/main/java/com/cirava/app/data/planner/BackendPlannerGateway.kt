@@ -243,6 +243,12 @@ class BackendPlannerGateway(
     override suspend fun removeShoppingItem(itemId: ShoppingItemId): PlannerOutcome<Unit> =
         unit { access -> client.delete(url("/v1/shopping-items/${itemId.value}")) { bearer(access) } }
 
+    override suspend fun removeBirthday(birthdayId: BirthdayId): PlannerOutcome<Unit> =
+        unit { access -> client.delete(url("/v1/birthdays/${birthdayId.value}")) { bearer(access) } }
+
+    override suspend fun removeAnnouncement(announcementId: AnnouncementId): PlannerOutcome<Unit> =
+        unit { access -> client.delete(url("/v1/announcements/${announcementId.value}")) { bearer(access) } }
+
     // ---- birthdays and announcements ------------------------------------------------------------------
 
     override suspend fun birthdays(circleId: CircleId): PlannerOutcome<List<Birthday>> =

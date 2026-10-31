@@ -35,7 +35,8 @@ sealed interface GateState {
 @HiltViewModel
 class SessionGateViewModel @Inject constructor(
     private val identity: IdentityRepository,
-    private val onboarding: OnboardingStateStore
+    private val onboarding: OnboardingStateStore,
+    private val safetySync: com.cirava.app.data.safety.SafetySync
 ) : ViewModel() {
 
     private val gate = MutableStateFlow<GateState>(GateState.Resolving)
@@ -139,6 +140,8 @@ class SessionGateViewModel @Inject constructor(
 
     fun signOut() {
         viewModelScope.launch {
+            // Signing out removes this phone's safety records; hand the server anything it has not had first.
+            safetySync.flushBeforeSignOut()
             identity.signOut()
             attempt.value = AuthAttemptState.Idle
         }

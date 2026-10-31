@@ -84,6 +84,7 @@ class DataExportService(private val db: Db, private val clock: Clock) {
             Section("emergencyContacts", "SELECT id, display_name, phone, email, position, verification, verified_at, created_at FROM emergency_contacts WHERE owner_id = ? ORDER BY position"),
             Section("listedYouAsContact", "SELECT owner_id, verification, verified_at, created_at FROM emergency_contacts WHERE account_id = ?"),
             Section("drivingSummaries", "SELECT id, started_at, ended_at, duration_seconds, distance_meters, certainty FROM driving_summaries WHERE account_id = ? ORDER BY started_at"),
+            Section("drivingPresence", "SELECT circle_id, active, since, updated_at FROM driving_presence WHERE account_id = ?"),
             Section("automations", "SELECT id, circle_id, trigger_type, definition, enabled, version, created_at, updated_at FROM automations WHERE owner = ? ORDER BY created_at"),
             Section("automationRuns", "SELECT e.automation_id, e.version, e.outcome, e.at FROM automation_executions e JOIN automations a ON a.id = e.automation_id WHERE a.owner = ? ORDER BY e.at"),
             Section("calls", "SELECT id, conversation_id, (caller = ?) AS you_called, media, state, created_at, answered_at, ended_at, (ended_by = ?) AS you_ended FROM calls WHERE caller = ? OR callee = ? ORDER BY created_at"),
