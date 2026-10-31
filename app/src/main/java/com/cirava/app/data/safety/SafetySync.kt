@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,7 +43,8 @@ class SafetySync @Inject constructor(
     private val push: RemotePushDelivery,
     private val foreground: AppForegroundState,
     private val device: DeviceSituationSource,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context
 ) {
     private val one = Mutex()
     private var started = false
@@ -55,12 +57,22 @@ class SafetySync @Inject constructor(
             // Settled first, for the reason CircleSync records: the session flow starts at a placeholder.
             identity.awaitSessionState()
             combine(identity.sessionState, foreground.isForeground) { s, f -> s to f }.distinctUntilChanged().collectLatest { (state, inForeground) ->
-                if (state is SessionState.Authenticated && inForeground) syncAll()
+                if (state !is SessionState.Authenticated || !inForeground) return@collectLatest
+                // Once now, and again whenever the circle list changes. Found on the phone: on a cold
+                // start the pass ran before the circles had loaded, read nothing, and a cancel made
+                // offline waited minutes for the background job instead of going at once.
+                circles.observeCirclesFor(state.session.accountId)
+                    .map { list -> list.map { it.id }.toSet() }
+                    .distinctUntilChanged()
+                    .collect { syncAll() }
             }
         }
         scope.launch {
             push.wakeUps.collect { w -> if (w.targetType == PushKeys.TARGET_SAFETY) syncAll(CircleId(w.targetId)) }
         }
+        // ...and hand it to WorkManager too, which keeps trying with the app closed, after a force-stop
+        // and after a reboot. Whichever gets there first delivers; the other finds nothing to send.
+        scope.launch { safety.unsentToServer.collect { if (it) SafetyDeliveryWorker.schedule(context) } }
         // Something this phone did has not reached the server: try again while the app is open,
         // backing off, and at once when the network comes back. Only while something is waiting —
         // with nothing unsent this never runs, so it is not a poll.
@@ -91,6 +103,15 @@ class SafetySync @Inject constructor(
     suspend fun deliverUnsent(): Boolean = one.withLock {
         val account = (identity.sessionState.value as? SessionState.Authenticated)?.session?.accountId ?: return@withLock true
         safety.deliverUnsent(account, circles.observeCirclesFor(account).first().map { it.id })
+    }
+
+    /**
+     * The background job's pass: in a process started only to run it, the signed-in session is read
+     * first. True when nothing is left to send (or nobody is signed in), false to be retried later.
+     */
+    suspend fun deliverUnsentInBackground(): Boolean {
+        if (identity.awaitSessionState() !is SessionState.Authenticated) return true
+        return deliverUnsent()
     }
 
     /**

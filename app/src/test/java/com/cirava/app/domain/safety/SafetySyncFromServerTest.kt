@@ -120,6 +120,23 @@ class SafetySyncFromServerTest {
     }
 
     @Test
+    fun `after the process dies, a fresh service with no memory of the failure still finds and sends the lost cancel`() = world { w ->
+        // What the background delivery job relies on: it runs in a new process, where nothing
+        // remembers that a send failed, so the resend has to come from comparing records.
+        val c = w.family()
+        val mine = w.service.start(me, c.id, SafetySessionKind.CheckIn, null, hour).getOrNull()!!
+        w.server.reachable = false
+        assertTrue(w.service.cancel(me, mine.id).isOk)
+
+        val reborn = SafetyService(w.safetyRepo, w.repo, w.authz, AppForegroundState(), Optional.of(w.server), clock, CoroutineScope(Job()))
+        assertFalse("a new process knows nothing failed", reborn.unsentToServer.value)
+        w.server.reachable = true
+        w.server.answer = RemoteSafetyState(listOf(mine), emptyList())
+        assertTrue(reborn.deliverUnsent(me, listOf(c.id)))
+        assertEquals(listOf(SafetySessionState.Cancelled), w.server.ended.map { it.state })
+    }
+
+    @Test
     fun `an I'm okay given offline reaches the server on the next pass`() = world { w ->
         val c = w.family()
         val help = w.service.requestHelp(me, c.id).getOrNull()!!
