@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.cirava.app",
+      "sha256_cert_fingerprints": [
+        "86:AB:C2:57:36:02:FF:39:59:99:97:E4:89:9D:D8:C2:E5:72:75:BA:66:67:1F:97:9D:AB:0F:CF:40:D8:D2:79"
+      ]
+    }
+  }
+]

@@ -1,0 +1,21 @@
+# Rehearses the self-hosted stack on a developer PC (2026-11-01):
+#   docker compose --env-file .env.localtest -f docker-compose.yml -f docker-compose.localtest.yml up -d --build
+#
+# Same images, same configuration and the same production checks, with three differences that a PC
+# without a public name needs: the domain is "localhost" (Caddy then signs with its own local CA
+# instead of Let's Encrypt), HTTPS is on 8443 rather than 443, and coturn's ports are mapped because
+# host networking is not available on Docker Desktop. Never use this file on a real server.
+name: cirava-localtest
+services:
+  migrate:
+    env_file: !override .env.localtest
+  backend:
+    env_file: !override .env.localtest
+  caddy:
+    ports: !override
+      - "127.0.0.1:8443:443"
+  turn:
+    network_mode: !reset null
+    ports:
+      - "127.0.0.1:3478:3478/udp"
+      - "127.0.0.1:3478:3478/tcp"

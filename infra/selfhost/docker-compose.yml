@@ -1,0 +1,136 @@
+# Cirava on one machine, with no paid service (2026-11-01).
+#
+# Everything the backend needs, behind free automatic HTTPS: Caddy (Let's Encrypt), PostgreSQL 17
+# with PostGIS, Redis, the backend, a nightly database backup, and coturn for calls across networks.
+# Runs on any Linux machine with Docker — an always-free cloud VM is the recommended home; a home PC
+# works if it stays on and the router forwards the ports below. See README.md.
+#
+#   cp .env.example .env && sh scripts/generate-secrets.sh >> .env    # then fill in the rest
+#   docker compose up -d --build
+#
+# Nothing secret is in this file: every value comes from .env (git-ignored).
+name: cirava
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cirava
+      POSTGRES_USER: cirava_migrator
+      POSTGRES_PASSWORD: ${CIRAVA_DB_MIGRATION_PASSWORD:?set in .env}
+      CIRAVA_APP_DB_PASSWORD: ${CIRAVA_DB_PASSWORD:?set in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cirava_migrator -d cirava"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    # Never published: only the backend and the backup job reach it, on the private network.
+
+  redis:
+    image: redis:8.4-alpine
+    restart: unless-stopped
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --save '' --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru"]
+    environment:
+      REDIS_PASSWORD: ${CIRAVA_REDIS_PASSWORD:?set in .env}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # Applies the schema as a deliberate step (production refuses to migrate on start), then exits.
+  migrate:
+    build: { context: ../.., dockerfile: infra/cloud/Dockerfile }
+    image: cirava-backend:selfhost
+    command: ["migrate"]
+    env_file: .env
+    environment: &backend-env
+      CIRAVA_DB_JDBC_URL: jdbc:postgresql://db:5432/cirava
+      CIRAVA_DB_USERNAME: cirava_app
+      CIRAVA_DB_MIGRATION_USERNAME: cirava_migrator
+      CIRAVA_REDIS_URI: redis://:${CIRAVA_REDIS_PASSWORD}@redis:6379
+      CIRAVA_HTTP_BEHIND_TLS: "true"
+      CIRAVA_DB_MIGRATE_ON_START: "false"
+      CIRAVA_WEBAUTHN_RP_ID: ${CIRAVA_DOMAIN}
+      CIRAVA_TURN_URLS: turn:${CIRAVA_DOMAIN}:3478?transport=udp,turn:${CIRAVA_DOMAIN}:3478?transport=tcp
+      CIRAVA_ICE_STUN_URLS: stun:${CIRAVA_DOMAIN}:3478
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  backend:
+    image: cirava-backend:selfhost
+    restart: unless-stopped
+    env_file: .env
+    environment: *backend-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    # Not published: Caddy is the only way in, and it only speaks HTTPS to the outside.
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"      # Let's Encrypt's HTTP challenge, then a redirect to HTTPS
+      - "443:443"
+    environment:
+      CIRAVA_DOMAIN: ${CIRAVA_DOMAIN:?set in .env}
+      CIRAVA_ACME_EMAIL: ${CIRAVA_ACME_EMAIL:?set in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./well-known:/srv/well-known:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [backend]
+
+  # Relays call media when two phones cannot reach each other directly (mobile data, strict NAT).
+  # Credentials are short-lived HMACs the backend hands out (use-auth-secret); nothing is stored.
+  turn:
+    image: coturn/coturn:4.7
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - --listening-port=3478
+      - --fingerprint
+      - --use-auth-secret
+      - --static-auth-secret=${CIRAVA_TURN_SECRET:?set in .env}
+      - --realm=${CIRAVA_DOMAIN}
+      - --min-port=49160
+      - --max-port=49200
+      - --no-cli
+      - --no-multicast-peers
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --log-file=stdout
+
+  # One database dump a night, the last 14 kept. Copy ./backups somewhere else as well.
+  backup:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${CIRAVA_DB_MIGRATION_PASSWORD}
+    volumes:
+      - ./backups:/backups
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        while true; do
+          f=/backups/cirava-$$(date -u +%Y%m%dT%H%M%SZ).dump
+          pg_dump -h db -U cirava_migrator -d cirava -Fc -f "$$f" && echo "backup $$f"
+          ls -1t /backups/cirava-*.dump | tail -n +15 | xargs -r rm -f
+          sleep 86400
+        done
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:

@@ -17,3 +17,8 @@ infra/local/local.env
 # JVM crash dumps (the Kotlin compiler leaves these when the machine runs out of memory)
 hs_err_pid*.log
 replay_pid*.log
+
+# Self-hosted deployment: secrets and database dumps never enter the repository
+infra/selfhost/.env
+infra/selfhost/backups/
+infra/selfhost/.env.localtest

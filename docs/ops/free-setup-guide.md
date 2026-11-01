@@ -1,0 +1,116 @@
+# Cirava production setup — what is done, and your steps (2026-11-01)
+
+Everything here is free unless it says otherwise. Steps that need an account, a login, accepting
+terms or a card are yours: I cannot do those. When a step says *send me*, put the value in the file
+named — never in chat — and tell me it is there.
+
+| # | Part | Free? | Status |
+|---|---|---|---|
+| 1 | Hosting + domain + HTTPS | Yes (Oracle Always Free asks for a card to verify; this PC needs none) | **Kit built and verified end to end on this PC** (`infra/selfhost`); needs a machine and a name |
+| 2 | Release signing key | Yes | **Done** — `D:\CiravaSecrets\cirava-upload.jks`, signed release APK verified |
+| 3 | Firebase (notifications) | Yes | **Set up** on project `cirava-509311` (Analytics off), Android app registered with all four fingerprints; the app settings file is still to download |
+| 4 | Google Maps / Places | Free monthly allowance; a billing account is already attached (free trial) | **App key restricted** to Cirava's apps and fingerprints; one unused open key to delete |
+| 5a | Brevo (sign-in email) | Yes, 300 a day, no card | **Already configured** in `infra/local/local.env` |
+| 5b | Twilio (SMS) | **No** — a small trial credit, then paid per message; trial sends only to numbers you verify | Optional: contacts who use Cirava are told in the app for free |
+| 6 | TURN relay (calls) | Yes | **Built into the kit** (coturn) |
+| 7 | Anthropic (assistant) | **No** — usage is paid | Optional: the assistant stays off and says so |
+| 8 | Google Play Console + billing | **No** — US$25 once to register; selling Plus needs a payments profile | Needed only to publish on Play |
+
+## 1. Hosting (pick one)
+
+**A. Oracle Cloud Always Free (recommended).**
+1. Sign up at cloud.oracle.com (card asked for verification only; choose a home region near your users).
+2. Create a VM: *Compute → Instances → Create*, shape **VM.Standard.A1.Flex** (Ampere), 2 OCPU / 12 GB,
+   image **Ubuntu 24.04**, add your SSH key, keep the public IP.
+3. In the VM's subnet *Security List*, add ingress rules: TCP 80, 443, 3478; UDP 3478, 49160–49200.
+4. Get a name: sign in at duckdns.org, create `yourname.duckdns.org`, point it at the VM's public IP.
+5. On the VM: install Docker (`curl -fsSL https://get.docker.com | sh`), copy the repository, then follow
+   `infra/selfhost/README.md`. **Send me** the domain; I set `CIRAVA_RELEASE_BACKEND_BASE_URL` and build.
+
+**B. This PC.** Only if your internet connection accepts incoming connections: compare the WAN IP in
+your router with what a "what is my IP" site shows — if they differ you are behind CGNAT and this cannot
+work. Then: DuckDNS as above (and its updater, since home IPs change), forward the ports above to this PC
+in your router, keep the PC on. I can start the stack here as soon as the name resolves to your home.
+
+## 2. Release signing key — done
+
+- Key: `D:\CiravaSecrets\cirava-upload.jks`, password in `D:\CiravaSecrets\release-signing.properties`,
+  copy in `D:\CiravaBackups\signing\`. **Your step:** copy both files to a USB drive or a private cloud
+  folder, and the password into a password manager. Read `D:\CiravaSecrets\README.txt`.
+- Fingerprints (public): SHA-1 `31:08:05:82:21:7B:E0:F5:02:DB:55:CB:44:5F:EB:E1:33:D0:05:A2`,
+  SHA-256 `86:AB:C2:57:36:02:FF:39:59:99:97:E4:89:9D:D8:C2:E5:72:75:BA:66:67:1F:97:9D:AB:0F:CF:40:D8:D2:79`.
+- When you publish on Play, enrol in **Play App Signing** (default): Google then holds the final key and
+  this one only uploads — recoverable if lost.
+
+## 3. Firebase (free)
+
+1. console.firebase.google.com → *Add project* → name "Cirava" (Analytics off is fine).
+2. *Add app → Android*, package **`com.cirava.app`**, then *Add fingerprint* for **both** SHA-1s: the
+   release one above and the debug one (`./gradlew :app:signingReport`, or ask me).
+3. *Project settings → General* → from the Android app copy into `local.properties`:
+   `CIRAVA_FIREBASE_PROJECT_ID`, `CIRAVA_FIREBASE_APP_ID`, `CIRAVA_FIREBASE_API_KEY`, `CIRAVA_FIREBASE_SENDER_ID`.
+4. *Project settings → Service accounts → Generate new private key* → save the JSON as
+   `D:\CiravaSecrets\fcm-service-account.json`. **Tell me**; I wire both sides and test a locked-phone
+   notification. (On the server it becomes `CIRAVA_PUSH_PROVIDER=fcm`, and `CIRAVA_PROFILE=production`.)
+
+## 4. Google Maps / Places
+
+In console.cloud.google.com → *APIs & Services → Credentials*, open the key the app uses:
+- *Application restrictions → Android apps*: add package `com.cirava.app` with the **release SHA-1**
+  above (keep the debug one); later add Play's app-signing SHA-1 from Play Console.
+- *API restrictions*: Maps SDK for Android, Places API (New), Navigation SDK if used.
+- The server's Routes key: restrict by your server's IP once it has one.
+A billing account with a card is required by Google for Maps Platform even within the free allowance;
+set a budget alert (*Billing → Budgets*) of a few dollars.
+
+## 5. Email and SMS
+
+- **Brevo:** already set up for development. For the server, copy the same two values into
+  `infra/selfhost/.env` (`CIRAVA_EMAIL_API_KEY`, `CIRAVA_EMAIL_FROM_ADDRESS`) — I can do it once the
+  server exists. Make sure the sender address is verified in Brevo (*Senders, domains & dedicated IPs*).
+- **Twilio (optional, paid):** sign up, buy or use the trial number, then put `TWILIO_ACCOUNT_SID`,
+  `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` in the server's `.env` with `CIRAVA_SMS_PROVIDER=twilio`.
+
+## 6. TURN — built in
+
+coturn runs in the kit with the secret `generate-secrets.sh` makes; the backend hands phones short-lived
+credentials. Nothing to sign up for. Open the ports listed in step 1.
+
+## 7. Anthropic (optional, paid)
+
+console.anthropic.com → API key → set a monthly spend limit → `ANTHROPIC_API_KEY` and
+`CIRAVA_ASSISTANT_PROVIDER=anthropic` in the server's `.env`.
+
+## 8. Google Play Console (US$25 once)
+
+play.google.com/console → developer account (identity verification) → create the app `com.cirava.app`
+→ upload `app-release.aab` (I build it) to *Internal testing* → add testers. Selling Cirava Plus needs a
+payments profile, the products `cirava_plus` and `cirava_plus_family`, a service account with
+financial access and a Pub/Sub topic — `docs/adr/0052` lists each. Until then the app says plans are not
+on sale and gives everything free.
+
+**Free alternative to Play:** share the signed APK directly (testers install it from a file); no
+billing, no store listing, and updates must be installed by hand.
+
+## Done in your Google account (2026-11-01)
+
+- Firebase added to the existing Google Cloud project **Cirava (`cirava-509311`)**, Google Analytics **off**
+  (Cirava does not track people; it would share usage data with Google).
+- Android app `com.cirava.app` registered (App ID `1:121296987361:android:9bbf014b0b0621b66103a0`,
+  sender ID `121296987361`) with release and debug SHA-1 and SHA-256.
+- **API key 2** (the key the app uses for Maps) was usable by any application; it is now restricted to
+  `com.cirava.app` (release and debug signatures) and `com.cirava.app.releasecheck` (debug).
+- **Maps Platform API Key** (ends `n1rU0`) is not used by Cirava and has no application restriction:
+  delete it (*APIs & Services → Credentials*; restorable for 30 days).
+
+## Paid items, and what to avoid
+
+| Item | Cost | Advice |
+|---|---|---|
+| Google Cloud free trial on `cirava-509311` | $300 credit, ends in ~52 days | **Do not "Upgrade"** — nothing needs it. Add a budget alert (~$5) under *Billing → Budgets & alerts*. |
+| Firebase Cloud Messaging | free on every plan | Use it |
+| Google Maps / Places | free monthly allowance | Fine for a small app now that the key is restricted |
+| Google Play Console | US$25 once | Only to publish on Play; share the signed APK until then |
+| Twilio SMS | paid per message | Not recommended yet — Cirava users are alerted free in the app |
+| Anthropic API | paid per use | Not recommended yet — the assistant says it is not set up |
+| A bought domain | ~US$10 a year | Optional — a free DuckDNS name works |

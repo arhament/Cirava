@@ -1,0 +1,27 @@
+# Free automatic HTTPS (Let's Encrypt) in front of the Cirava backend.
+# CIRAVA_DOMAIN and CIRAVA_ACME_EMAIL come from .env through docker-compose.yml.
+{
+	email {$CIRAVA_ACME_EMAIL}
+}
+
+{$CIRAVA_DOMAIN} {
+	encode gzip
+
+	# Digital Asset Links: lets the app use passkeys for this domain (well-known/README.md).
+	handle /.well-known/assetlinks.json {
+		root * /srv/well-known
+		rewrite * /assetlinks.json
+		header Content-Type application/json
+		file_server
+	}
+
+	handle {
+		reverse_proxy backend:8080
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+}

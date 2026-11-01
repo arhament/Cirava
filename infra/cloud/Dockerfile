@@ -17,6 +17,10 @@ FROM eclipse-temurin:17-jre-jammy
 RUN groupadd --system cirava && useradd --system --gid cirava --no-create-home cirava
 WORKDIR /app
 COPY --from=build /src/backend/build/install/backend/ /app/
+# Readable by the unprivileged user it runs as. Found rehearsing infra/selfhost (2026-11-01): 135 of the
+# copied jars arrived owner-only (-rw-------), so the JVM, running as "cirava", could not read Ktor's
+# core and stopped with NoClassDefFoundError before serving anything. Nothing here is writable by it.
+RUN chmod -R a+rX /app
 USER cirava
 ENV PORT=8080
 EXPOSE 8080
