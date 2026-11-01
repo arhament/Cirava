@@ -8,8 +8,8 @@ named — never in chat — and tell me it is there.
 |---|---|---|---|
 | 1 | Hosting + domain + HTTPS | Yes (Oracle Always Free asks for a card to verify; this PC needs none) | **Kit built and verified end to end on this PC** (`infra/selfhost`); needs a machine and a name |
 | 2 | Release signing key | Yes | **Done** — `D:\CiravaSecrets\cirava-upload.jks`, signed release APK verified |
-| 3 | Firebase (notifications) | Yes | **Set up and wired into the app** (project `cirava-509311`, Analytics off); the server side waits for the service-account key, and a phone test |
-| 4 | Google Maps / Places | Free monthly allowance; a billing account is already attached (free trial) | **App key restricted** to Cirava's apps and fingerprints; one unused open key to delete |
+| 3 | Firebase (notifications) | Yes | **Working on the phone**: the debug build obtained a real FCM token through the restricted key and registered it with the server (2026-11-01). Sending needs the server's service-account key and a hosted server |
+| 4 | Google Maps / Places | Free monthly allowance; a billing account is already attached (free trial) | **App key restricted** and still accepted on the phone (map engine running, no authorization failure; the map screen is screenshot-protected by design); one unused open key to delete |
 | 5a | Brevo (sign-in email) | Yes, 300 a day, no card | **Already configured** in `infra/local/local.env` |
 | 5b | Twilio (SMS) | **No** — a small trial credit, then paid per message; trial sends only to numbers you verify | Optional: contacts who use Cirava are told in the app for free |
 | 6 | TURN relay (calls) | Yes | **Built into the kit** (coturn) |
