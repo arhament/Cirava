@@ -8,7 +8,7 @@ named — never in chat — and tell me it is there.
 |---|---|---|---|
 | 1 | Hosting + domain + HTTPS | Yes (Oracle Always Free asks for a card to verify; this PC needs none) | **Kit built and verified end to end on this PC** (`infra/selfhost`); needs a machine and a name |
 | 2 | Release signing key | Yes | **Done** — `D:\CiravaSecrets\cirava-upload.jks`, signed release APK verified |
-| 3 | Firebase (notifications) | Yes | **Set up** on project `cirava-509311` (Analytics off), Android app registered with all four fingerprints; the app settings file is still to download |
+| 3 | Firebase (notifications) | Yes | **Set up and wired into the app** (project `cirava-509311`, Analytics off); the server side waits for the service-account key, and a phone test |
 | 4 | Google Maps / Places | Free monthly allowance; a billing account is already attached (free trial) | **App key restricted** to Cirava's apps and fingerprints; one unused open key to delete |
 | 5a | Brevo (sign-in email) | Yes, 300 a day, no card | **Already configured** in `infra/local/local.env` |
 | 5b | Twilio (SMS) | **No** — a small trial credit, then paid per message; trial sends only to numbers you verify | Optional: contacts who use Cirava are told in the app for free |
@@ -102,6 +102,13 @@ billing, no store listing, and updates must be installed by hand.
   `com.cirava.app` (release and debug signatures) and `com.cirava.app.releasecheck` (debug).
 - **Maps Platform API Key** (ends `n1rU0`) is not used by Cirava and has no application restriction:
   delete it (*APIs & Services → Credentials*; restorable for 30 days).
+
+- **A dedicated key for the app's Firebase use**, "Cirava Android (Firebase)": Android apps only (the three
+  entries above), and only the Firebase Installations and FCM Registration APIs. Its four values are in the
+  git-ignored `local.properties`; `google-services.json` is kept in `D:CiravaSecrets` (Cirava does not use it).
+- **Why not the key in google-services.json:** Firebase assigned the app the server's *Cirava Routes Backend*
+  key (ends `v-M3g`). Shipping it would expose the server key in every APK, and it cannot register for
+  notifications anyway (Routes API only). Once the server has a fixed IP, restrict that key to the IP.
 
 ## Paid items, and what to avoid
 
