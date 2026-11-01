@@ -9,7 +9,7 @@ named — never in chat — and tell me it is there.
 | 1 | Hosting + domain + HTTPS | Yes (Oracle Always Free asks for a card to verify; this PC needs none) | **Kit built and verified end to end on this PC** (`infra/selfhost`); needs a machine and a name |
 | 2 | Release signing key | Yes | **Done** — `D:\CiravaSecrets\cirava-upload.jks`, signed release APK verified |
 | 3 | Firebase (notifications) | Yes | **Working on the phone**: the debug build obtained a real FCM token through the restricted key and registered it with the server (2026-11-01). Sending needs the server's service-account key and a hosted server |
-| 4 | Google Maps / Places | Free monthly allowance; a billing account is already attached (free trial) | **App key restricted** and still accepted on the phone (map engine running, no authorization failure; the map screen is screenshot-protected by design); one unused open key to delete |
+| 4 | Google Maps / Places | Free monthly allowance; a billing account is already attached (free trial) | **App key restricted** and still accepted on the phone (map engine running, no authorization failure; the map screen is screenshot-protected by design); the unused open key deleted |
 | 5a | Brevo (sign-in email) | Yes, 300 a day, no card | **Already configured** in `infra/local/local.env` |
 | 5b | Twilio (SMS) | **No** — a small trial credit, then paid per message; trial sends only to numbers you verify | Optional: contacts who use Cirava are told in the app for free |
 | 6 | TURN relay (calls) | Yes | **Built into the kit** (coturn) |
@@ -100,8 +100,10 @@ billing, no store listing, and updates must be installed by hand.
   sender ID `121296987361`) with release and debug SHA-1 and SHA-256.
 - **API key 2** (the key the app uses for Maps) was usable by any application; it is now restricted to
   `com.cirava.app` (release and debug signatures) and `com.cirava.app.releasecheck` (debug).
-- **Maps Platform API Key** (ends `n1rU0`) is not used by Cirava and has no application restriction:
-  delete it (*APIs & Services → Credentials*; restorable for 30 days).
+- **Maps Platform API Key** (ends `n1rU0`), unused by Cirava and open to any application, was **deleted**
+  (2026-11-01; restorable for 30 days under *Credentials → Restore deleted credentials*).
+- Left as Firebase made it: *Browser key (auto created by Firebase)*, 25 Firebase APIs, no application
+  restriction. Cirava does not use it; restrict it to your website once one exists, or delete it.
 
 - **A dedicated key for the app's Firebase use**, "Cirava Android (Firebase)": Android apps only (the three
   entries above), and only the Firebase Installations and FCM Registration APIs. Its four values are in the
