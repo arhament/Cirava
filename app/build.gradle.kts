@@ -61,6 +61,10 @@ android {
     val releaseBackend = localProperty("CIRAVA_RELEASE_BACKEND_BASE_URL")
     require(releaseBackend.isEmpty() || releaseBackend.startsWith("https://")) { "CIRAVA_RELEASE_BACKEND_BASE_URL must be an https:// origin" }
     val devBackend = localProperty("CIRAVA_BACKEND_BASE_URL")
+    // Play requires the privacy policy inside the app as well as on the listing. Every build type links the
+    // published page on the hosted server (infra/selfhost/site); no hosted server means no link.
+    val privacyPolicy = if (releaseBackend.isEmpty()) "" else releaseBackend.trimEnd('/') + "/privacy"
+    defaultConfig.buildConfigField("String", "PRIVACY_POLICY_URL", "\"$privacyPolicy\"")
 
     buildTypes {
         debug {

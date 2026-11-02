@@ -1,6 +1,8 @@
 package com.cirava.app.features.privacy
 
+import com.cirava.app.BuildConfig
 import com.cirava.app.R
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -101,6 +103,13 @@ fun PrivacyScreen(
                         Text(stringResource(R.string.privacy_delete_my_location_trail))
                     }
                     Text(PrivacyCopy.ACCOUNT_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            // The published policy, readable whatever state the server is in (Play requires it in the app).
+            if (BuildConfig.PRIVACY_POLICY_URL.isNotEmpty()) {
+                val uris = LocalUriHandler.current
+                TextButton(onClick = { uris.openUri(BuildConfig.PRIVACY_POLICY_URL) }, modifier = Modifier.testTag("privacy.policy")) {
+                    Text(stringResource(R.string.privacy_read_the_privacy_policy))
                 }
             }
         }

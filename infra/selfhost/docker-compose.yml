@@ -48,6 +48,8 @@ services:
     image: cirava-backend:selfhost
     command: ["migrate"]
     env_file: .env
+    volumes: &backend-secrets
+      - ./secrets:/run/secrets:ro   # fcm.json and other provider keys; git-ignored
     environment: &backend-env
       CIRAVA_DB_JDBC_URL: jdbc:postgresql://db:5432/cirava
       CIRAVA_DB_USERNAME: cirava_app
@@ -66,6 +68,7 @@ services:
     image: cirava-backend:selfhost
     restart: unless-stopped
     env_file: .env
+    volumes: *backend-secrets
     environment: *backend-env
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -81,9 +84,12 @@ services:
     environment:
       CIRAVA_DOMAIN: ${CIRAVA_DOMAIN:?set in .env}
       CIRAVA_ACME_EMAIL: ${CIRAVA_ACME_EMAIL:?set in .env}
+      CIRAVA_OPERATOR_NAME: ${CIRAVA_OPERATOR_NAME:?set in .env}
+      CIRAVA_CONTACT_EMAIL: ${CIRAVA_CONTACT_EMAIL:?set in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./well-known:/srv/well-known:ro
+      - ./site:/srv/site:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on: [backend]

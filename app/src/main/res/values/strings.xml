@@ -476,6 +476,7 @@
     <string name="privacy_try_again">Try again</string>
     <string name="privacy_download_my_data">Download my data</string>
     <string name="privacy_delete_my_location_trail">Delete my location trail</string>
+    <string name="privacy_read_the_privacy_policy">Read the privacy policy</string>
     <string name="privacy_delete_your_location_trail">Delete your location trail?</string>
     <string name="privacy_delete">Delete</string>
     <string name="privacy_keep_it">Keep it</string>

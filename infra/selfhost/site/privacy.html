@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cirava privacy policy</title>
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<main>
+<p class="crumb"><a href="/">Cirava</a></p>
+<h1>Privacy policy</h1>
+<p class="meta">Last updated 2 November 2026</p>
+
+<h2>Who we are</h2>
+<p>Cirava is an app and service run by {{env "CIRAVA_OPERATOR_NAME"}}. Questions, requests and complaints about
+privacy: <a href="mailto:{{env "CIRAVA_CONTACT_EMAIL"}}">{{env "CIRAVA_CONTACT_EMAIL"}}</a>.</p>
+
+<h2>What Cirava is for</h2>
+<p>Letting people in a small circle, usually a family, see where each other are when they choose to share,
+check on each other, plan together, message and call. We do not sell data, we show no ads, and the app
+contains no analytics or advertising code.</p>
+
+<h2>What we collect, and why</h2>
+<ul>
+<li><b>Your email address</b>, to sign you in. We email you one-time codes and keep only a hash of each code,
+for ten minutes. Your email is never shown to other people.</li>
+<li><b>An optional display name</b>, which only people in your circles see.</li>
+<li><b>Your location</b>, only while you share it, and only with the people you picked. We keep your latest
+point while you share and a trail of up to one day. You can stop sharing or delete the trail at any time.</li>
+<li><b>What you put in</b>: circle names, messages, tasks, shopping lists, birthdays, announcements,
+gatherings, check-in notes, trips, automations, and the names and phone numbers or emails of emergency
+contacts you add.</li>
+<li><b>Records the service needs to work and stay secure</b>: your devices and sign-ins, who viewed your
+location (so you can see it), safety check-ins and alerts, summaries of drives (times and distance, never the
+route), and call times (never call audio or video).</li>
+</ul>
+
+<h2>What we do not collect</h2>
+<p>The audio or video of calls (they are encrypted between the two phones; when a direct connection is not
+possible our relay passes on the encrypted media without being able to read it), your phone's contact
+book, advertising identifiers, or your location when you are not sharing it.</p>
+
+<h2>Who else receives data</h2>
+<ul>
+<li><b>Google Firebase Cloud Messaging</b> receives a delivery token so we can wake the app for alerts and
+messages. Notifications carry no message text or location through Google.</li>
+<li><b>Google Maps Platform</b>: the map, place search and navigation on your phone talk to Google
+directly, so Google receives the map areas and searches involved and your phone's network address. For
+trips, our server asks Google for a route between your start and destination.</li>
+<li><b>Brevo</b> receives your email address to send your sign-in codes.</li>
+<li><b>Google Play</b> handles payment if you buy a membership; we receive only the purchase's status.</li>
+<li><b>Our hosting provider</b> stores the server's data on our behalf.</li>
+</ul>
+<p>Not in use today: an AI assistant provider and a text-message (SMS) provider. If we turn either on, we
+will update this policy first and say exactly what they receive. We disclose data to authorities only when
+the law requires it.</p>
+
+<h2>How long we keep it</h2>
+<table>
+<tr><th>Data</th><th>Kept</th></tr>
+<tr><td>Location trail</td><td>1 day (your latest point until you stop sharing)</td></tr>
+<tr><td>Trips</td><td>60 minutes after they end</td></tr>
+<tr><td>Safety check-ins and alerts</td><td>72 hours after they end</td></tr>
+<tr><td>Calls, automation runs</td><td>30 days</td></tr>
+<tr><td>Drive summaries</td><td>90 days</td></tr>
+<tr><td>Sign-in codes</td><td>10 minutes, as a hash</td></tr>
+<tr><td>Messages, plans, circles, contacts, your account</td><td>Until you delete them or your account</td></tr>
+</table>
+
+<h2>Your choices and rights</h2>
+<p>In the app, under <b>You → Privacy &amp; data</b>, you can see what we keep, download all of it as one file,
+and delete your location trail. Under your account you can <b>delete your account</b>; see
+<a href="/account-deletion">how account deletion works</a>. You can also write to us to access, correct or
+delete your data, and you may complain to your data protection authority.</p>
+
+<h2>Children</h2>
+<p>Cirava is not meant for children under 13 (under 16 in the European Economic Area and the United
+Kingdom). If we learn that such a child has an account, we delete it.</p>
+
+<h2>Security</h2>
+<p>Everything between the app and our server is encrypted (HTTPS). Data on your phone is encrypted with a
+key held by its secure hardware and is removed when you sign out. Sign-in codes and session tokens are
+stored only as hashes.</p>
+
+<h2>Changes</h2>
+<p>We change this policy only by publishing a new version here, with a new date, before the change applies.</p>
+</main>
+</body>
+</html>

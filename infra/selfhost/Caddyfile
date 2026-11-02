@@ -15,6 +15,16 @@
 		file_server
 	}
 
+	# The public pages Play links to (site/): the privacy policy and how to delete an account.
+	# Templates fill in the operator and contact address from .env.
+	@site path / /privacy /account-deletion /site.css
+	handle @site {
+		root * /srv/site
+		try_files {path}.html {path} /index.html
+		templates
+		file_server
+	}
+
 	handle {
 		reverse_proxy backend:8080
 	}
