@@ -1,47 +1,52 @@
-# Play Console data-safety answers (draft)
+# Play Console data-safety answers
 
-**Draft for the owner** (docs/adr/0051). Written from `data-inventory.md` and the code as of Phase 21,
-not from intentions. Submitting the form is the owner's act; re-check it against the inventory before
-every release that adds a table, a permission or a provider.
+Written from `data-inventory.md` and the code (re-checked 2026-11-02: display names, driving presence,
+Firebase and Brevo configured, public deletion page). Submitting the form is the owner's act; re-check it
+before every release that adds a table, a permission or a provider.
+
+**"Shared"** in Play's sense excludes transfers to a *service provider* that processes data on Cirava's
+behalf (Firebase Cloud Messaging, Brevo, Google Maps Platform, the hosting provider). None of today's
+providers uses the data for its own purposes on Cirava's instructions, so nothing below is "shared".
+Re-answer if an assistant or SMS provider is turned on.
 
 ## Overview
 
 | Question | Answer | Why |
 |---|---|---|
-| Does the app collect or share user data? | Yes | Location, messages, contacts entered by the user, and more (below) |
-| Is all collected data encrypted in transit? | **Yes, in production only** | The API is HTTPS-only in staging and production (`BackendConfig` refuses otherwise). Local development uses HTTP on a LAN and is not a release build. |
-| Can users request that data be deleted? | Yes | In the app: Privacy & data → Delete my account (7-day grace, then everything is removed — proven by `PrivacyFlowTest`). Location trail can be deleted on its own. |
-| Independent security review? | No | — |
+| Does the app collect or share any of the required user data types? | Yes | Location, email, messages and more (below) |
+| Is all user data collected by the app encrypted in transit? | Yes | Release builds are HTTPS-only (network security config; the build refuses a non-HTTPS address); production `BackendConfig` refuses to run without TLS |
+| Do you provide a way for users to request that their data is deleted? | Yes | In the app (You → Account & security → Delete my account; 7-day grace, then removed — `PrivacyFlowTest`) and on the web: `https://DOMAIN/account-deletion` |
+| Account deletion URL (separate field) | `https://DOMAIN/account-deletion` | Served by `infra/selfhost/site` |
+| Independent security review (MASA) | No | Optional; not done |
 
-## Data types collected
+## Data types
 
-"Shared" means sent to a third party. Cirava's own server is not a third party.
-
-| Category / type | Collected | Shared | Optional | Purpose | Notes |
+| Category / type | Collected | Shared | Processed ephemerally | Required or optional | Purposes |
 |---|---|---|---|---|---|
-| Location — precise | Yes | No | Yes | App functionality | Only while the person shares, only to people they granted; trail kept 1 day |
-| Location — approximate | Yes | No | Yes | App functionality | When the OS grants only approximate |
-| Personal info — email address | Yes | **Yes** (email delivery provider, when configured) | No | Account management | Brevo sends sign-in codes in production |
-| Personal info — name | Yes | No | Yes | App functionality | Emergency contacts' names the user types; no profile name exists (R11) |
-| Personal info — phone number | Yes | **Yes** (SMS provider, when configured) | Yes | App functionality | Emergency contacts' numbers; no SMS provider is configured today |
-| Messages — other in-app messages | Yes | No | Yes | App functionality | Conversation text |
-| Audio | **No** | No | — | — | Call audio goes phone to phone and never reaches the server |
-| Photos and videos | **No** | No | — | — | Call video likewise |
-| App activity — other user-generated content | Yes | No | Yes | App functionality | Tasks, lists, events, announcements, automations, check-in notes |
-| App activity — in-app interactions | Yes | No | No | Security, app functionality | Sign-in and security events |
-| Device or other IDs | Yes | **Yes** (Firebase Cloud Messaging) | No | App functionality | Push token per session, when push is configured |
-| Diagnostics | No | No | — | — | Server telemetry carries no user content (OpenTelemetry, ids only) |
-| Financial info — purchase history | Yes, **only once membership is on sale** | No | Yes | App functionality | Which Plus subscription a person bought, its state and expiry, from Google Play (docs/adr/0052). Payment details stay with Google; Cirava never sees a card |
+| Location — Approximate location | Yes | No | No | Optional | App functionality |
+| Location — Precise location | Yes | No | No | Optional | App functionality |
+| Personal info — Name | Yes | No | No | Optional | App functionality (a person's own display name; names of emergency contacts they add) |
+| Personal info — Email address | Yes | No | No | Required | Account management, App functionality (emergency contacts' emails), Security (sign-in codes) |
+| Personal info — Phone number | Yes | No | No | Optional | App functionality (emergency contacts' numbers) |
+| Financial info — Purchase history | Yes | No | No | Optional | App functionality (which membership was bought; only once Plus is on sale) — answer **No** until then |
+| Messages — Other in-app messages | Yes | No | No | Optional | App functionality |
+| App activity — App interactions | Yes | No | No | Required | App functionality, Security (sign-ins, who viewed your location, safety alerts) |
+| App activity — Other user-generated content | Yes | No | No | Optional | App functionality (tasks, lists, birthdays, announcements, gatherings, check-in notes, trips, automations) |
+| App activity — Other actions | Yes | No | No | Optional | App functionality (drive summaries: times and distance; whether someone is driving) |
+| Device or other IDs | Yes | No | No | Required | App functionality (device id per install; push token) |
 
-## Providers that receive data, when configured
+Not collected: audio and video (calls are end-to-end between phones; a relay passes encrypted packets
+it cannot read), photos, files, contacts book, calendar, health, web history, installed apps,
+diagnostics or crash logs (no crash reporting in the app), advertising ID.
 
-| Provider | What it receives | Configured today |
+## Providers (service providers, not "sharing")
+
+| Provider | What it receives | Configured |
 |---|---|---|
-| Firebase Cloud Messaging (Google) | A push token and a wake-up with a target id; never content | No |
-| Brevo | The email address and the sign-in code | No (local sink in development) |
-| Google Maps Platform | Map tiles and place searches from the phone; route requests from the server (coordinates of origin and destination) | Maps key on the phone; Routes key on the server optional |
-| Anthropic (assistant) | The question, the person's own labels for members, and reduced tool results — never coordinates, account ids, messages or contact details | **No** — off until the owner configures it |
-| SMS provider | Contact's phone number and alert text | No |
-| TURN relay (calls) | Encrypted media packets it cannot read | No |
-
-When the assistant or SMS is enabled, the rows above for "shared" must be re-answered.
+| Firebase Cloud Messaging (Google) | A push token; data-only wake-ups with ids, never content (`FcmPushSender`) | App: yes. Server: needs the service-account key |
+| Brevo | Email address and the sign-in code | Yes |
+| Google Maps Platform | Map tiles, place searches and navigation from the phone; route requests from the server | Yes (restricted keys) |
+| Hosting provider | Stores the server's database | When the server exists |
+| TURN relay (ours, coturn) | Encrypted call media it cannot read | Built into `infra/selfhost` |
+| Anthropic (assistant) | The question and reduced circle information — never coordinates, ids, messages or contact details | **No** — re-answer before enabling |
+| SMS provider | A contact's phone number and the alert text | **No** — re-answer before enabling |

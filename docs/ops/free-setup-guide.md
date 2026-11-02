@@ -27,10 +27,11 @@ named — never in chat — and tell me it is there.
 5. On the VM: install Docker (`curl -fsSL https://get.docker.com | sh`), copy the repository, then follow
    `infra/selfhost/README.md`. **Send me** the domain; I set `CIRAVA_RELEASE_BACKEND_BASE_URL` and build.
 
-**B. This PC.** Only if your internet connection accepts incoming connections: compare the WAN IP in
-your router with what a "what is my IP" site shows — if they differ you are behind CGNAT and this cannot
-work. Then: DuckDNS as above (and its updater, since home IPs change), forward the ports above to this PC
-in your router, keep the PC on. I can start the stack here as soon as the name resolves to your home.
+**B. This PC — ruled out (checked 2026-11-02).** The first hop after the router is `100.114.96.1`, in
+the carrier-grade NAT range (100.64.0.0/10): the ISP shares one public address among many customers, so
+nothing on the internet can reach a server here, whatever the router forwards. Use A.
+
+Publishing on Play, in order, with every answer: `docs/store/publish-checklist.md`.
 
 ## 2. Release signing key — done
 
@@ -107,7 +108,7 @@ billing, no store listing, and updates must be installed by hand.
 
 - **A dedicated key for the app's Firebase use**, "Cirava Android (Firebase)": Android apps only (the three
   entries above), and only the Firebase Installations and FCM Registration APIs. Its four values are in the
-  git-ignored `local.properties`; `google-services.json` is kept in `D:CiravaSecrets` (Cirava does not use it).
+  git-ignored `local.properties`; `google-services.json` is kept in `D:\CiravaSecrets` (Cirava does not use it).
 - **Why not the key in google-services.json:** Firebase assigned the app the server's *Cirava Routes Backend*
   key (ends `v-M3g`). Shipping it would expose the server key in every APK, and it cannot register for
   notifications anyway (Routes API only). Once the server has a fixed IP, restrict that key to the IP.
