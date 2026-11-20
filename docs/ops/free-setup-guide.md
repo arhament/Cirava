@@ -113,11 +113,36 @@ billing, no store listing, and updates must be installed by hand.
   key (ends `v-M3g`). Shipping it would expose the server key in every APK, and it cannot register for
   notifications anyway (Routes API only). Once the server has a fixed IP, restrict that key to the IP.
 
+## Keeping Google Maps Platform at $0 (2026-11-20)
+
+Cirava calls four Maps Platform services: **Maps SDK for Android** (map display, no charge on mobile),
+**Navigation SDK** (turn-by-turn; 1,000 destinations a month free), **Places API (New)** (search
+suggestions and place details; 10,000 each a month free) and **Routes API** (the server's
+`computeRoutes` with traffic and alternatives, a Pro SKU; 5,000 a month free).
+
+- **Done:** the other 14 Maps Platform services that were switched on (Air Quality, Solar, Weather, Pollen,
+  Maps 3D SDK for Android, Maps Datasets, Maps Experience agent tools, Street View Publish, Map Tiles,
+  Maps Embed, Maps JavaScript, Address Validation, Roads, Route Optimization) are **disabled**, so nothing
+  can bill them. Re-enable any of them from *Google Maps Platform → APIs & Services* if ever needed.
+- **To do right after upgrading** (a free-trial account cannot change quotas — the console says
+  "Free trial does not permit quota increases" and greys out *Edit quota*): *Google Maps Platform →
+  Quotas*, per API, *Edit quota* on the **per day** rows:
+
+  | API | Quota | Set to | Why |
+  |---|---|---|---|
+  | Places API (New) | AutocompletePlacesRequest per day | 300 | 31 × 300 = 9,300 < 10,000 free |
+  | Places API (New) | GetPlaceRequest per day | 300 | same |
+  | Places API (New) | GetPhotoMedia, LookupMedia, LookupReviewPosts, LookupUserContentSummary, SearchMedia, SearchNearby, SearchReviewPosts, SearchText — per day | 0 | Cirava never calls them |
+  | Routes API | ComputeRoutes per day | 150 | 31 × 150 = 4,650 < 5,000 free (Pro) |
+  | Navigation SDK | the per-day request/destination quota | 30 | 31 × 30 = 930 < 1,000 free |
+
+  When a cap is reached, that feature says it is unavailable until the next day; nothing is charged.
+
 ## Paid items, and what to avoid
 
 | Item | Cost | Advice |
 |---|---|---|
-| Google Cloud free trial on `cirava-509311` | $300 credit, ends in ~52 days | **Do not "Upgrade"** — nothing needs it. Add a budget alert (~$5) under *Billing → Budgets & alerts*. |
+| Google Cloud free trial on `cirava-509311` | $300 credit, ends about 2026-12-23 | **Upgrade shortly before it ends** — Maps, Places, Navigation and Routes stop when a trial ends un-upgraded. Upgrading costs nothing by itself; the caps below keep usage inside the free allowance. Add a budget alert (~$5) under *Billing → Budgets & alerts*. |
 | Firebase Cloud Messaging | free on every plan | Use it |
 | Google Maps / Places | free monthly allowance | Fine for a small app now that the key is restricted |
 | Google Play Console | US$25 once | Only to publish on Play; share the signed APK until then |
