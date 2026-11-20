@@ -13,7 +13,8 @@ name: cirava
 
 services:
   db:
-    image: postgis/postgis:17-3.5
+    build: ./postgis
+    image: cirava-postgis:17
     restart: unless-stopped
     environment:
       POSTGRES_DB: cirava
@@ -118,7 +119,7 @@ services:
 
   # One database dump a night, the last 14 kept. Copy ./backups somewhere else as well.
   backup:
-    image: postgis/postgis:17-3.5
+    image: cirava-postgis:17
     restart: unless-stopped
     environment:
       PGPASSWORD: ${CIRAVA_DB_MIGRATION_PASSWORD}
