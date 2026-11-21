@@ -1,0 +1,35 @@
+# Runs the kit on a PC that cannot accept incoming connections (carrier-grade NAT), published with
+# Tailscale Funnel instead of an open router port (2026-11-20):
+#   docker compose -f docker-compose.yml -f docker-compose.funnel.yml up -d --build
+#   tailscale funnel --bg http://127.0.0.1:8081
+#
+# Funnel gives the machine a fixed public HTTPS name, <machine>.<tailnet>.ts.net, with its own
+# certificate; set CIRAVA_DOMAIN in .env to it. Differences from the plain kit:
+#   - Caddy serves HTTP on 127.0.0.1:8081 only (Caddyfile.funnel); Funnel terminates HTTPS.
+#   - No TURN relay: Funnel forwards HTTPS, not the UDP a relay needs. Calls use STUN, which connects
+#     most phones directly; a call between two phones that are both behind strict NAT may fail.
+#     .env keeps the CIRAVA_TURN_SECRET generate-secrets.sh wrote (Compose still reads the idle turn
+#     service), and the backend gets it blank: it accepts a secret only together with TURN URLs.
+#   - The machine must stay on and online: when it sleeps, Cirava's server is unreachable.
+services:
+  migrate:
+    environment:
+      CIRAVA_TURN_URLS: ""
+      CIRAVA_TURN_SECRET: ""
+      CIRAVA_ICE_STUN_URLS: stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302
+  backend:
+    environment:
+      CIRAVA_TURN_URLS: ""
+      CIRAVA_TURN_SECRET: ""
+      CIRAVA_ICE_STUN_URLS: stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302
+  caddy:
+    ports: !override
+      - "127.0.0.1:8081:80"
+    volumes: !override
+      - ./Caddyfile.funnel:/etc/caddy/Caddyfile:ro
+      - ./site:/srv/site:ro
+      - ./well-known:/srv/well-known:ro
+      - caddy-data:/data
+      - caddy-config:/config
+  turn:
+    profiles: ["turn"]

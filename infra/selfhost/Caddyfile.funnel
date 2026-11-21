@@ -1,0 +1,43 @@
+# The same site as Caddyfile, for a machine published through Tailscale Funnel (docker-compose.funnel.yml).
+#
+# Funnel owns the public name (<machine>.<tailnet>.ts.net) and its HTTPS certificate, and forwards plain
+# HTTP to 127.0.0.1:8081 on the host, so Caddy here serves HTTP only and never asks Let's Encrypt for
+# anything. Everything a phone sees — passkey asset links, the public pages, the API — is unchanged.
+{
+	auto_https off
+}
+
+:80 {
+	encode gzip
+
+	handle /.well-known/assetlinks.json {
+		root * /srv/well-known
+		rewrite * /assetlinks.json
+		header Content-Type application/json
+		file_server
+	}
+
+	@site path / /privacy /account-deletion /site.css
+	handle @site {
+		root * /srv/site
+		try_files {path}.html {path} /index.html
+		templates
+		file_server
+	}
+
+	handle {
+		# Funnel puts the phone's address in X-Forwarded-For; every connection reaching Caddy comes from
+		# Docker's gateway. Pass Funnel's value on unchanged, so the backend (which trusts the last entry)
+		# rate-limits each phone rather than everyone as one address.
+		reverse_proxy backend:8080 {
+			header_up X-Forwarded-For {http.request.header.X-Forwarded-For}
+			header_up X-Forwarded-Proto https
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+}
