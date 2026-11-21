@@ -6,17 +6,38 @@ named — never in chat — and tell me it is there.
 
 | # | Part | Free? | Status |
 |---|---|---|---|
-| 1 | Hosting + domain + HTTPS | Yes (Oracle Always Free asks for a card to verify; this PC needs none) | **Kit built and verified end to end on this PC** (`infra/selfhost`); needs a machine and a name |
+| 1 | Hosting + domain + HTTPS | Yes — this PC through Tailscale Funnel, no card | **Live since 2026-11-21** at `https://cirava.tail95a261.ts.net` (production, FCM, Brevo); the release app signed in over mobile data. See *Running on this PC* |
 | 2 | Release signing key | Yes | **Done** — `D:\CiravaSecrets\cirava-upload.jks`, signed release APK verified |
-| 3 | Firebase (notifications) | Yes | **Working on the phone**: the debug build obtained a real FCM token through the restricted key and registered it with the server (2026-11-01). Sending needs the server's service-account key and a hosted server |
+| 3 | Firebase (notifications) | Yes | **Wired end to end**: the server has its service-account key (production, `push=fcm`) and the release app registered its token with it (2026-11-21). A delivered notification between two phones is not yet tested |
 | 4 | Google Maps / Places | Free monthly allowance; a billing account is already attached (free trial) | **App key restricted** and still accepted on the phone (map engine running, no authorization failure; the map screen is screenshot-protected by design); the unused open key deleted |
 | 5a | Brevo (sign-in email) | Yes, 300 a day, no card | **Already configured** in `infra/local/local.env` |
 | 5b | Twilio (SMS) | **No** — a small trial credit, then paid per message; trial sends only to numbers you verify | Optional: contacts who use Cirava are told in the app for free |
-| 6 | TURN relay (calls) | Yes | **Built into the kit** (coturn) |
+| 6 | TURN relay (calls) | Yes | **Built into the kit** (coturn), but **off** on this PC: Funnel carries HTTPS only, so calls use public STUN |
 | 7 | Anthropic (assistant) | **No** — usage is paid | Optional: the assistant stays off and says so |
 | 8 | Google Play Console + billing | **No** — US$25 once to register; selling Plus needs a payments profile | Needed only to publish on Play |
 
-## 1. Hosting (pick one)
+## Running on this PC (2026-11-21)
+
+Oracle's sign-up stopped at "Forbidden — too many requests" before the card step, so the server runs here,
+published with **Tailscale Funnel** (free, no card; works behind this connection's carrier-grade NAT).
+
+- Address: `https://cirava.tail95a261.ts.net` (Tailscale account: your Google sign-in; machine `cirava`).
+  Funnel forwards it to Caddy on `127.0.0.1:8081` (`tailscale funnel --bg http://127.0.0.1:8081`, persists).
+- Stack: in `infra/selfhost`, `docker compose -f docker-compose.yml -f docker-compose.funnel.yml up -d`; profile
+  **production**, push **fcm** (`secrets/fcm.json`, git-ignored), email **brevo**; settings in the git-ignored
+  `.env`. No TURN relay in this mode: calls use public STUN.
+- Release app: `CIRAVA_RELEASE_BACKEND_BASE_URL=https://cirava.tail95a261.ts.net` in `local.properties`, signed
+  with the upload key. Verified on the phone over mobile data: email sign-in, notification token, passkey.
+- **What keeps it reachable (your settings):** the PC never sleeps while plugged in; Docker Desktop *Start Docker
+  Desktop when you sign in* is on; the PC is on a network with working **IPv4** (home Wi-Fi). The Infinix hotspot
+  gave IPv6 only; Docker's containers speak IPv4, so the server could not send email or notifications there.
+- **Brevo blocks new IP addresses.** When the home connection's public IP changes, Brevo emails "Verify a new IP"
+  and sign-in codes stop until you click *Yes, authorize the new IP address* (or turn IP blocking off under
+  *Settings → Security → Authorised IPs*).
+- If sign-in says "temporarily unavailable" after a network change: `docker exec cirava-caddy-1 wget -qS -O
+  /dev/null https://api.brevo.com/v3/account` should answer (401 is fine). If it times out, restart Docker Desktop.
+
+## 1. Hosting elsewhere (pick one)
 
 **A. Oracle Cloud Always Free (recommended).**
 1. Sign up at cloud.oracle.com (card asked for verification only; choose a home region near your users).
