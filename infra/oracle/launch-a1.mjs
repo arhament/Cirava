@@ -78,8 +78,12 @@ if (!instance) {
     sortBy: "TIMECREATED", sortOrder: "DESC", limit: 1,
   })).items[0];
   log(`image ${image.displayName}; asking for a machine every ${RETRY_SECONDS}s`);
+  // Oracle throttles launch requests (429) when two arrive back to back, which silently skipped the smaller
+  // shape on every round of the first run (2026-11-22): space the shapes out and back off on 429.
   for (let attempt = 1; !instance; attempt++) {
-    for (const shape of SHAPES) {
+    let throttled = false;
+    for (const [i, shape] of SHAPES.entries()) {
+      if (i > 0) await sleep(30);
       try {
         instance = await launch(subnetId, image.id, availabilityDomain, shape);
         log(`attempt ${attempt}: got ${shape.ocpus} OCPU / ${shape.memoryInGBs} GB`);
@@ -87,11 +91,11 @@ if (!instance) {
       } catch (e) {
         const msg = `${e.statusCode ?? ""} ${e.serviceCode ?? ""} ${e.message ?? e}`;
         if (/capacity/i.test(msg)) { log(`attempt ${attempt}: ${shape.ocpus} OCPU out of capacity`); continue; }
-        if (e.statusCode === 429) { log(`attempt ${attempt}: throttled`); break; }
+        if (e.statusCode === 429) { log(`attempt ${attempt}: throttled at ${shape.ocpus} OCPU`); throttled = true; break; }
         throw e;
       }
     }
-    if (!instance) await sleep(RETRY_SECONDS + Math.floor(Math.random() * 30));
+    if (!instance) await sleep(RETRY_SECONDS + (throttled ? 120 : 0) + Math.floor(Math.random() * 30));
   }
 }
 
