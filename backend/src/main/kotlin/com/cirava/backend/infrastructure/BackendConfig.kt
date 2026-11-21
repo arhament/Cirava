@@ -50,7 +50,8 @@ data class BackendConfig(
         override fun toString() = "Database(jdbcUrl=$jdbcUrl, username=$username, migrationUsername=$migrationUsername, migrateOnStart=$migrateOnStart, poolSize=$poolSize, password=<redacted>)"
     }
 
-    data class Redis(val uri: String)
+    /** [timeoutSeconds]: connect and command timeout; 2 s unless a slow host needs more (an Oracle micro did). */
+    data class Redis(val uri: String, val timeoutSeconds: Int = 2)
 
     data class Telemetry(val serviceName: String, val otlpEndpoint: String?, val exportEnabled: Boolean)
 
@@ -215,7 +216,10 @@ data class BackendConfig(
                     migrateOnStart = bool("cirava.database.migrateOnStart", "CIRAVA_DB_MIGRATE_ON_START", !production),
                     poolSize = int("cirava.database.poolSize", "CIRAVA_DB_POOL_SIZE", 10)
                 ),
-                redis = Redis(uri = str("cirava.redis.uri", "CIRAVA_REDIS_URI", "redis://localhost:6379/0")),
+                redis = Redis(
+                    uri = str("cirava.redis.uri", "CIRAVA_REDIS_URI", "redis://localhost:6379/0"),
+                    timeoutSeconds = int("cirava.redis.timeoutSeconds", "CIRAVA_REDIS_TIMEOUT_SECONDS", 2).coerceIn(1, 60)
+                ),
                 telemetry = Telemetry(
                     serviceName = str("cirava.telemetry.serviceName", "OTEL_SERVICE_NAME", "cirava-backend"),
                     otlpEndpoint = env["OTEL_EXPORTER_OTLP_ENDPOINT"]?.takeIf { it.isNotBlank() } ?: config.propertyOrNull("cirava.telemetry.otlpEndpoint")?.getString()?.takeIf { it.isNotBlank() },

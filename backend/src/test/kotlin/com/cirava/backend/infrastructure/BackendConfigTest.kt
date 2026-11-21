@@ -62,6 +62,13 @@ MIIB
     }
 
     @Test
+    fun `the Redis timeout is 2 seconds unless a slow host raises it`() {
+        assertEquals(2, BackendConfig.from(yaml, env = emptyMap()).redis.timeoutSeconds)
+        assertEquals(15, BackendConfig.from(yaml, env = mapOf("CIRAVA_REDIS_TIMEOUT_SECONDS" to "15")).redis.timeoutSeconds)
+        assertEquals(60, BackendConfig.from(yaml, env = mapOf("CIRAVA_REDIS_TIMEOUT_SECONDS" to "600")).redis.timeoutSeconds)
+    }
+
+    @Test
     fun `a complete production environment resolves`() {
         val c = BackendConfig.from(yaml, env = productionEnv)
         assertTrue(c.isProduction)

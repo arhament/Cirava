@@ -67,8 +67,8 @@ class RedisStore(private val client: RedisClient, private val connection: Statef
     }
 
     companion object {
-        fun open(uri: String): RedisStore {
-            val client = RedisClient.create(RedisURI.create(uri).apply { timeout = Duration.ofSeconds(2) })
+        fun open(uri: String, timeout: Duration = Duration.ofSeconds(2)): RedisStore {
+            val client = RedisClient.create(RedisURI.create(uri).apply { this.timeout = timeout })
             return RedisStore(client, client.connect())
         }
     }

@@ -25,6 +25,8 @@ services:
     environment:
       JAVA_OPTS: -Xmx320m -Xss512k -XX:+UseSerialGC -XX:MaxMetaspaceSize=192m
       CIRAVA_DB_POOL_SIZE: "5"
+      # 1/8 OCPU: a JVM starting up made Redis miss the default 2 s connect timeout (2026-11-22).
+      CIRAVA_REDIS_TIMEOUT_SECONDS: "15"
       CIRAVA_TURN_URLS: turn:${TURN_PUBLIC_IP}:3478?transport=udp,turn:${TURN_PUBLIC_IP}:3478?transport=tcp
       CIRAVA_TURN_SECRET: ${CIRAVA_TURN_SECRET}
       CIRAVA_ICE_STUN_URLS: stun:${TURN_PUBLIC_IP}:3478

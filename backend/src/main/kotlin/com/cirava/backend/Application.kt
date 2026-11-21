@@ -237,7 +237,7 @@ fun Application.module() {
     val config = BackendConfig.from(environment.config)
     if (config.database.migrateOnStart) Db.migrate(config.database)
     val db = Db.open(config.database)
-    val redis = RedisStore.open(config.redis.uri)
+    val redis = RedisStore.open(config.redis.uri, java.time.Duration.ofSeconds(config.redis.timeoutSeconds.toLong()))
     val (otel, otelCloser) = Telemetry.open(config.telemetry)
     // One outbound client for the hosted providers (email, push): TLS by the JDK, bounded timeouts, no retries of its own.
     val outbound = HttpClient(CIO) {

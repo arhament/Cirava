@@ -61,6 +61,8 @@ services:
       CIRAVA_WEBAUTHN_RP_ID: ${CIRAVA_DOMAIN}
       CIRAVA_TURN_URLS: turn:${CIRAVA_DOMAIN}:3478?transport=udp,turn:${CIRAVA_DOMAIN}:3478?transport=tcp
       CIRAVA_ICE_STUN_URLS: stun:${CIRAVA_DOMAIN}:3478
+      # No OpenTelemetry collector runs in this kit; exporting would retry localhost:4317 forever.
+      CIRAVA_TELEMETRY_EXPORT: "false"
     depends_on:
       db: { condition: service_healthy }
     restart: "no"
