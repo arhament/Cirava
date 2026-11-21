@@ -2,3 +2,4 @@ node_modules/
 state.json
 launch*.log
 launch.err.log
+state-micro.json
