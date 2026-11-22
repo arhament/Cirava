@@ -6,19 +6,38 @@ named — never in chat — and tell me it is there.
 
 | # | Part | Free? | Status |
 |---|---|---|---|
-| 1 | Hosting + domain + HTTPS | Yes — this PC through Tailscale Funnel, no card | **Live since 2026-11-21** at `https://cirava.tail95a261.ts.net` (production, FCM, Brevo); the release app signed in over mobile data. See *Running on this PC* |
+| 1 | Hosting + domain + HTTPS | Yes — Oracle Always Free ARM machine + Tailscale Funnel | **Live on Oracle since 2026-11-22** at `https://cirava.tail95a261.ts.net` (production, FCM, Brevo, TURN); the release app signed in with a passkey and an email code. See *Running on Oracle* |
 | 2 | Release signing key | Yes | **Done** — `D:\CiravaSecrets\cirava-upload.jks`, signed release APK verified |
 | 3 | Firebase (notifications) | Yes | **Wired end to end**: the server has its service-account key (production, `push=fcm`) and the release app registered its token with it (2026-11-21). A delivered notification between two phones is not yet tested |
 | 4 | Google Maps / Places | Free monthly allowance; a billing account is already attached (free trial) | **App key restricted** and still accepted on the phone (map engine running, no authorization failure; the map screen is screenshot-protected by design); the unused open key deleted |
 | 5a | Brevo (sign-in email) | Yes, 300 a day, no card | **Already configured** in `infra/local/local.env` |
 | 5b | Twilio (SMS) | **No** — a small trial credit, then paid per message; trial sends only to numbers you verify | Optional: contacts who use Cirava are told in the app for free |
-| 6 | TURN relay (calls) | Yes | **Built into the kit** (coturn), but **off** on this PC: Funnel carries HTTPS only, so calls use public STUN |
+| 6 | TURN relay (calls) | Yes | **Running on the Oracle machine** (coturn, `140.245.1.16:3478`, answers STUN from the internet); a call between two phones is not yet tested |
 | 7 | Anthropic (assistant) | **No** — usage is paid | Optional: the assistant stays off and says so |
 | 8 | Google Play Console + billing | **No** — US$25 once to register; selling Plus needs a payments profile | Needed only to publish on Play |
 
-## Running on this PC (2026-11-21)
+## Running on Oracle (2026-11-22)
 
-Oracle's sign-up stopped at "Forbidden — too many requests" before the card step, so the server runs here,
+- Oracle Always Free account (login `itsarhamsentertainments@gmail.com`, tenancy `M92Arham786`, India West
+  (Mumbai), two-step verification on). `infra/oracle/launch-a1.mjs` retried "Out of host capacity" until it got the
+  **ARM machine `cirava`: VM.Standard.A1.Flex, 2 OCPU / 12 GB, public IP `140.245.1.16`** (Ubuntu 24.04). An API
+  key for it is `D:\CiravaSecrets\oci-api-key.pem` with `~/.oci/config`; SSH is `D:\CiravaSecrets\cirava-server-ssh`
+  (`ssh -i … ubuntu@140.245.1.16`).
+- It holds the tailnet name **`cirava`**, so `https://cirava.tail95a261.ts.net` (and the passkeys tied to it) moved
+  with it. Stack in `~/cirava/selfhost`: `docker compose -f docker-compose.yml -f docker-compose.funnel.yml -f
+  docker-compose.oracle.yml up -d`. The backend runs from a prebuilt install (`prebuilt/app`, built on the PC with
+  `./gradlew :backend:installDist`); the TURN relay is on. Nightly database dumps land in `~/cirava/selfhost/backups`.
+- Standby: an AMD micro (`cirava-micro`, `130.210.84.2`, 1 GB) served Cirava for a night while ARM capacity was
+  out; its backend is stopped and it keeps a copy of the data. It is free too; delete it once the ARM machine has
+  run cleanly for a while.
+- Brevo allows the sending addresses you authorised: `140.245.1.16` (ARM), `130.210.84.2` (micro), your home IP.
+- Moving to another machine: copy the kit, `.env` (with `TURN_PUBLIC_IP`/`TURN_PRIVATE_IP`) and `secrets/fcm.json`
+  (owner 999:999), restore a `pg_dump -Fc`, then rename the old machine in Tailscale and give the new one the
+  hostname `cirava` and `tailscale funnel --bg http://127.0.0.1:8081`.
+
+## Running on this PC (2026-11-21, now off)
+
+Before Oracle, the server ran on this PC; its containers are stopped (volumes kept). Notes from that time:
 published with **Tailscale Funnel** (free, no card; works behind this connection's carrier-grade NAT).
 
 - Address: `https://cirava.tail95a261.ts.net` (Tailscale account: your Google sign-in; machine `cirava`).
