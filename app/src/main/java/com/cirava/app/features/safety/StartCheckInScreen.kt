@@ -1,5 +1,6 @@
 package com.cirava.app.features.safety
 
+import androidx.compose.ui.res.pluralStringResource
 import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
@@ -130,12 +131,13 @@ fun StartCheckInContent(
                 )
             }
             audiences.forEach { option ->
+                val optionDescription = pluralStringResource(R.plurals.start_check_in_circle_other_members, option.otherMembers, option.circle.displayName, option.otherMembers)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
                         .selectable(selected = audience == option.circle.id, role = Role.RadioButton, onClick = { audience = option.circle.id; chosenByPerson = true })
-                        .semantics { contentDescription = "${option.circle.displayName}, ${option.otherMembers} other ${if (option.otherMembers == 1) "member" else "members"}" }
+                        .semantics { contentDescription = optionDescription }
                 ) {
                     RadioButton(selected = audience == option.circle.id, onClick = null)
                     Column(modifier = Modifier.padding(start = CiravaSpacing.sm)) {

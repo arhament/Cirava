@@ -1,5 +1,7 @@
 package com.cirava.app.features.map
 
+import com.cirava.app.testing.str
+import com.cirava.app.core.text.raw
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
@@ -83,8 +85,8 @@ class MapLiveRenderTest {
             composeTestRule.onAllNodes(hasContentDescription("Map")).fetchSemanticsNodes().isNotEmpty()
         }
         // The cover is gone, so the person is looking at tiles rather than at a spinner.
-        assertTrue(composeTestRule.onAllNodes(hasText(MapCopy.LOADING)).fetchSemanticsNodes().isEmpty())
-        assertTrue(composeTestRule.onAllNodes(hasText(MapCopy.SLOW)).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeTestRule.onAllNodes(hasText(MapCopy.LOADING.str())).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeTestRule.onAllNodes(hasText(MapCopy.SLOW.str())).fetchSemanticsNodes().isEmpty())
         println("CIRAVA-LIVE map loaded=true availability=${mapStack.mapViewModel.state.value.availability}")
     }
 

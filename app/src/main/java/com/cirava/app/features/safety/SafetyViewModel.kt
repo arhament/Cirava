@@ -1,5 +1,6 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.core.text.raw
 import com.cirava.app.core.text.res
 import com.cirava.app.core.text.UiText
 import com.cirava.app.R
@@ -129,8 +130,8 @@ class SafetyViewModel @Inject constructor(
 
     private suspend fun content(me: AccountId, options: List<AudienceOption>): SafetyOverviewState.Content {
         val view = service.visibleTo(me)
-        val names = mutableMapOf<CircleId, String>()
-        suspend fun name(id: CircleId): String = names.getOrPut(id) { circles.getCircle(id)?.displayName ?: "a circle" }
+        val names = mutableMapOf<CircleId, UiText>()
+        suspend fun name(id: CircleId): UiText = names.getOrPut(id) { circles.getCircle(id)?.displayName?.raw() ?: res(R.string.safety_vm_a_circle) }
         suspend fun row(alert: SafetyAlert) = AlertRow(alert, name(alert.audience), alert.subject == me, alert.acknowledgedBy(me))
         val active = view.activeSession
         return SafetyOverviewState.Content(
@@ -153,7 +154,7 @@ class SafetyViewModel @Inject constructor(
                 val alert = service.alertVisibleTo(me, id) ?: return@mapLatest SafetyAlertDetailState.Unavailable
                 val session = (alert.cause as? SafetyAlertCause.MissedCheckIn)?.let { repository.getSession(it.sessionId) }
                 SafetyAlertDetailState.Content(
-                    row = AlertRow(alert, circles.getCircle(alert.audience)?.displayName ?: "a circle", alert.subject == me, alert.acknowledgedBy(me)),
+                    row = AlertRow(alert, circles.getCircle(alert.audience)?.displayName?.raw() ?: res(R.string.safety_vm_a_circle), alert.subject == me, alert.acknowledgedBy(me)),
                     session = session,
                     now = now
                 )

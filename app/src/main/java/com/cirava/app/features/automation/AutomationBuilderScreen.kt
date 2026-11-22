@@ -219,13 +219,14 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val chipDescription = if (selected) stringResource(R.string.automation_builder_chip_chosen, label) else label
     FilterChip(
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
         // Selection is in the description as well as the visual state: this screen has to be usable
         // with TalkBack and without colour.
-        modifier = Modifier.semantics { contentDescription = "$label${if (selected) ", chosen" else ""}" }
+        modifier = Modifier.semantics { contentDescription = chipDescription }
     )
 }
 

@@ -99,7 +99,7 @@ fun NavigationScreen(
                     Button(
                         onClick = {
                             val current = activity ?: return@Button
-                            GoogleNavigationBoundary.showTermsDialog(current, "Cirava") { accepted ->
+                            GoogleNavigationBoundary.showTermsDialog(current, current.getString(R.string.app_name)) { accepted ->
                                 if (accepted) host.startGuidance()
                             }
                         },

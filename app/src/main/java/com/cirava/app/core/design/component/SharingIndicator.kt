@@ -1,5 +1,6 @@
 package com.cirava.app.core.design.component
 
+import androidx.compose.ui.res.pluralStringResource
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -73,8 +74,8 @@ fun SharingIndicator(
     }
 
     val detail = buildList {
-        viewerCount?.let { add(if (it == 1) stringResource(R.string.sharing_indicator_1_person_can_see_you) else "$it people can see you") }
-        expiresInLabel?.let { add("ends in $it") }
+        viewerCount?.let { add(pluralStringResource(R.plurals.sharing_indicator_people_can_see_you, it, it)) }
+        expiresInLabel?.let { add(stringResource(R.string.sharing_indicator_ends_in, it)) }
     }.joinToString(" · ")
 
     Row(

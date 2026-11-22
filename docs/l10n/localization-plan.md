@@ -1,6 +1,49 @@
 # Localization plan
 
-**Status (2026-10-31): not complete.** English is the default and the only shipped language.
+**Status (2026-11-22): the app's own copy is in string resources; English is still the only shipped
+language.** `node infra/local/string-audit.mjs --check` reports 0 literals outside the allow-list.
+A second language is now a translation task (plus the gaps under "Still English" below), not a code one.
+
+| Measure (`node infra/local/string-audit.mjs`, rewritten 2026-11-22) | Count |
+|---|---|
+| User-facing literals in Kotlin outside the allow-list | **0** |
+| Allow-listed, each with its reason (`docs/l10n/literal-allowlist.json`) | 54 occurrences, 51 entries |
+| Resources in `res/values/strings.xml` | 1,881 strings + 36 plurals |
+
+How it was done (2026-11-22): `*Copy` objects, view-model messages, notification templates and
+channels, and component labels return `UiText` (`core/text/UiText.kt`): a resource id plus
+arguments, a plural, a join with a translatable separator, or `Raw` for text that is not Cirava's
+(names, server messages). Composables resolve it with `.resolve()`, notification and foreground-service
+code with `.resolve(context)`. Unit tests resolve through `testing/TestStrings.kt`, which reads
+`strings.xml` itself, so every test still asserts the exact English sentence and also proves the
+resource exists and is escaped. Instrumented tests use `testing/str()`. New resources go in with
+`node infra/local/add-strings.mjs <entries.txt> "<comment>"`, which does Android's escaping and quotes
+edge spaces.
+
+### Allow-listed, and why (docs/l10n/literal-allowlist.json)
+
+| Reason | Entries | What it means for Urdu |
+|---|---|---|
+| Machine values that look like words (icon builder names, HTTP-status codes, wire enums, an idempotency key) | 15 | Never shown |
+| Transport fallbacks in the server-message slot ("That couldn't be done. Try again.") | 17 | Shown in English, like server text, until the API's reason codes are mapped (item 5 below) |
+| Validation messages in the shared module's `InvalidInput(String)` | 15 | Shown in English if a screen's own check is bypassed; needs typed reasons in `shared` |
+| Build-configuration diagnostics (no server on this build) | 3 | Never on a release build |
+| `PersonNames` English default (unit tests only; the app installs the resource) | 1 | Never shown |
+
+### Still English in a translated build
+
+- Server text: refusal messages, privacy-section titles and retention lines, the trip and freshness
+  words inside assistant cards.
+- `shared/…/AutomationSummary`: the one sentence generator the builder preview and the server's
+  notification share. Localizing it needs a per-language generator or a server-side locale.
+- `shared/…/TrafficDelay.label` still exists (with its test) but the app no longer shows it:
+  `GuidanceCopy.delay` does.
+- Kept verbatim because the brief was "exact wording", worth fixing in English first:
+  "Driving 4 min ago ago" (`activity_copy_label_aged`), "Your last position was sent never.",
+  "A device was signed out from on <device>". One deliberate change: "within about 1 metre"
+  (it read "1 metres").
+
+### Before the migration (2026-10-31)
 
 | Measure (`node infra/local/string-audit.mjs`) | Count |
 |---|---|

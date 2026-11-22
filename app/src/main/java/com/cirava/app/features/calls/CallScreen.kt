@@ -176,7 +176,7 @@ object CallCopy {
     }
 
     fun detail(phase: CallPhase, relayAvailable: Boolean?): UiText? = when {
-        phase is CallPhase.Ended -> phase.message?.raw() ?: if (phase.ending == CallEnding.CouldNotConnect && relayAvailable == false) NO_RELAY else null
+        phase is CallPhase.Ended -> phase.message ?: if (phase.ending == CallEnding.CouldNotConnect && relayAvailable == false) NO_RELAY else null
         (phase is CallPhase.Calling || phase is CallPhase.Connecting) && relayAvailable == false -> NO_RELAY
         else -> null
     }

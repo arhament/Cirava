@@ -172,8 +172,13 @@ fun LocationScreenContent(
                 } else {
                     viewers.forEach { v ->
                         Text(
-                            stringResource(R.string.location_viewer_allowed, com.cirava.app.domain.identity.PersonNames.of(v.account)) +
-                                (v.grant.expiresAt?.let { " · until " + java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withZone(java.time.ZoneId.systemDefault()).format(it) } ?: ""),
+                            v.grant.expiresAt?.let {
+                                stringResource(
+                                    R.string.location_viewer_allowed_until,
+                                    com.cirava.app.domain.identity.PersonNames.of(v.account),
+                                    java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withZone(java.time.ZoneId.systemDefault()).format(it)
+                                )
+                            } ?: stringResource(R.string.location_viewer_allowed, com.cirava.app.domain.identity.PersonNames.of(v.account)),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )

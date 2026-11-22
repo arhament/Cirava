@@ -90,7 +90,7 @@ fun CreateGatheringScreen(
                 Text(PlannerVenueCopy.CREATE_TITLE.resolve(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             }
             circleName?.let {
-                Text("In $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.create_gathering_in_circle, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             OutlinedTextField(

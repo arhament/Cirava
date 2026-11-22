@@ -70,16 +70,16 @@ persisted job survives. The owner can test with Autostart on; the app does not a
 
 | Measure | Count |
 |---|---|
-| User-facing literals by `string-audit.mjs`, before any migration | 1,258 in 72 files |
-| String resources now (`res/values/strings.xml`) | 756 strings + 1 plural |
-| Literals still in Kotlin by the same audit | 747 in 53 files |
-| Of the broader count of multi-word literals: in `*Copy` objects / view models and services / semantics labels / interpolated in screens | 649 / 484 / 50 / 55 |
-| Excluded on purpose | identifiers, routes, test tags, log keys, comments; brand names are kept as resources but should not be translated |
+| User-facing literals by the first `string-audit.mjs`, before any migration | 1,258 in 72 files |
+| String resources now (`res/values/strings.xml`), 2026-11-22 | 1,881 strings + 36 plurals (was 756 + 1) |
+| Literals still in Kotlin by the rewritten audit (`node infra/local/string-audit.mjs --check`) | **0**, plus 54 occurrences (51 entries) allow-listed with reasons in `docs/l10n/literal-allowlist.json` |
+| Excluded on purpose by the audit | logs, exceptions and require/check messages, routes, headers, URLs, preference keys, file names, when-keys, test tags, @Preview bodies |
 
-Why the audit fell by less than the strings moved: it counts *distinct* texts per file in specific
-patterns, so four `Text("Try again")` in one file count once but were four moves, and positional
-arguments to the app's own components were never in its patterns. No Urdu ships: 29 shell strings
-have unreviewed drafts in `docs/l10n/ur-review.csv`, the rest are blank.
+The first audit paired quotes with a regular expression and missed whole areas (notification
+templates, channel names, account copy); its "747" undercounted. The rewritten audit tokenizes Kotlin
+and counts every literal that reads as words. What it allow-lists, and why, is in
+`docs/l10n/localization-plan.md`. No Urdu ships: 29 shell strings have unreviewed drafts in
+`docs/l10n/ur-review.csv`, the rest are blank.
 
 ## Accessibility
 
@@ -128,5 +128,7 @@ accessibility settings and font scale were not changed.
 ## Remaining code-level gaps (not blocking for a test build, blocking for a release)
 
 - Delivery of an offline safety act after a phone **restart** on HyperOS needs the app to be opened.
-- 747 literals by the audit (and the *Copy* objects behind most of them) still need the planned
-  hand migration before a second language can ship.
+- The Kotlin copy is in string resources (2026-11-22). Still English in a translated build: server
+  text (refusal messages, privacy-section titles), the shared module's validation messages
+  (`InvalidInput(String)`) and its automation summaries (`AutomationSummary`). Each needs typed
+  reasons from the shared module or the API before it can be translated (`docs/l10n/localization-plan.md`).

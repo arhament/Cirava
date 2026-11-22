@@ -1,5 +1,9 @@
 package com.cirava.app.domain.calls
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import com.cirava.contract.v1.CallDto
 import com.cirava.contract.v1.CallEndReasons
 import com.cirava.contract.v1.CallLimits
@@ -35,7 +39,7 @@ sealed interface CallPhase {
     }
     /** The peer connection itself said so, at [since]. */
     data class Connected(val call: CallDto, val since: Instant) : CallPhase
-    data class Ended(val callId: String?, val ending: CallEnding, val message: String? = null) : CallPhase
+    data class Ended(val callId: String?, val ending: CallEnding, val message: UiText? = null) : CallPhase
 }
 
 enum class CallEnding {
@@ -120,7 +124,7 @@ class CallController(
             lock.withLock {
                 val ice = when (val r = gateway.iceServers()) {
                     is CallResult.Ok -> r.value
-                    is CallResult.Refused -> return@launch endLocked(null, CallEnding.Refused, r.message)
+                    is CallResult.Refused -> return@launch endLocked(null, CallEnding.Refused, r.message.raw())
                     CallResult.Unreachable -> return@launch endLocked(null, CallEnding.Unreachable)
                 }
                 mutable.update { it.copy(relayAvailable = ice.relayAvailable) }
@@ -131,7 +135,7 @@ class CallController(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    return@launch endLocked(null, CallEnding.CouldNotConnect, "This phone couldn't start its microphone or camera.")
+                    return@launch endLocked(null, CallEnding.CouldNotConnect, res(R.string.call_media_failed))
                 }
                 val id = UUID.randomUUID().toString()
                 when (val r = gateway.start(id, conversationId, if (video) WireMedia.VIDEO else WireMedia.AUDIO, offer)) {
@@ -139,7 +143,7 @@ class CallController(
                         mutable.update { it.copy(phase = CallPhase.Calling(r.value)) }
                         pollWhileRinging(r.value.callId)
                     }
-                    is CallResult.Refused -> endLocked(null, if (r.reason == CallReasons.BUSY) CallEnding.Busy else CallEnding.Refused, r.message)
+                    is CallResult.Refused -> endLocked(null, if (r.reason == CallReasons.BUSY) CallEnding.Busy else CallEnding.Refused, r.message.raw())
                     CallResult.Unreachable -> endLocked(null, CallEnding.Unreachable)
                 }
             }
@@ -157,7 +161,7 @@ class CallController(
                 cancelJobs()
                 val ice = when (val r = gateway.iceServers()) {
                     is CallResult.Ok -> r.value
-                    is CallResult.Refused -> return@launch endLocked(incoming.call.callId, CallEnding.Refused, r.message, tell = true)
+                    is CallResult.Refused -> return@launch endLocked(incoming.call.callId, CallEnding.Refused, r.message.raw(), tell = true)
                     CallResult.Unreachable -> return@launch endLocked(incoming.call.callId, CallEnding.Unreachable)
                 }
                 mutable.update { it.copy(video = video, cameraOn = video, relayAvailable = ice.relayAvailable) }
@@ -168,7 +172,7 @@ class CallController(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    return@launch endLocked(incoming.call.callId, CallEnding.CouldNotConnect, "This phone couldn't start its microphone or camera.", tell = true)
+                    return@launch endLocked(incoming.call.callId, CallEnding.CouldNotConnect, res(R.string.call_media_failed), tell = true)
                 }
                 when (val r = gateway.answer(incoming.call.callId, answer)) {
                     is CallResult.Ok -> enterConnecting(r.value)
@@ -352,7 +356,7 @@ class CallController(
         }
     }
 
-    private suspend fun endLocked(callId: String?, ending: CallEnding, message: String? = null, tell: Boolean = false) {
+    private suspend fun endLocked(callId: String?, ending: CallEnding, message: UiText? = null, tell: Boolean = false) {
         if (tell && callId != null) gateway?.end(callId, CallEndReasons.FAILED)
         cancelJobs()
         mediaJobs.forEach { it.cancel() }

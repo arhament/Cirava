@@ -1,5 +1,6 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.core.text.raw
 import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
@@ -154,7 +155,7 @@ private fun OverviewContent(
         }
 
         state.activeSession?.let { session ->
-            ActiveSessionCard(session, state.activeCircleName, state.now, onCompleteSession, onCancelSession)
+            ActiveSessionCard(session, state.activeCircleName?.resolve(), state.now, onCompleteSession, onCancelSession)
         }
 
         // Each card acts on its own alert, by id: never "whatever is open".
@@ -348,7 +349,7 @@ private fun ActivePreview() {
         SafetyHomeContent(
             state = SafetyOverviewState.Content(
                 activeSession = SafetySession(SafetySessionId("s1"), me, circle.id, SafetySessionKind.Journey(stringResource(R.string.safety_home_the_station)), stringResource(R.string.safety_home_back_by_ten), now, now.plusSeconds(2520)),
-                activeCircleName = stringResource(R.string.safety_home_family),
+                activeCircleName = stringResource(R.string.safety_home_family).raw(),
                 myOpenAlerts = emptyList(),
                 audienceOpenAlerts = emptyList(),
                 recentSessions = emptyList(),

@@ -47,7 +47,7 @@ fun AccuracyIndicator(
         LocationAccuracyMode.Approximate -> colors.info
         LocationAccuracyMode.Unknown -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val radiusLabel = if (accuracyRadiusMeters == null) stringResource(R.string.accuracy_indicator_accuracy_not_reported) else "within ~${accuracyRadiusMeters.toInt()} m"
+    val radiusLabel = if (accuracyRadiusMeters == null) stringResource(R.string.accuracy_indicator_accuracy_not_reported) else stringResource(R.string.accuracy_indicator_within, accuracyRadiusMeters.toInt())
 
     Row(
         modifier = modifier.clearAndSetSemantics { contentDescription = "$modeLabel, $radiusLabel" },

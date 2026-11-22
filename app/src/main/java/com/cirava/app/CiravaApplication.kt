@@ -1,5 +1,6 @@
 package com.cirava.app
 
+import com.cirava.app.R
 import android.app.Application
 import com.cirava.app.data.circle.CircleSync
 import com.cirava.app.data.push.PushGateway
@@ -32,6 +33,7 @@ class CiravaApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        nameUnnamedPeople()
         // Event-driven only: both subscribe to local streams (events, foreground); nothing polls, nothing schedules.
         notifications.start()
         safety.start()
@@ -60,5 +62,15 @@ class CiravaApplication : Application() {
         // engine's own state flow rather than opening a collector of its own -- one location system.
         appScope.launch { geofences.follow(engine.state) }
         deviceFacts.start(locationCloud.transitions, geofences.transitions)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        nameUnnamedPeople()
+    }
+
+    /** "Member 32c08f" in the reader's language; see [com.cirava.app.domain.identity.PersonNames.unnamedPrefix]. */
+    private fun nameUnnamedPeople() {
+        com.cirava.app.domain.identity.PersonNames.unnamedPrefix = getString(R.string.person_unnamed_prefix)
     }
 }

@@ -12,17 +12,24 @@ import androidx.compose.runtime.mutableStateOf
  */
 object PersonNames {
     private const val SHORT_ID = 6
-    private const val PREFIX = "Member "
+
+    /**
+     * The words before a short id ("Member 32c08f"), in the reader's language. [CiravaApplication]
+     * sets it from `R.string.person_unnamed_prefix` at start-up and on every configuration change;
+     * the English default serves code that runs without resources (JVM unit tests).
+     */
+    @Volatile
+    var unnamedPrefix: String = "Member "
 
     private val directoryState = mutableStateOf<Map<AccountId, String>>(emptyMap())
     var directory: Map<AccountId, String>
         get() = directoryState.value
         set(value) { directoryState.value = value }
 
-    fun unnamed(account: AccountId): String = PREFIX + account.value.take(SHORT_ID)
+    fun unnamed(account: AccountId): String = unnamedPrefix + account.value.take(SHORT_ID)
 
     /** True for a name [unnamed] made: its letters are an id, not initials, so avatars show a glyph. */
-    fun isUnnamed(name: String): Boolean = name.startsWith(PREFIX)
+    fun isUnnamed(name: String): Boolean = name.startsWith(unnamedPrefix)
 
     fun of(account: AccountId, label: String? = null): String =
         label?.takeIf { it.isNotBlank() } ?: directory[account]?.takeIf { it.isNotBlank() } ?: unnamed(account)

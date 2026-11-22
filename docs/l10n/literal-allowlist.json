@@ -1,0 +1,267 @@
+{
+ "//": "Literals infra/local/string-audit.mjs reports that are deliberately not resources. Every entry names its reason; an entry that stops matching is reported as stale. See docs/l10n/localization-plan.md.",
+ "reasons": {
+  "wire": "A value for machines that happens to look like a word: an icon builder name, an HTTP-status error code, a wire enum value or an idempotency key. Never shown to a person.",
+  "transport": "Transport fallback that fills the server-message slot (Refused(message) / Failed(message)) when the server sent no message or an unreadable body. Server text stays English until the API returns reason codes the app maps to resources (localization-plan.md, 'How each file moves' 5); these move with it.",
+  "build": "Build-configuration diagnostic, reachable only on a build compiled without a Cirava server (never a release build). Carried in AccountOutcome.Failed(String), the server-message slot.",
+  "validation": "Domain validation message carried in the shared module's InvalidInput(String) (CircleError, SafetyError) or the place service's PlaceError.InvalidInput(String). The shared types are the backend's too and cannot hold Android resources. The screens check first (disabled buttons, inline length limits), so these are a second line of defence; localizing them needs typed reasons in the shared module (follow-up).",
+  "names": "English default for PersonNames.unnamedPrefix, used only where no resources exist (JVM unit tests). CiravaApplication replaces it with R.string.person_unnamed_prefix at start-up and on every configuration change."
+ },
+ "entries": [
+  {
+   "file": "app/src/main/java/com/cirava/app/core/design/CiravaIcons.kt",
+   "text": "Map",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/core/design/CiravaIcons.kt",
+   "text": "Group",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/core/design/CiravaIcons.kt",
+   "text": "Shield",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/core/design/CiravaIcons.kt",
+   "text": "Chat",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/core/design/CiravaIcons.kt",
+   "text": "Car",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/core/design/CiravaIcons.kt",
+   "text": "Bolt",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/core/design/CiravaIcons.kt",
+   "text": "Download",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/identity/KtorIdentityApi.kt",
+   "text": "The service answered unexpectedly.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/identity/KtorIdentityApi.kt",
+   "text": "Unauthorized",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/identity/KtorIdentityApi.kt",
+   "text": "Forbidden",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/identity/KtorIdentityApi.kt",
+   "text": "Conflict",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/identity/KtorIdentityApi.kt",
+   "text": "Unavailable",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/circle/service/CircleService.kt",
+   "text": "A circle needs a name",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/circle/service/CircleService.kt",
+   "text": "That name is too long",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/circle/service/CircleService.kt",
+   "text": "A temporary circle must end in the future",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/circle/BackendCircleCommands.kt",
+   "text": "Unexpected answer",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/circle/BackendCircleCommands.kt",
+   "text": "Temporary",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/circle/BackendCircleCommands.kt",
+   "text": "Permanent",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/circle/BackendCircleCommands.kt",
+   "text": "Use ownership transfer to make someone the owner",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/identity/BackendIdentityRepository.kt",
+   "text": "Cirava's account service isn't configured on this build.",
+   "reason": "build"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/identity/BackendIdentityRepository.kt",
+   "text": "This build has no account service configured.",
+   "reason": "build"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/identity/BackendIdentityRepository.kt",
+   "text": "The server would not say how passkeys are configured.",
+   "reason": "build"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/circle/service/InvitationService.kt",
+   "text": "Invitation validity must be between 1 second and 30 days",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/circle/service/InvitationService.kt",
+   "text": "You are already in this circle",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/circle/service/InvitationService.kt",
+   "text": "That person already has a place in this circle",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/place/PlaceService.kt",
+   "text": "Give the place a name of up to ${Place.MAX_NAME_LENGTH} characters.",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/place/PlaceService.kt",
+   "text": "Keep the address under ${Place.MAX_ADDRESS_LENGTH} characters.",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/safety/service/SafetyService.kt",
+   "text": "That note is too long",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/safety/service/SafetyService.kt",
+   "text": "Choose between 5 minutes and 24 hours",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/safety/service/SafetyService.kt",
+   "text": "Not allowed",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/assistant/BackendAssistantGateway.kt",
+   "text": "Cirava's answer could not be read. Try again.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/assistant/BackendAssistantGateway.kt",
+   "text": "That couldn't be done. Try again.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/billing/BackendBillingGateway.kt",
+   "text": "That couldn't be done. Try again.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/billing/BackendBillingGateway.kt",
+   "text": "Cirava's answer could not be read. Try again.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/calls/BackendCallsGateway.kt",
+   "text": "That couldn't be done. Try again.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/calls/BackendCallsGateway.kt",
+   "text": "Cirava's answer could not be read. Try again.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/people/PeopleDirectory.kt",
+   "text": "That couldn't be done. Try again.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/people/PeopleDirectory.kt",
+   "text": "Cirava's answer could not be read. Try again.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/privacy/BackendPrivacyGateway.kt",
+   "text": "That couldn't be done. Try again.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/privacy/BackendPrivacyGateway.kt",
+   "text": "Cirava's answer could not be read. Try again.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/push/PushApi.kt",
+   "text": "Unknown",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/push/PushApi.kt",
+   "text": "The server refused the request.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/safety/BackendEmergencyContactsGateway.kt",
+   "text": "Cirava's answer could not be read. Try again.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/safety/BackendEmergencyContactsGateway.kt",
+   "text": "That couldn't be done. Try again.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/location/share/LocationSharingService.kt",
+   "text": "You can't share your location with yourself.",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/location/share/LocationSharingService.kt",
+   "text": "Sharing must last for some time.",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/automation/DeviceFactPublisher.kt",
+   "text": "device:$epochMillis:${UUID.nameUUIDFromBytes(discriminator.toByteArray())}",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/circle/CircleApi.kt",
+   "text": "The service answered unexpectedly.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/data/location/cloud/RemoteLocationApi.kt",
+   "text": "The service answered unexpectedly.",
+   "reason": "transport"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/circle/service/MembershipService.kt",
+   "text": "Use ownership transfer to make someone the owner",
+   "reason": "validation"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/domain/identity/PersonNames.kt",
+   "text": "Member ",
+   "reason": "names"
+  }
+ ]
+}

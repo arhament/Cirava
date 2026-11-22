@@ -644,7 +644,6 @@
     <string name="freshness_badge_aging">Aging</string>
     <string name="freshness_badge_recent">Recent</string>
     <string name="freshness_badge_live">Live</string>
-    <string name="sharing_indicator_1_person_can_see_you">1 person can see you</string>
     <string name="sharing_indicator_not_sharing">Not sharing</string>
     <string name="sharing_indicator_sharing_temporarily">Sharing temporarily</string>
     <string name="sharing_indicator_sharing_approximately">Sharing approximately</string>
@@ -2064,4 +2063,29 @@
     <string name="people_vm_name_saved">Your name was saved.</string>
     <string name="people_no_server">Names need Cirava\'s server, which this build doesn\'t have.</string>
     <string name="people_unreachable_name_unchanged">Cirava couldn\'t be reached. Your name didn\'t change.</string>
+
+    <!-- Person names and the sharing indicator, migrated by hand 2026-11-22 -->
+    <string name="person_unnamed_prefix">"Member "</string>
+    <string name="sharing_indicator_ends_in">ends in %1$s</string>
+    <plurals name="sharing_indicator_people_can_see_you">
+        <item quantity="one">%d person can see you</item>
+        <item quantity="other">%d people can see you</item>
+    </plurals>
+
+    <!-- Remaining screen and component text, migrated by hand 2026-11-22 -->
+    <string name="create_circle_six_hours">6 hours</string>
+    <string name="create_circle_one_day">1 day</string>
+    <string name="create_circle_three_days">3 days</string>
+    <string name="create_circle_one_week">1 week</string>
+    <string name="automation_builder_chip_chosen">%1$s, chosen</string>
+    <string name="location_viewer_allowed_until">%1$s — allowed because you chose to share it · until %2$s</string>
+    <string name="create_gathering_in_circle">In %1$s</string>
+    <string name="accuracy_indicator_within">within ~%1$d m</string>
+    <string name="freshness_badge_description">%1$s, updated %2$s</string>
+    <string name="safety_vm_a_circle">a circle</string>
+    <string name="call_media_failed">This phone couldn\'t start its microphone or camera.</string>
+    <plurals name="start_check_in_circle_other_members">
+        <item quantity="one">%1$s, %2$d other member</item>
+        <item quantity="other">%1$s, %2$d other members</item>
+    </plurals>
 </resources>

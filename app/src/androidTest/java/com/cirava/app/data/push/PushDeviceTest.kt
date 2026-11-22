@@ -83,7 +83,7 @@ class PushDeviceTest {
     /** A push platform that issued one fixed address to this "install". */
     private class FixedToken(value: String) : PushTokenSource {
         override val token: StateFlow<String?> = MutableStateFlow(value)
-        override val failure: StateFlow<String?> = MutableStateFlow(null)
+        override val failure: StateFlow<com.cirava.app.core.text.UiText?> = MutableStateFlow(null)
         override fun start() = Unit
     }
 

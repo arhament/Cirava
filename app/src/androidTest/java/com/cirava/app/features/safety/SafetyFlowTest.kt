@@ -1,5 +1,7 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.testing.str
+import com.cirava.app.core.text.raw
 import com.cirava.app.testing.openTab
 import android.app.Notification
 import android.app.NotificationManager
@@ -236,7 +238,7 @@ class SafetyFlowTest {
         assertEquals(SafetyAlertState.Open, alert.state)
         val session = runBlocking { safety.repository.getSessions().single() }
         assertEquals(SafetySessionState.Missed, session.state)
-        composeTestRule.waitUntil(5_000) { notifications.service.inApp.value.any { it.title == "Your check-in time passed" } }
+        composeTestRule.waitUntil(5_000) { notifications.service.inApp.value.any { it.title.str() == "Your check-in time passed" } }
         assertEquals(0, manager.activeNotifications.size)
         screenshot("safety-missed")
 

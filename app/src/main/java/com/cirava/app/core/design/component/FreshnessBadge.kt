@@ -61,9 +61,10 @@ fun FreshnessBadge(
         LocationFreshness.Stale -> stringResource(R.string.freshness_badge_stale)
     }
 
+    val badgeDescription = stringResource(R.string.freshness_badge_description, label, ageLabel)
     Row(
         modifier = modifier.clearAndSetSemantics {
-            contentDescription = "$label, updated $ageLabel"
+            contentDescription = badgeDescription
         },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)

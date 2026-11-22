@@ -1,5 +1,7 @@
 package com.cirava.app.features.map
 
+import com.cirava.app.testing.str
+import com.cirava.app.core.text.raw
 import com.cirava.app.testing.openTab
 import android.Manifest
 import android.content.pm.PackageManager
@@ -158,11 +160,11 @@ class MapScreenStateTest {
             MapAvailability.Available -> composeTestRule.onAllNodes(hasText("Map isn't configured on this build")).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
         }
         // Whatever the canvas, the truth card mirrors the location screen's state.
-        val headline = mapStack.mapViewModel.state.value.own.headline
+        val headline = mapStack.mapViewModel.state.value.own.headline.str()
         composeTestRule.onNodeWithText(headline).assertIsDisplayed()
         composeTestRule.onNodeWithText("Nothing yet — no position and no saved places.").performScrollTo().assertIsDisplayed()
         // No backend on this stack: the people section says so instead of showing an empty list.
-        composeTestRule.onNodeWithText(com.cirava.app.features.map.MapCopy.NO_BACKEND).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(com.cirava.app.features.map.MapCopy.NO_BACKEND.str()).performScrollTo().assertIsDisplayed()
         screenshot("map-${availability.name.lowercase()}")
     }
 
@@ -218,9 +220,9 @@ class MapScreenStateTest {
         // the presenter's rule on the real screen. Nothing like this exists in production.
         val now = Instant.now()
         fun presentation(age: String) = LocationPresentationModel(
-            headline = "x", detail = null, remediation = LocationRemediation.StopCollecting,
+            headline = "x".raw(), detail = null, remediation = LocationRemediation.StopCollecting,
             coordinate = Coordinate(48.8, 2.3), accuracyRadiusMeters = 30f, accuracyMode = LocationAccuracyMode.Precise,
-            freshness = LocationFreshness.Recent, ageLabel = age, capturedAt = now, source = LocationSource.Unknown,
+            freshness = LocationFreshness.Recent, ageLabel = age.raw(), capturedAt = now, source = LocationSource.Unknown,
             isLastKnown = false, isCollecting = true, caveats = emptyList()
         )
         val source = MemberLocationSource {

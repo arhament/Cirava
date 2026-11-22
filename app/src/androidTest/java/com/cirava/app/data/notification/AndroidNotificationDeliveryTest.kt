@@ -113,7 +113,7 @@ class AndroidNotificationDeliveryTest {
         if (!enabled) { println("CIRAVA-NOTIF branch=not-run (denied)"); return }
         delivery.ensureChannels()
         delivery.show(NotificationTemplates.render(event(id = "a"), "Family", "circle:c1"), 1, null)
-        delivery.show(NotificationTemplates.render(event(EventKind.MemberJoined, id = "b"), "Family", "circle:c1"), 2, "2 updates in Family")
+        delivery.show(NotificationTemplates.render(event(EventKind.MemberJoined, id = "b"), "Family", "circle:c1"), 2, com.cirava.app.core.text.UiText.Raw("2 updates in Family"))
         awaitNotifications(3)
         val summaries = manager.activeNotifications.filter { it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 }
         assertEquals(1, summaries.size)

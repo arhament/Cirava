@@ -93,7 +93,7 @@ fun CreateCircleScreen(
                 Text(stringResource(R.string.create_circle_ends_after), style = MaterialTheme.typography.titleSmall)
                 Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                     DurationOptions.forEachIndexed { index, (label, _) ->
-                        KindOption(selected = durationIndex == index, title = label, body = null, onClick = { durationIndex = index })
+                        KindOption(selected = durationIndex == index, title = stringResource(label), body = null, onClick = { durationIndex = index })
                     }
                 }
             }
@@ -134,11 +134,11 @@ private fun KindOption(selected: Boolean, title: String, body: String?, onClick:
     }
 }
 
-private val DurationOptions: List<Pair<String, Duration>> = listOf(
-    "6 hours" to Duration.ofHours(6),
-    "1 day" to Duration.ofDays(1),
-    "3 days" to Duration.ofDays(3),
-    "1 week" to Duration.ofDays(7)
+private val DurationOptions: List<Pair<Int, Duration>> = listOf(
+    R.string.create_circle_six_hours to Duration.ofHours(6),
+    R.string.create_circle_one_day to Duration.ofDays(1),
+    R.string.create_circle_three_days to Duration.ofDays(3),
+    R.string.create_circle_one_week to Duration.ofDays(7)
 )
 
 @Preview(name = "Create · light", showBackground = true)

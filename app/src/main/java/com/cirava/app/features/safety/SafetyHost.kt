@@ -21,7 +21,8 @@ data class AudienceOption(val circle: Circle, val otherMembers: Int)
 
 data class AlertRow(
     val alert: SafetyAlert,
-    val circleName: String,
+    /** The circle's own name, or the words for "a circle" when it has gone. */
+    val circleName: UiText,
     /** The alert is about the signed-in person. */
     val isMine: Boolean,
     val acknowledgedByMe: Boolean
@@ -36,7 +37,7 @@ sealed interface SafetyOverviewState {
 
     data class Content(
         val activeSession: SafetySession?,
-        val activeCircleName: String?,
+        val activeCircleName: UiText?,
         val myOpenAlerts: List<AlertRow>,
         val audienceOpenAlerts: List<AlertRow>,
         /** Ended sessions and resolved alerts still within retention, newest first. */

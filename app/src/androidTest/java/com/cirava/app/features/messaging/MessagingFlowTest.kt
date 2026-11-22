@@ -1,5 +1,7 @@
 package com.cirava.app.features.messaging
 
+import com.cirava.app.testing.str
+import com.cirava.app.core.text.raw
 import com.cirava.app.testing.openTab
 import android.app.NotificationManager
 import android.graphics.Bitmap
@@ -190,9 +192,9 @@ class MessagingFlowTest {
         dismissBanners()
         composeTestRule.openTab("messages")
         composeTestRule.waitUntil(5_000) {
-            composeTestRule.onAllNodes(hasText(MessagingCopy.EMPTY_LIST_TITLE)).fetchSemanticsNodes().isNotEmpty() ||
-                composeTestRule.onAllNodes(hasText(MessagingCopy.SYNC_LIMITATION)).fetchSemanticsNodes().isNotEmpty() ||
-                composeTestRule.onAllNodes(hasText(MessagingCopy.STORE_UNAVAILABLE_TITLE)).fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodes(hasText(MessagingCopy.EMPTY_LIST_TITLE.str())).fetchSemanticsNodes().isNotEmpty() ||
+                composeTestRule.onAllNodes(hasText(MessagingCopy.SYNC_LIMITATION.str())).fetchSemanticsNodes().isNotEmpty() ||
+                composeTestRule.onAllNodes(hasText(MessagingCopy.STORE_UNAVAILABLE_TITLE.str())).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -229,18 +231,18 @@ class MessagingFlowTest {
         launch()
         circle(me, listOf(sara))
         openMessages()
-        composeTestRule.onNodeWithText(MessagingCopy.EMPTY_LIST_TITLE).assertExists()
+        composeTestRule.onNodeWithText(MessagingCopy.EMPTY_LIST_TITLE.str()).assertExists()
         screenshot("messaging-empty")
         composeTestRule.onNodeWithText("Start a conversation").performClick()
         waitForText("New conversation")
         composeTestRule.onNode(hasContentDescription("Message Family")).performClick()
-        waitForText(MessagingCopy.EMPTY_DETAIL)
-        composeTestRule.onNodeWithText(MessagingCopy.PRIVATE_LIMITATION).assertExists()
+        waitForText(MessagingCopy.EMPTY_DETAIL.str())
+        composeTestRule.onNodeWithText(MessagingCopy.PRIVATE_LIMITATION.str()).assertExists()
         screenshot("messaging-detail-empty")
         val id = runBlocking { store.getIndex() }.conversations.single().id
         // The same circle again is the same conversation.
         composeTestRule.openTab("messages")
-        waitForText(MessagingCopy.SYNC_LIMITATION)
+        waitForText(MessagingCopy.SYNC_LIMITATION.str())
         composeTestRule.onNodeWithText("New").performClick()
         waitForText("New conversation")
         composeTestRule.onNode(hasContentDescription("Message Family")).performClick()
@@ -256,9 +258,9 @@ class MessagingFlowTest {
         openConversation("Family")
         send("On my way, 10 minutes")
         waitForDescription("You: On my way, 10 minutes")
-        composeTestRule.onNodeWithText(MessagingCopy.WAITING, substring = true).assertExists()
-        assertTrue(composeTestRule.onAllNodes(hasText(MessagingCopy.SENT)).fetchSemanticsNodes().isEmpty())
-        assertTrue(composeTestRule.onAllNodes(hasText(MessagingCopy.DELIVERED)).fetchSemanticsNodes().isEmpty())
+        composeTestRule.onNodeWithText(MessagingCopy.WAITING.str(), substring = true).assertExists()
+        assertTrue(composeTestRule.onAllNodes(hasText(MessagingCopy.SENT.str())).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeTestRule.onAllNodes(hasText(MessagingCopy.DELIVERED.str())).fetchSemanticsNodes().isEmpty())
         val stored = runBlocking { store.getConversation(c.id) }!!.messages.single()
         assertEquals(DeliveryState.AwaitingRemote, stored.delivery)
         assertNull(runBlocking { store.getIndex() }.draft(c.id))
@@ -277,7 +279,7 @@ class MessagingFlowTest {
         composer().performTextInput("half a thought")
         composeTestRule.waitUntil(5_000) { runBlocking { store.getIndex() }.draft(c.id)?.text == "half a thought" }
         composeTestRule.openTab("messages")
-        waitForText(MessagingCopy.SYNC_LIMITATION)
+        waitForText(MessagingCopy.SYNC_LIMITATION.str())
         openConversation("Family")
         composer().assert(hasText("half a thought"))
         composer().performTextClearance()
@@ -296,12 +298,12 @@ class MessagingFlowTest {
         openMessages()
         waitForDescription("Family. Member acct_s: Dinner at 7?. 1 unread message")
         openConversation("Family")
-        waitForText(MessagingCopy.NEW_MESSAGES)
+        waitForText(MessagingCopy.NEW_MESSAGES.str())
         waitForDescription("Member acct_s: Dinner at 7?")
         composeTestRule.waitUntil(5_000) { runBlocking { store.getIndex() }.readState(c.id)?.lastReadSequence == 0L }
         screenshot("messaging-detail-received")
         composeTestRule.openTab("messages")
-        waitForText(MessagingCopy.SYNC_LIMITATION)
+        waitForText(MessagingCopy.SYNC_LIMITATION.str())
         assertTrue(composeTestRule.onAllNodes(hasContentDescription("1 unread message", substring = true)).fetchSemanticsNodes().isEmpty())
         composeTestRule.waitUntil(5_000) { composeTestRule.onAllNodes(hasContentDescription("Messages, 1 unread")).fetchSemanticsNodes().isEmpty() }
         composeTestRule.onNodeWithTag("tab.messages").assertExists()
@@ -325,7 +327,7 @@ class MessagingFlowTest {
         composeTestRule.onNodeWithText("Save").performClick()
         waitForDescription("Message Sara")
         composeTestRule.onNode(hasContentDescription("Message Sara")).performClick()
-        waitForText(MessagingCopy.EMPTY_DETAIL)
+        waitForText(MessagingCopy.EMPTY_DETAIL.str())
         val direct = runBlocking { store.getIndex() }.conversations.single()
         assertEquals(ConversationKind.Direct, direct.kind)
         assertNull(direct.circleId)
@@ -334,7 +336,7 @@ class MessagingFlowTest {
         screenshot("messaging-direct")
         // Asking again is the same conversation.
         composeTestRule.openTab("messages")
-        waitForText(MessagingCopy.SYNC_LIMITATION)
+        waitForText(MessagingCopy.SYNC_LIMITATION.str())
         composeTestRule.onNodeWithText("New").performClick()
         waitForText("New conversation")
         composeTestRule.onNode(hasContentDescription("Message Sara")).performClick()
@@ -346,7 +348,7 @@ class MessagingFlowTest {
         composeTestRule.onNodeWithText("Leave conversation").performScrollTo().performClick()
         waitForText("Leave this conversation?")
         composeTestRule.onNodeWithText("Leave").performClick()
-        waitForText(MessagingCopy.EMPTY_LIST_TITLE)
+        waitForText(MessagingCopy.EMPTY_LIST_TITLE.str())
         assertNull(runBlocking { store.getConversation(direct.id) })
         assertTrue(runBlocking { store.getIndex() }.directIndex.isEmpty())
     }
@@ -401,9 +403,9 @@ class MessagingFlowTest {
         screenshot("messaging-list-organised")
         // Read receipts: off by default, a choice, persisted.
         composeTestRule.onNodeWithText("Settings").performClick()
-        waitForText(MessagingCopy.READ_RECEIPTS_TITLE)
+        waitForText(MessagingCopy.READ_RECEIPTS_TITLE.str())
         assertTrue(!runBlocking { store.getIndex() }.preferences.shareReadReceipts)
-        composeTestRule.onNode(hasContentDescription("${MessagingCopy.READ_RECEIPTS_TITLE}, off")).performClick()
+        composeTestRule.onNode(hasContentDescription("${MessagingCopy.READ_RECEIPTS_TITLE.str()}, off")).performClick()
         composeTestRule.waitUntil(5_000) { runBlocking { store.getIndex() }.preferences.shareReadReceipts }
         screenshot("messaging-settings")
     }
@@ -429,7 +431,7 @@ class MessagingFlowTest {
         composeTestRule.onNode(field).performTextInput("ok see you at 8")
         composeTestRule.onNodeWithText("Save").performClick()
         waitForDescription("You: ok see you at 8")
-        composeTestRule.onNodeWithText(MessagingCopy.EDITED, substring = true).assertExists()
+        composeTestRule.onNodeWithText(MessagingCopy.EDITED.str(), substring = true).assertExists()
         // React to theirs.
         composeTestRule.onNode(hasContentDescription("Member acct_s: see you at 8", substring = true)).performTouchInput { longClick() }
         waitForDescription("React 👍")
@@ -441,8 +443,8 @@ class MessagingFlowTest {
         composeTestRule.onNode(hasContentDescription("You: ok see you at 8", substring = true)).performTouchInput { longClick() }
         waitForText("Delete for everyone")
         composeTestRule.onNodeWithText("Delete for everyone").performClick()
-        waitForText(MessagingCopy.DELETED)
-        waitForText(MessagingCopy.DELETE_FOR_EVERYONE_NOTE)
+        waitForText(MessagingCopy.DELETED.str())
+        waitForText(MessagingCopy.DELETE_FOR_EVERYONE_NOTE.str())
         assertTrue(runBlocking { store.getConversation(c.id) }!!.outbox.any { it is com.cirava.app.domain.messaging.PendingOperation.DeleteForEveryone })
         // Delete for me: theirs disappears from this phone only.
         composeTestRule.onNode(hasContentDescription("Member acct_s: see you at 8", substring = true)).performTouchInput { longClick() }
@@ -463,14 +465,14 @@ class MessagingFlowTest {
         openConversation("Family")
         waitForDescription("Member acct_s: before")
         runBlocking { assertTrue(circles.members.remove(sara, c.circleId!!, me).isOk) }
-        waitForText(MessagingCopy.UNAVAILABLE_TITLE)
+        waitForText(MessagingCopy.UNAVAILABLE_TITLE.str())
         screenshot("messaging-unavailable")
         composeTestRule.waitUntil(5_000) { runBlocking { store.getConversation(c.id) } == null }
         // Nothing the backend still sends gets in, and the list is empty.
         receive(c.id, sara, "after")
         assertNull(runBlocking { store.getConversation(c.id) })
         composeTestRule.openTab("messages")
-        waitForText(MessagingCopy.EMPTY_LIST_TITLE)
+        waitForText(MessagingCopy.EMPTY_LIST_TITLE.str())
     }
 
     @Test
@@ -498,11 +500,11 @@ class MessagingFlowTest {
         launch(corrupt = true)
         composeTestRule.waitUntil(5_000) { store.status.value == MessagingStoreStatus.Corrupt }
         openMessages()
-        waitForText(MessagingCopy.STORE_UNAVAILABLE_TITLE)
-        composeTestRule.onNodeWithText(MessagingCopy.STORE_UNAVAILABLE_BODY).assertExists()
+        waitForText(MessagingCopy.STORE_UNAVAILABLE_TITLE.str())
+        composeTestRule.onNodeWithText(MessagingCopy.STORE_UNAVAILABLE_BODY.str()).assertExists()
         screenshot("messaging-corrupt")
         composeTestRule.onNodeWithText("Clear conversations").performClick()
-        waitForText(MessagingCopy.EMPTY_LIST_TITLE)
+        waitForText(MessagingCopy.EMPTY_LIST_TITLE.str())
         assertEquals(MessagingStoreStatus.Ready, store.status.value)
     }
 }
