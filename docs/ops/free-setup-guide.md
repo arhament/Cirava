@@ -26,7 +26,15 @@ named — never in chat — and tell me it is there.
 - It holds the tailnet name **`cirava`**, so `https://cirava.tail95a261.ts.net` (and the passkeys tied to it) moved
   with it. Stack in `~/cirava/selfhost`: `docker compose -f docker-compose.yml -f docker-compose.funnel.yml -f
   docker-compose.oracle.yml up -d`. The backend runs from a prebuilt install (`prebuilt/app`, built on the PC with
-  `./gradlew :backend:installDist`); the TURN relay is on. Nightly database dumps land in `~/cirava/selfhost/backups`.
+  `./gradlew :backend:installDist`); the TURN relay is on. Nightly database dumps land in `~/cirava/selfhost/backups`
+  and, every 6 hours, `scripts/upload-backups.sh` (cron, `/etc/cron.d/cirava-backup-upload`) copies new ones to
+  the private Object Storage bucket **`cirava-backups`** (Always Free 20 GB) through a write-only link that cannot
+  read or delete (`infra/oracle/backup-bucket.mjs`; link in `D:\CiravaSecrets\backup-upload-url.env` and the
+  server's `.env`, expires 2029-11-21). Download a dump from the console (*Storage → Buckets → cirava-backups*)
+  to restore with `pg_restore`.
+- Checked 2026-11-22: after `sudo reboot` everything (Docker, all containers, Tailscale, Funnel, the relay's
+  firewall rules) came back by itself in ~47 s. SSH takes keys only; Ubuntu security updates install
+  automatically.
 - Standby: an AMD micro (`cirava-micro`, `130.210.84.2`, 1 GB) served Cirava for a night while ARM capacity was
   out; its backend is stopped and it keeps a copy of the data. It is free too; delete it once the ARM machine has
   run cleanly for a while.

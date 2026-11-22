@@ -6,6 +6,7 @@
   "dependencies": {
     "oci-common": "^2.147.0",
     "oci-core": "^2.147.0",
-    "oci-identity": "^2.147.0"
+    "oci-identity": "^2.147.0",
+    "oci-objectstorage": "^2.147.0"
   }
 }
