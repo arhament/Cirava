@@ -1,5 +1,6 @@
 package com.cirava.app.features.automation
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -56,7 +57,7 @@ fun AutomationsScreen(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onBack) { Text(stringResource(R.string.automations_back)) }
-                Text(AutomationCopy.TITLE, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(AutomationCopy.TITLE.resolve(), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                 TextButton(onClick = onNew, enabled = state is AutomationListState.Content, modifier = Modifier.testTag("automations.new")) { Text(stringResource(R.string.automations_new)) }
             }
 
@@ -65,8 +66,8 @@ fun AutomationsScreen(
                     Text(stringResource(R.string.automations_checking_with_cirava), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                 AutomationListState.Offline -> DegradedBanner(
-                    message = AutomationCopy.OFFLINE_HEADLINE,
-                    detail = AutomationCopy.OFFLINE_DETAIL,
+                    message = AutomationCopy.OFFLINE_HEADLINE.resolve(),
+                    detail = AutomationCopy.OFFLINE_DETAIL.resolve(),
                     actionLabel = stringResource(R.string.automations_try_again),
                     onAction = onRetry,
                     modifier = Modifier.testTag("automations.offline")
@@ -75,17 +76,17 @@ fun AutomationsScreen(
                 // Said plainly rather than shown as an empty list: automation needs a server, and a
                 // circle rule has to run somewhere both phones are not.
                 AutomationListState.Unavailable -> DegradedBanner(
-                    message = AutomationCopy.UNAVAILABLE_HEADLINE,
-                    detail = AutomationCopy.UNAVAILABLE_DETAIL,
+                    message = AutomationCopy.UNAVAILABLE_HEADLINE.resolve(),
+                    detail = AutomationCopy.UNAVAILABLE_DETAIL.resolve(),
                     modifier = Modifier.testTag("automations.unavailable")
                 )
 
                 is AutomationListState.Failed -> DegradedBanner(
-                    message = stringResource(R.string.automations_something_went_wrong), detail = state.message, actionLabel = stringResource(R.string.automations_try_again), onAction = onRetry
+                    message = stringResource(R.string.automations_something_went_wrong), detail = state.message.resolve(), actionLabel = stringResource(R.string.automations_try_again), onAction = onRetry
                 )
 
                 is AutomationListState.Content -> if (state.isEmpty) {
-                    EmptyState(title = AutomationCopy.EMPTY_HEADLINE, description = AutomationCopy.EMPTY_DETAIL)
+                    EmptyState(title = AutomationCopy.EMPTY_HEADLINE.resolve(), description = AutomationCopy.EMPTY_DETAIL.resolve())
                     Button(onClick = onNew, modifier = Modifier.fillMaxWidth().testTag("automations.newEmpty")) { Text(stringResource(R.string.automations_create_an_automation)) }
                 } else {
                     if (state.mine.isNotEmpty()) {
@@ -122,11 +123,12 @@ private fun AutomationRowView(
     onDelete: (String) -> Unit,
     canChange: Boolean
 ) {
+    val rowDescription = if (row.enabled) stringResource(R.string.automations_row_on, row.summary) else stringResource(R.string.automations_row_off, row.summary)
     Column(
         modifier = Modifier.fillMaxWidth().semantics {
             // The state is in the description, not only in the switch's position: this screen has to
             // be readable without sight and without colour.
-            contentDescription = "${row.summary} ${if (row.enabled) "On" else "Off"}"
+            contentDescription = rowDescription
         },
         verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
     ) {
@@ -134,7 +136,7 @@ private fun AutomationRowView(
             Column(modifier = Modifier.weight(1f)) {
                 Text(row.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    listOfNotNull(row.circleName ?: AutomationCopy.PERSONAL_SCOPE, if (row.enabled) stringResource(R.string.automations_on) else stringResource(R.string.automations_off)).joinToString(" · "),
+                    listOfNotNull(row.circleName ?: AutomationCopy.PERSONAL_SCOPE.resolve(), if (row.enabled) stringResource(R.string.automations_on) else stringResource(R.string.automations_off)).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -176,13 +178,13 @@ fun AutomationHistoryScreen(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onBack) { Text(stringResource(R.string.automations_back)) }
-                Text(AutomationCopy.HISTORY_TITLE, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(AutomationCopy.HISTORY_TITLE.resolve(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             }
 
             when (state) {
                 AutomationHistoryState.Loading -> Text(stringResource(R.string.automations_checking), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                AutomationHistoryState.Offline -> DegradedBanner(message = AutomationCopy.OFFLINE_HEADLINE, detail = AutomationCopy.OFFLINE_DETAIL)
-                is AutomationHistoryState.Failed -> DegradedBanner(message = stringResource(R.string.automations_something_went_wrong), detail = state.message)
+                AutomationHistoryState.Offline -> DegradedBanner(message = AutomationCopy.OFFLINE_HEADLINE.resolve(), detail = AutomationCopy.OFFLINE_DETAIL.resolve())
+                is AutomationHistoryState.Failed -> DegradedBanner(message = stringResource(R.string.automations_something_went_wrong), detail = state.message.resolve())
                 is AutomationHistoryState.Content -> {
                     if (state.summary.isNotBlank()) {
                         Text(state.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("automationHistory.summary"))
@@ -190,7 +192,7 @@ fun AutomationHistoryScreen(
                     }
                     if (state.runs.isEmpty()) {
                         Text(
-                            AutomationCopy.HISTORY_EMPTY, style = MaterialTheme.typography.bodyMedium,
+                            AutomationCopy.HISTORY_EMPTY.resolve(), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth().testTag("automationHistory.empty")
                         )
@@ -198,7 +200,7 @@ fun AutomationHistoryScreen(
                     state.runs.forEach { run ->
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                AutomationCopy.outcome(run),
+                                AutomationCopy.outcome(run).resolve(),
                                 style = MaterialTheme.typography.bodyMedium,
                                 // A denial is the row somebody is looking for, so it is the one row
                                 // that is emphasised — and it says so in words, not only in colour.
@@ -209,7 +211,7 @@ fun AutomationHistoryScreen(
                     }
                     // Said plainly: somebody looking for last month would otherwise conclude it never
                     // happened.
-                    Text(AutomationCopy.HISTORY_RETENTION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(AutomationCopy.HISTORY_RETENTION.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

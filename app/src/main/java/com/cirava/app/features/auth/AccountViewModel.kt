@@ -1,5 +1,10 @@
 package com.cirava.app.features.auth
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.plural
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,13 +30,13 @@ sealed interface AccountUiState {
     data class Content(val account: AccountSummary, val sessions: List<DeviceSession>, val history: List<SecurityEvent>) : AccountUiState
     /** No route to the service; nothing is shown as known. */
     data object Offline : AccountUiState
-    data class Failed(val message: String) : AccountUiState
+    data class Failed(val message: UiText) : AccountUiState
 }
 
 /** One-line outcomes for the snackbar; the screen re-loads after any that changed state. */
 sealed interface AccountMessage {
-    data class Info(val text: String) : AccountMessage
-    data class Problem(val text: String) : AccountMessage
+    data class Info(val text: UiText) : AccountMessage
+    data class Problem(val text: UiText) : AccountMessage
 }
 
 @HiltViewModel
@@ -69,7 +74,7 @@ class AccountViewModel @Inject constructor(private val accounts: AccountReposito
                 AccountUiState.Content(account.value, sessions.value, history.value)
             listOf(account, sessions, history).any { it is AccountOutcome.Offline } -> AccountUiState.Offline
             listOf(account, sessions, history).any { it is AccountOutcome.SignedOut } -> AccountUiState.Loading // the gate is about to route away
-            else -> AccountUiState.Failed((listOf(account, sessions, history).firstOrNull { it is AccountOutcome.Failed } as? AccountOutcome.Failed)?.message ?: "Something went wrong.")
+            else -> AccountUiState.Failed((listOf(account, sessions, history).firstOrNull { it is AccountOutcome.Failed } as? AccountOutcome.Failed)?.message?.raw() ?: res(R.string.account_vm_something_went_wrong))
         }
     }
 
@@ -91,18 +96,18 @@ class AccountViewModel @Inject constructor(private val accounts: AccountReposito
 
     private fun <T> AccountOutcome<T>.problem(): AccountMessage? = when (this) {
         is AccountOutcome.Ok -> null
-        AccountOutcome.Offline -> AccountMessage.Problem("Couldn't reach Cirava. Nothing changed.")
-        AccountOutcome.SignedOut -> AccountMessage.Problem("You're no longer signed in.")
-        is AccountOutcome.Failed -> AccountMessage.Problem(message)
+        AccountOutcome.Offline -> AccountMessage.Problem(res(R.string.account_vm_offline_nothing_changed))
+        AccountOutcome.SignedOut -> AccountMessage.Problem(res(R.string.account_vm_no_longer_signed_in))
+        is AccountOutcome.Failed -> AccountMessage.Problem(message.raw())
     }
 
     override fun revokeSession(sessionId: String, deviceName: String) = act {
-        accounts.revokeSession(sessionId).problem() ?: AccountMessage.Info("Signed out $deviceName.")
+        accounts.revokeSession(sessionId).problem() ?: AccountMessage.Info(res(R.string.account_vm_signed_out_device, deviceName))
     }
 
     override fun signOutEverywhereElse() = act {
         when (val r = accounts.revokeOtherSessions()) {
-            is AccountOutcome.Ok -> AccountMessage.Info(if (r.value == 0) "No other devices were signed in." else "Signed out ${r.value} other device${if (r.value == 1) "" else "s"}.")
+            is AccountOutcome.Ok -> AccountMessage.Info(if (r.value == 0) res(R.string.account_vm_no_other_devices) else plural(R.plurals.account_vm_signed_out_other_devices, r.value, r.value))
             else -> r.problem()
         }
     }
@@ -112,10 +117,11 @@ class AccountViewModel @Inject constructor(private val accounts: AccountReposito
             is AccountOutcome.Ok -> when (val outcome = passkeys.create(activity, start.value.optionsJson)) {
                 // The same words the sign-in screen uses, from the same place (docs/adr/0046).
                 is PasskeyCeremonyRunner.Outcome.Failed -> AccountMessage.Problem(
-                    listOfNotNull(AuthCopy.headline(outcome.reason), AuthCopy.detail(outcome.reason)).joinToString(". ")
+                    AuthCopy.detail(outcome.reason)?.let { res(R.string.account_vm_headline_then_detail, AuthCopy.headline(outcome.reason), it) }
+                        ?: AuthCopy.headline(outcome.reason)
                 )
                 is PasskeyCeremonyRunner.Outcome.Credential ->
-                    accounts.completePasskeyRegistration(start.value.challengeId, outcome.json, name).problem() ?: AccountMessage.Info("Passkey added.")
+                    accounts.completePasskeyRegistration(start.value.challengeId, outcome.json, name).problem() ?: AccountMessage.Info(res(R.string.account_vm_passkey_added))
             }
             else -> start.problem()
         }
@@ -132,7 +138,7 @@ class AccountViewModel @Inject constructor(private val accounts: AccountReposito
     override fun removePasskey(activity: Context, credentialId: String) = act {
         val outcome = accounts.removePasskey(credentialId)
         if (outcome is AccountOutcome.Ok) relyingParty()?.let { passkeys.signalUnknown(activity, it, credentialId) }
-        outcome.problem() ?: AccountMessage.Info("Passkey removed.")
+        outcome.problem() ?: AccountMessage.Info(res(R.string.account_vm_passkey_removed))
     }
 
     override fun removeAllPasskeys(activity: Context) = act {
@@ -144,8 +150,8 @@ class AccountViewModel @Inject constructor(private val accounts: AccountReposito
                     // And the empty set, so a provider holding anything else drops it too.
                     accountId()?.let { passkeys.signalAccepted(activity, rp, it, emptyList()) }
                 }
-                if (r.value.isEmpty()) AccountMessage.Info("There were no passkeys to remove.")
-                else AccountMessage.Info("Removed ${r.value.size} passkey${if (r.value.size == 1) "" else "s"}.")
+                if (r.value.isEmpty()) AccountMessage.Info(res(R.string.account_vm_no_passkeys_to_remove))
+                else AccountMessage.Info(plural(R.plurals.account_vm_removed_passkeys, r.value.size, r.value.size))
             }
             else -> r.problem()
         }

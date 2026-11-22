@@ -1,5 +1,7 @@
 package com.cirava.app.domain.map
 
+import com.cirava.app.testing.en
+import com.cirava.app.core.text.raw
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.location.LocationAccuracyMode
@@ -43,14 +45,14 @@ class MapPresenterTest {
         lastKnown: Boolean = false,
         age: String? = "8s ago"
     ) = LocationPresentationModel(
-        headline = "x", detail = null, remediation = LocationRemediation.StopCollecting,
+        headline = "x".raw(), detail = null, remediation = LocationRemediation.StopCollecting,
         coordinate = coordinate, accuracyRadiusMeters = radius, accuracyMode = mode, freshness = freshness,
-        ageLabel = age, capturedAt = now, source = LocationSource.Unknown, isLastKnown = lastKnown,
+        ageLabel = age?.raw(), capturedAt = now, source = LocationSource.Unknown, isLastKnown = lastKnown,
         isCollecting = true, caveats = emptyList()
     )
 
     private val noPosition = LocationPresentationModel(
-        headline = "Cirava doesn't have location access", detail = null, remediation = LocationRemediation.RequestPermission,
+        headline = "Cirava doesn't have location access".raw(), detail = null, remediation = LocationRemediation.RequestPermission,
         coordinate = null, accuracyRadiusMeters = null, accuracyMode = null, freshness = null, ageLabel = null,
         capturedAt = null, source = null, isLastKnown = false, isCollecting = false, caveats = emptyList()
     )
@@ -73,21 +75,21 @@ class MapPresenterTest {
         assertEquals(LocationFreshness.Live, m.freshness)
         assertEquals(20f, m.accuracyRadiusMeters)
         assertEquals(LocationAccuracyMode.Precise, m.accuracyMode)
-        assertEquals("You · Live · 8s ago", m.label)
-        assertEquals("Your location, updated 8s ago, live, precise, within about 20 metres.", m.accessibleDescription)
+        assertEquals("You · Live · 8s ago", m.label.en())
+        assertEquals("Your location, updated 8s ago, live, precise, within about 20 metres.", m.accessibleDescription.en())
 
         val noRadius = MapPresenter.ownMarker(presentation(radius = null))!!
         assertNull(noRadius.accuracyRadiusMeters)
-        assertFalse(noRadius.accessibleDescription.contains("within"))
+        assertFalse(noRadius.accessibleDescription.en().contains("within"))
     }
 
     @Test
     fun `a stale reading is never presented like a live one`() {
         val live = MapPresenter.ownMarker(presentation(freshness = LocationFreshness.Live))!!
         val stale = MapPresenter.ownMarker(presentation(freshness = LocationFreshness.Stale, age = "2h 5m ago"))!!
-        assertNotEquals(live.label, stale.label)
-        assertTrue(stale.label.contains("Stale"))
-        assertTrue(stale.accessibleDescription.contains("stale"))
+        assertNotEquals(live.label.en(), stale.label.en())
+        assertTrue(stale.label.en().contains("Stale"))
+        assertTrue(stale.accessibleDescription.en().contains("stale"))
         assertEquals(LocationFreshness.Stale, stale.freshness)
     }
 
@@ -95,15 +97,15 @@ class MapPresenterTest {
     fun `a last-known position keeps saying so`() {
         val m = MapPresenter.ownMarker(presentation(lastKnown = true))!!
         assertTrue(m.isLastKnown)
-        assertTrue(m.label.startsWith("You · last known"))
-        assertTrue(m.accessibleDescription.startsWith("Your last known location"))
+        assertTrue(m.label.en().startsWith("You · last known"))
+        assertTrue(m.accessibleDescription.en().startsWith("Your last known location"))
     }
 
     @Test
     fun `approximate is named, not hidden`() {
         val m = MapPresenter.ownMarker(presentation(mode = LocationAccuracyMode.Approximate, radius = 2000f))!!
         assertEquals(LocationAccuracyMode.Approximate, m.accuracyMode)
-        assertTrue(m.accessibleDescription.contains("approximate"))
+        assertTrue(m.accessibleDescription.en().contains("approximate"))
     }
 
     // ---- places -----------------------------------------------------------------------
@@ -113,7 +115,7 @@ class MapPresenterTest {
         val m = MapPresenter.placeMarker(place())
         assertEquals(MarkerKind.Place, m.kind)
         assertEquals(PlaceId("p1"), m.placeId)
-        assertEquals("Home. Private place, added by you.", m.accessibleDescription)
+        assertEquals("Home. Private place, added by you.", m.accessibleDescription.en())
         assertNull(m.freshness)
         assertNull(m.accuracyRadiusMeters)
     }
@@ -140,8 +142,8 @@ class MapPresenterTest {
         val m = MapPresenter.memberMarker(MemberLocation(sara, presentation(freshness = LocationFreshness.Recent, age = "3 min ago"), Decision.Allowed(Basis.LocationGrant)))!!
         assertEquals(MarkerKind.Member, m.kind)
         assertEquals(sara, m.account)
-        assertEquals("acct_sara · Recent · 3 min ago", m.label)
-        assertTrue(m.accessibleDescription.endsWith("shared with you by their choice."))
+        assertEquals("acct_sara · Recent · 3 min ago", m.label.en())
+        assertTrue(m.accessibleDescription.en().endsWith("shared with you by their choice."))
     }
 
     @Test
@@ -191,7 +193,7 @@ class MapPresenterTest {
         assertEquals(listOf(sara), drawn)
         assertEquals(
             listOf(
-                HiddenPerson(tom, HiddenReason.Stale, "3 h ago"),
+                HiddenPerson(tom, HiddenReason.Stale, "3 h ago".raw()),
                 HiddenPerson(ada, HiddenReason.NotSharedWithYou),
                 HiddenPerson(ben, HiddenReason.NeverShared),
                 HiddenPerson(AccountId("acct_eve"), HiddenReason.NeverShared),
@@ -200,8 +202,8 @@ class MapPresenterTest {
             hidden
         )
         assertTrue(hidden.none { it.account in drawn })
-        assertTrue(hidden.map { it.description }.none { it.contains("48.") })
-        assertTrue(hidden.first().description.contains("3 h ago"))
+        assertTrue(hidden.map { it.description.en() }.none { it.contains("48.") })
+        assertTrue(hidden.first().description.en().contains("3 h ago"))
     }
 
     @Test
@@ -229,19 +231,19 @@ class MapPresenterTest {
         val marker = MapPresenter.memberMarker(member(reading(com.cirava.app.domain.activity.ActivityKind.Driving)), now)!!
         // The position is what the marker is for, so its freshness and age keep their place and the
         // activity goes last. "Driving" first would read as the headline fact about a person.
-        assertEquals("acct_sara · Live · 8s ago · Driving", marker.label)
+        assertEquals("acct_sara · Live · 8s ago · Driving", marker.label.en())
         assertEquals(com.cirava.app.domain.activity.ActivityKind.Driving, marker.activity?.kind)
     }
 
     @Test
     fun `no reading renders no activity at all, and never Stationary`() {
         val marker = MapPresenter.memberMarker(member(activity = null), now)!!
-        assertEquals("acct_sara · Live · 8s ago", marker.label)
+        assertEquals("acct_sara · Live · 8s ago", marker.label.en())
         assertNull(marker.activity)
         // The distinction the whole model protects: a tunnel, a flat battery and a closed app all
         // produce no reading, and "Stationary" for any of them is Cirava inventing a claim about
         // somebody's body out of missing data.
-        assertFalse(marker.accessibleDescription, marker.accessibleDescription.contains("stationary", ignoreCase = true))
+        assertFalse(marker.accessibleDescription.en(), marker.accessibleDescription.en().contains("stationary", ignoreCase = true))
     }
 
     @Test
@@ -251,7 +253,7 @@ class MapPresenterTest {
             com.cirava.app.domain.activity.ActivityCertainty.Low
         )
         val marker = MapPresenter.memberMarker(member(unknown), now)!!
-        assertEquals("acct_sara · Live · 8s ago", marker.label)
+        assertEquals("acct_sara · Live · 8s ago", marker.label.en())
     }
 
     @Test
@@ -260,8 +262,8 @@ class MapPresenterTest {
         // current, and is the one thing this must not do.
         val stale = reading(com.cirava.app.domain.activity.ActivityKind.Driving, at = now.minusSeconds(240))
         val marker = MapPresenter.memberMarker(member(stale), now)!!
-        assertTrue(marker.label, marker.label.contains("Driving"))
-        assertTrue(marker.label, marker.label.contains("ago"))
+        assertTrue(marker.label.en(), marker.label.en().contains("Driving"))
+        assertTrue(marker.label.en(), marker.label.en().contains("ago"))
     }
 
     @Test
@@ -271,7 +273,7 @@ class MapPresenterTest {
             com.cirava.app.domain.activity.ActivityCertainty.Medium
         )
         val marker = MapPresenter.memberMarker(member(cycling), now)!!
-        assertTrue(marker.accessibleDescription, marker.accessibleDescription.contains("brisk walk"))
+        assertTrue(marker.accessibleDescription.en(), marker.accessibleDescription.en().contains("brisk walk"))
     }
 
     @Test
@@ -279,7 +281,7 @@ class MapPresenterTest {
         val marker = MapPresenter.memberMarker(member(reading(com.cirava.app.domain.activity.ActivityKind.Walking)), now)!!
         // Freshness, age, accuracy mode and the consent sentence all survive the new line.
         listOf("Live", "8s ago", "precise", "shared with you by their choice").forEach {
-            assertTrue(marker.accessibleDescription, marker.accessibleDescription.contains(it, ignoreCase = true))
+            assertTrue(marker.accessibleDescription.en(), marker.accessibleDescription.en().contains(it, ignoreCase = true))
         }
         assertEquals(LocationFreshness.Live, marker.freshness)
         assertEquals(20f, marker.accuracyRadiusMeters)
@@ -300,7 +302,7 @@ class MapPresenterTest {
     @Test
     fun `no coordinate reaches the label or the spoken description`() {
         val marker = MapPresenter.memberMarker(member(reading(com.cirava.app.domain.activity.ActivityKind.Driving)), now)!!
-        listOf(marker.label, marker.accessibleDescription).forEach { text ->
+        listOf(marker.label.en(), marker.accessibleDescription.en()).forEach { text ->
             assertFalse(text, Regex("""-?\d{1,3}\.\d{3,}""").containsMatchIn(text))
         }
     }

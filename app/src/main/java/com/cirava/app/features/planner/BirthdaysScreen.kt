@@ -1,5 +1,6 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.material.icons.filled.Delete
@@ -127,7 +128,7 @@ private fun BirthdayLine(birthday: Birthday, today: LocalDate, onRemove: (com.ci
         Column(Modifier.weight(1f)) {
             Text(who, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                PlannerCopy.dayOf(next) + (age?.let { " · turning $it" } ?: ""),
+                age?.let { stringResource(R.string.birthdays_day_turning, PlannerCopy.dayOf(next), it) } ?: PlannerCopy.dayOf(next),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

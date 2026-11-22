@@ -1,5 +1,6 @@
 package com.cirava.app.features.location
 
+import com.cirava.app.testing.en
 import com.cirava.app.domain.activity.ActivityCertainty
 import com.cirava.app.domain.activity.ActivityKind
 import com.cirava.app.domain.activity.ActivityReading
@@ -27,13 +28,13 @@ class ActivityCopyTest {
 
     @Test
     fun `each activity has a short label, and Unknown has none at all`() {
-        assertEquals("Driving", ActivityCopy.label(reading(ActivityKind.Driving)))
-        assertEquals("Walking", ActivityCopy.label(reading(ActivityKind.Walking)))
-        assertEquals("Stationary", ActivityCopy.label(reading(ActivityKind.Stationary)))
-        assertEquals("Cycling", ActivityCopy.label(reading(ActivityKind.Cycling, ActivityCertainty.Medium)))
+        assertEquals("Driving", ActivityCopy.label(reading(ActivityKind.Driving))?.en())
+        assertEquals("Walking", ActivityCopy.label(reading(ActivityKind.Walking))?.en())
+        assertEquals("Stationary", ActivityCopy.label(reading(ActivityKind.Stationary))?.en())
+        assertEquals("Cycling", ActivityCopy.label(reading(ActivityKind.Cycling, ActivityCertainty.Medium))?.en())
         // Null rather than a word, so the caller omits the line instead of printing a hedge.
-        assertNull(ActivityCopy.label(reading(ActivityKind.Unknown, ActivityCertainty.Low)))
-        assertNull(ActivityCopy.label(null))
+        assertNull(ActivityCopy.label(reading(ActivityKind.Unknown, ActivityCertainty.Low))?.en())
+        assertNull(ActivityCopy.label(null)?.en())
     }
 
     @Test
@@ -41,18 +42,18 @@ class ActivityCopyTest {
         // The distinction the whole model protects. A tunnel, a flat battery and a closed app all
         // produce no reading, and "stationary" for any of them would be Cirava inventing a claim about
         // somebody's body from the absence of data.
-        assertNull(ActivityCopy.label(null))
-        assertTrue(ActivityCopy.NOT_KNOWN.contains("can't tell"))
-        assertTrue(!ActivityCopy.NOT_KNOWN.contains("Stationary", ignoreCase = true))
+        assertNull(ActivityCopy.label(null)?.en())
+        assertTrue(ActivityCopy.NOT_KNOWN.en().contains("can't tell"))
+        assertTrue(!ActivityCopy.NOT_KNOWN.en().contains("Stationary", ignoreCase = true))
     }
 
     @Test
     fun `a fresh reading is stated plainly, and an old one says when`() {
-        assertEquals("Driving", ActivityCopy.labelAt(reading(ActivityKind.Driving), now))
-        assertEquals("Driving", ActivityCopy.labelAt(reading(ActivityKind.Driving, at = now.minusSeconds(100)), now))
+        assertEquals("Driving", ActivityCopy.labelAt(reading(ActivityKind.Driving), now)?.en())
+        assertEquals("Driving", ActivityCopy.labelAt(reading(ActivityKind.Driving, at = now.minusSeconds(100)), now)?.en())
         // Past the window it says when rather than what. Knowing somebody was "driving" four minutes
         // ago is nearly worthless and reads as current, which is the whole reason for the window.
-        val old = ActivityCopy.labelAt(reading(ActivityKind.Driving, at = now.minusSeconds(240)), now)
+        val old = ActivityCopy.labelAt(reading(ActivityKind.Driving, at = now.minusSeconds(240)), now)?.en()
         assertNotNull(old)
         assertTrue(old!!, old.startsWith("Driving "))
         assertTrue(old, old.contains("ago"))
@@ -60,14 +61,14 @@ class ActivityCopyTest {
 
     @Test
     fun `a confident reading needs no hedge, and an unsure one says so`() {
-        assertNull(ActivityCopy.certaintyNote(reading(ActivityKind.Driving, ActivityCertainty.High)))
-        assertEquals("Just one reading so far.", ActivityCopy.certaintyNote(reading(ActivityKind.Walking, ActivityCertainty.Low)))
-        assertEquals("Not certain yet.", ActivityCopy.certaintyNote(reading(ActivityKind.Driving, ActivityCertainty.Medium)))
+        assertNull(ActivityCopy.certaintyNote(reading(ActivityKind.Driving, ActivityCertainty.High))?.en())
+        assertEquals("Just one reading so far.", ActivityCopy.certaintyNote(reading(ActivityKind.Walking, ActivityCertainty.Low))?.en())
+        assertEquals("Not certain yet.", ActivityCopy.certaintyNote(reading(ActivityKind.Driving, ActivityCertainty.Medium))?.en())
     }
 
     @Test
     fun `cycling explains why it can never be certain, rather than looking merely vague`() {
-        val note = ActivityCopy.certaintyNote(reading(ActivityKind.Cycling, ActivityCertainty.Medium))
+        val note = ActivityCopy.certaintyNote(reading(ActivityKind.Cycling, ActivityCertainty.Medium))?.en()
         assertNotNull(note)
         // "Probably cycling" with no reason reads as sloppiness. This is a specific, permanent limit of
         // deriving activity from speed alone, and saying so is the difference between the two.
@@ -77,8 +78,8 @@ class ActivityCopyTest {
 
     @Test
     fun `an unknown reading gets no hedge either, because there is no claim to qualify`() {
-        assertNull(ActivityCopy.certaintyNote(reading(ActivityKind.Unknown, ActivityCertainty.Low)))
-        assertNull(ActivityCopy.certaintyNote(null))
+        assertNull(ActivityCopy.certaintyNote(reading(ActivityKind.Unknown, ActivityCertainty.Low))?.en())
+        assertNull(ActivityCopy.certaintyNote(null)?.en())
     }
 
     @Test
@@ -93,7 +94,7 @@ class ActivityCopyTest {
             }
             certainties.forEach { c ->
                 val r = ActivityReading(kind, c, now)
-                val text = (ActivityCopy.label(r) ?: "") + " " + (ActivityCopy.certaintyNote(r) ?: "")
+                val text = (ActivityCopy.label(r)?.en() ?: "") + " " + (ActivityCopy.certaintyNote(r)?.en() ?: "")
                 assertTrue(
                     "'$kind/$c' claims certainty: $text",
                     !text.contains("definitely", ignoreCase = true) && !text.contains("confirmed", ignoreCase = true)
@@ -106,13 +107,13 @@ class ActivityCopyTest {
     fun `labelAt tolerates a reading from the future without producing nonsense`() {
         // A phone's clock and the server's disagree by seconds, routinely, and a negative age must not
         // become "Driving -3s ago".
-        val ahead = ActivityCopy.labelAt(reading(ActivityKind.Driving, at = now.plusSeconds(5)), now)
+        val ahead = ActivityCopy.labelAt(reading(ActivityKind.Driving, at = now.plusSeconds(5)), now)?.en()
         assertEquals("Driving", ahead)
     }
 
     @Test
     fun `the duration helper survives a long age`() {
-        val label = ActivityCopy.labelAt(reading(ActivityKind.Walking, at = now.minus(Duration.ofDays(2))), now)
+        val label = ActivityCopy.labelAt(reading(ActivityKind.Walking, at = now.minus(Duration.ofDays(2))), now)?.en()
         assertNotNull(label)
         assertTrue(label!!, label.contains("ago"))
     }

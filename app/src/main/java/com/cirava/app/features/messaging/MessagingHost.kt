@@ -1,5 +1,6 @@
 package com.cirava.app.features.messaging
 
+import com.cirava.app.core.text.UiText
 import com.cirava.app.domain.circle.Circle
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AccountId
@@ -45,8 +46,8 @@ data class NewConversationState(
 data class MessagingSettingsState(val preferences: MessagingPreferences)
 
 sealed interface MessagingMessage {
-    data class Success(val text: String) : MessagingMessage
-    data class Failure(val text: String) : MessagingMessage
+    data class Success(val text: UiText) : MessagingMessage
+    data class Failure(val text: UiText) : MessagingMessage
 }
 
 /**

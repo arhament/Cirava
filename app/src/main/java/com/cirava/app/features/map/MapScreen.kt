@@ -1,5 +1,8 @@
 package com.cirava.app.features.map
 
+import com.cirava.app.core.text.resolve
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.UiText
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import android.Manifest
@@ -225,6 +228,9 @@ fun MapScreenContent(
         val peek = maxHeight * PEEK_FRACTION
         val full = maxHeight * FULL_FRACTION
         var expanded by rememberSaveable { mutableStateOf(false) }
+        val sheetDescription = stringResource(R.string.map_sheet_description)
+        val sheetExpanded = stringResource(R.string.map_sheet_expanded)
+        val sheetCollapsed = stringResource(R.string.map_sheet_collapsed)
         // Reduced motion (Android's "Remove animations"): the sheet jumps rather than slides.
         val sheetHeight by animateDpAsState(
             if (expanded) full else peek,
@@ -240,8 +246,8 @@ fun MapScreenContent(
                     .padding(bottom = SHEET_CORNER).statusBarsPadding().padding(top = 64.dp)
             ) {
                 CiravaStateContainer {
-                    Text(MapCopy.NOT_CONFIGURED_TITLE, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text(MapCopy.NOT_CONFIGURED_BODY, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(MapCopy.NOT_CONFIGURED_TITLE.resolve(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(MapCopy.NOT_CONFIGURED_BODY.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             MapAvailability.Available -> MapCanvas(
@@ -268,13 +274,13 @@ fun MapScreenContent(
             }
             state.pickTarget?.let { target ->
                 DegradedBanner(
-                    message = "Choose the new spot for “${target.placeName}”",
+                    message = stringResource(R.string.map_choose_new_spot, target.placeName),
                     detail = stringResource(R.string.map_long_press_the_map_or_use_here_for_the_c),
                     actionLabel = stringResource(R.string.map_cancel),
                     onAction = onCancelPick
                 )
             }
-            PlaceCopy.storeStatus(state.storeStatus)?.let { (message, detail) -> DegradedBanner(message = message, detail = detail) }
+            PlaceCopy.storeStatus(state.storeStatus)?.let { (message, detail) -> DegradedBanner(message = message.resolve(), detail = detail.resolve()) }
         }
 
         // Just above the sheet: the safety shortcuts on the left, the camera on the right.
@@ -336,8 +342,8 @@ fun MapScreenContent(
                         )
                         .clickable { expanded = !expanded }
                         .semantics {
-                            contentDescription = "People and places sheet"
-                            stateDescription = if (expanded) "Expanded" else "Collapsed"
+                            contentDescription = sheetDescription
+                            stateDescription = if (expanded) sheetExpanded else sheetCollapsed
                         }
                         .testTag("map.sheet.handle"),
                     contentAlignment = Alignment.Center
@@ -349,7 +355,7 @@ fun MapScreenContent(
                         .padding(start = CiravaSpacing.md, end = CiravaSpacing.md, bottom = CiravaSpacing.lg),
                     verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
                 ) {
-                    state.note?.let { Text(MapCopy.note(it, now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.note")) }
+                    state.note?.let { Text(MapCopy.note(it, now).resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.note")) }
                     tripUi?.let { ui ->
                         com.cirava.app.features.navigation.TripSection(
                             ui = ui,
@@ -366,11 +372,12 @@ fun MapScreenContent(
                         )
                     }
                     state.selected?.let { marker ->
+                        val markerName = marker.name.resolve()
                         SelectedCard(
                             marker,
                             onClear = { onSelect(null) },
                             onRouteHere = if (trip != null && tripUi?.routingAvailable == true && tripUi.snapshot.trip == null) {
-                                { trip.plan(com.cirava.app.features.map.destinationOf(marker)) }
+                                { trip.plan(com.cirava.app.features.map.destinationOf(marker, markerName)) }
                             } else null
                         )
                     }
@@ -391,13 +398,14 @@ private fun ScopeSwitcher(state: MapScreenState, onSetScope: (MapScope) -> Unit,
         MapScope.Everyone -> stringResource(R.string.map_everyone)
         is MapScope.Circle -> state.circles.firstOrNull { it.id == scope.id }?.name ?: stringResource(R.string.map_everyone)
     }
+    val scopeDescription = stringResource(R.string.map_scope_description, current)
     Box(modifier = modifier) {
         ActionPill(
             text = current,
             icon = CiravaIcons.Group,
             trailingIcon = Icons.Filled.ArrowDropDown,
             onClick = { open = true },
-            modifier = Modifier.testTag("map.scope").semantics { contentDescription = "Showing $current. Change whose locations are shown" }
+            modifier = Modifier.testTag("map.scope").semantics { contentDescription = scopeDescription }
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
@@ -455,8 +463,8 @@ private fun MapCanvas(
                 Box(modifier = Modifier.padding(contentPadding)) {
                     CiravaStateContainer {
                         CircularProgressIndicator()
-                        Text(MapCopy.LOADING, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (slow) Text(MapCopy.SLOW, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(MapCopy.LOADING.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (slow) Text(MapCopy.SLOW.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -469,8 +477,8 @@ private fun SelectedCard(marker: MapMarker, onClear: () -> Unit, onRouteHere: ((
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(CiravaSpacing.md), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(marker.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                Text(marker.accessibleDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(marker.label.resolve(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(marker.accessibleDescription.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
             onRouteHere?.let { route ->
                 TextButton(onClick = route, modifier = Modifier.testTag("map.routehere")) { Text(stringResource(R.string.map_route_here)) }
@@ -495,25 +503,25 @@ private fun OwnCard(state: MapScreenState, now: Instant, onRemediate: (LocationR
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(p.headline, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                    p.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Text(p.headline.resolve(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    p.detail?.let { Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                p.freshness?.let { FreshnessBadge(freshness = it, ageLabel = p.ageLabel ?: "") }
+                p.freshness?.let { FreshnessBadge(freshness = it, ageLabel = p.ageLabel?.resolve() ?: "") }
             }
-            p.caveats.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            p.caveats.forEach { Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             // The own marker in words — the accessible twin of what the canvas draws (docs/adr/0013 §8).
             state.markers.firstOrNull { it.kind == MarkerKind.OwnLocation }?.let {
-                Text(it.accessibleDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.own.marker"))
+                Text(it.accessibleDescription.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.own.marker"))
             }
             if (state.hasBackend) {
-                Text(publicationLine(state.publication, now, time), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.publication"))
+                Text(publicationLine(state.publication, now, time).resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.publication"))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm), modifier = Modifier.padding(top = CiravaSpacing.xs)) {
                 p.remediation?.let { r ->
                     val label = when (r) {
                         LocationRemediation.StartCollecting -> stringResource(R.string.map_show_my_location)
                         LocationRemediation.StopCollecting -> stringResource(R.string.map_hide_my_location)
-                        else -> LocationCopy.remediation(r)
+                        else -> LocationCopy.remediation(r).resolve()
                     }
                     when (r) {
                         LocationRemediation.StopCollecting -> OutlinedButton(onClick = { onRemediate(r) }) { Text(label) }
@@ -549,18 +557,18 @@ private fun PeopleSection(state: MapScreenState, now: Instant, onFocus: (String)
                     PersonAvatar(name = name, key = h.account.value, dimmed = true)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(h.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.hidden.${h.account.value}"))
+                        Text(h.description.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.hidden.${h.account.value}"))
                     }
                 }
             }
         }
-        !state.hasBackend -> Text(MapCopy.NO_BACKEND, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        !state.hasBackend -> Text(MapCopy.NO_BACKEND.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         state.circles.isEmpty() -> {
-            Text(MapCopy.NO_CIRCLES, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(MapCopy.NO_CIRCLES.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = onOpenCircles) { Text(stringResource(R.string.map_go_to_circles)) }
         }
         else -> Text(
-            MapCopy.nobodyInScope(state.scope, state.circles),
+            MapCopy.nobodyInScope(state.scope, state.circles).resolve(),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("map.nobody")
@@ -570,15 +578,16 @@ private fun PeopleSection(state: MapScreenState, now: Instant, onFocus: (String)
 
 @Composable
 private fun PersonRow(m: MapMarker, now: Instant, onFocus: (String) -> Unit) {
-    val name = m.label.substringBefore(" · ")
+    val name = m.name.resolve()
+    val personDescription = m.accessibleDescription.resolve()
     // What they are doing, if the phone said so; otherwise that the position is theirs to give.
-    val status = ActivityCopy.labelAt(m.activity, now) ?: stringResource(R.string.map_sharing_with_you)
+    val status = ActivityCopy.labelAt(m.activity, now)?.resolve() ?: stringResource(R.string.map_sharing_with_you)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onFocus(m.id) }
             .padding(vertical = CiravaSpacing.sm)
-            .semantics { contentDescription = m.accessibleDescription },
+            .semantics { contentDescription = personDescription },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
     ) {
@@ -587,7 +596,7 @@ private fun PersonRow(m: MapMarker, now: Instant, onFocus: (String) -> Unit) {
             Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        m.freshness?.let { FreshnessBadge(freshness = it, ageLabel = m.ageLabel ?: "") }
+        m.freshness?.let { FreshnessBadge(freshness = it, ageLabel = m.ageLabel?.resolve() ?: "") }
     }
 }
 
@@ -613,8 +622,9 @@ private fun PlacesSection(state: MapScreenState, onFocus: (String) -> Unit, onOp
         )
     }
     places.forEach { p ->
+        val placeDescription = p.accessibleDescription.resolve()
         Row(
-            modifier = Modifier.fillMaxWidth().clickable { onFocus(p.id) }.padding(vertical = CiravaSpacing.sm).semantics { contentDescription = p.accessibleDescription },
+            modifier = Modifier.fillMaxWidth().clickable { onFocus(p.id) }.padding(vertical = CiravaSpacing.sm).semantics { contentDescription = placeDescription },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
@@ -624,8 +634,8 @@ private fun PlacesSection(state: MapScreenState, onFocus: (String) -> Unit, onOp
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(p.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                Text(p.accessibleDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(p.label.resolve(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(placeDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -650,8 +660,8 @@ internal fun MapScreenState.withNames(names: Map<AccountId, String>): MapScreenS
             val account = m.account ?: return@map m
             val name = named.nameOf(account)
             m.copy(
-                label = if (m.label.startsWith(account.value)) name + m.label.removePrefix(account.value) else m.label,
-                accessibleDescription = if (m.accessibleDescription.startsWith(account.value)) name + m.accessibleDescription.removePrefix(account.value) else m.accessibleDescription
+                label = m.label.withLead(account.value, name),
+                accessibleDescription = m.accessibleDescription.withLead(account.value, name)
             )
         }
     )
@@ -660,26 +670,34 @@ internal fun MapScreenState.withNames(names: Map<AccountId, String>): MapScreenS
 internal fun MapScreenState.nameOf(account: AccountId): String =
     com.cirava.app.domain.identity.PersonNames.of(account, names[account])
 
+/** The person's or place's name, the first part of a marker's label ("Sara" in "Sara · Live · 8s ago"). */
+internal val MapMarker.name: UiText
+    get() = (label as? UiText.Join)?.parts?.firstOrNull() ?: label
+
+/** A label or description whose leading part is [old] verbatim, led by [new] instead; anything else is unchanged. */
+private fun UiText.withLead(old: String, new: String): UiText =
+    if (this is UiText.Join && parts.firstOrNull() == UiText.Raw(old)) copy(parts = listOf(new.raw()) + parts.drop(1)) else this
+
 /**
  * A marker turned into a destination. A place keeps its identity; a person's marker keeps
  * the moment their position was captured, so the trip can say how old it is rather than
  * routing to a stale point as though it were current (docs/adr/0043).
  */
-internal fun destinationOf(marker: MapMarker): com.cirava.app.domain.navigation.NavigationDestination {
+internal fun destinationOf(marker: MapMarker, name: String): com.cirava.app.domain.navigation.NavigationDestination {
     val account = marker.account
     return when {
         account != null -> com.cirava.app.domain.navigation.NavigationDestination.ofMember(
             member = account,
             coordinate = marker.coordinate,
             capturedAt = marker.capturedAt ?: java.time.Instant.now(),
-            label = marker.label.substringBefore(" ·")
+            label = name
         )
         marker.placeId != null -> com.cirava.app.domain.navigation.NavigationDestination(
-            label = marker.label.substringBefore(" ·"),
+            label = name,
             coordinate = marker.coordinate,
             source = com.cirava.app.domain.navigation.DestinationSource.SavedPlace,
             placeId = marker.placeId!!.value
         )
-        else -> com.cirava.app.domain.navigation.NavigationDestination.atPoint(marker.coordinate, marker.label.substringBefore(" ·"))
+        else -> com.cirava.app.domain.navigation.NavigationDestination.atPoint(marker.coordinate, name)
     }
 }

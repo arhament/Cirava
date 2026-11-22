@@ -1,5 +1,8 @@
 package com.cirava.app.features.automation
 
+import com.cirava.app.R
+import com.cirava.app.core.text.UiText
+import com.cirava.app.core.text.res
 import com.cirava.app.domain.automation.AutomationRun
 import com.cirava.contract.v1.AutomationOutcomes
 import com.cirava.contract.v1.AutomationReasons
@@ -15,55 +18,46 @@ import com.cirava.contract.v1.AutomationReasons
  */
 object AutomationCopy {
 
-    const val TITLE = "Automations"
+    val TITLE: UiText = res(R.string.automation_copy_title_automations)
 
-    const val EMPTY_HEADLINE = "No automations yet"
-    const val EMPTY_DETAIL =
-        "An automation watches for something and then does one thing — tell somebody you've arrived, " +
-            "remind you before a plan, add a task. You choose what it watches and what it does."
+    val EMPTY_HEADLINE: UiText = res(R.string.automation_copy_empty_headline_no_automations_yet)
+    val EMPTY_DETAIL: UiText = res(R.string.automation_copy_empty_detail_an_automation_watches_for_something)
 
-    const val OFFLINE_HEADLINE = "Couldn't reach Cirava"
-    const val OFFLINE_DETAIL = "Your automations can't be shown right now. Nothing has changed."
+    val OFFLINE_HEADLINE: UiText = res(R.string.automation_copy_offline_headline_couldn_t_reach_cirava)
+    val OFFLINE_DETAIL: UiText = res(R.string.automation_copy_offline_detail_your_automations_can_t_be)
 
     /**
      * Automation needs a server, and saying so beats an empty screen that looks broken. The reason is
      * real: a circle rule has to be evaluated somewhere both people's phones are not.
      */
-    const val UNAVAILABLE_HEADLINE = "Automations need an account service"
-    const val UNAVAILABLE_DETAIL =
-        "This build has no Cirava server configured, and an automation about your circle has to run " +
-            "somewhere that isn't just this phone."
+    val UNAVAILABLE_HEADLINE: UiText = res(R.string.automation_copy_unavailable_headline_automations_need_an_account_servi)
+    val UNAVAILABLE_DETAIL: UiText = res(R.string.automation_copy_unavailable_detail_this_build_has_no_cirava)
 
     /** Shown while a write has not been confirmed. Not "Saved": nobody has confirmed anything yet. */
-    const val PENDING = "Waiting to sync"
+    val PENDING: UiText = res(R.string.automation_copy_pending_waiting_to_sync)
 
-    const val SAVED = "Automation saved."
-    const val DELETED = "Automation deleted."
-    fun enabled(on: Boolean) = if (on) "Automation turned on." else "Automation turned off."
+    val SAVED: UiText = res(R.string.automation_copy_saved_automation_saved)
+    val DELETED: UiText = res(R.string.automation_copy_deleted_automation_deleted)
+    fun enabled(on: Boolean): UiText = if (on) res(R.string.automation_copy_enabled_automation_turned_on) else res(R.string.automation_copy_enabled_automation_turned_off)
 
     /** What stops a rule being saved, as the one thing to fix next rather than a list. */
-    fun blocker(trigger: Boolean, action: Boolean, deviceOnlyInCircle: Boolean): String? = when {
-        !trigger -> "Choose what this automation watches for."
-        !action -> "Choose what it should do."
+    fun blocker(trigger: Boolean, action: Boolean, deviceOnlyInCircle: Boolean): UiText? = when {
+        !trigger -> res(R.string.automation_copy_blocker_trigger)
+        !action -> res(R.string.automation_copy_blocker_action)
         // The constraint that most surprises people, so it names the reason rather than the rule.
-        deviceOnlyInCircle ->
-            "Battery, charging and saved places can only be checked on your own phone, so an automation " +
-                "that uses them can't be shared with a circle. Make it a personal automation, or pick a " +
-                "different condition."
+        deviceOnlyInCircle -> res(R.string.automation_copy_blocker_device_only_in_circle)
         else -> null
     }
 
     /** A refusal from the server, by reason code. The client owns the words. */
-    fun refusal(reason: String): String = when (reason) {
-        AutomationReasons.MALFORMED -> "Cirava couldn't save that automation. Check the choices and try again."
-        AutomationReasons.NOT_FOUND -> "That automation is no longer there."
-        AutomationReasons.TOO_MANY -> "You've reached the limit for automations. Delete one you no longer need."
-        AutomationReasons.STALE_EDIT -> "Somebody changed this automation while you were editing it. Open it again to see the current version."
-        AutomationReasons.DEVICE_ONLY_CONDITION ->
-            "That condition can only be checked on your own phone, so it can't be part of a circle automation."
-        "AutomationUnreadable" ->
-            "This version of Cirava doesn't understand that automation. Updating the app should fix it."
-        else -> "Cirava couldn't do that just now."
+    fun refusal(reason: String): UiText = when (reason) {
+        AutomationReasons.MALFORMED -> res(R.string.automation_copy_refusal_malformed)
+        AutomationReasons.NOT_FOUND -> res(R.string.automation_copy_refusal_not_found)
+        AutomationReasons.TOO_MANY -> res(R.string.automation_copy_refusal_too_many)
+        AutomationReasons.STALE_EDIT -> res(R.string.automation_copy_refusal_stale_edit)
+        AutomationReasons.DEVICE_ONLY_CONDITION -> res(R.string.automation_copy_refusal_device_only_condition)
+        "AutomationUnreadable" -> res(R.string.automation_copy_refusal_this_version_of_cirava_doesn)
+        else -> res(R.string.automation_copy_refusal_else)
     }
 
     // ---- execution history -------------------------------------------------------------------------
@@ -75,24 +69,24 @@ object AutomationCopy {
      * reasons come from the engine as enum names; they are translated here and **not** shown raw,
      * because "TriggerMismatch" is not an explanation.
      */
-    fun outcome(run: AutomationRun): String = when (run.outcome) {
-        AutomationOutcomes.EXECUTED -> "Ran"
+    fun outcome(run: AutomationRun): UiText = when (run.outcome) {
+        AutomationOutcomes.EXECUTED -> res(R.string.automation_copy_outcome_executed)
         // The one that matters most: the rule was fine, and the permission it needed had gone.
-        AutomationOutcomes.DENIED -> "Didn't run — Cirava isn't allowed to do that any more"
-        "Disabled" -> "Didn't run — it was turned off"
-        "WrongFact", "WrongSubject", "WrongCircle", "TriggerMismatch" -> "Didn't run — this wasn't what it watches for"
-        "ConditionFailed" -> "Didn't run — one of its conditions wasn't true"
-        "AlreadyExecuted" -> "Already ran for this"
-        "CoolingDown" -> "Didn't run — it had just run"
-        "TooDeep" -> "Stopped — too many automations had fired in a row"
-        else -> "Didn't run"
+        AutomationOutcomes.DENIED -> res(R.string.automation_copy_outcome_denied)
+        "Disabled" -> res(R.string.automation_copy_outcome_didn_t_run_it_was)
+        "WrongFact", "WrongSubject", "WrongCircle", "TriggerMismatch" -> res(R.string.automation_copy_outcome_didn_t_run_this_wasn)
+        "ConditionFailed" -> res(R.string.automation_copy_outcome_didn_t_run_one_of)
+        "AlreadyExecuted" -> res(R.string.automation_copy_outcome_already_ran_for_this)
+        "CoolingDown" -> res(R.string.automation_copy_outcome_didn_t_run_it_had)
+        "TooDeep" -> res(R.string.automation_copy_outcome_stopped_too_many_automations_had)
+        else -> res(R.string.automation_copy_outcome_else)
     }
 
     /** True when this run is worth drawing attention to. Only a denial is. */
     fun isNotable(run: AutomationRun): Boolean = run.outcome == AutomationOutcomes.DENIED
 
-    const val HISTORY_TITLE = "What this automation did"
-    const val HISTORY_EMPTY = "It hasn't had anything to react to yet."
+    val HISTORY_TITLE: UiText = res(R.string.automation_copy_history_title_what_this_automation_did)
+    val HISTORY_EMPTY: UiText = res(R.string.automation_copy_history_empty_it_hasn_t_had_anything)
 
     /**
      * The one caveat the history screen owes a reader: it is not forever.
@@ -100,18 +94,18 @@ object AutomationCopy {
      * Said plainly because somebody looking for "why did this happen last month" would otherwise
      * conclude it never did.
      */
-    const val HISTORY_RETENTION = "Kept for 30 days."
+    val HISTORY_RETENTION: UiText = res(R.string.automation_copy_history_retention_kept_for_30_days)
 
     // ---- the builder -------------------------------------------------------------------------------
 
-    const val BUILDER_NEW_TITLE = "New automation"
-    const val BUILDER_EDIT_TITLE = "Edit automation"
-    const val BUILDER_WHEN = "When"
-    const val BUILDER_IF = "Only if"
-    const val BUILDER_THEN = "Then"
-    const val BUILDER_PREVIEW = "This automation will read:"
-    const val BUILDER_SAVE = "Save automation"
-    const val BUILDER_ADD_CONDITION = "Add a condition"
+    val BUILDER_NEW_TITLE: UiText = res(R.string.automation_copy_builder_new_title_new_automation)
+    val BUILDER_EDIT_TITLE: UiText = res(R.string.automation_copy_builder_edit_title_edit_automation)
+    val BUILDER_WHEN: UiText = res(R.string.automation_copy_builder_when_when)
+    val BUILDER_IF: UiText = res(R.string.automation_copy_builder_if_only_if)
+    val BUILDER_THEN: UiText = res(R.string.automation_copy_builder_then_then)
+    val BUILDER_PREVIEW: UiText = res(R.string.automation_copy_builder_preview_this_automation_will_read)
+    val BUILDER_SAVE: UiText = res(R.string.automation_copy_builder_save_save_automation)
+    val BUILDER_ADD_CONDITION: UiText = res(R.string.automation_copy_builder_add_condition_add_a_condition)
 
     /**
      * The sentence the builder shows above everything else, once per rule.
@@ -120,9 +114,7 @@ object AutomationCopy {
      * about automation and would otherwise assume the opposite of: a rule does not gain permission
      * by existing.
      */
-    const val BUILDER_AUTHORIZATION_NOTE =
-        "An automation can only do what you could do yourself at the time it runs. If somebody stops " +
-            "sharing with you, it stops too — and tells you it did."
+    val BUILDER_AUTHORIZATION_NOTE: UiText = res(R.string.automation_copy_builder_authorization_note_an_automation_can_only_do)
 
-    const val PERSONAL_SCOPE = "Just me"
+    val PERSONAL_SCOPE: UiText = res(R.string.automation_copy_personal_scope_just_me)
 }

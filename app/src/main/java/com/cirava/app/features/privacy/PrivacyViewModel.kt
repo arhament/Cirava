@@ -1,5 +1,9 @@
 package com.cirava.app.features.privacy
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.data.privacy.PrivacyGateway
@@ -32,15 +36,15 @@ class PrivacyViewModel @Inject constructor(gateway: Optional<PrivacyGateway>) : 
     private val mutableState = MutableStateFlow<PrivacyState>(if (this.gateway == null) PrivacyState.NoBackend else PrivacyState.Loading)
     val state: StateFlow<PrivacyState> = mutableState.asStateFlow()
 
-    private val mutableMessage = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = mutableMessage.asStateFlow()
+    private val mutableMessage = MutableStateFlow<UiText?>(null)
+    val message: StateFlow<UiText?> = mutableMessage.asStateFlow()
 
     fun refresh() {
         val gateway = gateway ?: return
         viewModelScope.launch {
             mutableState.value = when (val r = gateway.summary()) {
                 is PrivacyResult.Ok -> PrivacyState.Content(r.value)
-                is PrivacyResult.Refused -> { mutableMessage.value = r.message; PrivacyState.Unreachable }
+                is PrivacyResult.Refused -> { mutableMessage.value = r.message.raw(); PrivacyState.Unreachable }
                 PrivacyResult.Unreachable -> PrivacyState.Unreachable
             }
         }
@@ -56,11 +60,11 @@ class PrivacyViewModel @Inject constructor(gateway: Optional<PrivacyGateway>) : 
         viewModelScope.launch {
             mutableMessage.value = when (val r = gateway.export()) {
                 is PrivacyResult.Ok -> runCatching { write(r.value) }.fold(
-                    onSuccess = { "Your data was saved." },
-                    onFailure = { "Your data was downloaded but couldn't be saved there. Try another place." }
+                    onSuccess = { res(R.string.privacy_vm_saved) },
+                    onFailure = { res(R.string.privacy_vm_not_saved) }
                 )
-                is PrivacyResult.Refused -> r.message
-                PrivacyResult.Unreachable -> "Cirava couldn't be reached, so nothing was downloaded."
+                is PrivacyResult.Refused -> r.message.raw()
+                PrivacyResult.Unreachable -> res(R.string.privacy_vm_unreachable_download)
             }
             busy(false)
         }
@@ -71,9 +75,9 @@ class PrivacyViewModel @Inject constructor(gateway: Optional<PrivacyGateway>) : 
         busy(true)
         viewModelScope.launch {
             mutableMessage.value = when (val r = gateway.deleteLocationData()) {
-                is PrivacyResult.Ok -> "Your location trail and latest point were deleted from Cirava's server."
-                is PrivacyResult.Refused -> r.message
-                PrivacyResult.Unreachable -> "Cirava couldn't be reached, so nothing was deleted."
+                is PrivacyResult.Ok -> res(R.string.privacy_vm_trail_deleted)
+                is PrivacyResult.Refused -> r.message.raw()
+                PrivacyResult.Unreachable -> res(R.string.privacy_vm_unreachable_delete)
             }
             refresh()
         }

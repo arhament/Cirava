@@ -1,5 +1,9 @@
 package com.cirava.app.features.navigation
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.data.location.DeviceLocationRepository
@@ -81,7 +85,7 @@ class TripViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val snapshots = MutableStateFlow(TripSnapshot(trip = null))
-    private val messages = MutableStateFlow<String?>(null)
+    private val messages = MutableStateFlow<UiText?>(null)
     private val routingAvailable = gateway !== UnavailableRoutePlanningGateway
     private val sharingAvailable = sharing !== UnavailableTripSharingGateway
 
@@ -141,7 +145,7 @@ class TripViewModel @Inject constructor(
 
     private val watchState: StateFlow<TripWatchState> = combine(snapshots, shared, watched, myCircles) { snapshot, live, session, mine ->
         val running = snapshot.trip?.state?.let { it == TripState.Started || it == TripState.Active || it == TripState.Arriving } == true
-        fun name(id: CircleId) = mine.firstOrNull { it.id == id }?.displayName ?: "your circle"
+        fun name(id: CircleId): UiText = mine.firstOrNull { it.id == id }?.displayName?.raw() ?: res(R.string.trip_vm_your_circle)
         when {
             !sharingAvailable || !safety.remoteDeliveryAvailable || !running -> TripWatchState.NotOffered
             session != null -> TripWatchState.Watching(name(session.audience), session.expectedUntil)
@@ -154,7 +158,7 @@ class TripViewModel @Inject constructor(
         @Suppress("UNCHECKED_CAST")
         TripUi(
             snapshot = values[0] as TripSnapshot, guidance = values[1] as GuidanceStatus, routingAvailable = routingAvailable,
-            message = values[2] as String?,
+            message = values[2] as UiText?,
             audience = if (sharingAvailable) values[3] as List<TripAudienceOption> else emptyList(),
             sharing = (values[4] as Set<*>).isNotEmpty(),
             watch = values[5] as TripWatchState

@@ -1,5 +1,6 @@
 package com.cirava.app.features.automation
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -73,7 +74,7 @@ fun AutomationBuilderScreen(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onCancel) { Text(stringResource(R.string.automation_builder_cancel)) }
                 Text(
-                    if (state.editing == null) AutomationCopy.BUILDER_NEW_TITLE else AutomationCopy.BUILDER_EDIT_TITLE,
+                    if (state.editing == null) AutomationCopy.BUILDER_NEW_TITLE.resolve() else AutomationCopy.BUILDER_EDIT_TITLE.resolve(),
                     style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -81,21 +82,21 @@ fun AutomationBuilderScreen(
             // The one thing a person needs to know about automation and would otherwise assume the
             // opposite of. Above the choices rather than in a help screen.
             Text(
-                AutomationCopy.BUILDER_AUTHORIZATION_NOTE,
+                AutomationCopy.BUILDER_AUTHORIZATION_NOTE.resolve(),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("builder.authorizationNote")
             )
 
             Section(stringResource(R.string.automation_builder_who_can_see_it)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                    Chip(AutomationCopy.PERSONAL_SCOPE, state.circleId == null) { onChooseCircle(null) }
+                    Chip(AutomationCopy.PERSONAL_SCOPE.resolve(), state.circleId == null) { onChooseCircle(null) }
                     circles.forEach { circle ->
                         Chip(circle.displayName, state.circleId == circle.id.value) { onChooseCircle(circle.id.value) }
                     }
                 }
             }
 
-            Section(AutomationCopy.BUILDER_WHEN) {
+            Section(AutomationCopy.BUILDER_WHEN.resolve()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                     // Offered: exactly the triggers something in the product actually emits.
                     //
@@ -140,13 +141,13 @@ fun AutomationBuilderScreen(
                     for (place in places) {
                         val arrive = AutomationTrigger.EntersPlace(place.id.value)
                         val leave = AutomationTrigger.LeavesPlace(place.id.value)
-                        Chip("I get to ${place.name}", state.trigger == arrive) { onChooseTrigger(arrive) }
-                        Chip("I leave ${place.name}", state.trigger == leave) { onChooseTrigger(leave) }
+                        Chip(stringResource(R.string.automation_builder_i_get_to, place.name), state.trigger == arrive) { onChooseTrigger(arrive) }
+                        Chip(stringResource(R.string.automation_builder_i_leave, place.name), state.trigger == leave) { onChooseTrigger(leave) }
                     }
                 }
             }
 
-            Section(AutomationCopy.BUILDER_IF) {
+            Section(AutomationCopy.BUILDER_IF.resolve()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                     val weekdays = AutomationCondition.OnDays(setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY))
                     val evening = AutomationCondition.TimeWindow(LocalTime.of(18, 0), LocalTime.MIDNIGHT, zone)
@@ -161,7 +162,7 @@ fun AutomationBuilderScreen(
                 }
             }
 
-            Section(AutomationCopy.BUILDER_THEN) {
+            Section(AutomationCopy.BUILDER_THEN.resolve()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                     Chip(stringResource(R.string.automation_builder_remind_me), state.action == AutomationAction.RemindMe) { onChooseAction(AutomationAction.RemindMe) }
                     // Only offered for a circle rule, because only a circle rule can do it. Hidden
@@ -187,7 +188,7 @@ fun AutomationBuilderScreen(
             HorizontalDivider()
 
             if (state.preview.isNotBlank()) {
-                Text(AutomationCopy.BUILDER_PREVIEW, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(AutomationCopy.BUILDER_PREVIEW.resolve(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     state.preview, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.testTag("builder.preview")
@@ -196,7 +197,7 @@ fun AutomationBuilderScreen(
 
             // The one thing to fix next, not a list of everything incomplete.
             state.blocker?.let {
-                DegradedBanner(message = stringResource(R.string.automation_builder_not_ready_yet), detail = it, modifier = Modifier.testTag("builder.blocker"))
+                DegradedBanner(message = stringResource(R.string.automation_builder_not_ready_yet), detail = it.resolve(), modifier = Modifier.testTag("builder.blocker"))
             }
 
             Button(
@@ -204,7 +205,7 @@ fun AutomationBuilderScreen(
                 enabled = state.isComplete && !busy && !state.saving,
                 modifier = Modifier.fillMaxWidth().testTag("builder.save")
             ) {
-                Text(AutomationCopy.BUILDER_SAVE)
+                Text(AutomationCopy.BUILDER_SAVE.resolve())
             }
         }
     }

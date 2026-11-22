@@ -1,5 +1,6 @@
 package com.cirava.app.features.map
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -135,8 +136,9 @@ fun CiravaGoogleMap(
         }
     }
 
+    val mapDescription = stringResource(R.string.map_description)
     GoogleMap(
-        modifier = modifier.semantics { contentDescription = "Map" },
+        modifier = modifier.semantics { contentDescription = mapDescription },
         cameraPositionState = cameraPositionState,
         properties = MapProperties(isMyLocationEnabled = false),
         uiSettings = MapUiSettings(
@@ -173,12 +175,13 @@ fun CiravaGoogleMap(
                     MarkerKind.Place -> scheme.onSecondaryContainer
                 }
                 // Keyed on what the bitmap shows — kind, glyph, colours — not the label, whose age changes every tick.
-                val glyph = if (marker.kind == MarkerKind.Place) MarkerGlyphs.placeGlyph(marker.placeKind) else MarkerGlyphs.initial(marker.label)
+                val markerLabel = marker.label.resolve()
+                val glyph = if (marker.kind == MarkerKind.Place) MarkerGlyphs.placeGlyph(marker.placeKind) else MarkerGlyphs.initial(markerLabel)
                 MarkerComposable(
                     marker.kind, glyph, fill, ink,
                     state = rememberUpdatedMarkerState(position),
-                    title = marker.label,
-                    contentDescription = marker.accessibleDescription,
+                    title = markerLabel,
+                    contentDescription = marker.accessibleDescription.resolve(),
                     alpha = if (translucent) 0.55f else 1f,
                     anchor = Offset(0.5f, 0.5f),
                     zIndex = if (marker.kind == MarkerKind.OwnLocation) 2f else 1f,
@@ -215,7 +218,7 @@ private fun CiravaMarkerContent(marker: MapMarker, fill: Color, ink: Color, ring
             modifier = Modifier.size(36.dp).background(ring, CircleShape).padding(2.dp).background(fill, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(MarkerGlyphs.initial(marker.label), color = ink, style = MaterialTheme.typography.labelLarge)
+            Text(MarkerGlyphs.initial(marker.label.resolve()), color = ink, style = MaterialTheme.typography.labelLarge)
         }
         MarkerKind.Place -> Box(
             modifier = Modifier.size(30.dp).border(2.dp, ring, RoundedCornerShape(8.dp)).background(fill, RoundedCornerShape(8.dp)),

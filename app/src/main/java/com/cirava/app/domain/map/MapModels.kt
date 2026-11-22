@@ -1,5 +1,8 @@
 package com.cirava.app.domain.map
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.location.LocationAccuracyMode
@@ -40,18 +43,18 @@ data class MapMarker(
     val id: String,
     val kind: MarkerKind,
     val coordinate: Coordinate,
-    val label: String,
+    val label: UiText,
     val freshness: LocationFreshness?,
     val accuracyRadiusMeters: Float?,
     val accuracyMode: LocationAccuracyMode?,
     val isLastKnown: Boolean,
-    val accessibleDescription: String,
+    val accessibleDescription: UiText,
     val placeId: PlaceId? = null,
     val account: AccountId? = null,
     /** For a place marker: what it means to its owner, so the glyph can say so. */
     val placeKind: PlaceKind? = null,
     /** For a location marker: the reading's age in words, as the presentation carried it. */
-    val ageLabel: String? = null,
+    val ageLabel: UiText? = null,
     /** When the reading was captured. Carried so a destination made from it knows its own age. */
     val capturedAt: java.time.Instant? = null,
     /**
@@ -129,14 +132,14 @@ data class HiddenPerson(
     val account: AccountId,
     val reason: HiddenReason,
     /** Only for [HiddenReason.Stale]: how old the last reading is, in words. */
-    val ageLabel: String? = null
+    val ageLabel: UiText? = null
 ) {
-    val description: String
+    val description: UiText
         get() = when (reason) {
-            HiddenReason.Stale -> "Last seen" + (ageLabel?.let { " $it" } ?: " a while ago") + " · not shown on the map until a newer reading arrives"
-            HiddenReason.NotSharedWithYou -> "Not sharing with you"
-            HiddenReason.NeverShared -> "Sharing with you, but nothing has been received yet"
-            HiddenReason.SharingEnded -> "Stopped sharing"
-            HiddenReason.Unknown -> "Location not available right now"
+            HiddenReason.Stale -> ageLabel?.let { res(R.string.map_hidden_stale_aged, it) } ?: res(R.string.map_hidden_stale)
+            HiddenReason.NotSharedWithYou -> res(R.string.map_hidden_not_shared)
+            HiddenReason.NeverShared -> res(R.string.map_hidden_never_shared)
+            HiddenReason.SharingEnded -> res(R.string.map_hidden_sharing_ended)
+            HiddenReason.Unknown -> res(R.string.map_hidden_unknown)
         }
 }

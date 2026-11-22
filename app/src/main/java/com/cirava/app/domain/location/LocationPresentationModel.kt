@@ -1,5 +1,6 @@
 package com.cirava.app.domain.location
 
+import com.cirava.app.core.text.UiText
 import java.time.Instant
 
 /** The one thing a surface can offer to change a location state. */
@@ -21,17 +22,17 @@ enum class LocationRemediation {
  * [ageLabel]. A dot without context is exactly what this contract exists to prevent.
  */
 data class LocationPresentationModel(
-    val headline: String,
-    val detail: String?,
+    val headline: UiText,
+    val detail: UiText?,
     val remediation: LocationRemediation?,
     val coordinate: Coordinate?,
     val accuracyRadiusMeters: Float?,
     val accuracyMode: LocationAccuracyMode?,
     val freshness: LocationFreshness?,
-    val ageLabel: String?,
+    val ageLabel: UiText?,
     val capturedAt: Instant?,
     val source: LocationSource?,
     val isLastKnown: Boolean,
     val isCollecting: Boolean,
-    val caveats: List<String>
+    val caveats: List<UiText>
 )

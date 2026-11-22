@@ -1,5 +1,6 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.testing.en
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.safety.SafetySession
@@ -20,13 +21,13 @@ class SafetyCopyTest {
     @Test
     fun aCancelledCheckInIsDatedWhenItWasCancelledNotWhenItWouldHaveEnded() {
         val ended = start.plusSeconds(600)
-        val line = SafetyCopy.sessionSummary(session.copy(state = SafetySessionState.Cancelled, endedAt = ended))
+        val line = SafetyCopy.sessionSummary(session.copy(state = SafetySessionState.Cancelled, endedAt = ended)).en()
         assertEquals("Check-in · Cancelled · ${SafetyCopy.time(ended)}", line)
     }
 
     @Test
     fun aMissedCheckInIsDatedByItsDeadline() {
-        val line = SafetyCopy.sessionSummary(session.copy(state = SafetySessionState.Missed, endedAt = start.plusSeconds(4000), missedObservedAt = start.plusSeconds(4000)))
+        val line = SafetyCopy.sessionSummary(session.copy(state = SafetySessionState.Missed, endedAt = start.plusSeconds(4000), missedObservedAt = start.plusSeconds(4000))).en()
         assertEquals("Check-in · Not confirmed in time · ${SafetyCopy.time(session.expectedUntil)}", line)
     }
 }

@@ -1,5 +1,6 @@
 package com.cirava.app.features.auth
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.LocalActivity
@@ -61,17 +62,16 @@ fun AuthEntryScreen(
     val activity = LocalActivity.current ?: LocalContext.current
 
     val (title, body) = when (sessionState) {
-        is SessionState.Expired -> "Your session ended" to
+        is SessionState.Expired -> stringResource(R.string.auth_entry_title_expired) to
             stringResource(R.string.auth_entry_for_your_safety_cirava_signs_you_out_aft)
-        SessionState.Revoked -> "This device was signed out" to
+        SessionState.Revoked -> stringResource(R.string.auth_entry_title_revoked) to
             stringResource(R.string.auth_entry_this_session_was_ended_from_another_devi)
-        SessionState.RecoveryRequired -> "Let's get you back in" to
+        SessionState.RecoveryRequired -> stringResource(R.string.auth_entry_title_recovery) to
             stringResource(R.string.auth_entry_your_account_is_waiting_to_be_deleted_si)
-        SessionState.Locked -> "This account is paused" to
+        SessionState.Locked -> stringResource(R.string.auth_entry_title_locked) to
             stringResource(R.string.auth_entry_cirava_paused_this_account_to_protect_it)
-        SessionState.Unauthenticated, is SessionState.Authenticated -> "Sign in to Cirava" to
-            "Cirava uses a passkey — no password to remember or to be stolen. If this device " +
-            "can't use passkeys yet, sign in with a code sent to your email."
+        SessionState.Unauthenticated, is SessionState.Authenticated -> stringResource(R.string.auth_entry_title_sign_in) to
+            stringResource(R.string.auth_entry_body_sign_in)
     }
 
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
@@ -122,12 +122,12 @@ private fun CodeStep(state: AuthAttemptState.AwaitingCode, failure: AuthFailure?
     var code by rememberSaveable { mutableStateOf("") }
     val until = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()).format(state.expiresAt)
     Text(
-        text = "We sent a 6-digit code to ${state.email}. It works until $until and only once.",
+        text = stringResource(R.string.auth_entry_code_sent, state.email, until),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center
     )
-    failure?.let { DegradedBanner(message = AuthCopy.headline(it), detail = AuthCopy.detail(it)) }
+    failure?.let { DegradedBanner(message = AuthCopy.headline(it).resolve(), detail = AuthCopy.detail(it)?.resolve()) }
     OutlinedTextField(
         value = code,
         onValueChange = { code = it.filter { c -> c.isDigit() }.take(6) },
@@ -156,8 +156,8 @@ private fun AttemptBanner(state: AuthAttemptState) {
         // One source of copy for every failure (docs/adr/0046): this screen and the account screen
         // used to word the same causes differently, and neither covered most of them.
         is AuthAttemptState.Failed -> DegradedBanner(
-            message = AuthCopy.headline(state.reason),
-            detail = AuthCopy.detail(state.reason)
+            message = AuthCopy.headline(state.reason).resolve(),
+            detail = AuthCopy.detail(state.reason)?.resolve()
         )
         else -> Unit
     }

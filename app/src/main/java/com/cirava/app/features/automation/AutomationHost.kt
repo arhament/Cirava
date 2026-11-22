@@ -1,5 +1,6 @@
 package com.cirava.app.features.automation
 
+import com.cirava.app.core.text.UiText
 import com.cirava.app.domain.automation.AutomationAction
 import com.cirava.app.domain.automation.AutomationCondition
 import com.cirava.app.domain.automation.AutomationRule
@@ -34,7 +35,7 @@ sealed interface AutomationListState {
     /** This build has no backend; automation needs one, and the screen says so rather than pretending. */
     data object Unavailable : AutomationListState
 
-    data class Failed(val message: String) : AutomationListState
+    data class Failed(val message: UiText) : AutomationListState
 
     data class Content(
         val mine: List<AutomationRow>,
@@ -61,7 +62,7 @@ data class AutomationBuilderState(
     /** The sentence as it stands. Empty while the rule is incomplete. */
     val preview: String = "",
     /** Why it cannot be saved yet, as one sentence. Null when it can. */
-    val blocker: String? = null,
+    val blocker: UiText? = null,
     /** True while a save is in flight, so a second tap cannot make a second rule. */
     val saving: Boolean = false
 ) {
@@ -72,19 +73,19 @@ sealed interface AutomationHistoryState {
     data object Loading : AutomationHistoryState
     data class Content(val runs: List<AutomationRun>, val summary: String) : AutomationHistoryState
     data object Offline : AutomationHistoryState
-    data class Failed(val message: String) : AutomationHistoryState
+    data class Failed(val message: UiText) : AutomationHistoryState
 }
 
 sealed interface AutomationMessage {
-    data class Info(val text: String) : AutomationMessage
-    data class Problem(val text: String) : AutomationMessage
+    data class Info(val text: UiText) : AutomationMessage
+    data class Problem(val text: UiText) : AutomationMessage
 
     /**
      * A write that has not reached the server. "Waiting to sync" is the honest state, and it is its
      * own case rather than an Info because the UI shows it differently: a rule nobody has confirmed
      * must not look like one that is running (docs/adr/0046 §52).
      */
-    data class Pending(val text: String) : AutomationMessage
+    data class Pending(val text: UiText) : AutomationMessage
 }
 
 /**

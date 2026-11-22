@@ -1,5 +1,8 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.R
+import com.cirava.app.core.text.UiText
+import com.cirava.app.core.text.res
 import com.cirava.app.domain.place.search.PlaceSearchError
 
 /**
@@ -11,68 +14,65 @@ import com.cirava.app.domain.place.search.PlaceSearchError
  */
 object PlannerVenueCopy {
 
-    const val CREATE_TITLE = "New gathering"
-    const val CREATE_TITLE_LABEL = "What is it?"
-    const val CREATE_WHEN = "When"
-    const val CREATE_WHERE = "Where"
-    const val CREATE_INVITE = "Who"
-    const val CREATE_SAVE = "Create gathering"
+    val CREATE_TITLE: UiText = res(R.string.planner_venue_create_title_new_gathering)
+    val CREATE_TITLE_LABEL: UiText = res(R.string.planner_venue_create_title_label_what_is_it)
+    val CREATE_WHEN: UiText = res(R.string.planner_venue_create_when_when)
+    val CREATE_WHERE: UiText = res(R.string.planner_venue_create_where_where)
+    val CREATE_INVITE: UiText = res(R.string.planner_venue_create_invite_who)
+    val CREATE_SAVE: UiText = res(R.string.planner_venue_create_save_create_gathering)
 
-    const val ADD_VENUE = "Add a venue"
-    const val CHANGE_VENUE = "Change venue"
-    const val NO_VENUE = "No venue yet. A gathering works without one — it just can't offer directions."
+    val ADD_VENUE: UiText = res(R.string.planner_venue_add_venue_add_a_venue)
+    val CHANGE_VENUE: UiText = res(R.string.planner_venue_change_venue_change_venue)
+    val NO_VENUE: UiText = res(R.string.planner_venue_no_venue_no_venue_yet_a_gathering)
 
     /**
      * The one caveat worth stating at creation: a venue is what makes Navigate possible later, and a
      * gathering without one is perfectly valid. Said so that leaving it out is a choice rather than
      * something somebody discovers afterwards.
      */
-    const val VENUE_EXPLAINS_NAVIGATE = "With a venue, everyone invited gets a Navigate button."
+    val VENUE_EXPLAINS_NAVIGATE: UiText = res(R.string.planner_venue_venue_explains_navigate_with_a_venue_everyone_invited)
 
-    const val ALL_DAY = "All day"
+    val ALL_DAY: UiText = res(R.string.planner_venue_all_day_all_day)
 
     /** What stops a gathering being created, as the one next thing rather than a list. */
-    fun blocker(hasTitle: Boolean, hasCircle: Boolean): String? = when {
-        !hasCircle -> "Choose a circle first — a gathering belongs to one."
-        !hasTitle -> "Give it a name, so everyone knows what it is."
+    fun blocker(hasTitle: Boolean, hasCircle: Boolean): UiText? = when {
+        !hasCircle -> res(R.string.planner_venue_blocker_has_circle)
+        !hasTitle -> res(R.string.planner_venue_blocker_has_title)
         else -> null
     }
 
     // ---- the picker --------------------------------------------------------------------------------
 
-    const val VENUE_TITLE = "Where is it?"
-    const val VENUE_USE = "Use this place"
-    const val VENUE_SEARCH_LABEL = "Search for a place"
-    const val VENUE_SEARCH_HINT = "Start typing a name or an address."
+    val VENUE_TITLE: UiText = res(R.string.planner_venue_venue_title_where_is_it)
+    val VENUE_USE: UiText = res(R.string.planner_venue_venue_use_use_this_place)
+    val VENUE_SEARCH_LABEL: UiText = res(R.string.planner_venue_venue_search_label_search_for_a_place)
+    val VENUE_SEARCH_HINT: UiText = res(R.string.planner_venue_venue_search_hint_start_typing_a_name_or)
 
-    const val VENUE_SEARCH_UNAVAILABLE = "Place search isn't available on this build"
-    const val VENUE_SEARCH_UNAVAILABLE_DETAIL =
-        "This build has no place provider configured. You can still pick a point on the map or use one " +
-            "of your saved places."
+    val VENUE_SEARCH_UNAVAILABLE: UiText = res(R.string.planner_venue_venue_search_unavailable_place_search_isn_t_available)
+    val VENUE_SEARCH_UNAVAILABLE_DETAIL: UiText = res(R.string.planner_venue_venue_search_unavailable_detail_this_build_has_no_place)
 
-    const val VENUE_MAP_HINT = "Open the map and press and hold where the gathering is."
-    const val VENUE_OPEN_MAP = "Open the map"
+    val VENUE_MAP_HINT: UiText = res(R.string.planner_venue_venue_map_hint_open_the_map_and_press)
+    val VENUE_OPEN_MAP: UiText = res(R.string.planner_venue_venue_open_map_open_the_map)
 
     /** A point has no name, so the person gives it one — coordinates are not a place anybody recognises. */
-    const val VENUE_POINT_LABEL = "What should people call it?"
+    val VENUE_POINT_LABEL: UiText = res(R.string.planner_venue_venue_point_label_what_should_people_call_it)
 
-    const val VENUE_NO_SAVED = "You haven't saved any places yet."
+    val VENUE_NO_SAVED: UiText = res(R.string.planner_venue_venue_no_saved_you_haven_t_saved_any)
 
     /**
      * The Phase 15 decision, said out loud where it would otherwise surprise somebody: saved places
      * are private to the phone that holds them, so choosing one copies its name and position into the
      * gathering rather than sharing the place itself.
      */
-    const val VENUE_SAVED_NOTE =
-        "Your saved places stay private. Choosing one copies its name and position into the gathering."
+    val VENUE_SAVED_NOTE: UiText = res(R.string.planner_venue_venue_saved_note_your_saved_places_stay_private)
 
     /** Why search failed, in the terms the place-search screen already uses. No provider text. */
-    fun venueSearchError(error: PlaceSearchError): String = when (error) {
+    fun venueSearchError(error: PlaceSearchError): UiText = when (error) {
         PlaceSearchError.NotConfigured -> VENUE_SEARCH_UNAVAILABLE
-        PlaceSearchError.NoNetwork -> "You're offline, so search can't reach anything. The map and your saved places still work."
-        PlaceSearchError.Timeout -> "Search took too long. Try again."
-        PlaceSearchError.QuotaExceeded -> "Search isn't available right now. Try the map or a saved place."
-        PlaceSearchError.NoResults -> "Nothing matched that. Try fewer words, or pick it on the map."
-        PlaceSearchError.ProviderError -> "Search isn't working right now. Try the map or a saved place."
+        PlaceSearchError.NoNetwork -> res(R.string.planner_venue_venue_search_error_no_network)
+        PlaceSearchError.Timeout -> res(R.string.planner_venue_venue_search_error_timeout)
+        PlaceSearchError.QuotaExceeded -> res(R.string.planner_venue_venue_search_error_quota_exceeded)
+        PlaceSearchError.NoResults -> res(R.string.planner_venue_venue_search_error_no_results)
+        PlaceSearchError.ProviderError -> res(R.string.planner_venue_venue_search_error_provider_error)
     }
 }

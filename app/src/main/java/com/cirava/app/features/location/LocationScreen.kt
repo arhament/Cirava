@@ -1,5 +1,7 @@
 package com.cirava.app.features.location
 
+import com.cirava.app.core.text.resolve
+import com.cirava.app.core.text.raw
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import android.Manifest
@@ -142,14 +144,14 @@ fun LocationScreenContent(
                 viewerCount = viewers.size.takeIf { it > 0 }
             )
 
-            presentation.caveats.forEach { DegradedBanner(message = it) }
+            presentation.caveats.forEach { DegradedBanner(message = it.resolve()) }
 
             when (presentation.remediation) {
                 LocationRemediation.RequestPermission,
                 LocationRemediation.OpenAppSettings -> PermissionPrompt(
-                    title = presentation.headline,
-                    benefit = presentation.detail ?: "",
-                    grantLabel = LocationCopy.remediation(presentation.remediation),
+                    title = presentation.headline.resolve(),
+                    benefit = presentation.detail?.resolve() ?: "",
+                    grantLabel = LocationCopy.remediation(presentation.remediation).resolve(),
                     onGrant = { onRemediate(presentation.remediation) }
                 )
                 else -> StatusCard(presentation, onRemediate)
@@ -170,7 +172,7 @@ fun LocationScreenContent(
                 } else {
                     viewers.forEach { v ->
                         Text(
-                            "${com.cirava.app.domain.identity.PersonNames.of(v.account)} — allowed because you chose to share it" +
+                            stringResource(R.string.location_viewer_allowed, com.cirava.app.domain.identity.PersonNames.of(v.account)) +
                                 (v.grant.expiresAt?.let { " · until " + java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withZone(java.time.ZoneId.systemDefault()).format(it) } ?: ""),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface
@@ -191,18 +193,19 @@ fun LocationScreenContent(
 private fun StatusCard(p: LocationPresentationModel, onRemediate: (LocationRemediation) -> Unit) {
     Surface(tonalElevation = CiravaElevation.raised, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-            Text(p.headline, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            p.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(p.headline.resolve(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            p.detail?.let { Text(it.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
             if (p.coordinate != null && p.freshness != null && p.ageLabel != null && p.accuracyMode != null) {
                 val coords = String.format(Locale.US, "%.4f, %.4f", p.coordinate.latitude, p.coordinate.longitude)
-                FreshnessBadge(freshness = p.freshness, ageLabel = p.ageLabel)
+                FreshnessBadge(freshness = p.freshness, ageLabel = p.ageLabel.resolve())
+                val coordsDescription = if (p.isLastKnown) stringResource(R.string.location_last_known_coordinates, coords) else stringResource(R.string.location_coordinates, coords)
                 AccuracyIndicator(mode = p.accuracyMode, accuracyRadiusMeters = p.accuracyRadiusMeters)
                 Text(
                     text = coords,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.semantics { contentDescription = if (p.isLastKnown) "Last known coordinates $coords" else "Coordinates $coords" }
+                    modifier = Modifier.semantics { contentDescription = coordsDescription }
                 )
                 if (p.isLastKnown) {
                     Text(stringResource(R.string.location_last_known_not_from_this_session), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -212,8 +215,8 @@ private fun StatusCard(p: LocationPresentationModel, onRemediate: (LocationRemed
             p.remediation?.let { r ->
                 Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                     when (r) {
-                        LocationRemediation.StopCollecting -> OutlinedButton(onClick = { onRemediate(r) }) { Text(LocationCopy.remediation(r)) }
-                        else -> Button(onClick = { onRemediate(r) }) { Text(LocationCopy.remediation(r)) }
+                        LocationRemediation.StopCollecting -> OutlinedButton(onClick = { onRemediate(r) }) { Text(LocationCopy.remediation(r).resolve()) }
+                        else -> Button(onClick = { onRemediate(r) }) { Text(LocationCopy.remediation(r).resolve()) }
                     }
                 }
             }
@@ -227,8 +230,8 @@ private fun IdlePreview() {
     CiravaTheme {
         LocationScreenContent(
             presentation = LocationPresentationModel(
-                headline = stringResource(R.string.location_not_collecting_location),
-                detail = stringResource(R.string.location_nothing_is_being_tracked_start_to_see_wh),
+                headline = stringResource(R.string.location_not_collecting_location).raw(),
+                detail = stringResource(R.string.location_nothing_is_being_tracked_start_to_see_wh).raw(),
                 remediation = LocationRemediation.StartCollecting,
                 coordinate = null, accuracyRadiusMeters = null, accuracyMode = null, freshness = null,
                 ageLabel = null, capturedAt = null, source = null, isLastKnown = false, isCollecting = false,

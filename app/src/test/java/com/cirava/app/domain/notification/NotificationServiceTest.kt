@@ -1,5 +1,7 @@
 package com.cirava.app.domain.notification
 
+import com.cirava.app.testing.en
+import com.cirava.app.core.text.UiText
 import com.cirava.app.data.circle.LocalCircleRepository
 import com.cirava.app.data.location.LocalLocationShareRepository
 import com.cirava.app.domain.circle.Circle
@@ -114,8 +116,8 @@ class NotificationServiceTest {
         var channelsEnsured = 0
         override fun permission() = NotificationPermissionStatus.Granted
         override fun ensureChannels() { channelsEnsured += 1 }
-        override fun show(notification: Notification, groupCount: Int, groupSummary: String?) { shown += notification }
-        override fun showGroupSummaryOnly(groupKey: String, channel: NotificationChannelKind, groupCount: Int, groupSummary: String, target: NotificationTarget) {
+        override fun show(notification: Notification, groupCount: Int, groupSummary: UiText?) { shown += notification }
+        override fun showGroupSummaryOnly(groupKey: String, channel: NotificationChannelKind, groupCount: Int, groupSummary: UiText, target: NotificationTarget) {
             summaries += groupKey to groupCount
         }
     }
@@ -221,8 +223,8 @@ class NotificationServiceTest {
         val n = w.delivery.shown.single()
         assertEquals(EventKind.InvitationReceived, n.event.kind)
         assertEquals(NotificationTarget.OpenCircle(c.id), n.target)
-        assertEquals("You're invited", n.title)
-        assertEquals("Someone invited you to join Family.", n.text)
+        assertEquals("You're invited", n.title.en())
+        assertEquals("Someone invited you to join Family.", n.text.en())
         assertEquals(NotificationChannelKind.General, n.channel)
         assertEquals(1, w.delivery.channelsEnsured)
     }
@@ -292,7 +294,7 @@ class NotificationServiceTest {
         w.invitations.create(sara, c.id, recipient = me)
         advanceUntilIdle()
         assertTrue(w.delivery.shown.isEmpty())
-        assertEquals("You're invited", w.service.inApp.value.single().title)
+        assertEquals("You're invited", w.service.inApp.value.single().title.en())
         w.service.dismissInApp(w.service.inApp.value.single().id)
         assertTrue(w.service.inApp.value.isEmpty())
     }
@@ -437,10 +439,10 @@ class NotificationServiceTest {
         assertEquals(EventPriority.Urgent, n.event.priority)
         assertEquals(NotificationChannelKind.Safety, n.channel)
         assertEquals(NotificationTarget.OpenSafetyAlert(alert.id), n.target)
-        assertEquals("Someone asked for help", n.title)
-        assertEquals("A safety alert needs your attention", n.publicText)
+        assertEquals("Someone asked for help", n.title.en())
+        assertEquals("A safety alert needs your attention", n.publicText.en())
         assertEquals("safety:${c.id.value}", n.groupKey)
-        assertTrue(!n.text.contains("acct_") && !n.text.contains(alert.id.value))
+        assertTrue(!n.text.en().contains("acct_") && !n.text.en().contains(alert.id.value))
     }
 
     @Test
@@ -459,11 +461,11 @@ class NotificationServiceTest {
         assertEquals(EventKind.CheckInMissed(alert.id), mine.event.kind)
         assertEquals(EventPriority.Important, mine.event.priority)
         assertEquals(NotificationChannelKind.Safety, mine.channel)
-        assertEquals("Your check-in time passed", mine.title)
+        assertEquals("Your check-in time passed", mine.title.en())
         // R15: it said Cirava "can't reach Family from this phone yet" -- false once a backend raises
         // the alert itself. It now sends the person to the alert, which shows who was actually told.
-        assertTrue(mine.text.contains("see whether Family was told"))
-        assertTrue("claims nothing either way about reaching the circle", !mine.text.contains("can't reach"))
+        assertTrue(mine.text.en().contains("see whether Family was told"))
+        assertTrue("claims nothing either way about reaching the circle", !mine.text.en().contains("can't reach"))
 
         // Evaluating again raises nothing new: the miss was recorded once.
         w.safetyService.evaluateDeadlines()
@@ -498,7 +500,7 @@ class NotificationServiceTest {
         now = start.plus(hour)
         val alert = w.safetyService.evaluateDeadlines().single()
         advanceUntilIdle()
-        assertEquals("Your check-in time passed", w.service.inApp.value.single().title)
+        assertEquals("Your check-in time passed", w.service.inApp.value.single().title.en())
 
         assertTrue(w.safetyService.resolve(me, alert.id, com.cirava.app.domain.safety.SafetyAlertResolution.ConfirmedOkay).isOk)
         advanceUntilIdle()
@@ -572,9 +574,9 @@ class NotificationServiceTest {
         assertEquals(EventPriority.Normal, n.event.priority)
         assertEquals(NotificationChannelKind.General, n.channel)
         assertEquals(NotificationTarget.OpenDriving, n.target)
-        assertEquals("Someone started driving mode", n.title)
-        assertEquals("Driving activity in one of your circles", n.publicText)
-        assertTrue(!n.text.contains("acct_") && !n.text.contains(s2.id.value) && !n.text.contains("min"))
+        assertEquals("Someone started driving mode", n.title.en())
+        assertEquals("Driving activity in one of your circles", n.publicText.en())
+        assertTrue(!n.text.en().contains("acct_") && !n.text.en().contains(s2.id.value) && !n.text.en().contains("min"))
         settle(w)
         w.drivingService.endSession(sara, s2.id)
         advanceUntilIdle()
@@ -616,11 +618,11 @@ class NotificationServiceTest {
         assertEquals(EventCategory.Messaging, n.event.category)
         assertEquals(NotificationChannelKind.General, n.channel)
         assertEquals(NotificationTarget.OpenConversation(c.id), n.target)
-        assertEquals("New message", n.title)
-        assertEquals("In Family.", n.text)
-        assertEquals("New Cirava message", n.publicText)
+        assertEquals("New message", n.title.en())
+        assertEquals("In Family.", n.text.en())
+        assertEquals("New Cirava message", n.publicText.en())
         assertEquals("conversation:${c.id.value}", n.groupKey)
-        listOf(n.title, n.text, n.publicText).forEach { line ->
+        listOf(n.title.en(), n.text.en(), n.publicText.en()).forEach { line ->
             assertTrue(line, !line.contains("acct_") && !line.contains("Pick me up") && !line.contains(id.value))
         }
         // Evaluating the same fact again inside the window is a duplicate, not a second buzz.
@@ -722,8 +724,8 @@ class NotificationServiceTest {
         assertEquals(NotificationDecision.Group("conversation:${c.id.value}", DecisionReason.OverBudget), w.service.recentDecisions.value.first().decision)
         assertEquals(listOf("conversation:${c.id.value}" to perWindow + 1), w.delivery.summaries)
         // The summary line the platform gets: a number and a place.
-        assertEquals("6 new messages in Family", NotificationTemplates.conversationSummary(6, "Family"))
-        assertEquals("2 new messages in a conversation", NotificationTemplates.conversationSummary(2, null))
+        assertEquals("6 new messages in Family", NotificationTemplates.conversationSummary(6, "Family").en())
+        assertEquals("2 new messages in a conversation", NotificationTemplates.conversationSummary(2, null).en())
     }
 
     @Test
@@ -740,14 +742,14 @@ class NotificationServiceTest {
         assertEquals(null, bySara.circleId)
         w.service.evaluate(bySara)
         assertEquals(NotificationDecision.InAppOnly(DecisionReason.Informational), w.service.recentDecisions.value.first().decision)
-        assertEquals("Someone started a conversation with you", w.service.inApp.value.single().title)
-        assertEquals("A private conversation.", w.service.inApp.value.single().text)
+        assertEquals("Someone started a conversation with you", w.service.inApp.value.single().title.en())
+        assertEquals("A private conversation.", w.service.inApp.value.single().text.en())
 
         settle(w)
         w.receive(started.id, sara, "hey")
         advanceUntilIdle()
         val n = w.delivery.shown.single()
-        assertEquals("In a private conversation.", n.text)
+        assertEquals("In a private conversation.", n.text.en())
         assertEquals(null, n.event.circleId)
 
         // Tapping: allowed now; not after the relationship ends; sign-in first when signed out.

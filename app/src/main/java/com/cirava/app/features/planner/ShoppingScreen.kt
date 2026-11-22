@@ -1,5 +1,6 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -61,7 +62,7 @@ fun ShoppingScreen(
     var draft by remember { mutableStateOf("") }
 
     Column(modifier.fillMaxSize().testTag("planner.shopping")) {
-        PlannerCopy.sync(ui.sync)?.let {
+        PlannerCopy.sync(ui.sync)?.resolve()?.let {
             Text(
                 it,
                 style = MaterialTheme.typography.bodySmall,
@@ -154,11 +155,13 @@ private fun ItemLine(item: ShoppingItem, onToggle: (ShoppingItemId, Boolean) -> 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
     ) {
+        val checkDescription = if (item.isCompleted) stringResource(R.string.shopping_item_got_it, item.name) else stringResource(R.string.shopping_item_still_to_get, item.name)
+        val removeDescription = stringResource(R.string.shopping_item_remove, item.name)
         Checkbox(
             checked = item.isCompleted,
             onCheckedChange = { onToggle(item.id, it) },
             modifier = Modifier
-                .semantics { contentDescription = item.name + if (item.isCompleted) ", got it" else ", still to get" }
+                .semantics { contentDescription = checkDescription }
                 .testTag("item.check.${item.id.value}")
         )
         Column(Modifier.weight(1f)) {
@@ -176,7 +179,7 @@ private fun ItemLine(item: ShoppingItem, onToggle: (ShoppingItemId, Boolean) -> 
         onRemove?.let { remove ->
             androidx.compose.material3.IconButton(
                 onClick = { remove(item.id) },
-                modifier = Modifier.semantics { contentDescription = "Remove ${item.name}" }.testTag("item.remove.${item.id.value}")
+                modifier = Modifier.semantics { contentDescription = removeDescription }.testTag("item.remove.${item.id.value}")
             ) {
                 androidx.compose.material3.Icon(
                     androidx.compose.material.icons.Icons.Filled.Delete,

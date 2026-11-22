@@ -1,5 +1,6 @@
 package com.cirava.app.features.place.search
 
+import com.cirava.app.testing.en
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.AuthAttemptState
 import com.cirava.app.domain.identity.AuthenticationMethod
@@ -159,7 +160,7 @@ class PlaceSearchViewModelTest {
         assertEquals("101 Avenue de la République, Paris", saved.address)
         assertEquals(Coordinate(48.86, 2.38), saved.coordinate)
         assertEquals(saved.id, vm.state.value.created)
-        assertEquals(PlaceMessage.Success("Place saved"), vm.state.value.message)
+        assertEquals("Place saved", (vm.state.value.message as PlaceMessage.Success).text.en())
         // The search is over: no further request, the box is empty again.
         assertEquals(PlaceSearchState.Idle, vm.state.value.search)
         assertEquals("", vm.state.value.query)
@@ -177,7 +178,7 @@ class PlaceSearchViewModelTest {
         vm.select((vm.state.value.search as PlaceSearchState.Results).results.single()); advanceUntilIdle()
         vm.save("Voltaire", PlaceKind.Home); advanceUntilIdle()
         val message = vm.state.value.message as PlaceMessage.Failure
-        assertTrue(message.text, message.text.contains("“Flat” is already your home"))
+        assertTrue(message.text.en(), message.text.en().contains("“Flat” is already your home"))
         assertEquals(1, repo.observePlacesFor(me).first().size)
         assertNull(vm.state.value.created)
         assertTrue("the selection stays so the person can pick another kind", vm.state.value.search is PlaceSearchState.Selected)

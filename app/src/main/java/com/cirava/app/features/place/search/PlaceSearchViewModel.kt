@@ -1,5 +1,7 @@
 package com.cirava.app.features.place.search
 
+import com.cirava.app.core.text.res
+import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.domain.identity.AccountId
@@ -94,7 +96,7 @@ class PlaceSearchViewModel(
             val outcome = service.create(me, name, details.coordinate, details.formattedAddress, kind, details.ref)
             saving.value = false
             when (outcome) {
-                is PlaceOutcome.Ok -> { message.value = PlaceMessage.Success("Place saved"); created.value = outcome.value.id; coordinator.cancel(); query.value = "" }
+                is PlaceOutcome.Ok -> { message.value = PlaceMessage.Success(res(R.string.places_vm_saved)); created.value = outcome.value.id; coordinator.cancel(); query.value = "" }
                 is PlaceOutcome.Err -> message.value = PlaceMessage.Failure(PlaceCopy.error(outcome.error))
             }
         }

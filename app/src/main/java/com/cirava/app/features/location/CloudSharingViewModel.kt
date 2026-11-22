@@ -1,5 +1,8 @@
 package com.cirava.app.features.location
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.data.identity.ApiResult
@@ -56,7 +59,7 @@ data class CloudSharingUi(
     val realtimeMode: String,
     val serverTime: Instant?,
     val busy: Boolean,
-    val problem: String?
+    val problem: UiText?
 )
 
 /** What the sharing card can ask for; a test stands in with a fixed state. */
@@ -72,10 +75,10 @@ interface CloudSharingHost {
 }
 
 /** Durations the sharing sheet offers (docs/adr/0038 §14): few, and the server's clock decides when they end. */
-enum class ShareDuration(val label: String, val seconds: Long?) {
-    FifteenMinutes("15 minutes", 15 * 60),
-    OneHour("1 hour", 60 * 60),
-    UntilStopped("Until I stop", null)
+enum class ShareDuration(@androidx.annotation.StringRes val label: Int, val seconds: Long?) {
+    FifteenMinutes(R.string.cloud_sharing_vm_fifteen_minutes, 15 * 60),
+    OneHour(R.string.cloud_sharing_vm_one_hour, 60 * 60),
+    UntilStopped(R.string.cloud_sharing_vm_until_i_stop, null)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -90,7 +93,7 @@ class CloudSharingViewModel @Inject constructor(
 ) : ViewModel(), CloudSharingHost {
     private val api: RemoteLocationApi? = api.orElse(null)
     private val busy = MutableStateFlow(false)
-    private val problem = MutableStateFlow<String?>(null)
+    private val problem = MutableStateFlow<UiText?>(null)
 
     private val account = identity.sessionState.map { (it as? SessionState.Authenticated)?.session?.accountId }
 
@@ -135,9 +138,9 @@ class CloudSharingViewModel @Inject constructor(
             busy.value = true
             when (val r = session.withAccess { api.grant(it, target.circleId.value, CreateLocationGrantRequest(target.account.value, validForSeconds)) }) {
                 is AccountOutcome.Ok -> { problem.value = null; settings.update { it.copy(enabled = true) }; cloud.refreshVisibility() }
-                AccountOutcome.Offline -> problem.value = "Couldn't reach Cirava. Nothing was shared."
-                AccountOutcome.SignedOut -> problem.value = "Your session ended. Sign in again to share."
-                is AccountOutcome.Failed -> problem.value = "Cirava refused that: ${r.message}"
+                AccountOutcome.Offline -> problem.value = res(R.string.cloud_sharing_vm_offline_nothing_shared)
+                AccountOutcome.SignedOut -> problem.value = res(R.string.cloud_sharing_vm_session_ended_sign_in)
+                is AccountOutcome.Failed -> problem.value = res(R.string.cloud_sharing_vm_refused, r.message)
             }
             busy.value = false
         }
@@ -149,9 +152,9 @@ class CloudSharingViewModel @Inject constructor(
             busy.value = true
             when (val r = session.withAccess { api.revoke(it, grantId) }) {
                 is AccountOutcome.Ok -> { problem.value = null; cloud.refreshVisibility() }
-                AccountOutcome.Offline -> problem.value = "Couldn't reach Cirava. Sharing is still on until it can."
-                AccountOutcome.SignedOut -> problem.value = "Your session ended."
-                is AccountOutcome.Failed -> problem.value = "Cirava refused that: ${r.message}"
+                AccountOutcome.Offline -> problem.value = res(R.string.cloud_sharing_vm_offline_still_sharing)
+                AccountOutcome.SignedOut -> problem.value = res(R.string.cloud_sharing_vm_session_ended)
+                is AccountOutcome.Failed -> problem.value = res(R.string.cloud_sharing_vm_refused, r.message)
             }
             busy.value = false
         }

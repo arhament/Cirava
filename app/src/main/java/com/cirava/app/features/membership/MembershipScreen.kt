@@ -1,5 +1,8 @@
 package com.cirava.app.features.membership
 
+import com.cirava.app.core.text.resolve
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
@@ -145,8 +148,8 @@ private fun Content(state: MembershipState.Content, ownedCircles: List<OwnedCirc
             val tile = MaterialTheme.colorScheme.tertiaryContainer
             ListCard {
                 ListRow(stringResource(R.string.membership_ask_about_your_circle), icon = Icons.Filled.Star, subtitle = stringResource(R.string.membership_the_assistant_answers_from_what_your_cir), tint = tint, tileColor = tile, showChevron = false)
-                ListRow(stringResource(R.string.membership_more_automations), icon = CiravaIcons.Bolt, subtitle = "Free includes ${e.freeAutomations}. Rules you already have keep running if Plus ends.", tint = tint, tileColor = tile, showChevron = false)
-                ListRow(stringResource(R.string.membership_family_plan), icon = CiravaIcons.Group, subtitle = "Plus for up to ${BillingLimits.FAMILY_MAX_MEMBERS} people in one circle you own", tint = tint, tileColor = tile, showChevron = false)
+                ListRow(stringResource(R.string.membership_more_automations), icon = CiravaIcons.Bolt, subtitle = stringResource(R.string.membership_free_includes_automations, e.freeAutomations), tint = tint, tileColor = tile, showChevron = false)
+                ListRow(stringResource(R.string.membership_family_plan), icon = CiravaIcons.Group, subtitle = stringResource(R.string.membership_family_up_to, BillingLimits.FAMILY_MAX_MEMBERS), tint = tint, tileColor = tile, showChevron = false)
             }
         }
 
@@ -204,10 +207,10 @@ private fun PlanCard(e: EntitlementsResponse) {
     val plus = e.plan == BillingPlans.PLUS
     val date = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
     val (title, line) = when (e.source) {
-        EntitlementSources.NOT_ENFORCED -> "Everything is included" to stringResource(R.string.membership_cirava_isn_t_charging_for_plus_yet_you_h)
-        EntitlementSources.FAMILY -> "Cirava Plus" to stringResource(R.string.membership_included_in_a_family_plan_for_a_circle_y)
-        EntitlementSources.OWN -> "Cirava Plus" to purchaseLine(e.purchase, date)
-        else -> "Free" to stringResource(R.string.membership_every_safety_feature_for_as_long_as_you)
+        EntitlementSources.NOT_ENFORCED -> stringResource(R.string.membership_plan_everything_included) to stringResource(R.string.membership_cirava_isn_t_charging_for_plus_yet_you_h)
+        EntitlementSources.FAMILY -> stringResource(R.string.membership_plan_plus) to stringResource(R.string.membership_included_in_a_family_plan_for_a_circle_y)
+        EntitlementSources.OWN -> stringResource(R.string.membership_plan_plus) to purchaseLine(e.purchase, date).resolve()
+        else -> stringResource(R.string.membership_plan_free) to stringResource(R.string.membership_every_safety_feature_for_as_long_as_you)
     }
     Surface(
         color = if (plus) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -224,14 +227,15 @@ private fun PlanCard(e: EntitlementsResponse) {
 }
 
 /** What Play last said about this person's own purchase, in words. */
-internal fun purchaseLine(p: PurchaseDto?, date: DateTimeFormatter): String {
-    p ?: return "Active."
+internal fun purchaseLine(p: PurchaseDto?, date: DateTimeFormatter): UiText {
+    p ?: return res(R.string.membership_purchase_active)
     val until = p.expiresAt?.let { date.format(it) }
     return when (p.state) {
-        PurchaseStates.ACTIVE -> if (p.autoRenewing && until != null) "Renews on $until." else if (until != null) "Active until $until." else "Active."
-        PurchaseStates.IN_GRACE_PERIOD -> "Google Play couldn't take the last payment. Plus stays on while it retries" + (until?.let { ", until $it." } ?: ".")
-        PurchaseStates.CANCELED -> "Cancelled. Plus stays on until " + (until ?: "the paid time ends") + "."
-        else -> "Active."
+        PurchaseStates.ACTIVE -> if (p.autoRenewing && until != null) res(R.string.membership_purchase_renews_on, until)
+            else if (until != null) res(R.string.membership_purchase_active_until, until) else res(R.string.membership_purchase_active)
+        PurchaseStates.IN_GRACE_PERIOD -> until?.let { res(R.string.membership_purchase_grace_until, it) } ?: res(R.string.membership_purchase_grace)
+        PurchaseStates.CANCELED -> until?.let { res(R.string.membership_purchase_cancelled_until, it) } ?: res(R.string.membership_purchase_cancelled)
+        else -> res(R.string.membership_purchase_active)
     }
 }
 
@@ -241,7 +245,7 @@ private fun OfferCard(offer: PlanOffer, busy: Boolean, onBuy: () -> Unit) {
         Row(modifier = Modifier.padding(CiravaSpacing.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.md)) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(offer.name, style = MaterialTheme.typography.titleMedium)
-                Text("${offer.price} ${period(offer.period)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.membership_offer_price, offer.price, period(offer.period).resolve()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Button(onClick = onBuy, enabled = !busy, modifier = Modifier.testTag("membership.buy.${offer.productId}")) { Text(stringResource(R.string.membership_choose)) }
         }
@@ -249,13 +253,13 @@ private fun OfferCard(offer: PlanOffer, busy: Boolean, onBuy: () -> Unit) {
 }
 
 /** Play's ISO-8601 period in words. Unknown periods are shown as Play wrote them, never guessed. */
-internal fun period(iso: String): String = when (iso) {
-    "P1W" -> "a week"
-    "P1M" -> "a month"
-    "P3M" -> "every 3 months"
-    "P6M" -> "every 6 months"
-    "P1Y" -> "a year"
-    else -> "per $iso"
+internal fun period(iso: String): UiText = when (iso) {
+    "P1W" -> res(R.string.membership_period_week)
+    "P1M" -> res(R.string.membership_period_month)
+    "P3M" -> res(R.string.membership_period_three_months)
+    "P6M" -> res(R.string.membership_period_six_months)
+    "P1Y" -> res(R.string.membership_period_year)
+    else -> res(R.string.membership_period_other, iso)
 }
 
 @Composable

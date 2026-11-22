@@ -1,5 +1,8 @@
 package com.cirava.app.data.push
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import android.content.Context
 import com.cirava.app.BuildConfig
 import com.cirava.app.domain.notification.PushWakeUp
@@ -27,7 +30,7 @@ import javax.inject.Singleton
  * this package and certificate in the console (SECURITY.md).
  */
 object FirebaseSetup {
-    const val NOT_CONFIGURED = "This build has no push settings"
+    val NOT_CONFIGURED: UiText = res(R.string.push_not_configured)
 
     val isConfigured: Boolean
         get() = listOf(BuildConfig.FIREBASE_PROJECT_ID, BuildConfig.FIREBASE_APP_ID, BuildConfig.FIREBASE_API_KEY, BuildConfig.FIREBASE_SENDER_ID).all { it.isNotBlank() }
@@ -53,15 +56,15 @@ object FirebaseSetup {
 @Singleton
 class FirebaseTokenSource @Inject constructor(@dagger.hilt.android.qualifiers.ApplicationContext private val context: Context) : PushTokenSource {
     private val mutableToken = MutableStateFlow<String?>(null)
-    private val mutableFailure = MutableStateFlow<String?>(null)
+    private val mutableFailure = MutableStateFlow<UiText?>(null)
     override val token: StateFlow<String?> = mutableToken.asStateFlow()
-    override val failure: StateFlow<String?> = mutableFailure.asStateFlow()
+    override val failure: StateFlow<UiText?> = mutableFailure.asStateFlow()
 
     override fun start() {
         if (!FirebaseSetup.ensureInitialized(context)) { mutableFailure.value = FirebaseSetup.NOT_CONFIGURED; return }
         FirebaseMessaging.getInstance().token
             .addOnSuccessListener { onToken(it) }
-            .addOnFailureListener { mutableFailure.value = "Google Play services couldn't provide a push address" }
+            .addOnFailureListener { mutableFailure.value = res(R.string.push_play_services_failed) }
     }
 
     fun onToken(token: String) { mutableFailure.value = null; mutableToken.value = token }

@@ -1,5 +1,6 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -98,7 +99,7 @@ fun SafetySettingsContent(
             Text(stringResource(R.string.safety_settings_default_length), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 SafetyPreferences.DURATION_CHOICES.forEach { choice ->
-                    FilterChip(selected = p.defaultDuration == choice, onClick = { onDefaultDuration(choice) }, label = { Text(SafetyCopy.duration(choice)) })
+                    FilterChip(selected = p.defaultDuration == choice, onClick = { onDefaultDuration(choice) }, label = { Text(SafetyCopy.duration(choice).resolve()) })
                 }
             }
 
@@ -113,7 +114,7 @@ fun SafetySettingsContent(
             } else {
                 Explanation(stringResource(R.string.safety_settings_if_the_time_passes_without_your_confirma))
             }
-            SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let { Explanation(it) }
+            SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let { Explanation(it.resolve()) }
             Explanation(stringResource(R.string.safety_settings_alerts_carry_no_location_anyone_in_your))
             if (remoteDeliveryAvailable) {
                 Explanation(stringResource(R.string.safety_settings_a_note_you_add_is_shared_with_the_circle))
@@ -121,7 +122,7 @@ fun SafetySettingsContent(
                 Explanation(stringResource(R.string.safety_settings_notes_stay_on_this_phone_encrypted_ended))
             }
             Explanation(stringResource(R.string.safety_settings_safety_alerts_can_t_be_muted_in_cirava_s))
-            Explanation(SafetyCopy.EMERGENCY_LINE)
+            Explanation(SafetyCopy.EMERGENCY_LINE.resolve())
         }
     }
 }

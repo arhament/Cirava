@@ -1,5 +1,6 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.core.text.UiText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.domain.circle.Circle
@@ -470,7 +471,7 @@ class PlannerViewModel @Inject constructor(
         is PlannerOutcome.Err -> fallback
     }
 
-    private fun wording(error: PlannerError): String = when (error) {
+    private fun wording(error: PlannerError): UiText = when (error) {
         PlannerError.NoNetwork -> PlannerCopy.OFFLINE
         PlannerError.NotAuthorized -> PlannerCopy.NOT_ALLOWED
         PlannerError.NotFound -> PlannerCopy.GONE

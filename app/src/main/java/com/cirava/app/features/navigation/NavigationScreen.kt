@@ -1,5 +1,6 @@
 package com.cirava.app.features.navigation
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import android.view.ViewGroup
@@ -109,7 +110,7 @@ fun NavigationScreen(
                 ui.guidance.availability != GuidanceAvailability.Ready -> CiravaStateContainer(modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.navigation_turn_by_turn_isn_t_available), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        GuidanceCopy.unavailable(ui.guidance) ?: GuidanceCopy.NAV_NOT_CONFIGURED,
+                        (GuidanceCopy.unavailable(ui.guidance) ?: GuidanceCopy.NAV_NOT_CONFIGURED).resolve(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("nav.unavailable")
@@ -145,10 +146,10 @@ fun NavigationScreen(
                 Surface(tonalElevation = CiravaElevation.raised, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                         Text(it.destination.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("nav.destination"))
-                        Text(GuidanceCopy.eta(ui.guidance.progress?.toEta(now) ?: ui.snapshot.eta, now), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("nav.eta"))
+                        Text(GuidanceCopy.eta(ui.guidance.progress?.toEta(now) ?: ui.snapshot.eta, now).resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("nav.eta"))
                         ui.guidance.progress?.let { progress ->
                             Text(
-                                GuidanceCopy.distance(progress.metresRemaining) + " left" + progress.delay.label.let { if (it.isEmpty()) "" else " · $it" },
+                                GuidanceCopy.remaining(progress.metresRemaining, progress.delay).resolve(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

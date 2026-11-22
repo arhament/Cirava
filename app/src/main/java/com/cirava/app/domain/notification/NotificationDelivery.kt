@@ -1,5 +1,6 @@
 package com.cirava.app.domain.notification
 
+import com.cirava.app.core.text.UiText
 import com.cirava.app.domain.event.CiravaEvent
 import kotlinx.coroutines.flow.Flow
 
@@ -21,10 +22,10 @@ interface NotificationDelivery {
     fun ensureChannels()
 
     /** Posts a line and, when [groupKey] is set, refreshes that group's summary with [groupCount] and [groupSummary]. */
-    fun show(notification: Notification, groupCount: Int, groupSummary: String?)
+    fun show(notification: Notification, groupCount: Int, groupSummary: UiText?)
 
     /** Refreshes only the group summary — the "folded" outcome. */
-    fun showGroupSummaryOnly(groupKey: String, channel: NotificationChannelKind, groupCount: Int, groupSummary: String, target: NotificationTarget)
+    fun showGroupSummaryOnly(groupKey: String, channel: NotificationChannelKind, groupCount: Int, groupSummary: UiText, target: NotificationTarget)
 }
 
 /**
@@ -37,7 +38,7 @@ data class PushWakeUp(val eventId: String, val targetType: String, val targetId:
 /** Whether this phone can be woken by the server, honestly. */
 sealed interface PushState {
     /** This build has no push platform configured (no Firebase settings) or no backend. Updates arrive when the app is opened. */
-    data class Unavailable(val reason: String) : PushState
+    data class Unavailable(val reason: UiText) : PushState
     /** Nobody is signed in on this phone, so there is nobody to wake. */
     data object SignedOut : PushState
     /** The platform has not handed over an address yet (first start). */

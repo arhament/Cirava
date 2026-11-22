@@ -1,5 +1,7 @@
 package com.cirava.app.features.map
 
+import com.cirava.app.testing.en
+import com.cirava.app.core.text.raw
 import com.cirava.app.data.location.cloud.CircleLocations
 import com.cirava.app.data.location.cloud.UnavailableMember
 import com.cirava.app.domain.circle.Circle
@@ -48,9 +50,9 @@ class MapStateAssemblerTest {
     private val there = Coordinate(48.86, 2.31)
 
     private fun presentation(coordinate: Coordinate? = here, freshness: LocationFreshness? = LocationFreshness.Live) = LocationPresentationModel(
-        headline = "x", detail = null, remediation = LocationRemediation.StopCollecting,
+        headline = "x".raw(), detail = null, remediation = LocationRemediation.StopCollecting,
         coordinate = coordinate, accuracyRadiusMeters = 10f, accuracyMode = LocationAccuracyMode.Precise, freshness = freshness,
-        ageLabel = "8s ago", capturedAt = now, source = LocationSource.Unknown, isLastKnown = false, isCollecting = true, caveats = emptyList()
+        ageLabel = "8s ago".raw(), capturedAt = now, source = LocationSource.Unknown, isLastKnown = false, isCollecting = true, caveats = emptyList()
     )
     private val noPosition = presentation(coordinate = null, freshness = null).copy(remediation = LocationRemediation.RequestPermission)
 
@@ -118,14 +120,14 @@ class MapStateAssemblerTest {
         val s = MapStateAssembler.assemble(inputs(members, data = data))
         assertEquals(listOf(sara), s.markers.mapNotNull { it.account })
         assertEquals(ConfirmationNote(earlier, RemoteLocationUnavailableReason.Offline), s.note)
-        assertEquals("Showing what was last confirmed 5 min ago — you're offline", MapCopy.note(s.note!!, now))
+        assertEquals("Showing what was last confirmed 5 min ago — you're offline", MapCopy.note(s.note!!, now).en())
     }
 
     @Test
     fun `nothing confirmed yet is said, and silence once everything is confirmed`() {
         val unconfirmed = MapStateAssembler.assemble(inputs(data = emptyMap()))
         assertEquals(ConfirmationNote(null, null), unconfirmed.note)
-        assertEquals("Checking who's sharing with you…", MapCopy.note(unconfirmed.note!!, now))
+        assertEquals("Checking who's sharing with you…", MapCopy.note(unconfirmed.note!!, now).en())
         val confirmed = MapStateAssembler.assemble(inputs(data = mapOf(family to circleData(family, emptyList()), trip to circleData(trip, emptyList()))))
         assertNull(confirmed.note)
         // No backend, or no circles: nothing to check, nothing to say.

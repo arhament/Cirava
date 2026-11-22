@@ -1,5 +1,8 @@
 package com.cirava.app.features.messaging
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.domain.circle.CircleId
@@ -154,7 +157,7 @@ class MessagingViewModel @Inject constructor(
     override fun setPinned(id: ConversationId, pinned: Boolean) = act { me -> service.setOrganization(me, id) { it.copy(pinned = pinned) }.report { null } }
     override fun setMuted(id: ConversationId, muted: Boolean) = act { me -> service.setOrganization(me, id) { it.copy(muted = muted) }.report { null } }
     override fun setArchived(id: ConversationId, archived: Boolean) = act { me -> service.setOrganization(me, id) { it.copy(archived = archived) }.report { null } }
-    override fun leave(id: ConversationId) = act { me -> service.leave(me, id).report { "You left the conversation." } }
+    override fun leave(id: ConversationId) = act { me -> service.leave(me, id).report { res(R.string.messaging_vm_left_conversation) } }
 
     override fun setLabel(account: AccountId, label: String) = act { me -> service.setLabel(me, account, label).report { null } }
     override fun setShareReadReceipts(enabled: Boolean) = act { me -> service.setPreferences(me) { it.copy(shareReadReceipts = enabled) }.report { null } }
@@ -162,18 +165,18 @@ class MessagingViewModel @Inject constructor(
     override fun resetStore() {
         viewModelScope.launch {
             repository.reset()
-            messageFlow.value = MessagingMessage.Success("Conversations on this phone were cleared.")
+            messageFlow.value = MessagingMessage.Success(res(R.string.messaging_vm_store_cleared))
         }
     }
 
     override fun clearMessage() { messageFlow.value = null }
 
     private fun act(block: suspend (AccountId) -> Unit) {
-        val me = subject.value ?: run { messageFlow.value = MessagingMessage.Failure("Sign in first."); return }
+        val me = subject.value ?: run { messageFlow.value = MessagingMessage.Failure(res(R.string.messaging_vm_sign_in_first)); return }
         viewModelScope.launch { block(me) }
     }
 
-    private fun <T> MessagingOutcome<T>.report(success: (T) -> String?) {
+    private fun <T> MessagingOutcome<T>.report(success: (T) -> UiText?) {
         when (this) {
             is MessagingOutcome.Ok -> success(value)?.let { messageFlow.value = MessagingMessage.Success(it) }
             is MessagingOutcome.Err -> messageFlow.value = MessagingMessage.Failure(MessagingCopy.error(error))

@@ -116,8 +116,8 @@ class ContinuousSharingService : Service() {
     private fun ensureChannel() {
         val manager = getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL) == null) {
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Location sharing", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shown while Cirava shares your location with people you chose."
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.continuous_sharing_channel), NotificationManager.IMPORTANCE_LOW).apply {
+                description = getString(R.string.continuous_sharing_channel_description)
                 setShowBadge(false)
             })
         }
@@ -128,13 +128,13 @@ class ContinuousSharingService : Service() {
         val stop = PendingIntent.getService(this, 1, Intent(this, ContinuousSharingService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_cirava_notification)
-            .setContentTitle("Sharing your location")
-            .setContentText("With the people you chose, until you stop.")
+            .setContentTitle(getString(R.string.continuous_sharing_title))
+            .setContentText(getString(R.string.continuous_sharing_text))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(open)
-            .addAction(0, "Stop", stop)
+            .addAction(0, getString(R.string.continuous_sharing_stop), stop)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
     }

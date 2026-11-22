@@ -1,5 +1,6 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -98,23 +99,23 @@ fun SafetyAlertContent(
                 is SafetyAlertDetailState.Content -> {
                     val row = state.row
                     val alert = row.alert
-                    Text(SafetyCopy.alertTitle(row), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Raised at ${SafetyCopy.time(alert.createdAt)} · ${SafetyCopy.alertState(alert)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+                    Text(SafetyCopy.alertTitle(row).resolve(), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.safety_alert_raised_at, SafetyCopy.time(alert.createdAt), SafetyCopy.alertState(alert).resolve()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
                     state.session?.let { session ->
                         Text(
-                            "${SafetyCopy.kind(session.kind)} · due ${SafetyCopy.time(session.expectedUntil)}",
+                            stringResource(R.string.safety_alert_kind_due, SafetyCopy.kind(session.kind).resolve(), SafetyCopy.time(session.expectedUntil)),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        SafetyCopy.missedGap(session)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        if (row.isMine) session.note?.let { Text("Your note: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        SafetyCopy.missedGap(session)?.let { Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        if (row.isMine) session.note?.let { Text(stringResource(R.string.safety_alert_your_note, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
 
                     HorizontalDivider()
                     Text(stringResource(R.string.safety_alert_who_s_been_told), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                    Text(SafetyCopy.delivery(alert), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(SafetyCopy.delivery(alert).resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let {
-                        DegradedBanner(message = stringResource(R.string.safety_alert_no_remote_delivery_yet), detail = it)
+                        DegradedBanner(message = stringResource(R.string.safety_alert_no_remote_delivery_yet), detail = it.resolve())
                     }
 
                     if (alert.state != SafetyAlertState.Resolved) {
@@ -138,7 +139,7 @@ fun SafetyAlertContent(
                             )
                         }
                     }
-                    Text(SafetyCopy.EMERGENCY_LINE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(SafetyCopy.EMERGENCY_LINE.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

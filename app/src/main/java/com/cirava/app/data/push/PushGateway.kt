@@ -1,5 +1,8 @@
 package com.cirava.app.data.push
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import com.cirava.app.data.circle.CircleSyncSource
 import com.cirava.app.data.identity.SessionAccess
 import com.cirava.app.domain.identity.AccountOutcome
@@ -34,7 +37,7 @@ import javax.inject.Singleton
  */
 interface PushTokenSource {
     val token: StateFlow<String?>
-    val failure: StateFlow<String?>
+    val failure: StateFlow<UiText?>
     fun start()
 }
 
@@ -106,16 +109,16 @@ class PushGateway @Inject constructor(
     }
 
     companion object {
-        const val NO_BACKEND = "This build has no Cirava service configured"
-        const val REFUSED = "Cirava refused this phone's push registration"
+        val NO_BACKEND: UiText = res(R.string.push_no_backend)
+        val REFUSED: UiText = res(R.string.push_refused)
         /** 5 s, 10 s, 20 s … capped at five minutes. */
         fun backoffMillis(attempt: Int): Long = minOf(300_000L, 5_000L shl attempt.coerceIn(0, 6))
     }
 }
 
 /** No push platform on this build: every state is "unavailable", and says why. */
-class NoPushTokenSource(reason: String) : PushTokenSource {
+class NoPushTokenSource(reason: UiText) : PushTokenSource {
     override val token: StateFlow<String?> = MutableStateFlow(null)
-    override val failure: StateFlow<String?> = MutableStateFlow(reason)
+    override val failure: StateFlow<UiText?> = MutableStateFlow(reason)
     override fun start() = Unit
 }

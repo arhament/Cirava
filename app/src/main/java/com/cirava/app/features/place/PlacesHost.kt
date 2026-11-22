@@ -1,5 +1,6 @@
 package com.cirava.app.features.place
 
+import com.cirava.app.core.text.UiText
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.place.Place
 import com.cirava.app.domain.place.PlaceId
@@ -13,8 +14,8 @@ data class PlacesListState(
 )
 
 sealed interface PlaceMessage {
-    data class Success(val text: String) : PlaceMessage
-    data class Failure(val text: String) : PlaceMessage
+    data class Success(val text: UiText) : PlaceMessage
+    data class Failure(val text: UiText) : PlaceMessage
 }
 
 /**

@@ -1,5 +1,6 @@
 package com.cirava.app.features.membership
 
+import com.cirava.app.testing.en
 import com.cirava.app.data.billing.BillingGateway
 import com.cirava.app.data.billing.BillingResult
 import com.cirava.app.data.billing.PlanOffer
@@ -139,12 +140,12 @@ class MembershipViewModelTest {
         gateway.registerAnswer = BillingResult.Ok(free)
         store.flow.emit(StoreUpdate.Purchased(listOf(StorePurchase(listOf(BillingProducts.PLUS), "tok-1", pending = false)))); advanceUntilIdle()
         assertEquals(BillingPlans.FREE, (model.state.value as MembershipState.Content).entitlements.plan)
-        assertEquals("Google Play reported the purchase, but Cirava couldn't confirm it yet.", model.message.value)
+        assertEquals("Google Play reported the purchase, but Cirava couldn't confirm it yet.", model.message.value?.en())
 
         gateway.registerAnswer = BillingResult.Ok(plus)
         store.flow.emit(StoreUpdate.Purchased(listOf(StorePurchase(listOf(BillingProducts.PLUS), "tok-1", pending = false)))); advanceUntilIdle()
         assertEquals(BillingPlans.PLUS, (model.state.value as MembershipState.Content).entitlements.plan)
-        assertEquals("Cirava Plus is on. Thank you.", model.message.value)
+        assertEquals("Cirava Plus is on. Thank you.", model.message.value?.en())
     }
 
     @Test
@@ -155,7 +156,7 @@ class MembershipViewModelTest {
         model.refresh(); advanceUntilIdle()
         store.flow.emit(StoreUpdate.Purchased(listOf(StorePurchase(listOf(BillingProducts.PLUS), "tok-p", pending = true)))); advanceUntilIdle()
         assertTrue(gateway.registered.isEmpty())
-        assertTrue(model.message.value!!.contains("pending"))
+        assertTrue(model.message.value!!.en().contains("pending"))
     }
 
     @Test
@@ -175,16 +176,16 @@ class MembershipViewModelTest {
         val model = vm(gateway, store)
         model.refresh(); advanceUntilIdle()
         store.flow.emit(StoreUpdate.Purchased(listOf(StorePurchase(listOf(BillingProducts.PLUS), "tok-1", pending = false)))); advanceUntilIdle()
-        assertEquals("Your purchase is safe with Google Play. Cirava will confirm it when it can be reached.", model.message.value)
+        assertEquals("Your purchase is safe with Google Play. Cirava will confirm it when it can be reached.", model.message.value?.en())
     }
 
     @Test
     fun `the plan line says what Play said, in words`() {
         val date = DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC)
-        assertEquals("Renews on 2026-11-29.", purchaseLine(plus.purchase, date))
-        assertEquals("Cancelled. Plus stays on until 2026-11-29.", purchaseLine(plus.purchase!!.copy(state = PurchaseStates.CANCELED), date))
-        assertTrue(purchaseLine(plus.purchase!!.copy(state = PurchaseStates.IN_GRACE_PERIOD), date).startsWith("Google Play couldn't take the last payment"))
-        assertEquals("a month", period("P1M"))
-        assertEquals("per P2W", period("P2W"))
+        assertEquals("Renews on 2026-11-29.", purchaseLine(plus.purchase, date).en())
+        assertEquals("Cancelled. Plus stays on until 2026-11-29.", purchaseLine(plus.purchase!!.copy(state = PurchaseStates.CANCELED), date).en())
+        assertTrue(purchaseLine(plus.purchase!!.copy(state = PurchaseStates.IN_GRACE_PERIOD), date).en().startsWith("Google Play couldn't take the last payment"))
+        assertEquals("a month", period("P1M").en())
+        assertEquals("per P2W", period("P2W").en())
     }
 }

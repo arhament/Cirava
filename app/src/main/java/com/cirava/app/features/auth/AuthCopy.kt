@@ -1,5 +1,8 @@
 package com.cirava.app.features.auth
 
+import com.cirava.app.R
+import com.cirava.app.core.text.UiText
+import com.cirava.app.core.text.res
 import com.cirava.app.domain.identity.AuthFailure
 import com.cirava.contract.v1.PasskeyConfigurationProblems
 
@@ -20,59 +23,55 @@ import com.cirava.contract.v1.PasskeyConfigurationProblems
 object AuthCopy {
 
     /** The headline. Short, and never "Passkey failed". */
-    fun headline(failure: AuthFailure): String = when (failure) {
-        AuthFailure.InvalidEmail -> "That doesn't look like an email address"
-        AuthFailure.InvalidCode -> "That code isn't right"
-        AuthFailure.ExpiredCode -> "That code can't be used any more"
-        AuthFailure.RateLimited -> "Too many tries for now"
-        AuthFailure.AccountLocked -> "This account is paused"
-        AuthFailure.NetworkUnavailable -> "Couldn't reach Cirava"
-        AuthFailure.Unexpected -> "Sign-in didn't complete"
+    fun headline(failure: AuthFailure): UiText = when (failure) {
+        AuthFailure.InvalidEmail -> res(R.string.auth_copy_headline_invalid_email)
+        AuthFailure.InvalidCode -> res(R.string.auth_copy_headline_invalid_code)
+        AuthFailure.ExpiredCode -> res(R.string.auth_copy_headline_expired_code)
+        AuthFailure.RateLimited -> res(R.string.auth_copy_headline_rate_limited)
+        AuthFailure.AccountLocked -> res(R.string.auth_copy_headline_account_locked)
+        AuthFailure.NetworkUnavailable -> res(R.string.auth_copy_headline_network_unavailable)
+        AuthFailure.Unexpected -> res(R.string.auth_copy_headline_unexpected)
 
-        AuthFailure.PasskeyCancelled -> "Passkey sign-in was cancelled"
-        AuthFailure.PasskeyNoProvider -> "No passkey app on this phone"
-        AuthFailure.PasskeyAppNotAssociated -> "This build can't use passkeys yet"
-        AuthFailure.PasskeyScreenLockNeeded -> "This phone needs a screen lock first"
-        AuthFailure.PasskeyAlreadyOnThisDevice -> "This phone already has a Cirava passkey"
-        AuthFailure.PasskeyUnavailable -> "Passkeys aren't available on this phone"
-        AuthFailure.PasskeyNotRegistered -> "No Cirava passkey on this phone"
-        AuthFailure.PasskeyRevoked -> "That passkey was removed"
-        AuthFailure.PasskeyChallengeExpired -> "That took too long"
-        AuthFailure.PasskeyRejected -> "Cirava didn't accept that passkey"
-        AuthFailure.PasskeyInterrupted -> "Something interrupted that"
+        AuthFailure.PasskeyCancelled -> res(R.string.auth_copy_headline_passkey_cancelled)
+        AuthFailure.PasskeyNoProvider -> res(R.string.auth_copy_headline_passkey_no_provider)
+        AuthFailure.PasskeyAppNotAssociated -> res(R.string.auth_copy_headline_passkey_app_not_associated)
+        AuthFailure.PasskeyScreenLockNeeded -> res(R.string.auth_copy_headline_passkey_screen_lock_needed)
+        AuthFailure.PasskeyAlreadyOnThisDevice -> res(R.string.auth_copy_headline_passkey_already_on_this_device)
+        AuthFailure.PasskeyUnavailable -> res(R.string.auth_copy_headline_passkey_unavailable)
+        AuthFailure.PasskeyNotRegistered -> res(R.string.auth_copy_headline_passkey_not_registered)
+        AuthFailure.PasskeyRevoked -> res(R.string.auth_copy_headline_passkey_revoked)
+        AuthFailure.PasskeyChallengeExpired -> res(R.string.auth_copy_headline_passkey_challenge_expired)
+        AuthFailure.PasskeyRejected -> res(R.string.auth_copy_headline_passkey_rejected)
+        AuthFailure.PasskeyInterrupted -> res(R.string.auth_copy_headline_passkey_interrupted)
     }
 
     /** What to do about it, or null when the headline is the whole story. */
-    fun detail(failure: AuthFailure): String? = when (failure) {
+    fun detail(failure: AuthFailure): UiText? = when (failure) {
         AuthFailure.InvalidEmail -> null
-        AuthFailure.InvalidCode -> "Check the email and try again. After five wrong tries you'll need a new code."
-        AuthFailure.ExpiredCode -> "Ask for a new code and use it within ten minutes."
-        AuthFailure.RateLimited -> "Wait a few minutes before asking for another code."
+        AuthFailure.InvalidCode -> res(R.string.auth_copy_detail_invalid_code)
+        AuthFailure.ExpiredCode -> res(R.string.auth_copy_detail_expired_code)
+        AuthFailure.RateLimited -> res(R.string.auth_copy_detail_rate_limited)
         AuthFailure.AccountLocked -> null
-        AuthFailure.NetworkUnavailable -> "Nothing was sent. Check your connection and try again."
-        AuthFailure.Unexpected -> "Cirava answered in a way this app didn't expect. Try again in a moment."
+        AuthFailure.NetworkUnavailable -> res(R.string.auth_copy_detail_network_unavailable)
+        AuthFailure.Unexpected -> res(R.string.auth_copy_detail_unexpected)
 
-        AuthFailure.PasskeyCancelled -> "Nothing was changed. Try again, or sign in with an email code."
+        AuthFailure.PasskeyCancelled -> res(R.string.auth_copy_detail_passkey_cancelled)
         AuthFailure.PasskeyNoProvider ->
-            "Passkeys need a password manager — Google Password Manager, or another one you've set up in " +
-                "Android settings. Sign in with an email code for now."
+            res(R.string.auth_copy_detail_passkeys_need_a_password_manager)
         // The one failure that is Cirava's fault, and says so. A person who is told "your phone can't
         // do this" will go looking at their phone, which is the wrong place entirely.
         AuthFailure.PasskeyAppNotAssociated ->
-            "This isn't your phone's fault: this build of Cirava isn't registered with its own server " +
-                "yet, so your password manager won't make a passkey for it. Sign in with an email code."
+            res(R.string.auth_copy_detail_this_isn_t_your_phone)
         AuthFailure.PasskeyScreenLockNeeded ->
-            "A passkey is protected by your fingerprint, face or PIN, so Android needs a screen lock set " +
-                "up before it can make one."
-        AuthFailure.PasskeyAlreadyOnThisDevice -> "There's nothing to add. You can sign in with it instead."
-        AuthFailure.PasskeyUnavailable -> "Sign in with an email code; you can add a passkey later if this phone gains support."
-        AuthFailure.PasskeyNotRegistered -> "Sign in with an email code, then add a passkey from your account."
+            res(R.string.auth_copy_detail_a_passkey_is_protected_by)
+        AuthFailure.PasskeyAlreadyOnThisDevice -> res(R.string.auth_copy_detail_passkey_already_on_this_device)
+        AuthFailure.PasskeyUnavailable -> res(R.string.auth_copy_detail_passkey_unavailable)
+        AuthFailure.PasskeyNotRegistered -> res(R.string.auth_copy_detail_passkey_not_registered)
         AuthFailure.PasskeyRevoked ->
-            "It was removed from your Cirava account, so it can't sign you in any more. Sign in with an " +
-                "email code and add a new one."
-        AuthFailure.PasskeyChallengeExpired -> "Passkey sign-in has to finish within a few minutes. Start again."
-        AuthFailure.PasskeyRejected -> "Nothing was signed in. Try again, or sign in with an email code."
-        AuthFailure.PasskeyInterrupted -> "Nothing was changed. Try again."
+            res(R.string.auth_copy_detail_it_was_removed_from_your)
+        AuthFailure.PasskeyChallengeExpired -> res(R.string.auth_copy_detail_passkey_challenge_expired)
+        AuthFailure.PasskeyRejected -> res(R.string.auth_copy_detail_passkey_rejected)
+        AuthFailure.PasskeyInterrupted -> res(R.string.auth_copy_detail_passkey_interrupted)
     }
 
     /**
@@ -93,15 +92,15 @@ object AuthCopy {
      * running this build (docs/adr/0046). Surfaced in the account screen's diagnostics, never on the
      * sign-in path: it is a deployment fault, and the person signing in can only be told to use a code.
      */
-    fun configurationProblem(code: String): String = when (code) {
+    fun configurationProblem(code: String): UiText = when (code) {
         PasskeyConfigurationProblems.RP_ID_NOT_A_PUBLIC_HOST ->
-            "The server's passkey host is not a public HTTPS host, so no password manager can verify it."
+            res(R.string.auth_copy_configuration_problem_the_server_s_passkey_host)
         PasskeyConfigurationProblems.ORIGIN_NOT_HTTPS ->
-            "The server accepts a plain-HTTP origin. Passkeys need HTTPS."
+            res(R.string.auth_copy_configuration_problem_the_server_accepts_a_plain)
         PasskeyConfigurationProblems.NO_ANDROID_ORIGIN ->
-            "The server has no Android app origin configured, so this app can't be a caller."
+            res(R.string.auth_copy_configuration_problem_the_server_has_no_android)
         PasskeyConfigurationProblems.NO_CERTIFICATE_FINGERPRINT ->
-            "The server publishes no signing-certificate fingerprint, so its app association file is absent."
-        else -> "The server's passkey configuration is incomplete ($code)."
+            res(R.string.auth_copy_configuration_problem_the_server_publishes_no_signing)
+        else -> res(R.string.auth_copy_configuration_problem_else, code)
     }
 }

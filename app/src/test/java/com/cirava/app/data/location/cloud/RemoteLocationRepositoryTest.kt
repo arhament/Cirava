@@ -1,5 +1,7 @@
 package com.cirava.app.data.location.cloud
 
+import com.cirava.app.testing.en
+import com.cirava.app.core.text.raw
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.LocationFreshness
@@ -134,11 +136,11 @@ class RemoteLocationRepositoryTest {
         assertEquals(dad, d.account)
         assertTrue(d.decision is Decision.Allowed)
         assertEquals(LocationFreshness.Live, d.presentation.freshness)
-        assertEquals("Updated 10s ago", d.presentation.headline)
+        assertEquals("Updated 10s ago", d.presentation.headline.en())
         now = t0.plusSeconds(20 * 60)
         val later = repo.observe(me).first().single()
         assertEquals(LocationFreshness.Aging, later.presentation.freshness)
-        assertTrue(later.presentation.headline.startsWith("Last updated"))
+        assertTrue(later.presentation.headline.en().startsWith("Last updated"))
         now = t0.plusSeconds(60 * 60)
         val stale = repo.observe(me).first().single()
         assertEquals(LocationFreshness.Stale, stale.presentation.freshness)

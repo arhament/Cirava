@@ -1,5 +1,6 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.core.text.UiText
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.planner.Announcement
 import com.cirava.app.domain.planner.Birthday
@@ -50,7 +51,7 @@ data class PlannerUi(
     val loading: Boolean = false,
     val sync: SyncState = SyncState.Saved,
     /** Set when something could not be done, in words a person can act on. */
-    val message: String? = null,
+    val message: UiText? = null,
     /** False on a build with no backend: the planner is shared, so it needs one. */
     val available: Boolean = true,
     /** The month the calendar is showing. */

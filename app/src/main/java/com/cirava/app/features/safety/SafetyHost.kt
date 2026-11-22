@@ -1,5 +1,6 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.core.text.UiText
 import com.cirava.app.domain.circle.Circle
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.place.PlaceId
@@ -71,8 +72,8 @@ data class SafetySettingsState(
 data class ArrivalPlace(val id: PlaceId, val name: String)
 
 sealed interface SafetyMessage {
-    data class Success(val text: String) : SafetyMessage
-    data class Failure(val text: String) : SafetyMessage
+    data class Success(val text: UiText) : SafetyMessage
+    data class Failure(val text: UiText) : SafetyMessage
 }
 
 /**

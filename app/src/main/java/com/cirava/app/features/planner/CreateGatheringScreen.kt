@@ -1,5 +1,6 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -76,7 +77,7 @@ fun CreateGatheringScreen(
 
     val dateText = remember(date) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(date) }
     val timeText = remember(time) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(time) }
-    val blocker = PlannerVenueCopy.blocker(hasTitle = title.isNotBlank(), hasCircle = circleName != null)
+    val blocker = PlannerVenueCopy.blocker(hasTitle = title.isNotBlank(), hasCircle = circleName != null)?.resolve()
 
     Scaffold(modifier = modifier.fillMaxSize()) { inner ->
         Column(
@@ -86,7 +87,7 @@ fun CreateGatheringScreen(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onCancel) { Text(stringResource(R.string.create_gathering_cancel)) }
-                Text(PlannerVenueCopy.CREATE_TITLE, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(PlannerVenueCopy.CREATE_TITLE.resolve(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             }
             circleName?.let {
                 Text("In $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -95,70 +96,73 @@ fun CreateGatheringScreen(
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it.take(Gathering.MAX_TITLE_LENGTH) },
-                label = { Text(PlannerVenueCopy.CREATE_TITLE_LABEL) },
+                label = { Text(PlannerVenueCopy.CREATE_TITLE_LABEL.resolve()) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("gatheringCreate.title")
             )
 
-            Text(PlannerVenueCopy.CREATE_WHEN, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(PlannerVenueCopy.CREATE_WHEN.resolve(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 // Stepper buttons rather than a picker dialog: this screen has to work with TalkBack
                 // and at a phone's width, and a date is read back in the content description so the
                 // choice is never only visual.
+                val dateDescription = stringResource(R.string.create_gathering_date_described, dateText)
                 StepperButton("−", stringResource(R.string.create_gathering_earlier_day), "gatheringCreate.dateBack", enabled = date.isAfter(today)) { date = date.minusDays(1) }
                 Text(
                     dateText,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f).semantics { contentDescription = "Date $dateText" }.testTag("gatheringCreate.date")
+                    modifier = Modifier.weight(1f).semantics { contentDescription = dateDescription }.testTag("gatheringCreate.date")
                 )
                 StepperButton("+", stringResource(R.string.create_gathering_later_day), "gatheringCreate.dateForward") { date = date.plusDays(1) }
             }
             if (!allDay) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
+                    val timeDescription = stringResource(R.string.create_gathering_time_described, timeText)
                     StepperButton("−", stringResource(R.string.create_gathering_half_an_hour_earlier), "gatheringCreate.timeBack") { time = time.minusMinutes(30) }
                     Text(
                         timeText,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f).semantics { contentDescription = "Time $timeText" }.testTag("gatheringCreate.time")
+                        modifier = Modifier.weight(1f).semantics { contentDescription = timeDescription }.testTag("gatheringCreate.time")
                     )
                     StepperButton("+", stringResource(R.string.create_gathering_half_an_hour_later), "gatheringCreate.timeForward") { time = time.plusMinutes(30) }
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(PlannerVenueCopy.ALL_DAY, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(PlannerVenueCopy.ALL_DAY.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 Switch(checked = allDay, onCheckedChange = { allDay = it }, modifier = Modifier.testTag("gatheringCreate.allDay"))
             }
 
             HorizontalDivider()
 
-            Text(PlannerVenueCopy.CREATE_WHERE, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(PlannerVenueCopy.CREATE_WHERE.resolve(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             if (venue == null) {
-                Text(PlannerVenueCopy.NO_VENUE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(PlannerVenueCopy.NO_VENUE.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // Said at creation so that leaving a venue out is a choice rather than something
                 // discovered later when nobody can get directions.
-                Text(PlannerVenueCopy.VENUE_EXPLAINS_NAVIGATE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onPickVenue, modifier = Modifier.testTag("gatheringCreate.addVenue")) { Text(PlannerVenueCopy.ADD_VENUE) }
+                Text(PlannerVenueCopy.VENUE_EXPLAINS_NAVIGATE.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onPickVenue, modifier = Modifier.testTag("gatheringCreate.addVenue")) { Text(PlannerVenueCopy.ADD_VENUE.resolve()) }
             } else {
                 Text(venue.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("gatheringCreate.venue"))
                 venue.address?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                    TextButton(onClick = onPickVenue) { Text(PlannerVenueCopy.CHANGE_VENUE) }
+                    TextButton(onClick = onPickVenue) { Text(PlannerVenueCopy.CHANGE_VENUE.resolve()) }
                     TextButton(onClick = onClearVenue) { Text(stringResource(R.string.create_gathering_remove)) }
                 }
             }
 
             if (invitable.isNotEmpty()) {
                 HorizontalDivider()
-                Text(PlannerVenueCopy.CREATE_INVITE, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(PlannerVenueCopy.CREATE_INVITE.resolve(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 invitable.forEach { (id, label) ->
+                    val inviteDescription = stringResource(R.string.create_gathering_invite_described, label)
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         Switch(
                             checked = id in invited,
                             onCheckedChange = { on -> invited = if (on) invited + id else invited - id },
-                            modifier = Modifier.semantics { contentDescription = "Invite $label" }
+                            modifier = Modifier.semantics { contentDescription = inviteDescription }
                         )
                     }
                 }
@@ -179,7 +183,7 @@ fun CreateGatheringScreen(
                 enabled = blocker == null && !busy,
                 modifier = Modifier.fillMaxWidth().testTag("gatheringCreate.save")
             ) {
-                Text(PlannerVenueCopy.CREATE_SAVE)
+                Text(PlannerVenueCopy.CREATE_SAVE.resolve())
             }
         }
     }

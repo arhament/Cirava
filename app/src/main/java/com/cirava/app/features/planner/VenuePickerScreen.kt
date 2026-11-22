@@ -1,5 +1,6 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
@@ -86,17 +87,19 @@ fun VenuePickerScreen(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onCancel) { Text(stringResource(R.string.venue_picker_cancel)) }
-                Text(PlannerVenueCopy.VENUE_TITLE, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(PlannerVenueCopy.VENUE_TITLE.resolve(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 VenueTab.entries.forEach { option ->
+                    val optionLabel = stringResource(option.label)
+                    val optionDescription = if (tab == option) stringResource(R.string.venue_picker_tab_chosen, optionLabel) else optionLabel
                     FilterChip(
                         selected = tab == option,
                         onClick = { tabName = option.name },
-                        label = { Text(option.label) },
+                        label = { Text(optionLabel) },
                         modifier = Modifier
-                            .semantics { contentDescription = "${option.label}${if (tab == option) ", chosen" else ""}" }
+                            .semantics { contentDescription = optionDescription }
                             .testTag("venue.tab.${option.name}")
                     )
                 }
@@ -109,24 +112,24 @@ fun VenuePickerScreen(
                     if (ui == null || !ui.available) {
                         // Said rather than shown as an empty box that cannot answer — the same rule
                         // the place search screen already follows.
-                        DegradedBanner(message = PlannerVenueCopy.VENUE_SEARCH_UNAVAILABLE, detail = PlannerVenueCopy.VENUE_SEARCH_UNAVAILABLE_DETAIL)
+                        DegradedBanner(message = PlannerVenueCopy.VENUE_SEARCH_UNAVAILABLE.resolve(), detail = PlannerVenueCopy.VENUE_SEARCH_UNAVAILABLE_DETAIL.resolve())
                     } else {
                         OutlinedTextField(
                             value = ui.query,
                             onValueChange = search!!::onQueryChanged,
-                            label = { Text(PlannerVenueCopy.VENUE_SEARCH_LABEL) },
+                            label = { Text(PlannerVenueCopy.VENUE_SEARCH_LABEL.resolve()) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             modifier = Modifier.fillMaxWidth().testTag("venue.search")
                         )
                         when (val s = ui.search) {
                             PlaceSearchState.Idle -> Text(
-                                PlannerVenueCopy.VENUE_SEARCH_HINT,
+                                PlannerVenueCopy.VENUE_SEARCH_HINT.resolve(),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             PlaceSearchState.Searching -> Text(stringResource(R.string.venue_picker_searching), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             is PlaceSearchState.Results -> s.results.forEach { result -> ResultRow(result) { search!!.select(result) } }
-                            is PlaceSearchState.Failed -> DegradedBanner(message = PlannerVenueCopy.venueSearchError(s.error))
+                            is PlaceSearchState.Failed -> DegradedBanner(message = PlannerVenueCopy.venueSearchError(s.error).resolve())
                             is PlaceSearchState.Selected -> {
                                 val details = s.details
                                 Text(details.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("venue.selected"))
@@ -143,7 +146,7 @@ fun VenuePickerScreen(
                                         venueOrNull(details.name, details.coordinate, details.formattedAddress, VenueSource.ProviderPlace)?.let(onChosen)
                                     },
                                     modifier = Modifier.fillMaxWidth().testTag("venue.useSelected")
-                                ) { Text(PlannerVenueCopy.VENUE_USE) }
+                                ) { Text(PlannerVenueCopy.VENUE_USE.resolve()) }
                                 TextButton(onClick = search!!::clearSelection) { Text(stringResource(R.string.venue_picker_choose_a_different_place)) }
                             }
                         }
@@ -151,8 +154,8 @@ fun VenuePickerScreen(
                 }
 
                 VenueTab.Map -> {
-                    Text(PlannerVenueCopy.VENUE_MAP_HINT, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = onPickOnMap, modifier = Modifier.fillMaxWidth().testTag("venue.openMap")) { Text(PlannerVenueCopy.VENUE_OPEN_MAP) }
+                    Text(PlannerVenueCopy.VENUE_MAP_HINT.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = onPickOnMap, modifier = Modifier.fillMaxWidth().testTag("venue.openMap")) { Text(PlannerVenueCopy.VENUE_OPEN_MAP.resolve()) }
                     if (pickedPoint != null) {
                         // A point has no name, so the person gives it one. Required rather than
                         // defaulted to coordinates: "31.5204, 74.3587" is not a place anybody
@@ -160,7 +163,7 @@ fun VenuePickerScreen(
                         OutlinedTextField(
                             value = pointLabel,
                             onValueChange = { pointLabel = it.take(Venue.MAX_LABEL_LENGTH) },
-                            label = { Text(PlannerVenueCopy.VENUE_POINT_LABEL) },
+                            label = { Text(PlannerVenueCopy.VENUE_POINT_LABEL.resolve()) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("venue.pointLabel")
                         )
@@ -168,13 +171,13 @@ fun VenuePickerScreen(
                             onClick = { venueOrNull(pointLabel, pickedPoint, null, VenueSource.MapPoint)?.let(onChosen) },
                             enabled = pointLabel.isNotBlank(),
                             modifier = Modifier.fillMaxWidth().testTag("venue.usePoint")
-                        ) { Text(PlannerVenueCopy.VENUE_USE) }
+                        ) { Text(PlannerVenueCopy.VENUE_USE.resolve()) }
                     }
                 }
 
                 VenueTab.Saved -> {
                     if (savedPlaces.isEmpty()) {
-                        Text(PlannerVenueCopy.VENUE_NO_SAVED, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("venue.noSaved"))
+                        Text(PlannerVenueCopy.VENUE_NO_SAVED.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("venue.noSaved"))
                     }
                     savedPlaces.forEach { place ->
                         Column(
@@ -194,7 +197,7 @@ fun VenuePickerScreen(
                     // The thing somebody would otherwise be surprised by: their own saved places are
                     // theirs, so choosing one copies its label and point into the gathering rather
                     // than sharing the place itself (the Phase 15 decision).
-                    Text(PlannerVenueCopy.VENUE_SAVED_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(PlannerVenueCopy.VENUE_SAVED_NOTE.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -231,9 +234,9 @@ private fun venueOrNull(label: String, coordinate: Coordinate, address: String?,
         )
     }.getOrNull()
 
-enum class VenueTab(val label: String) {
-    Search("Search"),
-    Map("Pick on map"),
-    Saved("Saved places")
+enum class VenueTab(@androidx.annotation.StringRes val label: Int) {
+    Search(R.string.venue_picker_tab_search),
+    Map(R.string.venue_picker_tab_map),
+    Saved(R.string.venue_picker_tab_saved)
 }
 

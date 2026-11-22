@@ -1,5 +1,8 @@
 package com.cirava.app.features.auth
 
+import com.cirava.app.core.text.resolve
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.LocalActivity
@@ -96,12 +99,12 @@ fun SessionScreen(
         ) {
             Text(stringResource(R.string.session_you_re_signed_in), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
             Text(
-                text = "Signed in with $method on this device. This session ends ${dateTime.format(session.expiresAt)} unless you sign out first.",
+                text = stringResource(R.string.session_signed_in_with_on_this_device, method, dateTime.format(session.expiresAt)),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
             )
             pushState?.let { push ->
                 Text(
-                    text = pushStatusText(push, dateTime),
+                    text = pushStatusText(push, dateTime).resolve(),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                     modifier = Modifier.testTag("account.push")
                 )
@@ -114,7 +117,7 @@ fun SessionScreen(
                     detail = stringResource(R.string.session_your_devices_and_passkeys_can_t_be_shown),
                     actionLabel = stringResource(R.string.session_try_again), onAction = onRetry
                 )
-                is AccountUiState.Failed -> DegradedBanner(message = stringResource(R.string.session_something_went_wrong), detail = state.message, actionLabel = stringResource(R.string.session_try_again), onAction = onRetry)
+                is AccountUiState.Failed -> DegradedBanner(message = stringResource(R.string.session_something_went_wrong), detail = state.message.resolve(), actionLabel = stringResource(R.string.session_try_again), onAction = onRetry)
                 is AccountUiState.Content -> AccountSections(
                     state, busy, dateTime, onRevokeSession, onSignOutEverywhereElse,
                     { name -> onAddPasskey(activity, name) },
@@ -167,25 +170,29 @@ private fun AccountSections(
 
     SectionTitle(stringResource(R.string.session_account))
     Text(content.account.email, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("account.email"))
-    Text("Member since ${shortDate.format(content.account.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(stringResource(R.string.session_member_since, shortDate.format(content.account.createdAt)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     SectionTitle(stringResource(R.string.session_passkeys))
     if (content.account.passkeys.isEmpty()) {
         Text(stringResource(R.string.session_no_passkey_yet_a_passkey_lets_you_sign_i), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
     content.account.passkeys.forEach { key ->
-        Row(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Passkey ${key.name}" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        val passkeyDescription = stringResource(R.string.session_passkey_named, key.name)
+        Row(modifier = Modifier.fillMaxWidth().semantics { contentDescription = passkeyDescription }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(key.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    "Added ${shortDate.format(key.createdAt)}" + (key.lastUsedAt?.let { " · last used ${shortDate.format(it)}" } ?: "") + if (key.backedUp) stringResource(R.string.session_synced) else "",
+                    (key.lastUsedAt?.let { stringResource(R.string.session_passkey_added_last_used, shortDate.format(key.createdAt), shortDate.format(it)) }
+                        ?: stringResource(R.string.session_passkey_added, shortDate.format(key.createdAt))) +
+                        if (key.backedUp) stringResource(R.string.session_synced) else "",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             TextButton(onClick = { onRemovePasskey(key.credentialId) }, enabled = !busy) { Text(stringResource(R.string.session_remove)) }
         }
     }
-    OutlinedButton(onClick = { onAddPasskey(android.os.Build.MODEL ?: "This phone") }, enabled = !busy, modifier = Modifier.testTag("account.addPasskey")) { Text(stringResource(R.string.session_add_a_passkey_on_this_phone)) }
+    val thisPhone = stringResource(R.string.session_this_phone)
+    OutlinedButton(onClick = { onAddPasskey(android.os.Build.MODEL ?: thisPhone) }, enabled = !busy, modifier = Modifier.testTag("account.addPasskey")) { Text(stringResource(R.string.session_add_a_passkey_on_this_phone)) }
     if (content.account.passkeys.size > 1) {
         TextButton(onClick = onRemoveAllPasskeys, enabled = !busy, modifier = Modifier.testTag("account.removeAllPasskeys")) {
             Text(stringResource(R.string.session_remove_every_passkey), color = MaterialTheme.colorScheme.error)
@@ -195,11 +202,12 @@ private fun AccountSections(
 
     SectionTitle(stringResource(R.string.session_devices))
     content.sessions.forEach { s ->
-        Row(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Device ${s.deviceName}${if (s.current) ", this device" else ""}" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        val deviceDescription = if (s.current) stringResource(R.string.session_device_named_this_device, s.deviceName) else stringResource(R.string.session_device_named, s.deviceName)
+        Row(modifier = Modifier.fillMaxWidth().semantics { contentDescription = deviceDescription }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(if (s.current) "${s.deviceName} (this device)" else s.deviceName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(if (s.current) stringResource(R.string.session_device_this_device, s.deviceName) else s.deviceName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    "Signed in ${shortDate.format(s.createdAt)} with ${methodName(s.method)} · last seen ${dateTime.format(s.lastSeenAt)}",
+                    stringResource(R.string.session_device_signed_in_with_last_seen, shortDate.format(s.createdAt), methodName(s.method).resolve(), dateTime.format(s.lastSeenAt)),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -213,7 +221,7 @@ private fun AccountSections(
     SectionTitle(stringResource(R.string.session_security_history))
     content.history.take(10).forEach { e ->
         Text(
-            "${dateTime.format(e.at)} — ${historyLine(e)}",
+            stringResource(R.string.session_history_line, dateTime.format(e.at), historyLine(e).resolve()),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth()
         )
     }
@@ -224,39 +232,42 @@ private fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
 }
 
-private fun methodName(method: AuthenticationMethod?) = when (method) {
-    AuthenticationMethod.Passkey -> "a passkey"
-    AuthenticationMethod.EmailCode -> "an email code"
-    AuthenticationMethod.Google -> "Google"
-    null -> "an unknown method"
+private fun methodName(method: AuthenticationMethod?): UiText = when (method) {
+    AuthenticationMethod.Passkey -> res(R.string.session_method_passkey)
+    AuthenticationMethod.EmailCode -> res(R.string.session_method_email_code)
+    AuthenticationMethod.Google -> res(R.string.session_method_google)
+    null -> res(R.string.session_method_unknown)
 }
 
-private fun historyLine(e: SecurityEvent): String {
-    val where = e.deviceName?.let { " on $it" } ?: ""
+/** A security event, with the device it happened on when the server named one. */
+private fun historyLine(e: SecurityEvent): UiText {
+    val on = e.deviceName
+    fun line(plain: Int, onDevice: Int, vararg args: Any): UiText = if (on == null) res(plain, *args) else res(onDevice, *args, on)
     return when (e.kind) {
-        "AccountCreated" -> "Account created$where"
-        "SignedIn" -> "Signed in with ${methodName(e.method)}$where"
-        "SignedOut" -> "Signed out$where"
-        "SessionRevoked" -> "A device was signed out from$where"
-        "SessionsRevokedAll" -> "Signed out everywhere else$where"
-        "RefreshReuseDetected" -> "A session was ended because its credential was reused$where"
-        "PasskeyAdded" -> "Passkey added$where"
-        "PasskeyRemoved" -> "Passkey removed$where"
-        "PasskeyRenamed" -> "Passkey renamed$where"
-        "DeletionRequested" -> "Account deletion requested$where"
-        "DeletionCancelled" -> "Account deletion cancelled$where"
-        "AccountLocked" -> "Account paused by Cirava"
-        else -> e.kind
+        "AccountCreated" -> line(R.string.session_history_account_created, R.string.session_history_account_created_on)
+        "SignedIn" -> line(R.string.session_history_signed_in, R.string.session_history_signed_in_on, methodName(e.method))
+        "SignedOut" -> line(R.string.session_history_signed_out, R.string.session_history_signed_out_on)
+        "SessionRevoked" -> line(R.string.session_history_session_revoked, R.string.session_history_session_revoked_on)
+        "SessionsRevokedAll" -> line(R.string.session_history_sessions_revoked_all, R.string.session_history_sessions_revoked_all_on)
+        "RefreshReuseDetected" -> line(R.string.session_history_refresh_reuse, R.string.session_history_refresh_reuse_on)
+        "PasskeyAdded" -> line(R.string.session_history_passkey_added, R.string.session_history_passkey_added_on)
+        "PasskeyRemoved" -> line(R.string.session_history_passkey_removed, R.string.session_history_passkey_removed_on)
+        "PasskeyRenamed" -> line(R.string.session_history_passkey_renamed, R.string.session_history_passkey_renamed_on)
+        "DeletionRequested" -> line(R.string.session_history_deletion_requested, R.string.session_history_deletion_requested_on)
+        "DeletionCancelled" -> line(R.string.session_history_deletion_cancelled, R.string.session_history_deletion_cancelled_on)
+        "AccountLocked" -> res(R.string.session_history_account_locked)
+        // A kind this build doesn't know yet: its code, which is better than nothing.
+        else -> UiText.Raw(e.kind)
     }
 }
 
 /** One honest line about whether this phone can be woken (docs/adr/0036). Never a token, never a project id. */
-internal fun pushStatusText(state: PushState, dateTime: DateTimeFormatter): String = when (state) {
-    is PushState.Registered -> "Live updates: on. Cirava can wake this phone when something changes (since ${dateTime.format(state.at)})."
-    PushState.Registering -> "Live updates: connecting… Until then, changes arrive when you open the app."
-    PushState.AwaitingToken -> "Live updates: waiting for Google Play services. Until then, changes arrive when you open the app."
-    PushState.SignedOut -> "Live updates: off until you sign in."
-    is PushState.Unavailable -> "Live updates: off. ${state.reason}. Changes arrive when you open the app."
+internal fun pushStatusText(state: PushState, dateTime: DateTimeFormatter): UiText = when (state) {
+    is PushState.Registered -> res(R.string.session_push_registered, dateTime.format(state.at))
+    PushState.Registering -> res(R.string.session_push_registering)
+    PushState.AwaitingToken -> res(R.string.session_push_awaiting_token)
+    PushState.SignedOut -> res(R.string.session_push_signed_out)
+    is PushState.Unavailable -> res(R.string.session_push_unavailable, state.reason)
 }
 
 @Preview(name = "Session · light", showBackground = true)
@@ -297,7 +308,7 @@ private fun PasskeySetupSection(readiness: PasskeyReadiness?, onCheck: (() -> Un
     readiness ?: return
     if (readiness.ready) {
         Text(
-            "Passkey setup looks right for this build" + (readiness.relyingParty?.let { " ($it)" } ?: "") + ".",
+            readiness.relyingParty?.let { stringResource(R.string.session_passkey_setup_ok_for, it) } ?: stringResource(R.string.session_passkey_setup_ok),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("account.passkeySetup.ok")
         )
@@ -305,32 +316,28 @@ private fun PasskeySetupSection(readiness: PasskeyReadiness?, onCheck: (() -> Un
     }
     DegradedBanner(
         message = stringResource(R.string.session_passkeys_can_t_work_on_this_build_yet),
-        detail = readiness.problems.joinToString(" ") { problemText(it) },
+        detail = readiness.problems.map { problemText(it).resolve() }.joinToString(" "),
         modifier = Modifier.testTag("account.passkeySetup.problems")
     )
     // The two facts a deployment needs, and cannot get from anywhere else on the phone.
     readiness.signing?.let { s ->
         Text(
-            "Package ${s.packageName}\nCertificate SHA-256 ${s.sha256Fingerprint}\nOrigin ${s.apkKeyHashOrigin}",
+            stringResource(R.string.session_passkey_signing_facts, s.packageName, s.sha256Fingerprint, s.apkKeyHashOrigin),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("account.passkeySetup.signing")
         )
     }
     readiness.serverProblemCodes.forEach {
-        Text("· " + AuthCopy.configurationProblem(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.session_passkey_server_problem_item, AuthCopy.configurationProblem(it).resolve()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-private fun problemText(problem: PasskeyReadinessProblem): String = when (problem) {
-    PasskeyReadinessProblem.ServerRelyingPartyNotUsable ->
-        "The server's passkey host isn't a public HTTPS host, so no password manager can verify this app against it."
-    PasskeyReadinessProblem.ServerOriginNotHttps -> "The server accepts a plain-HTTP origin, which passkeys don't allow."
-    PasskeyReadinessProblem.ServerPublishesNoCertificate ->
-        "The server publishes no signing certificate, so it has no app association file at all."
-    PasskeyReadinessProblem.ServerHasNoAndroidOrigin -> "The server has no Android app origin configured."
-    PasskeyReadinessProblem.PackageMismatch -> "The server expects a different app package than this build."
-    PasskeyReadinessProblem.ThisBuildCertificateNotPublished ->
-        "This build's signing certificate isn't one the server publishes — a debug build against a server " +
-            "that only knows the release certificate, or the other way round."
-    PasskeyReadinessProblem.SigningUnreadable -> "This app couldn't read its own signing certificate, so nothing can be concluded."
+private fun problemText(problem: PasskeyReadinessProblem): UiText = when (problem) {
+    PasskeyReadinessProblem.ServerRelyingPartyNotUsable -> res(R.string.session_passkey_problem_rp_not_usable)
+    PasskeyReadinessProblem.ServerOriginNotHttps -> res(R.string.session_passkey_problem_origin_not_https)
+    PasskeyReadinessProblem.ServerPublishesNoCertificate -> res(R.string.session_passkey_problem_no_certificate)
+    PasskeyReadinessProblem.ServerHasNoAndroidOrigin -> res(R.string.session_passkey_problem_no_android_origin)
+    PasskeyReadinessProblem.PackageMismatch -> res(R.string.session_passkey_problem_package_mismatch)
+    PasskeyReadinessProblem.ThisBuildCertificateNotPublished -> res(R.string.session_passkey_problem_certificate_not_published)
+    PasskeyReadinessProblem.SigningUnreadable -> res(R.string.session_passkey_problem_signing_unreadable)
 }

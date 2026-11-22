@@ -1,5 +1,6 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
@@ -117,8 +118,7 @@ fun SafetyHomeContent(
                 SafetyOverviewState.Loading -> Unit
                 is SafetyOverviewState.Unavailable -> ErrorState(
                     title = if (state.status == SafetyStoreStatus.KeyUnavailable) stringResource(R.string.safety_home_safety_records_can_t_be_unlocked) else stringResource(R.string.safety_home_safety_records_can_t_be_read),
-                    description = "The stored safety records on this phone failed their integrity check. Nothing from them is shown. " +
-                        "You can clear them and start again; nothing else in Cirava is affected.",
+                    description = stringResource(R.string.safety_home_records_failed_integrity),
                     retryLabel = stringResource(R.string.safety_home_clear_safety_records),
                     onRetry = onReset
                 )
@@ -150,7 +150,7 @@ private fun OverviewContent(
         verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
     ) {
         SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let {
-            DegradedBanner(message = stringResource(R.string.safety_home_alerts_stay_on_this_phone_for_now), detail = it)
+            DegradedBanner(message = stringResource(R.string.safety_home_alerts_stay_on_this_phone_for_now), detail = it.resolve())
         }
 
         state.activeSession?.let { session ->
@@ -175,21 +175,21 @@ private fun OverviewContent(
             OutlinedButton(onClick = { helpDialog = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.safety_home_ask_for_help)) }
         }
 
-        Text(SafetyCopy.EMERGENCY_LINE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(SafetyCopy.EMERGENCY_LINE.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         if (state.recentSessions.isNotEmpty() || state.recentAlerts.isNotEmpty()) {
             HorizontalDivider()
             Text(stringResource(R.string.safety_home_recent), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             state.recentAlerts.forEach { row ->
                 Text(
-                    "${SafetyCopy.alertTitle(row)} · ${SafetyCopy.alertState(row.alert)}",
+                    stringResource(R.string.safety_home_alert_title_state, SafetyCopy.alertTitle(row).resolve(), SafetyCopy.alertState(row.alert).resolve()),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.clickable { onOpenAlert(row.alert.id) }
                 )
             }
             state.recentSessions.forEach { session ->
-                Text(SafetyCopy.sessionSummary(session), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(SafetyCopy.sessionSummary(session).resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(stringResource(R.string.safety_home_kept_for_7_days_on_this_phone_then_remov), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -213,8 +213,10 @@ private fun ActiveSessionCard(
     onComplete: (SafetySessionId) -> Unit,
     onCancel: (SafetySessionId) -> Unit
 ) {
-    val remaining = SafetyCopy.remaining(session, now)
-    val description = "${SafetyCopy.kind(session.kind)}, ${circleName ?: "a circle"} is waiting, $remaining"
+    val remaining = SafetyCopy.remaining(session, now).resolve()
+    val kind = SafetyCopy.kind(session.kind).resolve()
+    val circle = circleName ?: stringResource(R.string.safety_home_a_circle)
+    val description = stringResource(R.string.safety_home_session_description, kind, circle, remaining)
     Surface(
         tonalElevation = CiravaElevation.raised,
         shape = MaterialTheme.shapes.medium,
@@ -223,12 +225,12 @@ private fun ActiveSessionCard(
         Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
             Text(stringResource(R.string.safety_home_check_in_running), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                "${SafetyCopy.kind(session.kind)} · ${circleName ?: "a circle"} is waiting · until ${SafetyCopy.time(session.expectedUntil)}",
+                stringResource(R.string.safety_home_session_line, kind, circle, SafetyCopy.time(session.expectedUntil)),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(remaining, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            session.note?.let { Text("Note: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            session.note?.let { Text(stringResource(R.string.safety_home_note, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 Button(onClick = { onComplete(session.id) }) { Text(stringResource(R.string.safety_home_i_m_okay)) }
                 TextButton(onClick = { onCancel(session.id) }) { Text(stringResource(R.string.safety_home_cancel_check_in)) }
@@ -239,7 +241,9 @@ private fun ActiveSessionCard(
 
 @Composable
 private fun AlertCard(row: AlertRow, onOpen: (SafetyAlertId) -> Unit, actionLabel: String?, onAction: (() -> Unit)?) {
-    val title = SafetyCopy.alertTitle(row)
+    val title = SafetyCopy.alertTitle(row).resolve()
+    val state = SafetyCopy.alertState(row.alert).resolve()
+    val cardDescription = stringResource(R.string.safety_home_alert_description, title, state)
     Surface(
         tonalElevation = CiravaElevation.floating,
         shape = MaterialTheme.shapes.medium,
@@ -247,14 +251,14 @@ private fun AlertCard(row: AlertRow, onOpen: (SafetyAlertId) -> Unit, actionLabe
             .fillMaxWidth()
             .clickable { onOpen(row.alert.id) }
             .semantics {
-                contentDescription = "$title, ${SafetyCopy.alertState(row.alert)}"
+                contentDescription = cardDescription
                 liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
             }
     ) {
         Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(SafetyCopy.alertState(row.alert), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(SafetyCopy.delivery(row.alert), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(state, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(SafetyCopy.delivery(row.alert).resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (actionLabel != null && onAction != null) {
                 Button(onClick = onAction, modifier = Modifier.padding(top = CiravaSpacing.xs)) { Text(actionLabel) }
             } else {
@@ -291,7 +295,7 @@ internal fun AskForHelpDialog(
             Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 if (selected == null) {
                     Text(
-                        if (chosenGone && audiences.isNotEmpty()) SafetyCopy.CHOSEN_CIRCLE_GONE else SafetyCopy.NO_AUDIENCE_FOR_HELP,
+                        (if (chosenGone && audiences.isNotEmpty()) SafetyCopy.CHOSEN_CIRCLE_GONE else SafetyCopy.NO_AUDIENCE_FOR_HELP).resolve(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -319,11 +323,11 @@ internal fun AskForHelpDialog(
                             }
                         }
                     } else {
-                        Text("Circle: ${selected.circle.displayName}", style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.safety_home_circle_named, selected.circle.displayName), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },

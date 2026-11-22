@@ -1,5 +1,6 @@
 package com.cirava.app.domain.notification
 
+import com.cirava.app.core.text.UiText
 import com.cirava.app.domain.circle.CircleEvent
 import com.cirava.app.domain.circle.CircleRepository
 import com.cirava.app.domain.event.CircleEventAdapter
@@ -48,8 +49,8 @@ class AppForegroundState @Inject constructor() {
 /** A line shown inside the app instead of, or as well as, a system notification. */
 data class InAppMessage(
     val id: String,
-    val title: String,
-    val text: String,
+    val title: UiText,
+    val text: UiText,
     val target: NotificationTarget,
     /**
      * The alert this line asks somebody to act on ("confirm you're okay", "try to reach them"). Once
@@ -230,7 +231,7 @@ class NotificationService @Inject constructor(
         ledger.record(event, groupKey, now)
     }
 
-    private suspend fun summaryText(event: CiravaEvent, count: Int): String =
+    private suspend fun summaryText(event: CiravaEvent, count: Int): UiText =
         if (event.category == EventCategory.Messaging) NotificationTemplates.conversationSummary(count, circleName(event))
         else NotificationTemplates.groupSummary(count, circleName(event))
 

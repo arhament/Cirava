@@ -1,5 +1,6 @@
 package com.cirava.app.features.circles
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -68,10 +69,7 @@ fun InviteMemberScreen(
             Text(stringResource(R.string.invite_member_invite_people), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
 
             Text(
-                "Someone who joins ${content.circle.displayName} becomes a member. They'll see who else " +
-                    "is in it and be able to leave whenever they want. Joining does not share their " +
-                    "location or anything else — that's always a separate, explicit choice. An " +
-                    "invitation link works once and expires in 7 days.",
+                stringResource(R.string.invite_member_explanation, content.circle.displayName),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -79,8 +77,7 @@ fun InviteMemberScreen(
             if (!linksShareable) {
                 DegradedBanner(
                     message = stringResource(R.string.invite_member_invitations_can_t_be_sent_from_this_buil),
-                    detail = "This build has no account service configured. You can create and cancel " +
-                        "invitations, but nothing can deliver them to another person."
+                    detail = stringResource(R.string.invite_member_no_account_service)
                 )
             } else {
                 Text(
@@ -92,7 +89,7 @@ fun InviteMemberScreen(
 
             Button(onClick = onCreateLink, enabled = content.canInvite.isAllowed) { Text(stringResource(R.string.invite_member_create_invitation_link)) }
             if (content.canInvite is Decision.Denied) {
-                Text(CircleCopy.decision(content.canInvite), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(CircleCopy.decision(content.canInvite).resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             HorizontalDivider()
@@ -109,12 +106,12 @@ fun InviteMemberScreen(
                 ) {
                     Column {
                         Text(
-                            inv.recipient?.let { "Invitation for ${it.value}" } ?: stringResource(R.string.invite_member_link_invitation),
+                            inv.recipient?.let { stringResource(R.string.invite_member_invitation_for, it.value) } ?: stringResource(R.string.invite_member_link_invitation),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            "Expires in ${CircleCopy.duration(left)}",
+                            stringResource(R.string.invite_member_expires_in, CircleCopy.duration(left).resolve()),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

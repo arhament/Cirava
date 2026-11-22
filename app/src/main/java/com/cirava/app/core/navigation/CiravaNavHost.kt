@@ -1,5 +1,8 @@
 package com.cirava.app.core.navigation
 
+import com.cirava.app.core.text.UiText
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -185,27 +188,29 @@ fun CiravaNavHost(
     }
 
     val snackbar = remember { SnackbarHostState() }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val message by circles.message.collectAsStateWithLifecycle()
     LaunchedEffect(message) {
         val m = message ?: return@LaunchedEffect
         snackbar.showSnackbar(
             when (m) {
                 is CirclesMessage.Success -> m.text
+                is CirclesMessage.Invalid -> m.text
                 is CirclesMessage.Failure -> CircleCopy.error(m.error)
-            }
+            }.resolve(context)
         )
         circles.clearMessage()
     }
     val placeMessage by places.message.collectAsStateWithLifecycle()
     LaunchedEffect(placeMessage) {
         val m = placeMessage ?: return@LaunchedEffect
-        snackbar.showSnackbar(when (m) { is PlaceMessage.Success -> m.text; is PlaceMessage.Failure -> m.text })
+        snackbar.showSnackbar(when (m) { is PlaceMessage.Success -> m.text; is PlaceMessage.Failure -> m.text }.resolve(context))
         places.clearMessage()
     }
     val searchState = placeSearch?.state?.collectAsStateWithLifecycle()
     LaunchedEffect(searchState?.value?.message) {
         val m = searchState?.value?.message ?: return@LaunchedEffect
-        snackbar.showSnackbar(when (m) { is PlaceMessage.Success -> m.text; is PlaceMessage.Failure -> m.text })
+        snackbar.showSnackbar(when (m) { is PlaceMessage.Success -> m.text; is PlaceMessage.Failure -> m.text }.resolve(context))
         placeSearch.clearMessage()
     }
     // Search is offered only where it can answer: a host exists and the build has a provider.
@@ -214,19 +219,19 @@ fun CiravaNavHost(
     val safetyMessage by safety.message.collectAsStateWithLifecycle()
     LaunchedEffect(safetyMessage) {
         val m = safetyMessage ?: return@LaunchedEffect
-        snackbar.showSnackbar(when (m) { is SafetyMessage.Success -> m.text; is SafetyMessage.Failure -> m.text })
+        snackbar.showSnackbar(when (m) { is SafetyMessage.Success -> m.text; is SafetyMessage.Failure -> m.text }.resolve(context))
         safety.clearMessage()
     }
     val drivingMessage by driving.message.collectAsStateWithLifecycle()
     LaunchedEffect(drivingMessage) {
         val m = drivingMessage ?: return@LaunchedEffect
-        snackbar.showSnackbar(when (m) { is DrivingMessage.Success -> m.text; is DrivingMessage.Failure -> m.text })
+        snackbar.showSnackbar(when (m) { is DrivingMessage.Success -> m.text; is DrivingMessage.Failure -> m.text }.resolve(context))
         driving.clearMessage()
     }
     val messagingMessage by messaging.message.collectAsStateWithLifecycle()
     LaunchedEffect(messagingMessage) {
         val m = messagingMessage ?: return@LaunchedEffect
-        snackbar.showSnackbar(when (m) { is MessagingMessage.Success -> m.text; is MessagingMessage.Failure -> m.text })
+        snackbar.showSnackbar(when (m) { is MessagingMessage.Success -> m.text; is MessagingMessage.Failure -> m.text }.resolve(context))
         messaging.clearMessage()
     }
 
@@ -257,7 +262,7 @@ fun CiravaNavHost(
         val peopleMessage by people.message.collectAsStateWithLifecycle()
         LaunchedEffect(peopleMessage) {
             val m = peopleMessage ?: return@LaunchedEffect
-            snackbar.showSnackbar(m)
+            snackbar.showSnackbar(m.resolve(context))
             people.consumeMessage()
         }
     }
@@ -355,9 +360,9 @@ fun CiravaNavHost(
                         onCreate = { navController.navigate(CiravaDestinations.Main.CREATE_CIRCLE) },
                         onOpen = { id -> navController.navigate(CiravaDestinations.Main.circleDetail(id.value)) },
                         onOpenSafety = { selectTab(CiravaTab.Safety) },
-                        safetyStatus = safetyStatusLine(safetyOverview, circles.now()),
+                        safetyStatus = safetyStatusLine(safetyOverview, circles.now())?.resolve(),
                         onOpenDriving = { navController.navigate(CiravaDestinations.Main.DRIVING) },
-                        drivingStatus = drivingStatusLine(drivingOverview),
+                        drivingStatus = drivingStatusLine(drivingOverview)?.resolve(),
                         plan = planner?.let {
                             com.cirava.app.features.circles.PlanShortcuts(
                                 today = { navController.navigate(CiravaDestinations.Main.PLANNER) },
@@ -473,7 +478,7 @@ fun CiravaNavHost(
                                 }
                             }
                             is MapEvent.PlaceMoved -> navController.popBackStack()
-                            is MapEvent.Failed -> snackbar.showSnackbar(e.text)
+                            is MapEvent.Failed -> snackbar.showSnackbar(e.text.resolve(context))
                         }
                         map.consumeEvent()
                     }
@@ -779,7 +784,7 @@ fun CiravaNavHost(
                         val pushState by account.pushState.collectAsStateWithLifecycle()
                         LaunchedEffect(accountMessage) {
                             val m = accountMessage ?: return@LaunchedEffect
-                            snackbar.showSnackbar(when (m) { is AccountMessage.Info -> m.text; is AccountMessage.Problem -> m.text })
+                            snackbar.showSnackbar(when (m) { is AccountMessage.Info -> m.text; is AccountMessage.Problem -> m.text }.resolve(context))
                             account.consumeMessage()
                         }
                         SessionScreen(
@@ -839,7 +844,7 @@ fun CiravaNavHost(
                         val activity = androidx.activity.compose.LocalActivity.current
                         com.cirava.app.features.membership.MembershipScreen(
                             state = membershipState,
-                            message = membershipMessage,
+                            message = membershipMessage?.resolve(),
                             // A family plan may cover a circle this person owns and that is still going.
                             ownedCircles = (overview as? com.cirava.app.features.circles.CirclesOverviewState.Content)?.circles.orEmpty()
                                 .filter { it.myRole == com.cirava.app.domain.circle.Role.Owner && it.lifecycle == com.cirava.app.domain.circle.CircleLifecycle.Active }
@@ -860,7 +865,7 @@ fun CiravaNavHost(
                         val privacyMessage by vm.message.collectAsStateWithLifecycle()
                         com.cirava.app.features.privacy.PrivacyScreen(
                             state = privacyState,
-                            message = privacyMessage,
+                            message = privacyMessage?.resolve(),
                             onBack = { vm.consumeMessage(); navController.popBackStack() },
                             onRetry = vm::refresh,
                             onExport = vm::export,
@@ -1138,18 +1143,18 @@ private fun routeFor(target: NotificationTarget): String = when (target) {
 }
 
 /** One calm line while driving mode is on; otherwise none. */
-private fun drivingStatusLine(state: DrivingOverviewState): String? {
+private fun drivingStatusLine(state: DrivingOverviewState): UiText? {
     val active = (state as? DrivingOverviewState.Content)?.active ?: return null
-    return "Driving mode on since ${DrivingCopy.time(active.startedAt)}"
+    return res(R.string.nav_driving_status_on_since, DrivingCopy.time(active.startedAt))
 }
 
 /** One calm line for the circles screen, or none: the home experience stays a list of circles. */
-private fun safetyStatusLine(state: SafetyOverviewState, now: Instant): String? {
+private fun safetyStatusLine(state: SafetyOverviewState, now: Instant): UiText? {
     val content = state as? SafetyOverviewState.Content ?: return null
     return when {
-        content.myOpenAlerts.isNotEmpty() -> "Safety: your alert is open — confirm you're okay"
-        content.audienceOpenAlerts.isNotEmpty() -> "Safety: someone in your circles needs attention"
-        content.activeSession != null -> "Safety: check-in running · ${SafetyCopy.remaining(content.activeSession, now).lowercase()}"
+        content.myOpenAlerts.isNotEmpty() -> res(R.string.nav_safety_status_your_alert_open)
+        content.audienceOpenAlerts.isNotEmpty() -> res(R.string.nav_safety_status_someone_needs_attention)
+        content.activeSession != null -> res(R.string.nav_safety_status_check_in_running, SafetyCopy.remainingInline(content.activeSession, now))
         else -> null
     }
 }

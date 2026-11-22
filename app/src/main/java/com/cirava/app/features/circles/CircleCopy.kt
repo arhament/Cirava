@@ -1,5 +1,10 @@
 package com.cirava.app.features.circles
 
+import com.cirava.app.R
+import com.cirava.app.core.text.UiText
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.plural
+import com.cirava.app.core.text.raw
 import com.cirava.app.domain.circle.CircleError
 import com.cirava.app.domain.circle.CircleKind
 import com.cirava.app.domain.circle.CircleLifecycle
@@ -18,81 +23,94 @@ import java.time.Instant
  * explanations are the product: "why can't I?" must never be answered with a code.
  */
 /** One line about freshness; [degraded] paints it as a warning, [onRetry] makes it a tap target. */
-data class SyncStatusLine(val text: String, val degraded: Boolean, val onRetry: (() -> Unit)?)
+data class SyncStatusLine(val text: UiText, val degraded: Boolean, val onRetry: (() -> Unit)?)
 
 internal object CircleCopy {
     /** How the circle list stands relative to the server (docs/adr/0034). Null when there is nothing to say. */
     fun syncStatus(state: com.cirava.app.data.circle.CircleSyncState, now: java.time.Instant, onRetry: () -> Unit): SyncStatusLine? = when (state) {
         com.cirava.app.data.circle.CircleSyncState.LocalOnly -> null
-        com.cirava.app.data.circle.CircleSyncState.NeverSynced -> SyncStatusLine("Not yet checked with Cirava — tap to try", degraded = true, onRetry = onRetry)
-        com.cirava.app.data.circle.CircleSyncState.Syncing -> SyncStatusLine("Checking with Cirava…", degraded = false, onRetry = null)
-        is com.cirava.app.data.circle.CircleSyncState.Synced -> SyncStatusLine("Up to date · checked ${ago(java.time.Duration.between(state.at, now))}", degraded = false, onRetry = onRetry)
+        com.cirava.app.data.circle.CircleSyncState.NeverSynced -> SyncStatusLine(res(R.string.circle_copy_sync_never), degraded = true, onRetry = onRetry)
+        com.cirava.app.data.circle.CircleSyncState.Syncing -> SyncStatusLine(res(R.string.circle_copy_sync_syncing), degraded = false, onRetry = null)
+        is com.cirava.app.data.circle.CircleSyncState.Synced -> SyncStatusLine(res(R.string.circle_copy_sync_synced, ago(java.time.Duration.between(state.at, now))), degraded = false, onRetry = onRetry)
         is com.cirava.app.data.circle.CircleSyncState.Offline -> SyncStatusLine(
-            state.lastSyncedAt?.let { "Offline — showing what Cirava said ${ago(java.time.Duration.between(it, now))}. Tap to retry" } ?: "Offline — nothing from Cirava yet. Tap to retry",
+            state.lastSyncedAt?.let { res(R.string.circle_copy_sync_offline_since, ago(java.time.Duration.between(it, now))) } ?: res(R.string.circle_copy_sync_offline_never),
             degraded = true, onRetry = onRetry
         )
     }
 
-    private fun ago(d: java.time.Duration): String = when {
-        d.seconds < 60 -> "just now"
-        d.toMinutes() < 60 -> "${d.toMinutes()} min ago"
-        d.toHours() < 24 -> "${d.toHours()} h ago"
-        else -> "${d.toDays()} d ago"
+    private fun ago(d: java.time.Duration): UiText = when {
+        d.seconds < 60 -> res(R.string.circle_copy_ago_just_now)
+        d.toMinutes() < 60 -> plural(R.plurals.circle_copy_ago_minutes, d.toMinutes().toInt(), d.toMinutes())
+        d.toHours() < 24 -> plural(R.plurals.circle_copy_ago_hours, d.toHours().toInt(), d.toHours())
+        else -> plural(R.plurals.circle_copy_ago_days, d.toDays().toInt(), d.toDays())
     }
 
 
-    fun role(role: Role): String = when (role) {
-        Role.Owner -> "Owner"
-        Role.Admin -> "Admin"
-        Role.Member -> "Member"
+    fun role(role: Role): UiText = when (role) {
+        Role.Owner -> res(R.string.circle_copy_role_owner)
+        Role.Admin -> res(R.string.circle_copy_role_admin)
+        Role.Member -> res(R.string.circle_copy_role_member)
     }
 
-    fun membershipState(state: MembershipState): String = when (state) {
-        MembershipState.Invited -> "Invited"
-        MembershipState.Pending -> "Awaiting confirmation"
-        MembershipState.Active -> "Active"
-        MembershipState.Suspended -> "Suspended"
-        MembershipState.Removed -> "Removed"
-        MembershipState.Left -> "Left"
-        MembershipState.Expired -> "Ended"
+    fun membershipState(state: MembershipState): UiText = when (state) {
+        MembershipState.Invited -> res(R.string.circle_copy_membership_invited)
+        MembershipState.Pending -> res(R.string.circle_copy_membership_pending)
+        MembershipState.Active -> res(R.string.circle_copy_membership_active)
+        MembershipState.Suspended -> res(R.string.circle_copy_membership_suspended)
+        MembershipState.Removed -> res(R.string.circle_copy_membership_removed)
+        MembershipState.Left -> res(R.string.circle_copy_membership_left)
+        MembershipState.Expired -> res(R.string.circle_copy_membership_expired)
     }
 
-    fun lifecycle(lifecycle: CircleLifecycle): String = when (lifecycle) {
-        CircleLifecycle.Active -> "Active"
-        CircleLifecycle.Expired -> "Ended"
-        CircleLifecycle.Dissolved -> "Dissolved"
+    /** [membershipState] inside a sentence, where English writes it in lower case. */
+    private fun membershipStateInline(state: MembershipState): UiText = when (state) {
+        MembershipState.Invited -> res(R.string.circle_copy_membership_invited_inline)
+        MembershipState.Pending -> res(R.string.circle_copy_membership_pending_inline)
+        MembershipState.Active -> res(R.string.circle_copy_membership_active_inline)
+        MembershipState.Suspended -> res(R.string.circle_copy_membership_suspended_inline)
+        MembershipState.Removed -> res(R.string.circle_copy_membership_removed_inline)
+        MembershipState.Left -> res(R.string.circle_copy_membership_left_inline)
+        MembershipState.Expired -> res(R.string.circle_copy_membership_expired_inline)
     }
 
-    fun kind(kind: CircleKind, now: Instant): String = when (kind) {
-        CircleKind.Permanent -> "Ongoing"
+    fun lifecycle(lifecycle: CircleLifecycle): UiText = when (lifecycle) {
+        CircleLifecycle.Active -> res(R.string.circle_copy_lifecycle_active)
+        CircleLifecycle.Expired -> res(R.string.circle_copy_lifecycle_expired)
+        CircleLifecycle.Dissolved -> res(R.string.circle_copy_lifecycle_dissolved)
+    }
+
+    fun kind(kind: CircleKind, now: Instant): UiText = when (kind) {
+        CircleKind.Permanent -> res(R.string.circle_copy_kind_permanent)
         is CircleKind.Temporary -> {
             val left = Duration.between(now, kind.expiresAt)
-            if (left.isNegative || left.isZero) "Ended" else "Ends in ${duration(left)}"
+            if (left.isNegative || left.isZero) res(R.string.circle_copy_kind_ended) else res(R.string.circle_copy_kind_ends_in, duration(left))
         }
     }
 
-    fun duration(d: Duration): String {
+    fun duration(d: Duration): UiText {
         val days = d.toDays()
         val hours = d.toHours() % 24
         val minutes = d.toMinutes() % 60
         return when {
-            days > 0 -> "${days}d ${hours}h"
-            hours > 0 -> "${hours}h ${minutes}m"
-            else -> "${maxOf(minutes, 1)}m"
+            days > 0 -> res(R.string.circle_copy_duration_days_hours, days, hours)
+            hours > 0 -> res(R.string.circle_copy_duration_hours_minutes, hours, minutes)
+            else -> res(R.string.circle_copy_duration_minutes, maxOf(minutes, 1))
         }
     }
 
     /** Both directions, spelled out. Symmetry is shown, never assumed. */
-    fun sharing(row: SharingRow): String {
+    fun sharing(row: SharingRow): UiText {
         val mine = row.iShareWithThem
         val theirs = row.theyShareWithMe
-        val toThem = if (mine == null) "they can't see your location" else "you're sharing your location with them" + until(mine.expiresAt)
-        val toMe = if (theirs == null) "you can't see theirs" else "they're sharing theirs with you" + until(theirs.expiresAt)
-        return "$toThem · $toMe"
+        val toThem = if (mine == null) res(R.string.circle_copy_sharing_they_cant_see_yours)
+            else mine.expiresAt?.let { res(R.string.circle_copy_sharing_you_share_until, until(it)) } ?: res(R.string.circle_copy_sharing_you_share)
+        val toMe = if (theirs == null) res(R.string.circle_copy_sharing_you_cant_see_theirs)
+            else theirs.expiresAt?.let { res(R.string.circle_copy_sharing_they_share_until, until(it)) } ?: res(R.string.circle_copy_sharing_they_share)
+        return res(R.string.circle_copy_sharing_both, toThem, toMe)
     }
 
     // A raw instant ("2026-11-01T12:00:00Z") is a log line, not a time a person reads.
-    private fun until(expiresAt: Instant?): String = if (expiresAt == null) "" else " until " +
+    private fun until(expiresAt: Instant): String =
         java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
             .withZone(java.time.ZoneId.systemDefault()).format(expiresAt)
 
@@ -100,130 +118,130 @@ internal object CircleCopy {
     fun clock(at: Instant): String =
         java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT).withZone(java.time.ZoneId.systemDefault()).format(at)
 
-    fun action(action: Action): String = when (action) {
-        Action.ViewCircle -> "See this circle"
-        Action.ViewMembers -> "See who's in it"
-        Action.UpdateCircle -> "Rename the circle"
-        Action.DissolveCircle -> "Dissolve the circle"
-        Action.LeaveCircle -> "Leave the circle"
-        Action.InviteMember -> "Invite someone"
-        Action.RevokeInvitation -> "Cancel an invitation"
-        Action.ConfirmMember -> "Confirm someone who joined by link"
-        Action.RemoveMember -> "Remove a member"
-        Action.ChangeMemberRole -> "Change a member's role"
-        Action.TransferOwnership -> "Hand over ownership"
-        Action.ViewLocation -> "See someone's location"
-        Action.StartSafetySession -> "Ask this circle to check on you"
-        Action.CompleteSafetySession -> "Confirm you're okay"
-        Action.CancelSafetySession -> "Cancel your check-in"
-        Action.ViewSafety -> "See safety alerts here"
-        Action.AcknowledgeSafetyAlert -> "Acknowledge someone's alert"
-        Action.ResolveSafetyAlert -> "Resolve your own alert"
-        Action.ViewDriving -> "See whether someone is driving"
-        Action.ViewTrip -> "Follow someone's trip"
-        Action.ViewPlanner -> "See this circle's plans"
-        Action.ViewGathering -> "See this gathering"
-        Action.CreateGathering -> "Plan a gathering"
-        Action.EditGathering -> "Change this gathering"
-        Action.CancelGathering -> "Call off this gathering"
-        Action.RespondToGathering -> "Answer this invitation"
-        Action.ManageAttendees -> "Change who's invited"
-        Action.ViewGatheringArrival -> "See whether someone is on their way"
-        Action.ManageTask -> "Change or remove a task"
-        Action.CompleteTask -> "Tick off a task"
-        Action.ManageShoppingList -> "Change a shopping list"
-        Action.ViewAnnouncement -> "Read announcements"
-        Action.CreateAnnouncement -> "Post an announcement"
-        Action.CreateAutomation -> "Set up an automation"
-        Action.ViewAutomation -> "See this circle's automations"
-        Action.ViewAutomationExecution -> "See why an automation ran"
-        Action.EditOwnAutomation -> "Change your own automation"
-        Action.DeleteOwnAutomation -> "Delete your own automation"
-        Action.ViewConversation -> "See this conversation"
-        Action.SendMessage -> "Send a message here"
-        Action.LeaveConversation -> "Leave this conversation"
-        Action.EditOwnMessage -> "Edit your own message"
-        Action.DeleteOwnMessage -> "Delete your own message"
-        Action.ReactToMessage -> "React to a message"
-        Action.StartDirectConversation -> "Message someone directly"
+    fun action(action: Action): UiText = when (action) {
+        Action.ViewCircle -> res(R.string.circle_copy_action_view_circle)
+        Action.ViewMembers -> res(R.string.circle_copy_action_view_members)
+        Action.UpdateCircle -> res(R.string.circle_copy_action_update_circle)
+        Action.DissolveCircle -> res(R.string.circle_copy_action_dissolve_circle)
+        Action.LeaveCircle -> res(R.string.circle_copy_action_leave_circle)
+        Action.InviteMember -> res(R.string.circle_copy_action_invite_member)
+        Action.RevokeInvitation -> res(R.string.circle_copy_action_revoke_invitation)
+        Action.ConfirmMember -> res(R.string.circle_copy_action_confirm_member)
+        Action.RemoveMember -> res(R.string.circle_copy_action_remove_member)
+        Action.ChangeMemberRole -> res(R.string.circle_copy_action_change_member_role)
+        Action.TransferOwnership -> res(R.string.circle_copy_action_transfer_ownership)
+        Action.ViewLocation -> res(R.string.circle_copy_action_view_location)
+        Action.StartSafetySession -> res(R.string.circle_copy_action_start_safety_session)
+        Action.CompleteSafetySession -> res(R.string.circle_copy_action_complete_safety_session)
+        Action.CancelSafetySession -> res(R.string.circle_copy_action_cancel_safety_session)
+        Action.ViewSafety -> res(R.string.circle_copy_action_view_safety)
+        Action.AcknowledgeSafetyAlert -> res(R.string.circle_copy_action_acknowledge_safety_alert)
+        Action.ResolveSafetyAlert -> res(R.string.circle_copy_action_resolve_safety_alert)
+        Action.ViewDriving -> res(R.string.circle_copy_action_view_driving)
+        Action.ViewTrip -> res(R.string.circle_copy_action_view_trip)
+        Action.ViewPlanner -> res(R.string.circle_copy_action_view_planner)
+        Action.ViewGathering -> res(R.string.circle_copy_action_view_gathering)
+        Action.CreateGathering -> res(R.string.circle_copy_action_create_gathering)
+        Action.EditGathering -> res(R.string.circle_copy_action_edit_gathering)
+        Action.CancelGathering -> res(R.string.circle_copy_action_cancel_gathering)
+        Action.RespondToGathering -> res(R.string.circle_copy_action_respond_to_gathering)
+        Action.ManageAttendees -> res(R.string.circle_copy_action_manage_attendees)
+        Action.ViewGatheringArrival -> res(R.string.circle_copy_action_view_gathering_arrival)
+        Action.ManageTask -> res(R.string.circle_copy_action_manage_task)
+        Action.CompleteTask -> res(R.string.circle_copy_action_complete_task)
+        Action.ManageShoppingList -> res(R.string.circle_copy_action_manage_shopping_list)
+        Action.ViewAnnouncement -> res(R.string.circle_copy_action_view_announcement)
+        Action.CreateAnnouncement -> res(R.string.circle_copy_action_create_announcement)
+        Action.CreateAutomation -> res(R.string.circle_copy_action_create_automation)
+        Action.ViewAutomation -> res(R.string.circle_copy_action_view_automation)
+        Action.ViewAutomationExecution -> res(R.string.circle_copy_action_view_automation_execution)
+        Action.EditOwnAutomation -> res(R.string.circle_copy_action_edit_own_automation)
+        Action.DeleteOwnAutomation -> res(R.string.circle_copy_action_delete_own_automation)
+        Action.ViewConversation -> res(R.string.circle_copy_action_view_conversation)
+        Action.SendMessage -> res(R.string.circle_copy_action_send_message)
+        Action.LeaveConversation -> res(R.string.circle_copy_action_leave_conversation)
+        Action.EditOwnMessage -> res(R.string.circle_copy_action_edit_own_message)
+        Action.DeleteOwnMessage -> res(R.string.circle_copy_action_delete_own_message)
+        Action.ReactToMessage -> res(R.string.circle_copy_action_react_to_message)
+        Action.StartDirectConversation -> res(R.string.circle_copy_action_start_direct_conversation)
     }
 
-    fun decision(decision: Decision): String = when (decision) {
+    fun decision(decision: Decision): UiText = when (decision) {
         is Decision.Allowed -> when (decision.basis) {
-            Basis.ActiveMembership -> "Yes — you're an active member"
-            Basis.OwnerRole -> "Yes — you're the owner"
-            Basis.AdminRole -> "Yes — you're an admin"
-            Basis.Inviter -> "Yes — you sent it"
-            Basis.LocationGrant -> "Yes — they chose to share it with you"
-            Basis.SafetySubject -> "Yes — it's about you"
-            Basis.SafetyAudience -> "Yes — they chose this circle"
-            Basis.DrivingGrant -> "Yes — they chose to let this circle see it"
-            Basis.TripGrant -> "Yes — they shared this trip with this circle"
-            Basis.GatheringHost -> "Yes — you're hosting it"
-            Basis.GatheringAttendee -> "Yes — you were invited"
-            Basis.GatheringGrant -> "Yes — they shared this gathering with this circle"
-            Basis.ConversationMember -> "Yes — you're in this conversation"
-            Basis.Ownership -> "Yes — you wrote it"
+            Basis.ActiveMembership -> res(R.string.circle_copy_decision_active_membership)
+            Basis.OwnerRole -> res(R.string.circle_copy_decision_owner_role)
+            Basis.AdminRole -> res(R.string.circle_copy_decision_admin_role)
+            Basis.Inviter -> res(R.string.circle_copy_decision_inviter)
+            Basis.LocationGrant -> res(R.string.circle_copy_decision_location_grant)
+            Basis.SafetySubject -> res(R.string.circle_copy_decision_safety_subject)
+            Basis.SafetyAudience -> res(R.string.circle_copy_decision_safety_audience)
+            Basis.DrivingGrant -> res(R.string.circle_copy_decision_driving_grant)
+            Basis.TripGrant -> res(R.string.circle_copy_decision_trip_grant)
+            Basis.GatheringHost -> res(R.string.circle_copy_decision_gathering_host)
+            Basis.GatheringAttendee -> res(R.string.circle_copy_decision_gathering_attendee)
+            Basis.GatheringGrant -> res(R.string.circle_copy_decision_gathering_grant)
+            Basis.ConversationMember -> res(R.string.circle_copy_decision_conversation_member)
+            Basis.Ownership -> res(R.string.circle_copy_decision_ownership)
         }
-        is Decision.Denied -> "No — ${denial(decision.reason)}"
+        is Decision.Denied -> res(R.string.circle_copy_decision_denied, denial(decision.reason))
     }
 
-    fun denial(reason: DenialReason): String = when (reason) {
-        DenialReason.NotAMember -> "you're not in this circle"
-        DenialReason.MembershipNotActive -> "your membership isn't active"
-        DenialReason.CircleNotActive -> "this circle has ended"
-        DenialReason.InsufficientRole -> "only the owner or an admin can do this"
-        DenialReason.CannotActOnSelf -> "you can't do this to yourself"
-        DenialReason.CannotActOnOwner -> "the owner can't be changed this way"
-        DenialReason.OwnerMustTransferFirst -> "hand ownership to someone else first"
-        DenialReason.TargetNotFound -> "that person isn't in this circle"
-        DenialReason.TargetNotActiveMember -> "that person isn't an active member yet"
-        DenialReason.ResourceMismatch -> "this belongs to a different circle"
-        DenialReason.NoLocationGrant -> "they haven't chosen to share their location with you"
-        DenialReason.LocationGrantExpired -> "their sharing with you has ended"
-        DenialReason.LocationGrantRevoked -> "they stopped sharing with you"
-        DenialReason.NotTheGranter -> "only the person sharing can stop it"
-        DenialReason.NotTheSubject -> "only the person it's about can do this"
-        DenialReason.NoDrivingGrant -> "they haven't chosen to share their driving state with this circle"
-        DenialReason.DrivingGrantExpired -> "their driving sharing with this circle has ended"
-        DenialReason.DrivingGrantRevoked -> "they stopped sharing their driving state"
-        DenialReason.NoTripGrant -> "they haven't shared this trip with this circle"
-        DenialReason.TripGrantExpired -> "their sharing of this trip has ended"
-        DenialReason.TripGrantRevoked -> "they stopped sharing this trip"
-        DenialReason.NotTheHost -> "only the person hosting it can do this"
-        DenialReason.NotInvited -> "this was only shared with the people invited to it"
-        DenialReason.GatheringCancelled -> "this gathering was called off"
-        DenialReason.NoGatheringGrant -> "they haven't shared this gathering with this circle"
-        DenialReason.GatheringGrantExpired -> "their sharing of this gathering has ended"
-        DenialReason.GatheringGrantRevoked -> "they stopped sharing this gathering"
-        DenialReason.NotAConversationMember -> "you're not in this conversation"
-        DenialReason.ConversationMembershipEnded -> "you're no longer in this conversation"
-        DenialReason.ConversationClosed -> "this conversation has ended"
-        DenialReason.NotTheSender -> "only the person who sent it can do this"
+    fun denial(reason: DenialReason): UiText = when (reason) {
+        DenialReason.NotAMember -> res(R.string.circle_copy_denial_not_amember)
+        DenialReason.MembershipNotActive -> res(R.string.circle_copy_denial_membership_not_active)
+        DenialReason.CircleNotActive -> res(R.string.circle_copy_denial_circle_not_active)
+        DenialReason.InsufficientRole -> res(R.string.circle_copy_denial_insufficient_role)
+        DenialReason.CannotActOnSelf -> res(R.string.circle_copy_denial_cannot_act_on_self)
+        DenialReason.CannotActOnOwner -> res(R.string.circle_copy_denial_cannot_act_on_owner)
+        DenialReason.OwnerMustTransferFirst -> res(R.string.circle_copy_denial_owner_must_transfer_first)
+        DenialReason.TargetNotFound -> res(R.string.circle_copy_denial_target_not_found)
+        DenialReason.TargetNotActiveMember -> res(R.string.circle_copy_denial_target_not_active_member)
+        DenialReason.ResourceMismatch -> res(R.string.circle_copy_denial_resource_mismatch)
+        DenialReason.NoLocationGrant -> res(R.string.circle_copy_denial_no_location_grant)
+        DenialReason.LocationGrantExpired -> res(R.string.circle_copy_denial_location_grant_expired)
+        DenialReason.LocationGrantRevoked -> res(R.string.circle_copy_denial_location_grant_revoked)
+        DenialReason.NotTheGranter -> res(R.string.circle_copy_denial_not_the_granter)
+        DenialReason.NotTheSubject -> res(R.string.circle_copy_denial_not_the_subject)
+        DenialReason.NoDrivingGrant -> res(R.string.circle_copy_denial_no_driving_grant)
+        DenialReason.DrivingGrantExpired -> res(R.string.circle_copy_denial_driving_grant_expired)
+        DenialReason.DrivingGrantRevoked -> res(R.string.circle_copy_denial_driving_grant_revoked)
+        DenialReason.NoTripGrant -> res(R.string.circle_copy_denial_no_trip_grant)
+        DenialReason.TripGrantExpired -> res(R.string.circle_copy_denial_trip_grant_expired)
+        DenialReason.TripGrantRevoked -> res(R.string.circle_copy_denial_trip_grant_revoked)
+        DenialReason.NotTheHost -> res(R.string.circle_copy_denial_not_the_host)
+        DenialReason.NotInvited -> res(R.string.circle_copy_denial_not_invited)
+        DenialReason.GatheringCancelled -> res(R.string.circle_copy_denial_gathering_cancelled)
+        DenialReason.NoGatheringGrant -> res(R.string.circle_copy_denial_no_gathering_grant)
+        DenialReason.GatheringGrantExpired -> res(R.string.circle_copy_denial_gathering_grant_expired)
+        DenialReason.GatheringGrantRevoked -> res(R.string.circle_copy_denial_gathering_grant_revoked)
+        DenialReason.NotAConversationMember -> res(R.string.circle_copy_denial_not_aconversation_member)
+        DenialReason.ConversationMembershipEnded -> res(R.string.circle_copy_denial_conversation_membership_ended)
+        DenialReason.ConversationClosed -> res(R.string.circle_copy_denial_conversation_closed)
+        DenialReason.NotTheSender -> res(R.string.circle_copy_denial_not_the_sender)
         // Not "you're not an admin": an admin cannot do this either. An automation is a sentence
         // somebody wrote about their own life (docs/adr/0046).
-        DenialReason.NotTheOwner -> "only the person who set it up can change it"
+        DenialReason.NotTheOwner -> res(R.string.circle_copy_denial_not_the_owner)
     }
 
-    fun error(error: CircleError): String = when (error) {
-        CircleError.CircleNotFound -> "That circle no longer exists."
-        CircleError.MembershipNotFound -> "That person isn't in this circle."
-        CircleError.GrantNotFound -> "That sharing no longer exists."
-        is CircleError.Denied -> "You can't do that: ${denial(error.reason)}."
+    fun error(error: CircleError): UiText = when (error) {
+        CircleError.CircleNotFound -> res(R.string.circle_copy_error_circle_not_found)
+        CircleError.MembershipNotFound -> res(R.string.circle_copy_error_membership_not_found)
+        CircleError.GrantNotFound -> res(R.string.circle_copy_error_grant_not_found)
+        is CircleError.Denied -> res(R.string.circle_copy_error_denied, denial(error.reason))
         is CircleError.InvalidMembershipTransition ->
-            "That change isn't possible from ${membershipState(error.from).lowercase()}."
-        is CircleError.InvalidInvitationTransition -> "That invitation can no longer be changed."
-        CircleError.Unavailable -> "Couldn't reach Cirava. Nothing changed — try again when you're back online."
+            res(R.string.circle_copy_error_that_change_isn_t_possible, membershipStateInline(error.from))
+        is CircleError.InvalidInvitationTransition -> res(R.string.circle_copy_error_invalid_invitation_transition)
+        CircleError.Unavailable -> res(R.string.circle_copy_error_unavailable)
         is CircleError.InvitationRejected -> when (error.reason) {
-            InvitationRejection.NotFound -> "That invitation doesn't exist."
-            InvitationRejection.NotPending -> "That invitation has already been used or cancelled."
-            InvitationRejection.Expired -> "That invitation has expired."
-            InvitationRejection.Exhausted -> "That invitation has already been used."
-            InvitationRejection.WrongRecipient -> "That invitation was for someone else."
-            InvitationRejection.CircleNotActive -> "That circle has ended."
-            InvitationRejection.InviterCannotAccept -> "You sent this invitation, so you can't accept it."
-            InvitationRejection.AlreadyMember -> "You're already in this circle."
+            InvitationRejection.NotFound -> res(R.string.circle_copy_error_not_found)
+            InvitationRejection.NotPending -> res(R.string.circle_copy_error_not_pending)
+            InvitationRejection.Expired -> res(R.string.circle_copy_error_expired)
+            InvitationRejection.Exhausted -> res(R.string.circle_copy_error_exhausted)
+            InvitationRejection.WrongRecipient -> res(R.string.circle_copy_error_wrong_recipient)
+            InvitationRejection.CircleNotActive -> res(R.string.circle_copy_error_circle_not_active)
+            InvitationRejection.InviterCannotAccept -> res(R.string.circle_copy_error_inviter_cannot_accept)
+            InvitationRejection.AlreadyMember -> res(R.string.circle_copy_error_already_member)
         }
-        is CircleError.InvalidInput -> error.message
+        is CircleError.InvalidInput -> error.message.raw()
     }
 }

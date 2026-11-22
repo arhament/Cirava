@@ -1,5 +1,9 @@
 package com.cirava.app.data.people
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import com.cirava.app.core.security.Secret
 import com.cirava.app.data.identity.ApiResult
 import com.cirava.app.data.identity.KtorIdentityApi
@@ -102,10 +106,10 @@ class PeopleDirectory(private val gateway: PeopleGateway?) {
     }
 
     /** Sets this person's own name. Returns null on success, or what to tell them. */
-    suspend fun setOwnName(name: String?): String? = when (val r = gateway?.setDisplayName(name) ?: return "Names need Cirava's server, which this build doesn't have.") {
+    suspend fun setOwnName(name: String?): UiText? = when (val r = gateway?.setDisplayName(name) ?: return res(R.string.people_no_server)) {
         is PeopleResult.Ok -> { mutableOwnName.value = r.value.displayName; refresh(); null }
-        is PeopleResult.Refused -> r.message
-        PeopleResult.Unreachable -> "Cirava couldn't be reached. Your name didn't change."
+        is PeopleResult.Refused -> r.message.raw()
+        PeopleResult.Unreachable -> res(R.string.people_unreachable_name_unchanged)
     }
 
     fun clear() {

@@ -1,5 +1,8 @@
 package com.cirava.app.features.circles
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.domain.circle.Circle
@@ -102,7 +105,9 @@ sealed interface CircleDetailState {
 
 sealed interface CirclesMessage {
     data class Failure(val error: CircleError) : CirclesMessage
-    data class Success(val text: String) : CirclesMessage
+    data class Success(val text: UiText) : CirclesMessage
+    /** Refused before anything reached the circle, in Cirava's own words. */
+    data class Invalid(val text: UiText) : CirclesMessage
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -178,8 +183,11 @@ class CirclesViewModel @Inject constructor(
     }
 
     /** A pasted link or bare token; the server decides what it opens. */
-    override fun join(linkOrToken: String) = act("You joined the circle") { me ->
-        val token = InvitationLink.parse(linkOrToken) ?: return@act CircleOutcome.Err(CircleError.InvalidInput("That doesn't look like a Cirava invitation link"))
+    override fun join(linkOrToken: String) = act(res(R.string.circles_vm_joined)) { me ->
+        val token = InvitationLink.parse(linkOrToken) ?: run {
+            messageFlow.value = CirclesMessage.Invalid(res(R.string.circles_vm_not_an_invitation_link))
+            return@act null
+        }
         commands.join(me, token).also { outcome -> if (outcome is CircleOutcome.Ok) createdFlow.value = outcome.value.circleId }
     }
 
@@ -197,22 +205,23 @@ class CirclesViewModel @Inject constructor(
         }
     }
 
-    override fun dissolve(circleId: CircleId) = act("Circle dissolved") { me -> commands.dissolve(me, circleId) }
-    override fun rename(circleId: CircleId, displayName: String) = act("Circle renamed") { me -> commands.rename(me, circleId, displayName) }
-    override fun leave(circleId: CircleId) = act("You left the circle") { me -> commands.leave(me, circleId) }
-    override fun remove(circleId: CircleId, target: AccountId) = act("Member removed") { me -> commands.remove(me, circleId, target) }
-    override fun confirm(circleId: CircleId, target: AccountId) = act("Member confirmed") { me -> commands.confirm(me, circleId, target) }
-    override fun changeRole(circleId: CircleId, target: AccountId, role: Role) = act("Role updated") { me -> commands.changeRole(me, circleId, target, role) }
-    override fun transferOwnership(circleId: CircleId, target: AccountId) = act("Ownership transferred") { me -> commands.transferOwnership(me, circleId, target) }
-    override fun createInvitationLink(circleId: CircleId) = act("Invitation created") { me -> commands.createInvitationLink(me, circleId) }
-    override fun revokeInvitation(invitationId: InvitationId) = act("Invitation revoked") { me -> commands.revokeInvitation(me, invitationId) }
+    override fun dissolve(circleId: CircleId) = act(res(R.string.circles_vm_dissolved)) { me -> commands.dissolve(me, circleId) }
+    override fun rename(circleId: CircleId, displayName: String) = act(res(R.string.circles_vm_renamed)) { me -> commands.rename(me, circleId, displayName) }
+    override fun leave(circleId: CircleId) = act(res(R.string.circles_vm_left)) { me -> commands.leave(me, circleId) }
+    override fun remove(circleId: CircleId, target: AccountId) = act(res(R.string.circles_vm_member_removed)) { me -> commands.remove(me, circleId, target) }
+    override fun confirm(circleId: CircleId, target: AccountId) = act(res(R.string.circles_vm_member_confirmed)) { me -> commands.confirm(me, circleId, target) }
+    override fun changeRole(circleId: CircleId, target: AccountId, role: Role) = act(res(R.string.circles_vm_role_updated)) { me -> commands.changeRole(me, circleId, target, role) }
+    override fun transferOwnership(circleId: CircleId, target: AccountId) = act(res(R.string.circles_vm_ownership_transferred)) { me -> commands.transferOwnership(me, circleId, target) }
+    override fun createInvitationLink(circleId: CircleId) = act(res(R.string.circles_vm_invitation_created)) { me -> commands.createInvitationLink(me, circleId) }
+    override fun revokeInvitation(invitationId: InvitationId) = act(res(R.string.circles_vm_invitation_revoked)) { me -> commands.revokeInvitation(me, invitationId) }
 
-    private fun act(successText: String? = null, operation: suspend (AccountId) -> CircleOutcome<*>) {
+    private fun act(successText: UiText? = null, operation: suspend (AccountId) -> CircleOutcome<*>?) {
         viewModelScope.launch {
             val me = subject.value ?: return@launch
             when (val outcome = operation(me)) {
                 is CircleOutcome.Ok -> if (successText != null) messageFlow.value = CirclesMessage.Success(successText)
                 is CircleOutcome.Err -> messageFlow.value = CirclesMessage.Failure(outcome.error)
+                null -> Unit
             }
         }
     }

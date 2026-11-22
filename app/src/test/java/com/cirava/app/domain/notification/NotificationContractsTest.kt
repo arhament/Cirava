@@ -1,5 +1,6 @@
 package com.cirava.app.domain.notification
 
+import com.cirava.app.testing.en
 import com.cirava.app.data.notification.NotificationPreferencesCodec
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.circle.Role
@@ -70,16 +71,16 @@ class NotificationContractsTest {
         assertEquals(NotificationTarget.OpenSafetyAlert(SafetyAlertId("a1")), NotificationTemplates.targetFor(event(EventKind.CheckInMissed(SafetyAlertId("a1")), EventCategory.Safety, EventPriority.Important, actor = null)))
         assertEquals(NotificationTarget.OpenSafety, NotificationTemplates.targetFor(event(EventKind.SafetySessionStarted(SafetySessionId("s1")), EventCategory.Safety, EventPriority.Normal)))
         // The lock screen distinguishes an alert from routine safety activity, and names nothing either way.
-        assertEquals("A safety alert needs your attention", NotificationTemplates.publicText(EventCategory.Safety, EventPriority.Urgent))
-        assertEquals("Safety activity in one of your circles", NotificationTemplates.publicText(EventCategory.Safety, EventPriority.Normal))
+        assertEquals("A safety alert needs your attention", NotificationTemplates.publicText(EventCategory.Safety, EventPriority.Urgent).en())
+        assertEquals("Safety activity in one of your circles", NotificationTemplates.publicText(EventCategory.Safety, EventPriority.Normal).en())
         assertEquals(NotificationTarget.OpenDriving, NotificationTemplates.targetFor(event(EventKind.DrivingStarted(DrivingSessionId("d1")), EventCategory.Driving, EventPriority.Normal)))
         assertEquals(NotificationChannelKind.General, NotificationTemplates.channelFor(event(EventKind.DrivingStarted(DrivingSessionId("d1")), EventCategory.Driving, EventPriority.Normal)))
-        assertEquals("Driving activity in one of your circles", NotificationTemplates.publicText(EventCategory.Driving))
+        assertEquals("Driving activity in one of your circles", NotificationTemplates.publicText(EventCategory.Driving).en())
         // A message leads to its conversation (re-authorized on tap), on the general channel, and the lock screen says only that a message came.
         val message = event(EventKind.MessageReceived(ConversationId("conv-1"), MessageId("m-1")), EventCategory.Messaging, EventPriority.Normal)
         assertEquals(NotificationTarget.OpenConversation(ConversationId("conv-1")), NotificationTemplates.targetFor(message))
         assertEquals(NotificationChannelKind.General, NotificationTemplates.channelFor(message))
-        assertEquals("New Cirava message", NotificationTemplates.publicText(EventCategory.Messaging))
+        assertEquals("New Cirava message", NotificationTemplates.publicText(EventCategory.Messaging).en())
         assertEquals(NotificationTarget.OpenConversation(ConversationId("conv-1")), NotificationTemplates.targetFor(event(EventKind.ConversationStarted(ConversationId("conv-1")), EventCategory.Messaging, EventPriority.Informational)))
     }
 
@@ -128,22 +129,22 @@ class NotificationContractsTest {
         val forbidden = listOf("acct_", "secret", "c1-", "tok_", "http", "°", "latitude", "s-1", "a-1", "d-1", "conv-", "m-1", "km", "m/s", " min")
         kinds.forEach { e ->
             val n = NotificationTemplates.render(e, "Family", "circle:c1")
-            val texts = listOf(n.title, n.text, n.publicText)
+            val texts = listOf(n.title.en(), n.text.en(), n.publicText.en())
             texts.forEach { t -> forbidden.forEach { f -> assertFalse("'$f' in '$t'", t.contains(f, ignoreCase = true)) } }
             // The lock-screen text never carries the circle's name either.
-            assertFalse(n.publicText.contains("Family"))
-            assertTrue(n.title.isNotBlank() && n.text.isNotBlank())
+            assertFalse(n.publicText.en().contains("Family"))
+            assertTrue(n.title.en().isNotBlank() && n.text.en().isNotBlank())
         }
     }
 
     @Test
     fun `a missing circle name degrades to a phrase, not a blank`() {
         val n = NotificationTemplates.render(event(EventKind.MemberJoined), null, null)
-        assertEquals("Someone joined a circle", n.title)
-        assertEquals("3 updates in a circle", NotificationTemplates.groupSummary(3, null))
+        assertEquals("Someone joined a circle", n.title.en())
+        assertEquals("3 updates in a circle", NotificationTemplates.groupSummary(3, null).en())
         val direct = CiravaEvent(EventId("e"), now, EventCategory.Messaging, EventPriority.Normal, me, sara, null, EventKind.MessageReceived(ConversationId("conv-1"), MessageId("m-1")))
-        assertEquals("In a private conversation.", NotificationTemplates.render(direct, null, null).text)
-        assertEquals("In a circle.", NotificationTemplates.render(event(EventKind.MessageReceived(ConversationId("conv-1"), MessageId("m-1")), EventCategory.Messaging), null, null).text)
+        assertEquals("In a private conversation.", NotificationTemplates.render(direct, null, null).text.en())
+        assertEquals("In a circle.", NotificationTemplates.render(event(EventKind.MessageReceived(ConversationId("conv-1"), MessageId("m-1")), EventCategory.Messaging), null, null).text.en())
     }
 
     // ---- preferences codec ---------------------------------------------------------

@@ -87,9 +87,10 @@ fun NewConversationContent(
                 if (state.circles.isNotEmpty()) {
                     item { Section(stringResource(R.string.new_conversation_circle_conversations)) }
                     items(state.circles, key = { "c-" + it.circle.id.value }) { option ->
+                        val messageCircleDescription = stringResource(R.string.new_conversation_message_someone, option.circle.displayName)
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable { onOpenCircle(option.circle.id) }
-                                .semantics { contentDescription = "Message ${option.circle.displayName}" }
+                                .semantics { contentDescription = messageCircleDescription }
                                 .padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -109,7 +110,8 @@ fun NewConversationContent(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f).clickable { onStartDirect(candidate.account) }.semantics { contentDescription = "Message $shown" }) {
+                            val messagePersonDescription = stringResource(R.string.new_conversation_message_someone, shown)
+                            Column(modifier = Modifier.weight(1f).clickable { onStartDirect(candidate.account) }.semantics { contentDescription = messagePersonDescription }) {
                                 Text(shown, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                                 Text(
                                     if (candidate.existing != null) stringResource(R.string.new_conversation_open_your_conversation) else stringResource(R.string.new_conversation_start_a_private_conversation),

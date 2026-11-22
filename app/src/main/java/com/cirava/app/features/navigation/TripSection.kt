@@ -1,5 +1,6 @@
 package com.cirava.app.features.navigation
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -54,7 +55,7 @@ fun TripSection(
     if (trip == null) {
         if (!ui.routingAvailable) {
             Text(
-                GuidanceCopy.NO_ROUTING,
+                GuidanceCopy.NO_ROUTING.resolve(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = modifier.testTag("trip.unavailable")
@@ -63,7 +64,7 @@ fun TripSection(
             Text(stringResource(R.string.trip_planning_a_route), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.testTag("trip.planning"))
         } else {
             snapshot.error?.let {
-                Text(GuidanceCopy.routeError(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.testTag("trip.error"))
+                Text(GuidanceCopy.routeError(it).resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.testTag("trip.error"))
             }
         }
         return
@@ -87,24 +88,23 @@ fun TripSection(
 
             val remaining = snapshot.progress?.metresRemaining ?: trip.route.distanceMeters
             Text(
-                GuidanceCopy.mode(trip.route.mode) + " · " + GuidanceCopy.distance(remaining) +
-                    " · " + GuidanceCopy.duration(snapshot.eta?.remaining?.seconds ?: trip.route.duration.seconds),
+                GuidanceCopy.routeSummary(trip.route.mode, remaining, snapshot.eta?.remaining?.seconds ?: trip.route.duration.seconds).resolve(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.testTag("trip.distance")
             )
             Text(
-                GuidanceCopy.eta(snapshot.eta, now),
+                GuidanceCopy.eta(snapshot.eta, now).resolve(),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.testTag("trip.eta")
             )
-            Text(GuidanceCopy.tripState(trip.state), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("trip.state"))
+            Text(GuidanceCopy.tripState(trip.state).resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("trip.state"))
             GuidanceCopy.arrival(snapshot.arrival.state)?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("trip.arrival"))
+                Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("trip.arrival"))
             }
-            ui.guidance.progress?.delay?.label?.takeIf { it.isNotEmpty() }?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ui.guidance.progress?.delay?.let(GuidanceCopy::delay)?.let {
+                Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             if (trip.state.isLive) {
@@ -125,7 +125,7 @@ fun TripSection(
                         FilterChip(
                             selected = option.id == trip.route.id,
                             onClick = { onChoose(option.id) },
-                            label = { Text((option.label ?: GuidanceCopy.distance(option.distanceMeters)) + " · " + GuidanceCopy.duration(option.duration.seconds)) },
+                            label = { Text(GuidanceCopy.routeOption(option.label, option.distanceMeters, option.duration.seconds).resolve()) },
                             modifier = Modifier.testTag("trip.route.${option.id.value}")
                         )
                     }
@@ -172,12 +172,14 @@ fun TripSection(
                     modifier = Modifier.testTag("trip.watch.needsshare")
                 )
                 is TripWatchState.Offer -> OutlinedButton(onClick = onWatchArrival, modifier = Modifier.testTag("trip.watch.start")) {
-                    Text("Tell ${watch.circleName} if I don't arrive")
+                    Text(stringResource(R.string.trip_watch_offer, watch.circleName.resolve()))
                 }
                 is TripWatchState.Watching -> Text(
-                    "${watch.circleName} will be told if you haven't arrived by " +
-                        java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault()).format(watch.until) +
-                        ". It ends by itself when you arrive.",
+                    stringResource(
+                        R.string.trip_watch_active,
+                        watch.circleName.resolve(),
+                        java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault()).format(watch.until)
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.testTag("trip.watch.active")
@@ -185,7 +187,7 @@ fun TripSection(
             }
 
             ui.message?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("trip.message"))
+                Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("trip.message"))
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
@@ -210,7 +212,7 @@ fun TripSection(
             // When guidance cannot be offered, say why rather than showing a dead button.
             if (trip.state.isLive && !ui.guidance.canStart && ui.guidance.state != GuidanceState.Guiding) {
                 GuidanceCopy.unavailable(ui.guidance)?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("trip.nav.unavailable"))
+                    Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("trip.nav.unavailable"))
                 }
             }
         }

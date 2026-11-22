@@ -1,5 +1,6 @@
 package com.cirava.app.features.messaging
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.Icon
@@ -91,8 +92,8 @@ fun ConversationsContent(
                 ConversationsState.NoSession -> CiravaStateContainer { Text(stringResource(R.string.conversations_sign_in_to_see_your_messages), style = MaterialTheme.typography.titleMedium) }
                 ConversationsState.Loading -> Unit
                 is ConversationsState.Unavailable -> ErrorState(
-                    title = if (state.status == MessagingStoreStatus.KeyUnavailable) stringResource(R.string.conversations_messages_can_t_be_unlocked) else MessagingCopy.STORE_UNAVAILABLE_TITLE,
-                    description = MessagingCopy.STORE_UNAVAILABLE_BODY,
+                    title = if (state.status == MessagingStoreStatus.KeyUnavailable) stringResource(R.string.conversations_messages_can_t_be_unlocked) else MessagingCopy.STORE_UNAVAILABLE_TITLE.resolve(),
+                    description = MessagingCopy.STORE_UNAVAILABLE_BODY.resolve(),
                     retryLabel = stringResource(R.string.conversations_clear_conversations),
                     onRetry = onReset
                 )
@@ -109,14 +110,14 @@ private fun ConversationList(state: ConversationsState.Content, remoteConnected:
     val archived = view.summaries.filter { it.organization.archived }
     var showArchived by rememberSaveable { mutableStateOf(false) }
     if (view.summaries.isEmpty()) {
-        EmptyState(title = MessagingCopy.EMPTY_LIST_TITLE, description = MessagingCopy.EMPTY_LIST_BODY, actionLabel = stringResource(R.string.conversations_start_a_conversation), onAction = onNew)
+        EmptyState(title = MessagingCopy.EMPTY_LIST_TITLE.resolve(), description = MessagingCopy.EMPTY_LIST_BODY.resolve(), actionLabel = stringResource(R.string.conversations_start_a_conversation), onAction = onNew)
         return
     }
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         if (!remoteConnected) {
             item {
                 Text(
-                    MessagingCopy.SYNC_LIMITATION,
+                    MessagingCopy.SYNC_LIMITATION.resolve(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)
@@ -130,7 +131,7 @@ private fun ConversationList(state: ConversationsState.Content, remoteConnected:
         if (archived.isNotEmpty()) {
             item {
                 TextButton(onClick = { showArchived = !showArchived }, modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) {
-                    Text(if (showArchived) "Hide archived (${archived.size})" else "Archived (${archived.size})")
+                    Text(if (showArchived) stringResource(R.string.conversations_hide_archived, archived.size) else stringResource(R.string.conversations_archived_count, archived.size))
                 }
             }
             if (showArchived) {
@@ -146,17 +147,17 @@ private fun ConversationList(state: ConversationsState.Content, remoteConnected:
 
 @Composable
 private fun ConversationRow(summary: ConversationSummary, me: AccountId, labels: Map<AccountId, PersonLabel>, now: Instant, onOpen: (ConversationId) -> Unit) {
-    val title = MessagingCopy.title(summary, me, labels)
-    val preview = MessagingCopy.preview(summary.lastMessage, me, labels, summary.conversation.kind == ConversationKind.Direct)
+    val title = MessagingCopy.title(summary, me, labels).resolve()
+    val preview = MessagingCopy.preview(summary.lastMessage, me, labels, summary.conversation.kind == ConversationKind.Direct).resolve()
     val flags = buildList {
         if (summary.organization.pinned) add(stringResource(R.string.conversations_pinned))
         if (summary.organization.muted) add(stringResource(R.string.conversations_muted))
-        if (summary.hasFailedSend) add(MessagingCopy.FAILED)
+        if (summary.hasFailedSend) add(MessagingCopy.FAILED.resolve())
         if (!summary.conversation.isActive) add(stringResource(R.string.conversations_ended))
     }
     val description = buildString {
         append(title); append(". "); append(preview)
-        if (summary.unread > 0) { append(". "); append(MessagingCopy.unread(summary.unread)) }
+        if (summary.unread > 0) { append(". "); append(MessagingCopy.unread(summary.unread).resolve()) }
         flags.forEach { append(". "); append(it) }
     }
     Surface(
@@ -197,7 +198,7 @@ private fun ConversationRow(summary: ConversationSummary, me: AccountId, labels:
             Spacer(Modifier.width(CiravaSpacing.md))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    summary.lastMessage?.let { MessagingCopy.relative(it.createdAt, now) } ?: MessagingCopy.relative(summary.conversation.createdAt, now),
+                    summary.lastMessage?.let { MessagingCopy.relative(it.createdAt, now).resolve() } ?: MessagingCopy.relative(summary.conversation.createdAt, now).resolve(),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

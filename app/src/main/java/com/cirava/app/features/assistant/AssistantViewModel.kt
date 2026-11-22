@@ -1,5 +1,9 @@
 package com.cirava.app.features.assistant
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.domain.assistant.AssistantAvailability
@@ -39,13 +43,13 @@ enum class AssistantAvailabilityState {
 sealed interface AssistantConfirmation {
     data object Confirming : AssistantConfirmation
     data class Confirmed(val title: String) : AssistantConfirmation
-    data class Failed(val message: String) : AssistantConfirmation
+    data class Failed(val message: UiText) : AssistantConfirmation
 }
 
 sealed interface AssistantReply {
     data object Pending : AssistantReply
     data class Answered(val response: AskAssistantResponse, val confirmations: Map<String, AssistantConfirmation> = emptyMap()) : AssistantReply
-    data class Failed(val message: String) : AssistantReply
+    data class Failed(val message: UiText) : AssistantReply
 }
 
 data class AssistantExchange(val id: Long, val question: String, val reply: AssistantReply)
@@ -55,14 +59,14 @@ data class AssistantState(
     val circleId: CircleId? = null,
     val circleName: String? = null,
     /** Account id → how this phone names them on a card: "You", the person's own label, or a plain fallback. */
-    val names: Map<String, String> = emptyMap(),
+    val names: Map<String, UiText> = emptyMap(),
     val exchanges: List<AssistantExchange> = emptyList(),
     val asking: Boolean = false
 ) {
-    fun nameOf(accountId: String): String = names[accountId] ?: UNNAMED
+    fun nameOf(accountId: String): UiText = names[accountId] ?: UNNAMED
 
     companion object {
-        const val UNNAMED = "A circle member"
+        val UNNAMED: UiText = res(R.string.assistant_vm_unnamed)
     }
 }
 
@@ -98,7 +102,7 @@ class AssistantViewModel @Inject constructor(
             val me = me()
             val circleName = circles.getCircle(circleId)?.displayName
             val names = if (me == null) emptyMap() else
-                labels.labelsFor(me).mapKeys { it.key.value } + (me.value to "You")
+                labels.labelsFor(me).mapKeys { it.key.value }.mapValues { it.value.raw() } + (me.value to res(R.string.assistant_vm_you))
             val availability = when (val s = gateway.status()) {
                 is AssistantResult.Ok -> when (s.value) {
                     is AssistantAvailability.Available -> AssistantAvailabilityState.Available
@@ -136,9 +140,9 @@ class AssistantViewModel @Inject constructor(
                 is AssistantResult.Ok -> AssistantReply.Answered(r.value)
                 is AssistantResult.Refused -> {
                     if (r.reason == AssistantReasons.NOT_CONFIGURED) mutableState.update { it.copy(availability = AssistantAvailabilityState.NotSetUp) }
-                    AssistantReply.Failed(r.message)
+                    AssistantReply.Failed(r.message.raw())
                 }
-                AssistantResult.Unreachable -> AssistantReply.Failed("Cirava couldn't be reached, so nothing was checked. Try again when you're online.")
+                AssistantResult.Unreachable -> AssistantReply.Failed(res(R.string.assistant_vm_unreachable_ask))
             }
             mutableState.update { s -> s.copy(asking = false, exchanges = s.exchanges.map { if (it.id == id) it.copy(reply = reply) else it }) }
         }
@@ -154,8 +158,8 @@ class AssistantViewModel @Inject constructor(
         viewModelScope.launch {
             val result = when (val r = gateway.confirm(proposalId)) {
                 is AssistantResult.Ok -> AssistantConfirmation.Confirmed(r.value.title)
-                is AssistantResult.Refused -> AssistantConfirmation.Failed(r.message)
-                AssistantResult.Unreachable -> AssistantConfirmation.Failed("Cirava couldn't be reached, so nothing was added.")
+                is AssistantResult.Refused -> AssistantConfirmation.Failed(r.message.raw())
+                AssistantResult.Unreachable -> AssistantConfirmation.Failed(res(R.string.assistant_vm_unreachable_confirm))
             }
             setConfirmation(exchangeId, proposalId, result)
         }

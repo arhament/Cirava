@@ -1,5 +1,8 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.core.text.resolve
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -77,9 +80,10 @@ fun EmergencyContactsContent(
     modifier: Modifier = Modifier
 ) {
     val snackbar = remember { SnackbarHostState() }
+    val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(message) {
         val m = message ?: return@LaunchedEffect
-        snackbar.showSnackbar(when (m) { is SafetyMessage.Success -> m.text; is SafetyMessage.Failure -> m.text })
+        snackbar.showSnackbar(when (m) { is SafetyMessage.Success -> m.text; is SafetyMessage.Failure -> m.text }.resolve(context))
         onMessageShown()
     }
     var draft by remember { mutableStateOf<Draft?>(null) }
@@ -143,7 +147,7 @@ fun EmergencyContactsContent(
                         state.requests.forEach { row ->
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                                    Text("${row.askedBy} listed you as an emergency contact.", style = MaterialTheme.typography.bodyLarge)
+                                    Text(stringResource(R.string.emergency_contacts_listed_you, row.askedBy.resolve()), style = MaterialTheme.typography.bodyLarge)
                                     Text(stringResource(R.string.emergency_contacts_if_you_agree_you_may_be_told_when_they_a), style = MaterialTheme.typography.bodySmall)
                                     Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                                         Button(onClick = { onAnswer(row, true) }) { Text(stringResource(R.string.emergency_contacts_agree)) }
@@ -196,7 +200,7 @@ fun EmergencyContactsContent(
     removing?.let { contact ->
         AlertDialog(
             onDismissRequest = { removing = null },
-            title = { Text("Remove ${contact.displayName}?") },
+            title = { Text(stringResource(R.string.emergency_contacts_remove_title, contact.displayName)) },
             text = { Text(stringResource(R.string.emergency_contacts_they_won_t_be_told_about_future_alerts)) },
             confirmButton = { TextButton(onClick = { onRemove(contact); removing = null }) { Text(stringResource(R.string.emergency_contacts_remove)) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.emergency_contacts_keep)) } }
@@ -221,7 +225,7 @@ private fun ContactCard(
             Text("$position. ${contact.displayName}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             val channels = listOfNotNull(contact.phone, contact.email, contact.account?.let { stringResource(R.string.emergency_contacts_uses_cirava) })
             Text(channels.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(verificationLine(contact, smsAvailable), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(verificationLine(contact, smsAvailable).resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                 TextButton(onClick = { onMove(-1) }, enabled = !isFirst) { Text(stringResource(R.string.emergency_contacts_up)) }
                 TextButton(onClick = { onMove(1) }, enabled = !isLast) { Text(stringResource(R.string.emergency_contacts_down)) }
@@ -246,16 +250,16 @@ private fun ContactAlertCard(row: ContactAlertRow) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             Text(
-                if (a.resolved) "${row.from} is okay — they resolved it." else when (a.reason) {
-                    SafetyAlertReason.MissedCheckIn -> "${row.from} didn't confirm they were okay."
-                    SafetyAlertReason.HelpRequested -> "${row.from} asked for help."
-                    SafetyAlertReason.RouteDeviation -> "${row.from} went well off their route. They may be fine."
+                if (a.resolved) stringResource(R.string.emergency_contacts_alert_resolved, row.from.resolve()) else when (a.reason) {
+                    SafetyAlertReason.MissedCheckIn -> stringResource(R.string.emergency_contacts_alert_missed, row.from.resolve())
+                    SafetyAlertReason.HelpRequested -> stringResource(R.string.emergency_contacts_alert_help, row.from.resolve())
+                    SafetyAlertReason.RouteDeviation -> stringResource(R.string.emergency_contacts_alert_off_route, row.from.resolve())
                 },
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (a.resolved) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
             )
             Text(
-                if (a.resolved) "From $time." else "At $time. They listed you as an emergency contact. Try to reach them — Cirava hasn't contacted emergency services.",
+                if (a.resolved) stringResource(R.string.emergency_contacts_alert_from_time, time) else stringResource(R.string.emergency_contacts_alert_at_time, time),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -264,16 +268,16 @@ private fun ContactAlertCard(row: ContactAlertRow) {
 }
 
 /** Never says a contact agreed unless they did: "we will try" and "they agreed" are different promises. */
-internal fun verificationLine(contact: EmergencyContact, smsAvailable: Boolean): String = when (contact.verification) {
+internal fun verificationLine(contact: EmergencyContact, smsAvailable: Boolean): UiText = when (contact.verification) {
     EmergencyContactVerification.Unverified ->
         if (contact.account == null) {
-            if (smsAvailable && contact.phone != null) "Not asked — they don't use Cirava. Texted when you ask for help or miss a check-in."
-            else "Not asked — they don't use Cirava. Not reached until texting is set up."
+            if (smsAvailable && contact.phone != null) res(R.string.emergency_contacts_verification_not_asked_texted)
+            else res(R.string.emergency_contacts_verification_not_asked_no_texting)
         }
-        else "Not asked to confirm yet."
-    EmergencyContactVerification.Pending -> "Asked to confirm — waiting for their answer."
-    EmergencyContactVerification.Verified -> "Agreed to be your contact."
-    EmergencyContactVerification.Declined -> "Declined. Never told about missed check-ins."
+        else res(R.string.emergency_contacts_verification_not_asked)
+    EmergencyContactVerification.Pending -> res(R.string.emergency_contacts_verification_pending)
+    EmergencyContactVerification.Verified -> res(R.string.emergency_contacts_verification_verified)
+    EmergencyContactVerification.Declined -> res(R.string.emergency_contacts_verification_declined)
 }
 
 @Composable
@@ -290,7 +294,7 @@ private fun ContactEditor(
     val reachable = draft.phone.isNotBlank() || draft.email.isNotBlank() || draft.link != null || draft.editing?.account != null
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (draft.editing == null) stringResource(R.string.emergency_contacts_add_an_emergency_contact) else "Edit ${draft.editing.displayName}") },
+        title = { Text(if (draft.editing == null) stringResource(R.string.emergency_contacts_add_an_emergency_contact) else stringResource(R.string.emergency_contacts_edit_title, draft.editing.displayName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm), modifier = Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(value = draft.name, onValueChange = { onChange(draft.copy(name = it)) }, label = { Text(stringResource(R.string.emergency_contacts_name)) }, singleLine = true, isError = !nameOk && draft.name.isNotEmpty())

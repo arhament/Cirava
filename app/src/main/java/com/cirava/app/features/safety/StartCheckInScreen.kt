@@ -1,5 +1,6 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.horizontalScroll
@@ -154,7 +155,7 @@ fun StartCheckInContent(
                     FilterChip(
                         selected = duration == choice,
                         onClick = { duration = choice },
-                        label = { Text(SafetyCopy.duration(choice)) }
+                        label = { Text(SafetyCopy.duration(choice).resolve()) }
                     )
                 }
             }
@@ -197,13 +198,13 @@ fun StartCheckInContent(
                 label = { Text(stringResource(R.string.start_check_in_note_optional)) },
                 // It used to say "Stays on this phone", which stopped being true when Phase 16 began
                 // sending the session to the server: the note goes with it, and the circle reads it.
-                supportingText = { Text("${note.length}/${SafetySession.MAX_NOTE_LENGTH}. The circle you pick can read this.") },
+                supportingText = { Text(stringResource(R.string.start_check_in_note_counter, note.length, SafetySession.MAX_NOTE_LENGTH)) },
                 isError = !noteValid,
                 modifier = Modifier.fillMaxWidth()
             )
 
             SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
             Button(
@@ -215,7 +216,7 @@ fun StartCheckInContent(
                 modifier = Modifier.fillMaxWidth()
             ) { Text(stringResource(R.string.start_check_in_start_check_in)) }
             Text(
-                "Check on me if I haven't confirmed in ${SafetyCopy.duration(duration)}.",
+                stringResource(R.string.start_check_in_check_on_me_in, SafetyCopy.duration(duration).resolve()),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

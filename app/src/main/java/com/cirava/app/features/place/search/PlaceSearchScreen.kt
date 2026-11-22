@@ -1,5 +1,6 @@
 package com.cirava.app.features.place.search
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
@@ -130,7 +131,7 @@ fun PlaceSearchContent(
             SearchBox(state.query, onQueryChanged)
             when (val s = state.search) {
                 PlaceSearchState.Idle -> Text(
-                    if (PlaceSearchQuery.normalise(state.query).length < PlaceSearchQuery.MIN_LENGTH) "Type at least ${PlaceSearchQuery.MIN_LENGTH} characters — a school, a street, a shop." else "",
+                    if (PlaceSearchQuery.normalise(state.query).length < PlaceSearchQuery.MIN_LENGTH) stringResource(R.string.place_search_type_at_least, PlaceSearchQuery.MIN_LENGTH) else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = CiravaSpacing.lg)
@@ -140,7 +141,7 @@ fun PlaceSearchContent(
                     Text(stringResource(R.string.place_search_searching), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 is PlaceSearchState.Failed -> Column(modifier = Modifier.padding(CiravaSpacing.lg), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
-                    Text(PlaceCopy.searchError(s.error), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("search.error"))
+                    Text(PlaceCopy.searchError(s.error).resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("search.error"))
                     if (s.error == PlaceSearchError.NoResults) Text(stringResource(R.string.place_search_try_a_different_spelling_or_add_the_town), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 is PlaceSearchState.Results -> LazyColumn(
@@ -210,7 +211,7 @@ private fun ConfirmPlace(details: PlaceDetails, saving: Boolean, onClearSelectio
             label = { Text(stringResource(R.string.place_search_name)) },
             singleLine = true,
             isError = name.isNotEmpty() && !valid,
-            supportingText = { if (name.trim().length > Place.MAX_NAME_LENGTH) Text("Keep it under ${Place.MAX_NAME_LENGTH} characters") },
+            supportingText = { if (name.trim().length > Place.MAX_NAME_LENGTH) Text(stringResource(R.string.place_keep_name_under, Place.MAX_NAME_LENGTH)) },
             modifier = Modifier.fillMaxWidth()
         )
         Text(stringResource(R.string.place_search_this_place_is_my), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)

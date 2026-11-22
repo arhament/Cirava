@@ -55,8 +55,8 @@ class CallPresence @Inject constructor(
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(RING_CHANNEL) == null) {
-            manager.createNotificationChannel(NotificationChannel(RING_CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "A call from someone in your circles, while it rings."
+            manager.createNotificationChannel(NotificationChannel(RING_CHANNEL, context.getString(R.string.call_presence_ring_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = context.getString(R.string.call_presence_ring_channel_description)
             })
         }
         val open = PendingIntent.getActivity(
@@ -65,8 +65,8 @@ class CallPresence @Inject constructor(
         val video = phase.call.media == com.cirava.contract.v1.CallMedia.VIDEO
         val notification = NotificationCompat.Builder(context, RING_CHANNEL)
             .setSmallIcon(R.drawable.ic_cirava_notification)
-            .setContentTitle(if (video) "Incoming video call" else "Incoming call")
-            .setContentText("Open Cirava to answer or decline.")
+            .setContentTitle(context.getString(if (video) R.string.call_presence_incoming_video else R.string.call_presence_incoming))
+            .setContentText(context.getString(R.string.call_presence_incoming_text))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
@@ -100,16 +100,16 @@ class OngoingCallService : Service() {
         val video = intent?.getBooleanExtra(EXTRA_VIDEO, false) ?: false
         val manager = getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL) == null) {
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Calls in progress", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shown while you are in a Cirava call."
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.call_presence_ongoing_channel), NotificationManager.IMPORTANCE_LOW).apply {
+                description = getString(R.string.call_presence_ongoing_channel_description)
                 setShowBadge(false)
             })
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_cirava_notification)
-            .setContentTitle(if (video) "Video call" else "Call")
-            .setContentText("Open Cirava to see the call.")
+            .setContentTitle(getString(if (video) R.string.call_presence_ongoing_video else R.string.call_presence_ongoing))
+            .setContentText(getString(R.string.call_presence_ongoing_text))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

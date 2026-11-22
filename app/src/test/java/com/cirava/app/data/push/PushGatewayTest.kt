@@ -1,5 +1,8 @@
 package com.cirava.app.data.push
 
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.UiText
+import com.cirava.app.testing.en
 import com.cirava.app.core.security.Secret
 import com.cirava.app.data.circle.CircleSyncSource
 import com.cirava.app.data.circle.CircleSyncState
@@ -79,7 +82,7 @@ class PushGatewayTest {
 
     private class Tokens : PushTokenSource {
         override val token = MutableStateFlow<String?>(null)
-        override val failure = MutableStateFlow<String?>(null)
+        override val failure = MutableStateFlow<UiText?>(null)
         var started = 0
         override fun start() { started++ }
     }
@@ -151,17 +154,17 @@ class PushGatewayTest {
         gateway.start(); testScheduler.runCurrent()
         assertEquals(PushState.Unavailable(PushGateway.REFUSED), gateway.state.value)
 
-        tokens.failure.value = "Google Play services couldn't provide a push address"
+        tokens.failure.value = "Google Play services couldn't provide a push address".raw()
         testScheduler.runCurrent()
-        assertEquals(PushState.Unavailable("Google Play services couldn't provide a push address"), gateway.state.value)
+        assertEquals(PushState.Unavailable("Google Play services couldn't provide a push address".raw()), gateway.state.value)
 
         val none = PushGateway(identity, Access(), Optional.empty(), Tokens(), Sync(), clock, backgroundScope)
         none.start(); testScheduler.runCurrent()
         assertEquals(PushState.Unavailable(PushGateway.NO_BACKEND), none.state.value)
-        val noFirebase = NoPushTokenSource("This build has no push settings")
+        val noFirebase = NoPushTokenSource("This build has no push settings".raw())
         val unconfigured = PushGateway(identity, Access(), Optional.of(Api()), noFirebase, Sync(), clock, backgroundScope)
         unconfigured.start(); testScheduler.runCurrent()
-        assertEquals(PushState.Unavailable("This build has no push settings"), unconfigured.state.value)
+        assertEquals(PushState.Unavailable("This build has no push settings".raw()), unconfigured.state.value)
     }
 
     @Test
@@ -192,8 +195,8 @@ class PushGatewayTest {
     @Test
     fun `the account line never carries a token or a project`() {
         val f = java.time.format.DateTimeFormatter.ISO_INSTANT
-        val lines = listOf(PushState.Registered(now), PushState.Registering, PushState.AwaitingToken, PushState.SignedOut, PushState.Unavailable("This build has no push settings"))
-            .map { com.cirava.app.features.auth.pushStatusText(it, f) }
+        val lines = listOf(PushState.Registered(now), PushState.Registering, PushState.AwaitingToken, PushState.SignedOut, PushState.Unavailable("This build has no push settings".raw()))
+            .map { com.cirava.app.features.auth.pushStatusText(it, f).en() }
         assertTrue(lines.all { it.startsWith("Live updates: ") })
         assertTrue(lines.none { it.contains("token", ignoreCase = true) || it.contains("firebase", ignoreCase = true) })
         assertTrue(lines[0].contains("on"))

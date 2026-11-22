@@ -1,5 +1,6 @@
 package com.cirava.app.features.driving
 
+import com.cirava.app.core.text.UiText
 import com.cirava.app.domain.circle.Circle
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.driving.DrivingAssessment
@@ -43,8 +44,8 @@ data class DrivingSettingsState(
 )
 
 sealed interface DrivingMessage {
-    data class Success(val text: String) : DrivingMessage
-    data class Failure(val text: String) : DrivingMessage
+    data class Success(val text: UiText) : DrivingMessage
+    data class Failure(val text: UiText) : DrivingMessage
 }
 
 /**

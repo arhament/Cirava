@@ -1,5 +1,9 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.domain.circle.CircleRepository
@@ -31,10 +35,10 @@ import javax.inject.Inject
 data class LinkableMember(val account: AccountId, val label: String)
 
 /** A request to be somebody's emergency contact, with the best honest name this phone has for them. */
-data class RequestRow(val request: IncomingContactRequest, val askedBy: String)
+data class RequestRow(val request: IncomingContactRequest, val askedBy: UiText)
 
 /** An alert that reached me as somebody's emergency contact (R9), named the same honest way. */
-data class ContactAlertRow(val alert: ContactAlert, val from: String)
+data class ContactAlertRow(val alert: ContactAlert, val from: UiText)
 
 sealed interface EmergencyContactsState {
     /** This build has no backend. Contacts are escalated by the server, so there is nothing to manage. */
@@ -115,15 +119,15 @@ class EmergencyContactsViewModel @Inject constructor(
         }
     }
 
-    fun add(name: String, phone: String?, email: String?, account: AccountId?) = act("Contact saved.") {
+    fun add(name: String, phone: String?, email: String?, account: AccountId?) = act(res(R.string.emergency_contacts_vm_saved)) {
         it.add(EmergencyContactId(UUID.randomUUID().toString()), name.trim(), phone.clean(), email.clean(), account)
     }
 
-    fun edit(contact: EmergencyContact, name: String, phone: String?, email: String?) = act("Contact updated.") {
+    fun edit(contact: EmergencyContact, name: String, phone: String?, email: String?) = act(res(R.string.emergency_contacts_vm_updated)) {
         it.edit(contact.id, name.trim(), phone.clean(), email.clean())
     }
 
-    fun remove(contact: EmergencyContact) = act("${contact.displayName} removed.") { it.remove(contact.id) }
+    fun remove(contact: EmergencyContact) = act(res(R.string.emergency_contacts_vm_removed, contact.displayName)) { it.remove(contact.id) }
 
     /** Moves a contact one place earlier or later in the order they are tried. */
     fun move(contact: EmergencyContact, by: Int) {
@@ -133,24 +137,24 @@ class EmergencyContactsViewModel @Inject constructor(
         val to = from + by
         if (from < 0 || to !in order.indices) return
         order.add(to, order.removeAt(from))
-        act("Order saved.") { it.reorder(order) }
+        act(res(R.string.emergency_contacts_vm_order_saved)) { it.reorder(order) }
     }
 
     fun requestVerification(contact: EmergencyContact) =
-        act("We've asked ${contact.displayName} to confirm. They'll see it in Cirava.") { it.requestVerification(contact.id) }
+        act(res(R.string.emergency_contacts_vm_asked_to_confirm, contact.displayName)) { it.requestVerification(contact.id) }
 
     fun answer(row: RequestRow, accept: Boolean) =
-        act(if (accept) "You're now listed as their emergency contact." else "Declined. They'll see that you said no.") { it.answer(row.request, accept) }
+        act(if (accept) res(R.string.emergency_contacts_vm_now_listed) else res(R.string.emergency_contacts_vm_declined)) { it.answer(row.request, accept) }
 
     fun clearMessage() { messageFlow.value = null }
 
-    private fun act(success: String, block: suspend (EmergencyContactsGateway) -> ContactsResult<*>) {
+    private fun act(success: UiText, block: suspend (EmergencyContactsGateway) -> ContactsResult<*>) {
         val gateway = gateway ?: return
         viewModelScope.launch {
             messageFlow.value = when (val r = block(gateway)) {
                 is ContactsResult.Ok -> SafetyMessage.Success(success)
-                is ContactsResult.Refused -> SafetyMessage.Failure(r.message)
-                ContactsResult.Unreachable -> SafetyMessage.Failure("Cirava can't be reached right now, so nothing was changed.")
+                is ContactsResult.Refused -> SafetyMessage.Failure(r.message.raw())
+                ContactsResult.Unreachable -> SafetyMessage.Failure(res(R.string.emergency_contacts_vm_unreachable))
             }
             refresh()
         }
@@ -170,14 +174,18 @@ class EmergencyContactsViewModel @Inject constructor(
 
     private suspend fun rows(requests: List<IncomingContactRequest>): List<RequestRow> = requests.map { r ->
         val shared = sharedCircleNames(r.owner)
-        RequestRow(r, if (shared.isEmpty()) "Someone you don't share a circle with" else "Someone in ${shared.joinToString(", ")}")
+        RequestRow(r, someoneFrom(shared))
     }
 
     private suspend fun alertRows(alerts: List<ContactAlert>): List<ContactAlertRow> =
         alerts.sortedWith(compareBy<ContactAlert> { it.resolved }.thenByDescending { it.createdAt }).map { a ->
             val shared = sharedCircleNames(a.subject)
-            ContactAlertRow(a, if (shared.isEmpty()) "Someone you don't share a circle with" else "Someone in ${shared.joinToString(", ")}")
+            ContactAlertRow(a, someoneFrom(shared))
         }
+
+    private fun someoneFrom(sharedCircles: List<String>): UiText =
+        if (sharedCircles.isEmpty()) res(R.string.emergency_contacts_vm_someone_no_shared_circle)
+        else res(R.string.emergency_contacts_vm_someone_in, UiText.Join(sharedCircles.map { it.raw() }, R.string.list_separator_comma))
 
     private suspend fun linkable(existing: List<EmergencyContact>): List<LinkableMember> {
         val me = me() ?: return emptyList()

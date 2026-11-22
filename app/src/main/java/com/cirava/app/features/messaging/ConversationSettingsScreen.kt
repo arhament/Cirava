@@ -1,5 +1,6 @@
 package com.cirava.app.features.messaging
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -102,11 +103,11 @@ fun ConversationSettingsContent(
             }
             when (state) {
                 ConversationDetailState.Loading -> Unit
-                ConversationDetailState.Unavailable -> ErrorState(title = MessagingCopy.UNAVAILABLE_TITLE, description = MessagingCopy.UNAVAILABLE_BODY)
+                ConversationDetailState.Unavailable -> ErrorState(title = MessagingCopy.UNAVAILABLE_TITLE.resolve(), description = MessagingCopy.UNAVAILABLE_BODY.resolve())
                 is ConversationDetailState.Content -> {
                     val view = state.view
                     val org = view.summary.organization
-                    Text(MessagingCopy.title(view.summary, state.me, view.labels), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = CiravaSpacing.lg))
+                    Text(MessagingCopy.title(view.summary, state.me, view.labels).resolve(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = CiravaSpacing.lg))
                     Text(
                         if (view.summary.conversation.kind == ConversationKind.Direct) stringResource(R.string.conversation_settings_a_private_conversation_between_the_two_o) else stringResource(R.string.conversation_settings_everyone_who_is_an_active_member_of_the),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.xs)
@@ -118,7 +119,7 @@ fun ConversationSettingsContent(
                     HorizontalDivider(modifier = Modifier.padding(vertical = CiravaSpacing.sm), color = MaterialTheme.colorScheme.outlineVariant)
                     Text(stringResource(R.string.conversation_settings_people), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.xs))
                     view.participants.filter { it.state == ConversationMembershipState.Active }.forEach { m ->
-                        val shown = MessagingCopy.person(m.accountId, state.me, view.labels)
+                        val shown = MessagingCopy.person(m.accountId, state.me, view.labels).resolve()
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.xs),
                             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
@@ -135,7 +136,7 @@ fun ConversationSettingsContent(
                     } else if (view.summary.conversation.kind == ConversationKind.Circle) {
                         Text(stringResource(R.string.conversation_settings_to_leave_this_conversation_leave_the_cir), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm))
                     }
-                    Text(MessagingCopy.PRIVATE_LIMITATION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(CiravaSpacing.lg))
+                    Text(MessagingCopy.PRIVATE_LIMITATION.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(CiravaSpacing.lg))
                     labelling?.let { account ->
                         LabelDialog(current = view.labels[AccountId(account)], onDismiss = { labelling = null }, onSave = { onSetLabel(AccountId(account), it); labelling = null })
                     }
@@ -187,10 +188,10 @@ fun MessagingSettingsScreen(host: MessagingHost, onBack: () -> Unit, onOpenNotif
                 Text(stringResource(R.string.conversation_settings_messaging), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                 TextButton(onClick = {}, enabled = false) { Text(" ") }
             }
-            SwitchRow(MessagingCopy.READ_RECEIPTS_TITLE, MessagingCopy.READ_RECEIPTS_BODY, state.preferences.shareReadReceipts, host::setShareReadReceipts)
+            SwitchRow(MessagingCopy.READ_RECEIPTS_TITLE.resolve(), MessagingCopy.READ_RECEIPTS_BODY.resolve(), state.preferences.shareReadReceipts, host::setShareReadReceipts)
             HorizontalDivider(modifier = Modifier.padding(vertical = CiravaSpacing.sm), color = MaterialTheme.colorScheme.outlineVariant)
             TextButton(onClick = onOpenNotifications, modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) { Text(stringResource(R.string.conversation_settings_notification_settings)) }
-            Text(MessagingCopy.SYNC_LIMITATION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(CiravaSpacing.lg))
+            Text(MessagingCopy.SYNC_LIMITATION.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(CiravaSpacing.lg))
         }
     }
 }

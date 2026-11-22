@@ -1,5 +1,8 @@
 package com.cirava.app.features.privacy
 
+import com.cirava.app.core.text.resolve
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
 import com.cirava.app.BuildConfig
 import com.cirava.app.R
 import androidx.compose.ui.platform.LocalUriHandler
@@ -87,10 +90,10 @@ fun PrivacyScreen(
                     state.summary.deletionScheduledFor?.let { at ->
                         DegradedBanner(
                             message = stringResource(R.string.privacy_your_account_is_waiting_to_be_deleted),
-                            detail = "On ${PrivacyCopy.date(at)}. Signing in again before then cancels it."
+                            detail = stringResource(R.string.privacy_deletion_on, PrivacyCopy.date(at))
                         )
                     }
-                    Text(PrivacyCopy.INTRO, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(PrivacyCopy.INTRO.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     state.summary.sections.forEach { Section(it) }
                     HorizontalDivider()
                     Button(
@@ -98,11 +101,11 @@ fun PrivacyScreen(
                         enabled = !state.busy,
                         modifier = Modifier.testTag("privacy.export")
                     ) { Text(stringResource(R.string.privacy_download_my_data)) }
-                    Text(PrivacyCopy.EXPORT_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(PrivacyCopy.EXPORT_NOTE.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { confirmTrail = true }, enabled = !state.busy, modifier = Modifier.testTag("privacy.deleteTrail")) {
                         Text(stringResource(R.string.privacy_delete_my_location_trail))
                     }
-                    Text(PrivacyCopy.ACCOUNT_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(PrivacyCopy.ACCOUNT_NOTE.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             // The published policy, readable whatever state the server is in (Play requires it in the app).
@@ -118,7 +121,7 @@ fun PrivacyScreen(
         AlertDialog(
             onDismissRequest = { confirmTrail = false },
             title = { Text(stringResource(R.string.privacy_delete_your_location_trail)) },
-            text = { Text(PrivacyCopy.TRAIL_CONFIRM) },
+            text = { Text(PrivacyCopy.TRAIL_CONFIRM.resolve()) },
             confirmButton = { TextButton(onClick = { confirmTrail = false; onDeleteLocationData() }) { Text(stringResource(R.string.privacy_delete)) } },
             dismissButton = { TextButton(onClick = { confirmTrail = false }) { Text(stringResource(R.string.privacy_keep_it)) } }
         )
@@ -130,19 +133,19 @@ private fun Section(section: PrivacySectionDto) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Column(modifier = Modifier.weight(1f)) {
             Text(section.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text("Kept: ${section.kept}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.privacy_kept, section.kept), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(PrivacyCopy.count(section.count), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Text(PrivacyCopy.count(section.count).resolve(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
 object PrivacyCopy {
-    const val INTRO = "What Cirava's server keeps about you right now, and for how long. Your phone keeps its own copy, encrypted, and removes it when you sign out."
-    const val EXPORT_NOTE = "One file with everything the server holds that is yours — not other people's messages, and no passwords or tokens. You choose where it is saved."
-    const val TRAIL_CONFIRM = "Your location trail and your latest point are removed from Cirava's server now. If you are still sharing, your next location update starts a new latest point."
-    const val ACCOUNT_NOTE = "To delete everything, use Delete my account on the Account screen. It takes effect after a waiting period, which that screen shows; signing in again before then cancels it."
+    val INTRO: UiText = res(R.string.privacy_copy_intro)
+    val EXPORT_NOTE: UiText = res(R.string.privacy_copy_export_note)
+    val TRAIL_CONFIRM: UiText = res(R.string.privacy_copy_trail_confirm)
+    val ACCOUNT_NOTE: UiText = res(R.string.privacy_copy_account_note)
 
-    fun count(n: Int) = if (n == 0) "None" else n.toString()
+    fun count(n: Int): UiText = if (n == 0) res(R.string.privacy_copy_none) else UiText.Raw(n.toString())
 
     fun date(at: java.time.Instant): String = DateTimeFormatter.ofPattern("d MMM yyyy").format(at.atZone(ZoneId.systemDefault()))
 }

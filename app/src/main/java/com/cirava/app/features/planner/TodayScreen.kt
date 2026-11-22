@@ -1,5 +1,6 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -54,15 +55,15 @@ fun TodayScreen(
     if (!ui.available) {
         EmptyState(
             title = stringResource(R.string.today_planner_isn_t_available),
-            description = PlannerCopy.NO_BACKEND,
+            description = PlannerCopy.NO_BACKEND.resolve(),
             modifier = modifier.testTag("planner.unavailable")
         )
         return
     }
     if (ui.circles.isEmpty()) {
         EmptyState(
-            title = PlannerCopy.NO_CIRCLE_TITLE,
-            description = PlannerCopy.NO_CIRCLE_BODY,
+            title = PlannerCopy.NO_CIRCLE_TITLE.resolve(),
+            description = PlannerCopy.NO_CIRCLE_BODY.resolve(),
             modifier = modifier.testTag("planner.nocircle")
         )
         return
@@ -73,7 +74,7 @@ fun TodayScreen(
         if (ui.loading) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("planner.loading"))
         }
-        PlannerCopy.sync(ui.sync)?.let {
+        PlannerCopy.sync(ui.sync)?.resolve()?.let {
             // Said out loud, never implied: a change still in the app's hands does not look saved.
             Text(
                 it,
@@ -84,7 +85,7 @@ fun TodayScreen(
         }
         ui.message?.let {
             Text(
-                it,
+                it.resolve(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = CiravaSpacing.md, vertical = CiravaSpacing.xs).testTag("planner.message")
@@ -109,8 +110,8 @@ fun TodayScreen(
 
         if (today == null || today.isEmpty) {
             EmptyState(
-                title = PlannerCopy.EMPTY_TODAY_TITLE,
-                description = PlannerCopy.EMPTY_TODAY_BODY,
+                title = PlannerCopy.EMPTY_TODAY_TITLE.resolve(),
+                description = PlannerCopy.EMPTY_TODAY_BODY.resolve(),
                 actionLabel = stringResource(R.string.today_open_the_calendar),
                 onAction = onOpenCalendar,
                 modifier = Modifier.testTag("planner.today.empty")
@@ -132,9 +133,9 @@ fun TodayScreen(
                 )
             }
 
-            section("Happening now", today.happeningNow, readerZone, onOpenGathering, "planner.now")
-            section("Later today", today.laterToday, readerZone, onOpenGathering, "planner.later")
-            section("Tomorrow", today.tomorrow, readerZone, onOpenGathering, "planner.tomorrow")
+            section(R.string.today_happening_now, today.happeningNow, readerZone, onOpenGathering, "planner.now")
+            section(R.string.today_later_today, today.laterToday, readerZone, onOpenGathering, "planner.later")
+            section(R.string.today_tomorrow, today.tomorrow, readerZone, onOpenGathering, "planner.tomorrow")
 
             if (today.overdue.isNotEmpty()) {
                 item { SectionHeading(stringResource(R.string.today_overdue), "planner.overdue") }
@@ -156,7 +157,7 @@ fun TodayScreen(
                 item {
                     AssistChip(
                         onClick = { },
-                        label = { Text(PlannerCopy.shopping(today.unfinishedShopping)) },
+                        label = { Text(PlannerCopy.shopping(today.unfinishedShopping).resolve()) },
                         modifier = Modifier.testTag("planner.shopping")
                     )
                 }
@@ -166,14 +167,14 @@ fun TodayScreen(
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.section(
-    heading: String,
+    @androidx.annotation.StringRes heading: Int,
     lines: List<TodayGathering>,
     readerZone: ZoneId,
     onOpen: (String) -> Unit,
     tag: String
 ) {
     if (lines.isEmpty()) return
-    item { SectionHeading(heading, tag) }
+    item { SectionHeading(stringResource(heading), tag) }
     items(lines, key = { it.gathering.id.value + it.startsAt }) { GatheringRow(it, readerZone, onOpen) }
 }
 
@@ -198,19 +199,19 @@ private fun GatheringRow(line: TodayGathering, readerZone: ZoneId, onOpen: (Stri
         Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             Text(line.gathering.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                PlannerCopy.whenIs(line.gathering.window, line.startsAt),
+                PlannerCopy.whenIs(line.gathering.window, line.startsAt).resolve(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             // A gathering arranged in another zone says so, rather than looking like a mistake.
-            PlannerCopy.zoneNote(line.gathering.window, readerZone)?.let {
+            PlannerCopy.zoneNote(line.gathering.window, readerZone)?.resolve()?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             line.gathering.venue?.let {
                 Text(it.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                PlannerCopy.rsvp(line.myRsvp) + " · " + PlannerCopy.summary(line.summary),
+                stringResource(R.string.planner_pair, PlannerCopy.rsvp(line.myRsvp).resolve(), PlannerCopy.summary(line.summary).resolve()),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -235,11 +236,12 @@ private fun TaskRow(task: Task, onToggle: (Task) -> Unit, overdue: Boolean) {
                 Text(task.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 if (overdue) {
                     // Stated in words as well as colour, so it is not carried by colour alone.
+                    val overdueDescription = stringResource(R.string.today_overdue)
                     Text(
                         stringResource(R.string.today_overdue),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { contentDescription = "Overdue" }
+                        modifier = Modifier.semantics { contentDescription = overdueDescription }
                     )
                 }
             }

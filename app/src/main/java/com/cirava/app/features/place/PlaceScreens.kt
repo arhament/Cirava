@@ -1,5 +1,8 @@
 package com.cirava.app.features.place
 
+import com.cirava.app.core.text.resolve
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.UiText
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
@@ -79,7 +82,7 @@ fun PlacesListScreen(
             }
 
             PlaceCopy.storeStatus(state.status)?.let { (message, detail) ->
-                DegradedBanner(message = message, detail = detail, actionLabel = stringResource(R.string.place_screens_clear_saved_places), onAction = onReset)
+                DegradedBanner(message = message.resolve(), detail = detail.resolve(), actionLabel = stringResource(R.string.place_screens_clear_saved_places), onAction = onReset)
             }
 
             if (onSearch != null) {
@@ -115,7 +118,7 @@ fun PlacesListScreen(
 @Composable
 private fun PlaceRow(place: Place, onClick: () -> Unit) {
     val kind = place.kind.takeIf { it.isSingular }?.let { PlaceCopy.kind(it) }
-    val description = listOfNotNull(place.name, kind, PlaceCopy.scope(place.scope), PlaceCopy.source(place.source)).joinToString(", ")
+    val description = UiText.Join(listOfNotNull(place.name.raw(), kind, PlaceCopy.scope(place.scope), PlaceCopy.source(place.source)), R.string.list_separator_comma).resolve()
     Surface(
         tonalElevation = CiravaElevation.raised,
         shape = MaterialTheme.shapes.medium,
@@ -124,7 +127,7 @@ private fun PlaceRow(place: Place, onClick: () -> Unit) {
         Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             Text(place.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                listOfNotNull(kind, PlaceCopy.scope(place.scope), PlaceCopy.source(place.source)).joinToString(" · "),
+                UiText.Join(listOfNotNull(kind, PlaceCopy.scope(place.scope), PlaceCopy.source(place.source)), R.string.list_separator_dot).resolve(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -155,14 +158,14 @@ fun CreatePlaceScreen(
                 label = { Text(stringResource(R.string.place_screens_name)) },
                 singleLine = true,
                 isError = name.isNotEmpty() && !valid,
-                supportingText = { if (name.trim().length > Place.MAX_NAME_LENGTH) Text("Keep it under ${Place.MAX_NAME_LENGTH} characters") },
+                supportingText = { if (name.trim().length > Place.MAX_NAME_LENGTH) Text(stringResource(R.string.place_keep_name_under, Place.MAX_NAME_LENGTH)) },
                 modifier = Modifier.fillMaxWidth()
             )
-            Text("Spot: ${PlaceCopy.coordinate(coordinate)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.place_spot, PlaceCopy.coordinate(coordinate)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(stringResource(R.string.place_screens_this_place_is_my), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                 PlaceKind.entries.forEach { k ->
-                    FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(PlaceCopy.kind(k)) }, modifier = Modifier.testTag("place.new.kind.${k.name}"))
+                    FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(PlaceCopy.kind(k).resolve()) }, modifier = Modifier.testTag("place.new.kind.${k.name}"))
                 }
             }
             Text(
@@ -209,11 +212,11 @@ fun PlaceDetailScreen(
             TextButton(onClick = onBack) { Text(stringResource(R.string.place_screens_places)) }
             Text(place.name, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                "${PlaceCopy.scope(place.scope)} · ${PlaceCopy.source(place.source)}",
+                stringResource(R.string.place_scope_source, PlaceCopy.scope(place.scope).resolve(), PlaceCopy.source(place.source).resolve()),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text("Spot: ${PlaceCopy.coordinate(place.coordinate)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.place_spot, PlaceCopy.coordinate(place.coordinate)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             place.address?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
             HorizontalDivider()
@@ -222,7 +225,7 @@ fun PlaceDetailScreen(
             Text(stringResource(R.string.place_screens_this_place_is_my), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                 PlaceKind.entries.forEach { k ->
-                    FilterChip(selected = place.kind == k, onClick = { if (place.kind != k) onSetKind(k) }, label = { Text(PlaceCopy.kind(k)) }, modifier = Modifier.testTag("place.kind.${k.name}"))
+                    FilterChip(selected = place.kind == k, onClick = { if (place.kind != k) onSetKind(k) }, label = { Text(PlaceCopy.kind(k).resolve()) }, modifier = Modifier.testTag("place.kind.${k.name}"))
                 }
             }
 

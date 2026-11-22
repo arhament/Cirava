@@ -1,5 +1,6 @@
 package com.cirava.app.features.circles
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
@@ -114,7 +115,7 @@ fun CirclesOverviewScreen(
             syncStatus?.let { line ->
                 item {
                     Text(
-                        line.text,
+                        line.text.resolve(),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (line.degraded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
@@ -135,8 +136,7 @@ fun CirclesOverviewScreen(
                     item {
                         EmptyState(
                             title = stringResource(R.string.circles_overview_no_circles_yet),
-                            description = "A circle is a group of people who agree to share with each other. " +
-                                "Start with the people closest to you.",
+                            description = stringResource(R.string.circles_overview_empty_description),
                             actionLabel = stringResource(R.string.circles_overview_create_a_circle),
                             onAction = onCreate
                         )
@@ -187,12 +187,13 @@ private fun StatusCard(text: String, attention: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun CircleRow(summary: CircleSummary, now: Instant, onClick: () -> Unit) {
-    val kindLabel = CircleCopy.kind(summary.circle.kind, now)
+    val kindLabel = CircleCopy.kind(summary.circle.kind, now).resolve()
     val statusLabel = when (summary.lifecycle) {
         CircleLifecycle.Active -> CircleCopy.membershipState(summary.myMembership.state)
         else -> CircleCopy.lifecycle(summary.lifecycle)
-    }
-    val description = "${summary.circle.displayName}, $kindLabel, you are ${CircleCopy.role(summary.myRole)}, $statusLabel"
+    }.resolve()
+    val roleLabel = CircleCopy.role(summary.myRole).resolve()
+    val description = stringResource(R.string.circles_overview_row_description, summary.circle.displayName, kindLabel, roleLabel, statusLabel)
 
     Surface(
         onClick = onClick,
@@ -213,7 +214,7 @@ private fun CircleRow(summary: CircleSummary, now: Instant, onClick: () -> Unit)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(summary.circle.displayName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    "$kindLabel · ${CircleCopy.role(summary.myRole)} · $statusLabel",
+                    stringResource(R.string.circles_overview_row_line, kindLabel, roleLabel, statusLabel),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

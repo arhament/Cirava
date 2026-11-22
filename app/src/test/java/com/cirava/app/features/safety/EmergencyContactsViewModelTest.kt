@@ -1,5 +1,6 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.testing.en
 import com.cirava.app.data.circle.LocalCircleRepository
 import com.cirava.app.domain.circle.CircleKind
 import com.cirava.app.domain.circle.getOrNull
@@ -78,7 +79,7 @@ class EmergencyContactsViewModelTest {
 
     private class NoPush : RemotePushDelivery {
         override val wakeUps = MutableSharedFlow<PushWakeUp>()
-        override val state: StateFlow<PushState> = MutableStateFlow(PushState.Unavailable("test"))
+        override val state: StateFlow<PushState> = MutableStateFlow(PushState.Unavailable(com.cirava.app.core.text.UiText.Raw("test")))
     }
 
     /** The server: holds the list, can be made unreachable, and records every write. */
@@ -183,9 +184,9 @@ class EmergencyContactsViewModelTest {
         advanceUntilIdle()
 
         val rows = (vm.state.value as EmergencyContactsState.Content).requests
-        assertEquals("Someone in Family", rows[0].askedBy)
-        assertEquals("Someone you don't share a circle with", rows[1].askedBy)
-        assertFalse("an account id is never shown as a name", rows.any { it.askedBy.contains("acct-") })
+        assertEquals("Someone in Family", rows[0].askedBy.en())
+        assertEquals("Someone you don't share a circle with", rows[1].askedBy.en())
+        assertFalse("an account id is never shown as a name", rows.any { it.askedBy.en().contains("acct-") })
 
         vm.answer(rows[0], accept = true)
         advanceUntilIdle()
@@ -209,10 +210,10 @@ class EmergencyContactsViewModelTest {
         val base = contact("Mum", 0)
         val linked = base.copy(account = sara)
         val agreed = "Agreed to be your contact."
-        assertFalse(verificationLine(base, false).contains("Agreed"))
-        assertFalse(verificationLine(linked, false).contains("Agreed"))
-        assertFalse(verificationLine(linked.copy(verification = EmergencyContactVerification.Pending), false).contains("Agreed"))
-        assertEquals(agreed, verificationLine(linked.copy(verification = EmergencyContactVerification.Verified, verifiedAt = now), false))
+        assertFalse(verificationLine(base, false).en().contains("Agreed"))
+        assertFalse(verificationLine(linked, false).en().contains("Agreed"))
+        assertFalse(verificationLine(linked.copy(verification = EmergencyContactVerification.Pending), false).en().contains("Agreed"))
+        assertEquals(agreed, verificationLine(linked.copy(verification = EmergencyContactVerification.Verified, verifiedAt = now), false).en())
     }
 
     @Test
@@ -220,11 +221,11 @@ class EmergencyContactsViewModelTest {
         // Found on the Xiaomi: with no SMS provider the row read "Told about requests for help and
         // missed check-ins" -- a promise to a person in trouble that nothing would keep.
         val byPhone = contact("Mum", 0)
-        assertFalse(verificationLine(byPhone, smsAvailable = false).contains("Texted"))
-        assertTrue(verificationLine(byPhone, smsAvailable = false).contains("Not reached"))
-        assertTrue(verificationLine(byPhone, smsAvailable = true).contains("Texted"))
+        assertFalse(verificationLine(byPhone, smsAvailable = false).en().contains("Texted"))
+        assertTrue(verificationLine(byPhone, smsAvailable = false).en().contains("Not reached"))
+        assertTrue(verificationLine(byPhone, smsAvailable = true).en().contains("Texted"))
         val emailOnly = byPhone.copy(phone = null, email = "mum@example.com")
-        assertFalse("an SMS provider cannot text somebody with no number", verificationLine(emailOnly, smsAvailable = true).contains("Texted"))
+        assertFalse("an SMS provider cannot text somebody with no number", verificationLine(emailOnly, smsAvailable = true).en().contains("Texted"))
     }
 
     @Test
@@ -240,8 +241,8 @@ class EmergencyContactsViewModelTest {
 
         val rows = (vm.state.value as EmergencyContactsState.Content).alertsForMe
         assertEquals(listOf("open", "old"), rows.map { it.alert.alertId.value })
-        assertEquals("Someone you don't share a circle with", rows[0].from)
-        assertEquals("Someone in Family", rows[1].from)
+        assertEquals("Someone you don't share a circle with", rows[0].from.en())
+        assertEquals("Someone in Family", rows[1].from.en())
     }
 
     @Test
@@ -253,7 +254,7 @@ class EmergencyContactsViewModelTest {
         assertEquals(null, event.circleId)
         val shown = com.cirava.app.domain.notification.NotificationTemplates.render(event, circleName = null, groupKey = null)
         assertEquals(com.cirava.app.domain.notification.NotificationTarget.OpenEmergencyContacts, shown.target)
-        assertFalse("never names a circle the contact cannot open", shown.text.contains("a circle"))
-        assertFalse("never claims emergency services", shown.text.contains("emergency services were"))
+        assertFalse("never names a circle the contact cannot open", shown.text.en().contains("a circle"))
+        assertFalse("never claims emergency services", shown.text.en().contains("emergency services were"))
     }
 }

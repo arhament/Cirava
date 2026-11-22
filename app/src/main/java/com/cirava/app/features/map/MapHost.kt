@@ -1,5 +1,6 @@
 package com.cirava.app.features.map
 
+import com.cirava.app.core.text.UiText
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.Coordinate
@@ -68,7 +69,7 @@ data class MapScreenState(
 sealed interface MapEvent {
     data class CreatePlaceAt(val coordinate: Coordinate) : MapEvent
     data class PlaceMoved(val placeId: PlaceId) : MapEvent
-    data class Failed(val text: String) : MapEvent
+    data class Failed(val text: UiText) : MapEvent
 }
 
 /**

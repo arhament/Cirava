@@ -1,5 +1,6 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -66,7 +67,7 @@ fun AnnouncementsScreen(
                     FilterChip(
                         selected = lifetime == option,
                         onClick = { lifetime = option },
-                        label = { Text(option.label) },
+                        label = { Text(stringResource(option.label)) },
                         modifier = Modifier.testTag("announcement.lifetime.${option.name}")
                     )
                 }
@@ -129,10 +130,10 @@ private fun AnnouncementLine(announcement: Announcement, readerZone: ZoneId, can
 }
 
 /** How long a notice stays true. Chosen up front, because most of them stop being true. */
-private enum class Lifetime(val label: String, val duration: Duration?) {
-    Today("Today", Duration.ofHours(24)),
-    ThisWeek("This week", Duration.ofDays(7)),
-    UntilRemoved("Until removed", null);
+private enum class Lifetime(@androidx.annotation.StringRes val label: Int, val duration: Duration?) {
+    Today(R.string.announcements_lifetime_today, Duration.ofHours(24)),
+    ThisWeek(R.string.announcements_lifetime_this_week, Duration.ofDays(7)),
+    UntilRemoved(R.string.announcements_lifetime_until_removed, null);
 
     fun expiry(now: Instant): Instant? = duration?.let { now.plus(it) }
 }

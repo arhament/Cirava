@@ -1,5 +1,8 @@
 package com.cirava.app.features.driving
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.domain.circle.Circle
@@ -130,16 +133,16 @@ class DrivingViewModel @Inject constructor(
     override fun screenStopped() { visibleScreens.value = (visibleScreens.value - 1).coerceAtLeast(0) }
 
     override fun startDriving() = act { me ->
-        service.startSession(me).reportTold(me) { "Driving mode started. End it when you stop." }
+        service.startSession(me).reportTold(me) { res(R.string.driving_vm_started) }
     }
 
     override fun endDriving(id: DrivingSessionId) = act { me ->
-        service.endSession(me, id).reportTold(me) { s -> "Driving mode ended after ${DrivingCopy.duration(s.elapsedAt(clock.instant()))}." }
+        service.endSession(me, id).reportTold(me) { s -> res(R.string.driving_vm_ended_after, DrivingCopy.duration(s.elapsedAt(clock.instant()))) }
     }
 
     override fun shareWith(circleId: CircleId?) = act { me ->
-        if (circleId == null) service.stopSharing(me).reportTold(me) { "Driving state is private." }
-        else service.share(me, circleId).reportTold(me) { "This circle can see when you're in driving mode." }
+        if (circleId == null) service.stopSharing(me).reportTold(me) { res(R.string.driving_vm_private) }
+        else service.share(me, circleId).reportTold(me) { res(R.string.driving_vm_shared) }
     }
 
     override fun setDistractionAwareness(enabled: Boolean) = act { me ->
@@ -149,14 +152,14 @@ class DrivingViewModel @Inject constructor(
     override fun resetStore() {
         viewModelScope.launch {
             repository.reset()
-            messageFlow.value = DrivingMessage.Success("Driving records were cleared.")
+            messageFlow.value = DrivingMessage.Success(res(R.string.driving_vm_records_cleared))
         }
     }
 
     override fun clearMessage() { messageFlow.value = null }
 
     private fun act(block: suspend (AccountId) -> Unit) {
-        val me = subject.value ?: run { messageFlow.value = DrivingMessage.Failure("Sign in first."); return }
+        val me = subject.value ?: run { messageFlow.value = DrivingMessage.Failure(res(R.string.driving_vm_sign_in_first)); return }
         viewModelScope.launch { block(me) }
     }
 
@@ -164,20 +167,20 @@ class DrivingViewModel @Inject constructor(
      * Reports an act that other phones should learn about, after telling the server. The sentence
      * says what actually happened: a circle that could not be told is not told it was.
      */
-    private suspend fun <T> DrivingOutcome<T>.reportTold(me: AccountId, success: (T) -> String) {
+    private suspend fun <T> DrivingOutcome<T>.reportTold(me: AccountId, success: (T) -> UiText) {
         if (this !is DrivingOutcome.Ok) return report(success)
         val told = service.publishPresence(me)
         val shared = service.effectiveShare(me) != null
         val note = when {
-            !shared -> ""
-            told == null -> " " + DrivingCopy.REMOTE_LIMITATION
-            !told -> " " + DrivingCopy.NOT_YET_TOLD
-            else -> ""
+            !shared -> null
+            told == null -> DrivingCopy.REMOTE_LIMITATION
+            !told -> DrivingCopy.NOT_YET_TOLD
+            else -> null
         }
-        messageFlow.value = DrivingMessage.Success(success(value) + note)
+        messageFlow.value = DrivingMessage.Success(note?.let { res(R.string.driving_vm_sentence_then_note, success(value), it) } ?: success(value))
     }
 
-    private fun <T> DrivingOutcome<T>.report(success: (T) -> String?) {
+    private fun <T> DrivingOutcome<T>.report(success: (T) -> UiText?) {
         when (this) {
             is DrivingOutcome.Ok -> success(value)?.let { messageFlow.value = DrivingMessage.Success(it) }
             is DrivingOutcome.Err -> messageFlow.value = DrivingMessage.Failure(DrivingCopy.error(error))

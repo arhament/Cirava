@@ -1,5 +1,10 @@
 package com.cirava.app.domain.map
 
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.plural
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import com.cirava.app.domain.location.LocationAccuracyMode
 import com.cirava.app.features.location.ActivityCopy
 import java.time.Instant
@@ -48,19 +53,27 @@ object MapPresenter {
         val coordinate = own.coordinate ?: return null
         val freshness = own.freshness
         val mode = own.accuracyMode
-        val label = buildString {
-            append(if (own.isLastKnown) "You · last known" else "You")
-            freshness?.let { append(" · ").append(freshnessLabel(it)) }
-            own.ageLabel?.let { append(" · ").append(it) }
-        }
-        val description = buildString {
-            append(if (own.isLastKnown) "Your last known location" else "Your location")
-            own.ageLabel?.let { append(", updated ").append(it) }
-            freshness?.let { append(", ").append(freshnessLabel(it).lowercase()) }
-            mode?.let { append(", ").append(modeLabel(it)) }
-            own.accuracyRadiusMeters?.let { append(", within about ").append(it.toInt()).append(" metres") }
-            append(".")
-        }
+        val label = UiText.Join(
+            listOfNotNull(
+                res(if (own.isLastKnown) R.string.map_marker_you_last_known else R.string.map_marker_you),
+                freshness?.let(::freshnessLabel),
+                own.ageLabel
+            ),
+            R.string.list_separator_dot
+        )
+        val description = res(
+            R.string.map_marker_sentence,
+            UiText.Join(
+                listOfNotNull(
+                    res(if (own.isLastKnown) R.string.map_marker_your_last_known_location else R.string.map_marker_your_location),
+                    own.ageLabel?.let { res(R.string.map_marker_updated, it) },
+                    freshness?.let(::freshnessInline),
+                    mode?.let(::modeLabel),
+                    own.accuracyRadiusMeters?.let { plural(R.plurals.map_marker_within_metres, it.toInt(), it.toInt()) }
+                ),
+                R.string.list_separator_comma
+            )
+        )
         return MapMarker(
             id = OWN_MARKER_ID,
             kind = MarkerKind.OwnLocation,
@@ -80,12 +93,13 @@ object MapPresenter {
         id = "place:${place.id.value}",
         kind = MarkerKind.Place,
         coordinate = place.coordinate,
-        label = place.name,
+        label = place.name.raw(),
         freshness = null,
         accuracyRadiusMeters = null,
         accuracyMode = null,
         isLastKnown = false,
-        accessibleDescription = (if (place.kind.isSingular) "${place.name}, your ${PlaceRules.label(place.kind).lowercase()}. " else "${place.name}. ") + "Private place, added by you.",
+        accessibleDescription = if (place.kind.isSingular) res(R.string.map_marker_place_singular, place.name, placeKindInline(place.kind))
+            else res(R.string.map_marker_place, place.name),
         placeId = place.id,
         placeKind = place.kind
     )
@@ -107,21 +121,27 @@ object MapPresenter {
         val freshness = p.freshness ?: return null
         if (freshness == LocationFreshness.Stale) return null
         val activity = ActivityCopy.labelAt(member.activity, now)
-        val label = "${member.account.value} · ${freshnessLabel(freshness)}" +
-            (p.ageLabel?.let { " · $it" } ?: "") +
-            (activity?.let { " · $it" } ?: "")
-        val description = buildString {
-            append(member.account.value)
-            p.ageLabel?.let { append(", updated ").append(it) }
-            append(", ").append(freshnessLabel(freshness).lowercase())
-            p.accuracyMode?.let { append(", ").append(modeLabel(it)) }
-            // Spoken after the position, because the position is what the marker is for, and with the
-            // hedge attached: "probably cycling" without its reason reads as vagueness rather than as
-            // the specific, permanent limit it is.
-            activity?.let { append(", ").append(it.lowercase()) }
-            ActivityCopy.certaintyNote(member.activity)?.let { append(" ").append(it) }
-            append(", shared with you by their choice.")
+        val label = UiText.Join(
+            listOfNotNull(member.account.value.raw(), freshnessLabel(freshness), p.ageLabel, activity),
+            R.string.list_separator_dot
+        )
+        // Spoken after the position, because the position is what the marker is for, and with the
+        // hedge attached: "probably cycling" without its reason reads as vagueness rather than as
+        // the specific, permanent limit it is.
+        val spokenActivity = ActivityCopy.labelAt(member.activity, now, inline = true)?.let { a ->
+            ActivityCopy.certaintyNote(member.activity)?.let { res(R.string.map_marker_activity_with_note, a, it) } ?: a
         }
+        val description = UiText.Join(
+            listOfNotNull(
+                member.account.value.raw(),
+                p.ageLabel?.let { res(R.string.map_marker_updated, it) },
+                freshnessInline(freshness),
+                p.accuracyMode?.let(::modeLabel),
+                spokenActivity,
+                res(R.string.map_marker_shared_by_choice)
+            ),
+            R.string.list_separator_comma
+        )
         return MapMarker(
             id = "member:${member.account.value}",
             kind = MarkerKind.Member,
@@ -165,16 +185,31 @@ object MapPresenter {
         else -> MapViewport.World
     }
 
-    fun freshnessLabel(freshness: LocationFreshness): String = when (freshness) {
-        LocationFreshness.Live -> "Live"
-        LocationFreshness.Recent -> "Recent"
-        LocationFreshness.Aging -> "Aging"
-        LocationFreshness.Stale -> "Stale"
+    fun freshnessLabel(freshness: LocationFreshness): UiText = when (freshness) {
+        LocationFreshness.Live -> res(R.string.map_freshness_live)
+        LocationFreshness.Recent -> res(R.string.map_freshness_recent)
+        LocationFreshness.Aging -> res(R.string.map_freshness_aging)
+        LocationFreshness.Stale -> res(R.string.map_freshness_stale)
     }
 
-    fun modeLabel(mode: LocationAccuracyMode): String = when (mode) {
-        LocationAccuracyMode.Precise -> "precise"
-        LocationAccuracyMode.Approximate -> "approximate"
-        LocationAccuracyMode.Unknown -> "accuracy unknown"
+    /** [freshnessLabel] inside a sentence, where English writes it in lower case. */
+    fun freshnessInline(freshness: LocationFreshness): UiText = when (freshness) {
+        LocationFreshness.Live -> res(R.string.map_freshness_live_inline)
+        LocationFreshness.Recent -> res(R.string.map_freshness_recent_inline)
+        LocationFreshness.Aging -> res(R.string.map_freshness_aging_inline)
+        LocationFreshness.Stale -> res(R.string.map_freshness_stale_inline)
+    }
+
+    fun modeLabel(mode: LocationAccuracyMode): UiText = when (mode) {
+        LocationAccuracyMode.Precise -> res(R.string.map_mode_precise)
+        LocationAccuracyMode.Approximate -> res(R.string.map_mode_approximate)
+        LocationAccuracyMode.Unknown -> res(R.string.map_mode_unknown)
+    }
+
+    private fun placeKindInline(kind: PlaceKind): UiText = when (kind) {
+        PlaceKind.Home -> res(R.string.map_place_kind_home_inline)
+        PlaceKind.School -> res(R.string.map_place_kind_school_inline)
+        PlaceKind.Work -> res(R.string.map_place_kind_work_inline)
+        PlaceKind.Custom -> res(R.string.map_place_kind_custom_inline)
     }
 }

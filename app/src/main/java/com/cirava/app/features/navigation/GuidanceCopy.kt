@@ -1,5 +1,9 @@
 package com.cirava.app.features.navigation
 
+import com.cirava.app.R
+import com.cirava.app.core.text.UiText
+import com.cirava.app.core.text.plural
+import com.cirava.app.core.text.res
 import com.cirava.app.domain.navigation.ArrivalState
 import com.cirava.app.domain.navigation.EtaSnapshot
 import com.cirava.app.domain.navigation.EtaSource
@@ -7,48 +11,50 @@ import com.cirava.app.domain.navigation.GuidanceAvailability
 import com.cirava.app.domain.navigation.GuidanceFailure
 import com.cirava.app.domain.navigation.GuidanceStatus
 import com.cirava.app.domain.navigation.RouteError
+import com.cirava.app.domain.navigation.TrafficDelay
 import com.cirava.app.domain.navigation.TravelMode
 import com.cirava.app.domain.navigation.TripState
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Locale
 
 /**
  * Every sentence the navigation surfaces say, in one place. None of it improvises in a
  * composable, and none of it states a time or a distance Cirava cannot stand behind
  * (docs/adr/0043).
+ *
+ * Chooses the sentence; `res/values/strings.xml` holds its words (docs/l10n/localization-plan.md).
  */
 object GuidanceCopy {
 
-    const val NO_POSITION = "Cirava needs your position to plan a route. Turn on your location first."
-    const val NO_ROUTING = "Route planning isn't available on this build — it needs the Cirava service."
-    const val NAV_NOT_CONFIGURED = "Turn-by-turn navigation isn't available on this build."
+    val NO_POSITION: UiText = res(R.string.guidance_copy_no_position)
+    val NO_ROUTING: UiText = res(R.string.guidance_copy_no_routing)
+    val NAV_NOT_CONFIGURED: UiText = res(R.string.guidance_copy_nav_not_configured)
 
     // Sharing failures are said plainly rather than swallowed: a person who believes their family
     // can see them, when nobody can, has been misled about the one thing they asked for.
-    const val SHARING_FAILED = "Cirava couldn't share this trip. Nobody has been told about it."
+    val SHARING_FAILED: UiText = res(R.string.guidance_copy_sharing_failed)
 
-    const val WATCHING = "Your circle will be told if you don't arrive. It ends by itself when you get there."
-    const val WATCH_ENDED_UNSHARED = "You stopped sharing this trip, so Cirava can't see you arrive. The check-in was cancelled."
-    const val DEVIATED = "You're well off the route you set out on, so your circle has been asked to look. If you're okay, say so in Safety."
-    const val REVOKE_FAILED = "Cirava couldn't stop the sharing. It's still shared — try again."
+    val WATCHING: UiText = res(R.string.guidance_copy_watching)
+    val WATCH_ENDED_UNSHARED: UiText = res(R.string.guidance_copy_watch_ended_unshared)
+    val DEVIATED: UiText = res(R.string.guidance_copy_deviated)
+    val REVOKE_FAILED: UiText = res(R.string.guidance_copy_revoke_failed)
 
     private val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
-    fun distance(metres: Int): String = when {
-        metres < 950 -> "$metres m"
-        else -> String.format(Locale.getDefault(), "%.1f km", metres / 1000.0)
+    fun distance(metres: Int): UiText = when {
+        metres < 950 -> res(R.string.guidance_copy_distance_metres, metres)
+        else -> res(R.string.guidance_copy_distance_km, metres / 1000.0)
     }
 
-    fun duration(seconds: Long): String {
+    fun duration(seconds: Long): UiText {
         val minutes = (seconds + 30) / 60
         return when {
-            minutes < 1 -> "under a minute"
-            minutes < 60 -> "$minutes min"
-            minutes % 60 == 0L -> "${minutes / 60} h"
-            else -> "${minutes / 60} h ${minutes % 60} min"
+            minutes < 1 -> res(R.string.guidance_copy_duration_under_a_minute)
+            minutes < 60 -> plural(R.plurals.guidance_copy_duration_minutes, minutes.toInt(), minutes)
+            minutes % 60 == 0L -> plural(R.plurals.guidance_copy_duration_hours, (minutes / 60).toInt(), minutes / 60)
+            else -> res(R.string.guidance_copy_duration_hours_minutes, minutes / 60, minutes % 60)
         }
     }
 
@@ -56,70 +62,90 @@ object GuidanceCopy {
      * The arrival time, or the honest refusal to state one. A stale ETA is never shown as
      * a clock time — [EtaSnapshot.isPresentable] decides, and this says what is left.
      */
-    fun eta(eta: EtaSnapshot?, now: Instant, zone: ZoneId = ZoneId.systemDefault()): String {
-        if (eta == null) return "No estimate yet"
-        if (!eta.isPresentable(now)) return "Estimate is out of date"
+    fun eta(eta: EtaSnapshot?, now: Instant, zone: ZoneId = ZoneId.systemDefault()): UiText {
+        if (eta == null) return res(R.string.guidance_copy_eta_none)
+        if (!eta.isPresentable(now)) return res(R.string.guidance_copy_eta_out_of_date)
         val arrival = time.withZone(zone).format(eta.arrivalAt)
-        val suffix = when (eta.source) {
-            EtaSource.LiveRoute -> ""
-            EtaSource.PlannedDuration -> " · as planned"
-            EtaSource.Derived -> " · estimated on this phone"
+        return when (eta.source) {
+            EtaSource.LiveRoute -> res(R.string.guidance_copy_eta_arriving, arrival)
+            EtaSource.PlannedDuration -> res(R.string.guidance_copy_eta_arriving_as_planned, arrival)
+            EtaSource.Derived -> res(R.string.guidance_copy_eta_arriving_estimated_here, arrival)
         }
-        return "Arriving about $arrival$suffix"
     }
 
-    fun tripState(state: TripState): String = when (state) {
-        TripState.Planned -> "Ready to go"
-        TripState.Started -> "Starting — waiting for a good fix"
-        TripState.Active -> "On the way"
-        TripState.Arriving -> "Almost there"
-        TripState.Completed -> "Arrived"
-        TripState.Cancelled -> "Trip cancelled"
-        TripState.Abandoned -> "Trip stopped: Cirava lost your location"
-        TripState.Failed -> "Trip couldn't continue"
+    fun tripState(state: TripState): UiText = when (state) {
+        TripState.Planned -> res(R.string.guidance_copy_trip_planned)
+        TripState.Started -> res(R.string.guidance_copy_trip_started)
+        TripState.Active -> res(R.string.guidance_copy_trip_active)
+        TripState.Arriving -> res(R.string.guidance_copy_trip_arriving)
+        TripState.Completed -> res(R.string.guidance_copy_trip_completed)
+        TripState.Cancelled -> res(R.string.guidance_copy_trip_cancelled)
+        TripState.Abandoned -> res(R.string.guidance_copy_trip_abandoned)
+        TripState.Failed -> res(R.string.guidance_copy_trip_failed)
     }
 
-    fun arrival(state: ArrivalState): String? = when (state) {
+    fun arrival(state: ArrivalState): UiText? = when (state) {
         ArrivalState.Approaching -> null
-        ArrivalState.Arrived -> "You're here"
-        ArrivalState.Uncertain -> "You're close — the position isn't accurate enough to be sure"
+        ArrivalState.Arrived -> res(R.string.guidance_copy_arrival_arrived)
+        ArrivalState.Uncertain -> res(R.string.guidance_copy_arrival_uncertain)
     }
 
-    fun mode(mode: TravelMode): String = when (mode) {
-        TravelMode.Drive -> "Driving"
-        TravelMode.Walk -> "Walking"
-        TravelMode.Cycle -> "Cycling"
+    fun mode(mode: TravelMode): UiText = when (mode) {
+        TravelMode.Drive -> res(R.string.guidance_copy_mode_drive)
+        TravelMode.Walk -> res(R.string.guidance_copy_mode_walk)
+        TravelMode.Cycle -> res(R.string.guidance_copy_mode_cycle)
     }
 
-    fun routeError(error: RouteError): String = when (error) {
+    /** The provider's traffic level in words, or null when it gave none. Nothing here implies a number. */
+    fun delay(delay: TrafficDelay): UiText? = when (delay) {
+        TrafficDelay.Unknown -> null
+        TrafficDelay.Light -> res(R.string.guidance_copy_traffic_light)
+        TrafficDelay.Medium -> res(R.string.guidance_copy_traffic_medium)
+        TrafficDelay.Heavy -> res(R.string.guidance_copy_traffic_heavy)
+    }
+
+    /** "2.4 km left", with the traffic after it when the provider reported any. */
+    fun remaining(metres: Int, delay: TrafficDelay): UiText = delay(delay)
+        ?.let { res(R.string.guidance_copy_left_with_traffic, distance(metres), it) }
+        ?: res(R.string.guidance_copy_left, distance(metres))
+
+    /** "Driving · 2.4 km · 12 min". */
+    fun routeSummary(mode: TravelMode, metres: Int, seconds: Long): UiText =
+        res(R.string.guidance_copy_route_summary, mode(mode), distance(metres), duration(seconds))
+
+    /** A route choice: its provider label, or its length, then how long it takes. */
+    fun routeOption(label: String?, metres: Int, seconds: Long): UiText =
+        res(R.string.guidance_copy_route_option, label ?: distance(metres), duration(seconds))
+
+    fun routeError(error: RouteError): UiText = when (error) {
         RouteError.NotConfigured -> NO_ROUTING
-        RouteError.NoNetwork -> "You're offline, so no route could be planned. Your last route is still shown."
-        RouteError.Timeout -> "Planning took too long. Try again."
-        RouteError.QuotaExceeded -> "Route planning is busy. Try again shortly."
-        RouteError.NoRouteFound -> "There's no route there for that way of travelling."
-        RouteError.DestinationUnreachable -> "That destination can't be routed to."
-        RouteError.NotAuthorized -> "Sign in again to plan a route."
-        RouteError.ProviderError -> "Route planning couldn't answer. Try again."
+        RouteError.NoNetwork -> res(R.string.guidance_copy_route_error_no_network)
+        RouteError.Timeout -> res(R.string.guidance_copy_route_error_timeout)
+        RouteError.QuotaExceeded -> res(R.string.guidance_copy_route_error_quota)
+        RouteError.NoRouteFound -> res(R.string.guidance_copy_route_error_no_route)
+        RouteError.DestinationUnreachable -> res(R.string.guidance_copy_route_error_unreachable)
+        RouteError.NotAuthorized -> res(R.string.guidance_copy_route_error_not_authorized)
+        RouteError.ProviderError -> res(R.string.guidance_copy_route_error_provider)
     }
 
     /** What to say when guidance cannot start. Null when it can — there is nothing to explain. */
-    fun unavailable(status: GuidanceStatus): String? = when (status.availability) {
+    fun unavailable(status: GuidanceStatus): UiText? = when (status.availability) {
         GuidanceAvailability.Ready -> status.failure?.let(::failure)
-        GuidanceAvailability.TermsNotAccepted -> "Google's navigation terms need accepting before turn-by-turn can start."
+        GuidanceAvailability.TermsNotAccepted -> res(R.string.guidance_copy_unavailable_terms)
         GuidanceAvailability.NotConfigured -> NAV_NOT_CONFIGURED
-        GuidanceAvailability.NotAuthorized -> "This build isn't entitled to turn-by-turn navigation."
-        GuidanceAvailability.LocationPermissionMissing -> "Turn-by-turn needs location permission."
-        GuidanceAvailability.NetworkError -> "Navigation couldn't be reached. Route preview still works."
+        GuidanceAvailability.NotAuthorized -> res(R.string.guidance_copy_unavailable_not_authorized)
+        GuidanceAvailability.LocationPermissionMissing -> res(R.string.guidance_copy_unavailable_permission)
+        GuidanceAvailability.NetworkError -> res(R.string.guidance_copy_unavailable_network)
     }
 
-    fun failure(failure: GuidanceFailure): String = when (failure) {
-        GuidanceFailure.NoRouteFound -> "Navigation found no route there."
-        GuidanceFailure.NetworkError -> "Navigation lost its connection."
-        GuidanceFailure.LocationUnknown -> "Navigation can't tell where you are yet."
-        GuidanceFailure.LocationDisabled -> "Location is off, so navigation can't guide you."
-        GuidanceFailure.QuotaExceeded -> "Navigation is unavailable right now."
-        GuidanceFailure.DestinationRejected -> "Navigation wouldn't accept that destination."
-        GuidanceFailure.Cancelled -> "Navigation was cancelled."
-        GuidanceFailure.Unknown -> "Navigation couldn't start."
+    fun failure(failure: GuidanceFailure): UiText = when (failure) {
+        GuidanceFailure.NoRouteFound -> res(R.string.guidance_copy_failure_no_route)
+        GuidanceFailure.NetworkError -> res(R.string.guidance_copy_failure_network)
+        GuidanceFailure.LocationUnknown -> res(R.string.guidance_copy_failure_location_unknown)
+        GuidanceFailure.LocationDisabled -> res(R.string.guidance_copy_failure_location_disabled)
+        GuidanceFailure.QuotaExceeded -> res(R.string.guidance_copy_failure_quota)
+        GuidanceFailure.DestinationRejected -> res(R.string.guidance_copy_failure_destination_rejected)
+        GuidanceFailure.Cancelled -> res(R.string.guidance_copy_failure_cancelled)
+        GuidanceFailure.Unknown -> res(R.string.guidance_copy_failure_unknown)
     }
 }

@@ -1,5 +1,6 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -90,19 +91,19 @@ fun GatheringDetailScreen(
         Text(gathering.title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("gathering.title"))
 
         Text(
-            PlannerCopy.phase(gathering.phaseAt(now)),
+            PlannerCopy.phase(gathering.phaseAt(now)).resolve(),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("gathering.phase")
         )
 
         Text(
-            PlannerCopy.dateAndTimeOf(gathering.window.startsAt, gathering.window.zone) + " · " + PlannerCopy.whenIs(gathering.window),
+            stringResource(R.string.planner_pair, PlannerCopy.dateAndTimeOf(gathering.window.startsAt, gathering.window.zone), PlannerCopy.whenIs(gathering.window).resolve()),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.testTag("gathering.when")
         )
-        PlannerCopy.zoneNote(gathering.window, readerZone)?.let {
+        PlannerCopy.zoneNote(gathering.window, readerZone)?.resolve()?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("gathering.zone"))
         }
 
@@ -142,7 +143,7 @@ fun GatheringDetailScreen(
                     FilterChip(
                         selected = view.myRsvp == answer,
                         onClick = { onRespond(answer, shareArrival) },
-                        label = { Text(PlannerCopy.rsvp(answer)) },
+                        label = { Text(PlannerCopy.rsvp(answer).resolve()) },
                         modifier = Modifier.testTag("gathering.rsvp.${answer.name}")
                     )
                 }
@@ -170,7 +171,7 @@ fun GatheringDetailScreen(
 
         HorizontalDivider()
 
-        Text(PlannerCopy.summary(view.summary), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("gathering.summary"))
+        Text(PlannerCopy.summary(view.summary).resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("gathering.summary"))
 
         attendees.forEach { line ->
             Row(
@@ -178,9 +179,9 @@ fun GatheringDetailScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 // Who, then their answer: an RSVP without a name says nothing.
-                Text(com.cirava.app.domain.identity.PersonNames.of(line.accountId) + " · " + PlannerCopy.rsvp(line.rsvp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.planner_pair, com.cirava.app.domain.identity.PersonNames.of(line.accountId), PlannerCopy.rsvp(line.rsvp).resolve()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    PlannerCopy.arrivalLine(line, readerZone),
+                    PlannerCopy.arrivalLine(line, readerZone).resolve(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -1,5 +1,6 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +58,7 @@ fun TasksScreen(
     var draft by remember { mutableStateOf("") }
 
     Column(modifier.fillMaxSize().testTag("planner.tasks")) {
-        PlannerCopy.sync(ui.sync)?.let {
+        PlannerCopy.sync(ui.sync)?.resolve()?.let {
             Text(
                 it,
                 style = MaterialTheme.typography.bodySmall,
@@ -114,11 +115,12 @@ private fun TaskLine(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
     ) {
+        val doneDescription = if (done) stringResource(R.string.tasks_done) else stringResource(R.string.tasks_not_done)
         Checkbox(
             checked = done,
             onCheckedChange = { onToggle(task) },
             modifier = Modifier
-                .semantics { contentDescription = if (done) "Done" else "Not done" }
+                .semantics { contentDescription = doneDescription }
                 .testTag("task.check.${task.id.value}")
         )
         Column(Modifier.weight(1f)) {

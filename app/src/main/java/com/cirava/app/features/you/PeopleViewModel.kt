@@ -1,5 +1,8 @@
 package com.cirava.app.features.you
 
+import com.cirava.app.core.text.UiText
+import com.cirava.app.core.text.res
+import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.data.people.PeopleDirectory
@@ -26,8 +29,8 @@ class PeopleViewModel @Inject constructor(
     val ownName: StateFlow<String?> = directory.ownName
     val editable: Boolean get() = directory.available
 
-    private val mutableMessage = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = mutableMessage.asStateFlow()
+    private val mutableMessage = MutableStateFlow<UiText?>(null)
+    val message: StateFlow<UiText?> = mutableMessage.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -42,7 +45,7 @@ class PeopleViewModel @Inject constructor(
 
     fun setOwnName(name: String?) {
         viewModelScope.launch {
-            mutableMessage.value = directory.setOwnName(name) ?: if (name.isNullOrBlank()) "Your name was removed." else "Your name was saved."
+            mutableMessage.value = directory.setOwnName(name) ?: if (name.isNullOrBlank()) res(R.string.people_vm_name_removed) else res(R.string.people_vm_name_saved)
         }
     }
 

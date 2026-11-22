@@ -1,5 +1,7 @@
 package com.cirava.app.features.circles
 
+import androidx.compose.ui.res.pluralStringResource
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -131,7 +133,7 @@ private fun Content(
         // Identity
         Text(circle.displayName, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
         Text(
-            "${CircleCopy.kind(circle.kind, now)} · ${CircleCopy.lifecycle(state.lifecycle)}",
+            stringResource(R.string.circle_detail_kind_lifecycle, CircleCopy.kind(circle.kind, now).resolve(), CircleCopy.lifecycle(state.lifecycle).resolve()),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -139,7 +141,7 @@ private fun Content(
             DegradedBanner(
                 message = if (state.lifecycle == CircleLifecycle.Active) stringResource(R.string.circle_detail_this_circle_ends_on_its_own) else stringResource(R.string.circle_detail_this_circle_has_ended),
                 detail = if (state.lifecycle == CircleLifecycle.Active)
-                    "${CircleCopy.kind(circle.kind, now)}. When it ends, everyone's membership ends with it."
+                    stringResource(R.string.circle_detail_temporary_ends, CircleCopy.kind(circle.kind, now).resolve())
                 else stringResource(R.string.circle_detail_nothing_in_it_is_shared_any_more)
             )
         }
@@ -162,7 +164,7 @@ private fun Content(
         }
         if (state.pendingInvitations.isNotEmpty()) {
             Text(
-                "${state.pendingInvitations.size} pending invitation${if (state.pendingInvitations.size == 1) "" else "s"}",
+                pluralStringResource(R.plurals.circle_detail_pending_invitations, state.pendingInvitations.size, state.pendingInvitations.size),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -174,7 +176,7 @@ private fun Content(
         Section(stringResource(R.string.circle_detail_what_is_shared))
         if (state.sharing.isEmpty()) {
             Text(
-                "No location is being shared." +
+                stringResource(R.string.circle_detail_no_location_shared) +
                     if (state.members.count { !it.isMe } == 0) stringResource(R.string.circle_detail_you_re_the_only_person_here_and_being_in)
                     else stringResource(R.string.circle_detail_being_in_a_circle_never_shares_anything),
                 style = MaterialTheme.typography.bodyMedium,
@@ -182,14 +184,16 @@ private fun Content(
             )
         } else {
             state.sharing.forEach { row ->
-                val line = "${com.cirava.app.domain.identity.PersonNames.of(row.member)}: ${CircleCopy.sharing(row)}"
+                val line = stringResource(R.string.circle_detail_person_line, com.cirava.app.domain.identity.PersonNames.of(row.member), CircleCopy.sharing(row).resolve())
                 Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { contentDescription = line })
             }
         }
         // Driving mode, for the members who chose to let this circle see it — the fact, never where.
         state.driving.forEach { d ->
-            val line = com.cirava.app.domain.identity.PersonNames.of(d.accountId) + ": " + (
+            val line = stringResource(
+                R.string.circle_detail_person_line,
+                com.cirava.app.domain.identity.PersonNames.of(d.accountId),
                 if (d.active) stringResource(R.string.circle_detail_driving_since, d.since?.let { CircleCopy.clock(it) } ?: "")
                 else stringResource(R.string.circle_detail_not_driving)
             )
@@ -207,9 +211,12 @@ private fun Content(
         // What I can do — the evaluator's real decisions
         Section(stringResource(R.string.circle_detail_what_you_can_do_here))
         state.permissions.forEach { row ->
-            Column(modifier = Modifier.semantics { contentDescription = "${CircleCopy.action(row.action)}: ${CircleCopy.decision(row.decision)}" }) {
-                Text(CircleCopy.action(row.action), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                Text(CircleCopy.decision(row.decision), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val actionText = CircleCopy.action(row.action).resolve()
+            val decisionText = CircleCopy.decision(row.decision).resolve()
+            val rowDescription = stringResource(R.string.circle_detail_person_line, actionText, decisionText)
+            Column(modifier = Modifier.semantics { contentDescription = rowDescription }) {
+                Text(actionText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(decisionText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -230,7 +237,7 @@ private fun Content(
             }
         }
         if (leave is Decision.Denied) {
-            Text(CircleCopy.decision(leave), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(CircleCopy.decision(leave).resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -270,8 +277,12 @@ private fun MemberRowView(
     onTransferOwnership: (AccountId) -> Unit
 ) {
     val m = row.membership
-    val label = (if (row.isMe) stringResource(R.string.circle_detail_you) else com.cirava.app.domain.identity.PersonNames.of(m.accountId)) +
-        " · ${CircleCopy.role(m.role)} · ${CircleCopy.membershipState(m.state)}"
+    val label = stringResource(
+        R.string.circle_detail_member_label,
+        if (row.isMe) stringResource(R.string.circle_detail_you) else com.cirava.app.domain.identity.PersonNames.of(m.accountId),
+        CircleCopy.role(m.role).resolve(),
+        CircleCopy.membershipState(m.state).resolve()
+    )
     Column(
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
         verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)

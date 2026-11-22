@@ -1,5 +1,6 @@
 package com.cirava.app.features.automation
 
+import com.cirava.app.testing.en
 import com.cirava.app.domain.automation.AutomationRun
 import com.cirava.contract.v1.AutomationOutcomes
 import com.cirava.contract.v1.AutomationReasons
@@ -34,7 +35,7 @@ class AutomationCopyTest {
             AutomationOutcomes.EXECUTED, AutomationOutcomes.DENIED
         )
         reasons.forEach { reason ->
-            val text = AutomationCopy.outcome(run(reason))
+            val text = AutomationCopy.outcome(run(reason)).en()
             assertTrue("'$reason' has no sentence", text.isNotBlank())
             assertFalse("'$reason' was shown raw: $text", text.contains(reason) && reason != "Ran")
         }
@@ -44,7 +45,7 @@ class AutomationCopyTest {
     fun `a denial says Cirava is no longer allowed, rather than that something broke`() {
         // The most important sentence on the screen. The rule was fine; the permission had gone. A
         // person who reads "something went wrong" will go looking for a bug instead of a consent.
-        val text = AutomationCopy.outcome(run(AutomationOutcomes.DENIED))
+        val text = AutomationCopy.outcome(run(AutomationOutcomes.DENIED)).en()
         assertTrue(text, text.contains("isn't allowed"))
         assertFalse(text, text.contains("error", ignoreCase = true))
         assertFalse(text, text.contains("failed", ignoreCase = true))
@@ -61,36 +62,36 @@ class AutomationCopyTest {
 
     @Test
     fun `a run that happened is stated as simply as possible`() {
-        assertEquals("Ran", AutomationCopy.outcome(run(AutomationOutcomes.EXECUTED)))
+        assertEquals("Ran", AutomationCopy.outcome(run(AutomationOutcomes.EXECUTED)).en())
     }
 
     @Test
     fun `an outcome this build does not recognise still says something honest`() {
         // A newer server naming a reason this version has never heard of must not produce an empty
         // row: "Didn't run" is true, and less wrong than silence.
-        assertEquals("Didn't run", AutomationCopy.outcome(run("SomethingNew")))
+        assertEquals("Didn't run", AutomationCopy.outcome(run("SomethingNew")).en())
     }
 
     @Test
     fun `the history screen admits it is not forever`() {
         // Somebody looking for last month would otherwise conclude it never happened.
-        assertTrue(AutomationCopy.HISTORY_RETENTION, AutomationCopy.HISTORY_RETENTION.contains("30 days"))
+        assertTrue(AutomationCopy.HISTORY_RETENTION.en(), AutomationCopy.HISTORY_RETENTION.en().contains("30 days"))
     }
 
     // ---- the builder -------------------------------------------------------------------------------
 
     @Test
     fun `the blocker names one thing to fix, in the order a person builds`() {
-        assertEquals("Choose what this automation watches for.", AutomationCopy.blocker(false, false, false))
+        assertEquals("Choose what this automation watches for.", AutomationCopy.blocker(false, false, false)?.en())
         // The action is only mentioned once the trigger exists: a list of everything missing is a
         // worse prompt than the next step.
-        assertEquals("Choose what it should do.", AutomationCopy.blocker(true, false, false))
-        assertNull(AutomationCopy.blocker(true, true, false))
+        assertEquals("Choose what it should do.", AutomationCopy.blocker(true, false, false)?.en())
+        assertNull(AutomationCopy.blocker(true, true, false)?.en())
     }
 
     @Test
     fun `the device-only constraint explains itself rather than quoting a rule`() {
-        val text = AutomationCopy.blocker(true, true, true)
+        val text = AutomationCopy.blocker(true, true, true)?.en()
         assertNotNull(text)
         // This is the constraint that most surprises people, so it names the reason and then offers
         // the way out.
@@ -100,7 +101,7 @@ class AutomationCopyTest {
 
     @Test
     fun `the builder states that a rule is not a grant, because people assume the opposite`() {
-        val note = AutomationCopy.BUILDER_AUTHORIZATION_NOTE
+        val note = AutomationCopy.BUILDER_AUTHORIZATION_NOTE.en()
         assertTrue(note, note.contains("only do what you could do yourself"))
         // And that it will say so when it stops — which is what the history screen is for.
         assertTrue(note, note.contains("tells you"))
@@ -112,24 +113,24 @@ class AutomationCopyTest {
             AutomationReasons.MALFORMED, AutomationReasons.NOT_FOUND, AutomationReasons.TOO_MANY,
             AutomationReasons.STALE_EDIT, AutomationReasons.DEVICE_ONLY_CONDITION, "AutomationUnreadable"
         ).forEach { reason ->
-            val text = AutomationCopy.refusal(reason)
+            val text = AutomationCopy.refusal(reason).en()
             assertTrue("'$reason' has no sentence", text.isNotBlank())
             assertFalse("'$reason' was shown raw: $text", text.contains(reason))
         }
         // And an unknown reason still says something a person can act on.
-        assertTrue(AutomationCopy.refusal("Whatever").isNotBlank())
+        assertTrue(AutomationCopy.refusal("Whatever").en().isNotBlank())
     }
 
     @Test
     fun `a stale edit says somebody else changed it, not that the save failed`() {
-        val text = AutomationCopy.refusal(AutomationReasons.STALE_EDIT)
+        val text = AutomationCopy.refusal(AutomationReasons.STALE_EDIT).en()
         assertTrue(text, text.contains("changed this automation"))
         assertTrue(text, text.contains("Open it again"))
     }
 
     @Test
     fun `an unreadable rule blames the app's version, because that is whose fault it is`() {
-        val text = AutomationCopy.refusal("AutomationUnreadable")
+        val text = AutomationCopy.refusal("AutomationUnreadable").en()
         assertTrue(text, text.contains("version of Cirava"))
         assertTrue(text, text.contains("Updating"))
     }
@@ -137,27 +138,27 @@ class AutomationCopyTest {
     @Test
     fun `a pending write is never worded as saved`() {
         // A rule nobody has confirmed must not look like one that is running (docs/adr/0046 §52).
-        assertEquals("Waiting to sync", AutomationCopy.PENDING)
-        assertFalse(AutomationCopy.PENDING.contains("Saved", ignoreCase = true))
+        assertEquals("Waiting to sync", AutomationCopy.PENDING.en())
+        assertFalse(AutomationCopy.PENDING.en().contains("Saved", ignoreCase = true))
     }
 
     @Test
     fun `the no-backend state says why automation needs a server`() {
         // Rather than an empty list that looks like "you have no automations". The reason is real: a
         // circle rule has to run somewhere both phones are not.
-        assertTrue(AutomationCopy.UNAVAILABLE_DETAIL, AutomationCopy.UNAVAILABLE_DETAIL.contains("isn't just this phone"))
+        assertTrue(AutomationCopy.UNAVAILABLE_DETAIL.en(), AutomationCopy.UNAVAILABLE_DETAIL.en().contains("isn't just this phone"))
     }
 
     @Test
     fun `no automation copy exposes an identifier or anything internal`() {
         val everything = listOf(
-            AutomationCopy.TITLE, AutomationCopy.EMPTY_HEADLINE, AutomationCopy.EMPTY_DETAIL,
-            AutomationCopy.OFFLINE_HEADLINE, AutomationCopy.OFFLINE_DETAIL,
-            AutomationCopy.UNAVAILABLE_HEADLINE, AutomationCopy.UNAVAILABLE_DETAIL,
-            AutomationCopy.PENDING, AutomationCopy.SAVED, AutomationCopy.DELETED,
-            AutomationCopy.HISTORY_TITLE, AutomationCopy.HISTORY_EMPTY, AutomationCopy.HISTORY_RETENTION,
-            AutomationCopy.BUILDER_AUTHORIZATION_NOTE, AutomationCopy.PERSONAL_SCOPE
-        ) + listOf("Disabled", "TriggerMismatch", AutomationOutcomes.DENIED).map { AutomationCopy.outcome(run(it)) }
+            AutomationCopy.TITLE.en(), AutomationCopy.EMPTY_HEADLINE.en(), AutomationCopy.EMPTY_DETAIL.en(),
+            AutomationCopy.OFFLINE_HEADLINE.en(), AutomationCopy.OFFLINE_DETAIL.en(),
+            AutomationCopy.UNAVAILABLE_HEADLINE.en(), AutomationCopy.UNAVAILABLE_DETAIL.en(),
+            AutomationCopy.PENDING.en(), AutomationCopy.SAVED.en(), AutomationCopy.DELETED.en(),
+            AutomationCopy.HISTORY_TITLE.en(), AutomationCopy.HISTORY_EMPTY.en(), AutomationCopy.HISTORY_RETENTION.en(),
+            AutomationCopy.BUILDER_AUTHORIZATION_NOTE.en(), AutomationCopy.PERSONAL_SCOPE.en()
+        ) + listOf("Disabled", "TriggerMismatch", AutomationOutcomes.DENIED).map { AutomationCopy.outcome(run(it)).en() }
 
         everything.forEach { text ->
             listOf("acct_", "auto_", "c_", "{", "}", "null", "FactKind", "jsonb", "SELECT").forEach { forbidden ->

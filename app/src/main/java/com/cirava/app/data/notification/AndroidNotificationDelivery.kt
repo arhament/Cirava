@@ -1,5 +1,7 @@
 package com.cirava.app.data.notification
 
+import com.cirava.app.core.text.resolve
+import com.cirava.app.core.text.UiText
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -44,21 +46,21 @@ class AndroidNotificationDelivery @Inject constructor(
                 NotificationChannelKind.Important, NotificationChannelKind.Security, NotificationChannelKind.Safety -> NotificationManager.IMPORTANCE_HIGH
             }
             manager.createNotificationChannel(
-                NotificationChannel(kind.id, kind.title, importance).apply {
-                    description = kind.description
+                NotificationChannel(kind.id, context.getString(kind.title), importance).apply {
+                    description = context.getString(kind.description)
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
                 }
             )
         }
     }
 
-    override fun show(notification: Notification, groupCount: Int, groupSummary: String?) {
+    override fun show(notification: Notification, groupCount: Int, groupSummary: UiText?) {
         if (permission() == NotificationPermissionStatus.Denied) return
         val builder = base(notification.channel, notification.target)
-            .setContentTitle(notification.title)
-            .setContentText(notification.text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(notification.text))
-            .setPublicVersion(publicVersion(notification.channel, notification.publicText).build())
+            .setContentTitle(notification.title.resolve(context))
+            .setContentText(notification.text.resolve(context))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notification.text.resolve(context)))
+            .setPublicVersion(publicVersion(notification.channel, notification.publicText.resolve(context)).build())
         notification.groupKey?.let { builder.setGroup(it) }
         postSafely(idFor(notification.event.id.value), builder.build())
         if (notification.groupKey != null && groupSummary != null && groupCount >= 2) {
@@ -66,17 +68,17 @@ class AndroidNotificationDelivery @Inject constructor(
         }
     }
 
-    override fun showGroupSummaryOnly(groupKey: String, channel: NotificationChannelKind, groupCount: Int, groupSummary: String, target: NotificationTarget) {
+    override fun showGroupSummaryOnly(groupKey: String, channel: NotificationChannelKind, groupCount: Int, groupSummary: UiText, target: NotificationTarget) {
         if (permission() == NotificationPermissionStatus.Denied) return
         postSummary(groupKey, channel, groupSummary, target)
     }
 
-    private fun postSummary(groupKey: String, channel: NotificationChannelKind, summary: String, target: NotificationTarget) {
+    private fun postSummary(groupKey: String, channel: NotificationChannelKind, summary: UiText, target: NotificationTarget) {
         val builder = base(channel, target)
-            .setContentTitle(summary)
+            .setContentTitle(summary.resolve(context))
             .setGroup(groupKey)
             .setGroupSummary(true)
-            .setPublicVersion(publicVersion(channel, "Updates in one of your circles").build())
+            .setPublicVersion(publicVersion(channel, context.getString(R.string.notification_delivery_public_summary)).build())
         postSafely(idFor("summary:$groupKey"), builder.build())
     }
 
@@ -97,7 +99,7 @@ class AndroidNotificationDelivery @Inject constructor(
     private fun publicVersion(channel: NotificationChannelKind, text: String): NotificationCompat.Builder =
         NotificationCompat.Builder(context, channel.id)
             .setSmallIcon(R.drawable.ic_cirava_notification)
-            .setContentTitle("Cirava")
+            .setContentTitle(context.getString(R.string.app_name))
             .setContentText(text)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
 

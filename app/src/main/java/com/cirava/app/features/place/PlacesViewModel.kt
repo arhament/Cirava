@@ -1,5 +1,8 @@
 package com.cirava.app.features.place
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.domain.identity.AccountId
@@ -72,22 +75,22 @@ class PlacesViewModel @Inject constructor(
         createdFlow.value = null
     }
 
-    override fun create(name: String, coordinate: Coordinate, kind: PlaceKind) = act("Place saved") { me ->
+    override fun create(name: String, coordinate: Coordinate, kind: PlaceKind) = act(res(R.string.places_vm_saved)) { me ->
         service.create(me, name, coordinate, kind = kind).also { if (it is PlaceOutcome.Ok) createdFlow.value = it.value.id }
     }
 
-    override fun rename(id: PlaceId, name: String) = act("Place renamed") { me -> service.rename(me, id, name) }
-    override fun setKind(id: PlaceId, kind: PlaceKind) = act("Place updated") { me -> service.setKind(me, id, kind) }
-    override fun delete(id: PlaceId) = act("Place deleted") { me -> service.delete(me, id) }
+    override fun rename(id: PlaceId, name: String) = act(res(R.string.places_vm_renamed)) { me -> service.rename(me, id, name) }
+    override fun setKind(id: PlaceId, kind: PlaceKind) = act(res(R.string.places_vm_updated)) { me -> service.setKind(me, id, kind) }
+    override fun delete(id: PlaceId) = act(res(R.string.places_vm_deleted)) { me -> service.delete(me, id) }
 
     override fun resetStore() {
         viewModelScope.launch {
             repository.reset()
-            messageFlow.value = PlaceMessage.Success("Saved places were cleared")
+            messageFlow.value = PlaceMessage.Success(res(R.string.places_vm_cleared))
         }
     }
 
-    private fun act(successText: String, operation: suspend (AccountId) -> PlaceOutcome<*>) {
+    private fun act(successText: UiText, operation: suspend (AccountId) -> PlaceOutcome<*>) {
         viewModelScope.launch {
             val me = subject.value ?: return@launch
             messageFlow.value = when (val outcome = operation(me)) {

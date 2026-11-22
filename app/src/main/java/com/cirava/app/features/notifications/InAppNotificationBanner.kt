@@ -1,5 +1,6 @@
 package com.cirava.app.features.notifications
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -36,18 +37,21 @@ fun InAppNotificationBanners(
     val colors = LocalCiravaExtendedColors.current
     Column(modifier = modifier.fillMaxWidth()) {
         messages.take(MAX_VISIBLE).forEach { m ->
+            val title = m.title.resolve()
+            val text = m.text.resolve()
+            val bannerDescription = stringResource(R.string.in_app_notification_banner_description, title, text)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(colors.info)
                     .padding(horizontal = CiravaSpacing.md, vertical = CiravaSpacing.sm)
-                    .semantics { contentDescription = "${m.title}. ${m.text}" },
+                    .semantics { contentDescription = bannerDescription },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(m.title, style = MaterialTheme.typography.bodyMedium, color = colors.onInfo)
-                    Text(m.text, style = MaterialTheme.typography.bodySmall, color = colors.onInfo)
+                    Text(title, style = MaterialTheme.typography.bodyMedium, color = colors.onInfo)
+                    Text(text, style = MaterialTheme.typography.bodySmall, color = colors.onInfo)
                 }
                 TextButton(onClick = { onOpen(m); onDismiss(m) }) { Text(stringResource(R.string.in_app_notification_banner_open), color = colors.onInfo) }
                 TextButton(onClick = { onDismiss(m) }) { Text(stringResource(R.string.in_app_notification_banner_dismiss), color = colors.onInfo) }

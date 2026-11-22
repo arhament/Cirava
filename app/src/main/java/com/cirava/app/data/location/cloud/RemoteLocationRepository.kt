@@ -1,5 +1,7 @@
 package com.cirava.app.data.location.cloud
 
+import com.cirava.app.core.text.res
+import com.cirava.app.R
 import android.content.Context
 import com.cirava.app.data.security.KeystoreRecordFile
 import com.cirava.app.domain.circle.CircleId
@@ -257,10 +259,17 @@ class RemoteLocationRepository(
     fun present(r: RemoteLocation, now: Instant): LocationPresentationModel {
         val f = r.freshness(now, freshness)
         val age = LocationCopy.age(r.age(now))
-        val headline = when (f) { LocationFreshness.Live, LocationFreshness.Recent -> "Updated $age"; LocationFreshness.Aging -> "Last updated $age"; LocationFreshness.Stale -> "Last seen $age" }
-        val caveats = buildList { if (r.mocked) add("Reported by a mock location app"); if (r.precision == LocationPrecision.Approximate) add("Shared approximately") }
+        val headline = when (f) {
+            LocationFreshness.Live, LocationFreshness.Recent -> res(R.string.remote_location_updated, age)
+            LocationFreshness.Aging -> res(R.string.remote_location_last_updated, age)
+            LocationFreshness.Stale -> res(R.string.remote_location_last_seen, age)
+        }
+        val caveats = buildList {
+            if (r.mocked) add(res(R.string.remote_location_mocked))
+            if (r.precision == LocationPrecision.Approximate) add(res(R.string.remote_location_approximate))
+        }
         return LocationPresentationModel(
-            headline = headline, detail = r.accuracyMeters?.let { "Approx. ${it.toInt()} m accuracy" }, remediation = null, coordinate = r.coordinate,
+            headline = headline, detail = r.accuracyMeters?.let { res(R.string.remote_location_accuracy, it.toInt()) }, remediation = null, coordinate = r.coordinate,
             accuracyRadiusMeters = r.accuracyMeters, accuracyMode = r.accuracyMode, freshness = f, ageLabel = age, capturedAt = r.capturedAt, source = r.source,
             isLastKnown = f == LocationFreshness.Stale, isCollecting = false, caveats = caveats
         )

@@ -1,5 +1,6 @@
 package com.cirava.app.features.planner
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -103,7 +104,7 @@ fun CalendarScreen(
         // missing until now was a way to do it (docs/adr/0046).
         onNewGathering?.let { create ->
             TextButton(onClick = create, modifier = Modifier.padding(horizontal = CiravaSpacing.sm).testTag("calendar.newGathering")) {
-                Text(PlannerVenueCopy.CREATE_TITLE)
+                Text(PlannerVenueCopy.CREATE_TITLE.resolve())
             }
         }
 
@@ -183,7 +184,7 @@ fun CalendarScreen(
                         Column(Modifier.padding(CiravaSpacing.md)) {
                             Text(view.gathering.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text(
-                                PlannerCopy.whenIs(view.gathering.window, start),
+                                PlannerCopy.whenIs(view.gathering.window, start).resolve(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

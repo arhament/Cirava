@@ -1,5 +1,6 @@
 package com.cirava.app.features.privacy
 
+import com.cirava.app.testing.en
 import com.cirava.app.data.privacy.PrivacyGateway
 import com.cirava.app.data.privacy.PrivacyResult
 import com.cirava.contract.v1.PrivacySectionDto
@@ -63,10 +64,10 @@ class PrivacyViewModelTest {
         var written: String? = null
         vm.export { written = it }; advanceUntilIdle()
         assertEquals("""{"format":"cirava-export-1"}""", written)
-        assertEquals("Your data was saved.", vm.message.value)
+        assertEquals("Your data was saved.", vm.message.value?.en())
 
         vm.export { error("disk full") }; advanceUntilIdle()
-        assertTrue(vm.message.value!!.contains("couldn't be saved"))
+        assertTrue(vm.message.value!!.en().contains("couldn't be saved"))
         assertEquals(false, (vm.state.value as PrivacyState.Content).busy)
     }
 
@@ -77,10 +78,10 @@ class PrivacyViewModelTest {
         vm.refresh(); advanceUntilIdle()
         fake.delete = PrivacyResult.Unreachable
         vm.deleteLocationData(); advanceUntilIdle()
-        assertEquals("Cirava couldn't be reached, so nothing was deleted.", vm.message.value)
+        assertEquals("Cirava couldn't be reached, so nothing was deleted.", vm.message.value?.en())
         fake.delete = PrivacyResult.Ok(Unit)
         vm.deleteLocationData(); advanceUntilIdle()
-        assertTrue(vm.message.value!!.startsWith("Your location trail and latest point were deleted"))
+        assertTrue(vm.message.value!!.en().startsWith("Your location trail and latest point were deleted"))
         assertEquals(2, fake.deletes)
     }
 }

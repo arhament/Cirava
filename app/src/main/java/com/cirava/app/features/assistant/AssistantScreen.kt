@@ -1,5 +1,10 @@
 package com.cirava.app.features.assistant
 
+import com.cirava.app.core.text.resolve
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.plural
+import com.cirava.app.core.text.UiText
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -61,7 +66,7 @@ fun AssistantScreen(
             Column(modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)) {
                 TextButton(onClick = onBack) { Text(stringResource(R.string.assistant_back)) }
                 Text(
-                    state.circleName?.let { "Ask about $it" } ?: stringResource(R.string.assistant_ask_about_this_circle),
+                    state.circleName?.let { stringResource(R.string.assistant_ask_about, it) } ?: stringResource(R.string.assistant_ask_about_this_circle),
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -112,9 +117,7 @@ private fun Conversation(
             item {
                 DegradedBanner(
                     message = stringResource(R.string.assistant_answers_are_written_by_an_ai_model_anthr),
-                    detail = "Your question, the earlier questions in this chat and the names you've given people are sent to it. " +
-                        "Locations, messages and contact details are not. The cards under each answer are Cirava's own records; " +
-                        "the assistant's wording can still be wrong. It can't contact anyone or change anything without your tap."
+                    detail = stringResource(R.string.assistant_ai_detail)
                 )
             }
             items(state.exchanges, key = { it.id }) { exchange -> ExchangeView(exchange, state, onConfirm, onOpenMap, zone) }
@@ -146,13 +149,13 @@ private fun ExchangeView(exchange: AssistantExchange, state: AssistantState, onC
         Text(exchange.question, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         when (val reply = exchange.reply) {
             AssistantReply.Pending -> Text(stringResource(R.string.assistant_checking_cirava), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            is AssistantReply.Failed -> DegradedBanner(message = stringResource(R.string.assistant_no_answer), detail = reply.message)
+            is AssistantReply.Failed -> DegradedBanner(message = stringResource(R.string.assistant_no_answer), detail = reply.message.resolve())
             is AssistantReply.Answered -> {
                 val r = reply.response
                 Text(stringResource(R.string.assistant_assistant), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (r.text.isNotBlank()) Text(r.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 AssistantCopy.outcomeNote(r.outcome, r.grounded)?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 r.cards.forEach { card ->
                     CardView(card, state, reply.confirmations[(card as? AssistantCardDto.ProposedTask)?.proposalId], r.answeredAt, zone,
@@ -176,14 +179,14 @@ private fun CardView(
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             Text(
-                "[${card.ref}] From Cirava · checked ${AssistantCopy.time(card.asOf, zone)}",
+                stringResource(R.string.assistant_card_header, card.ref, AssistantCopy.time(card.asOf, zone)),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             val lines = AssistantCopy.lines(card, state::nameOf, answeredAt, zone)
             lines.forEachIndexed { i, line ->
                 Text(
-                    line,
+                    line.resolve(),
                     style = if (i == 0) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
                     color = if (i == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -194,7 +197,7 @@ private fun CardView(
                     null -> Button(onClick = { onConfirm(card.proposalId) }) { Text(stringResource(R.string.assistant_add_this_task)) }
                     AssistantConfirmation.Confirming -> Text(stringResource(R.string.assistant_adding), style = MaterialTheme.typography.bodyMedium)
                     is AssistantConfirmation.Confirmed -> Text(stringResource(R.string.assistant_added_to_the_circle_s_tasks), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                    is AssistantConfirmation.Failed -> Text(confirmation.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    is AssistantConfirmation.Failed -> Text(confirmation.message.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 }
                 else -> Unit
             }
@@ -212,70 +215,77 @@ object AssistantCopy {
         return if (local.toLocalDate() == today.atZone(zone).toLocalDate()) clock.format(local) else dayAndClock.format(local)
     }
 
-    fun outcomeNote(outcome: String, grounded: Boolean): String? = when (outcome) {
-        AssistantOutcomes.REFUSED -> "The assistant declined to answer this."
-        AssistantOutcomes.INCOMPLETE -> "This answer is incomplete."
-        else -> if (!grounded) "Not checked against your circle — nothing from Cirava was read for this answer." else null
+    fun outcomeNote(outcome: String, grounded: Boolean): UiText? = when (outcome) {
+        AssistantOutcomes.REFUSED -> res(R.string.assistant_copy_declined)
+        AssistantOutcomes.INCOMPLETE -> res(R.string.assistant_copy_incomplete)
+        else -> if (!grounded) res(R.string.assistant_copy_not_grounded) else null
     }
 
-    private fun minutesBefore(earlier: Instant, later: Instant): String {
+    /** How long before the answer a reading was taken, at the start of a line. */
+    private fun minutesBefore(earlier: Instant, later: Instant): UiText {
         val minutes = Duration.between(earlier, later).toMinutes().coerceAtLeast(0)
         return when {
-            minutes < 1 -> "moments before this answer"
-            minutes == 1L -> "1 minute before this answer"
-            minutes < 120 -> "$minutes minutes before this answer"
-            else -> "${minutes / 60} hours before this answer"
+            minutes < 1 -> res(R.string.assistant_copy_moments_before)
+            minutes < 120 -> plural(R.plurals.assistant_copy_minutes_before, minutes.toInt(), minutes)
+            else -> plural(R.plurals.assistant_copy_hours_before, (minutes / 60).toInt(), minutes / 60)
         }
     }
 
-    fun lines(card: AssistantCardDto, nameOf: (String) -> String, answeredAt: Instant, zone: ZoneId, today: Instant = Instant.now()): List<String> = when (card) {
+    fun lines(card: AssistantCardDto, nameOf: (String) -> UiText, answeredAt: Instant, zone: ZoneId, today: Instant = Instant.now()): List<UiText> = when (card) {
         is AssistantCardDto.MemberLocation -> listOfNotNull(
-            "${nameOf(card.accountId)} — location from ${time(card.capturedAt, zone, today)}",
-            "${minutesBefore(card.capturedAt, answeredAt).replaceFirstChar { it.uppercase() }} · ${card.freshness}",
-            card.accuracyMeters?.let { "Within about ${it.toInt()} m" },
-            if (card.approximate) "Approximate: this phone was only allowed a rough location" else null,
-            if (card.mocked) "Their phone reported this location as simulated" else null
+            res(R.string.assistant_copy_location_from, nameOf(card.accountId), time(card.capturedAt, zone, today)),
+            // The freshness word is the server's, as the card carried it.
+            res(R.string.assistant_copy_age_freshness, minutesBefore(card.capturedAt, answeredAt), card.freshness),
+            card.accuracyMeters?.let { res(R.string.assistant_copy_within_metres, it.toInt()) },
+            if (card.approximate) res(R.string.assistant_copy_approximate) else null,
+            if (card.mocked) res(R.string.assistant_copy_mocked) else null
         )
         is AssistantCardDto.MemberUnavailable -> listOf(
             nameOf(card.accountId),
-            if (card.reason == "NeverPublished") "Hasn't shared a location yet" else "Isn't sharing their location with you"
+            if (card.reason == "NeverPublished") res(R.string.assistant_copy_never_shared) else res(R.string.assistant_copy_not_sharing)
         )
         is AssistantCardDto.Trip -> listOfNotNull(
-            "${nameOf(card.travellerId)} — heading to ${card.destinationLabel}",
-            card.etaAt?.let { eta -> "Expected ${time(eta, zone, today)}" + (card.etaComputedAt?.let { " (estimated at ${time(it, zone, today)})" } ?: "") }
-                ?: "No arrival estimate",
-            "Trip ${card.state.lowercase()} · last updated ${time(card.updatedAt, zone, today)}"
+            res(R.string.assistant_copy_heading_to, nameOf(card.travellerId), card.destinationLabel),
+            card.etaAt?.let { eta ->
+                card.etaComputedAt?.let { res(R.string.assistant_copy_expected_estimated_at, time(eta, zone, today), time(it, zone, today)) }
+                    ?: res(R.string.assistant_copy_expected, time(eta, zone, today))
+            } ?: res(R.string.assistant_copy_no_arrival_estimate),
+            // The trip state is the server's own word for it.
+            res(R.string.assistant_copy_trip_state_updated, card.state.lowercase(), time(card.updatedAt, zone, today))
         )
         is AssistantCardDto.CheckIn -> listOf(
-            "${nameOf(card.subjectId)} — ${if (card.kind == "Journey") "journey check-in" else "check-in"}",
-            "Expected to confirm by ${time(card.expectedUntil, zone, today)}"
+            if (card.kind == "Journey") res(R.string.assistant_copy_journey_check_in, nameOf(card.subjectId))
+            else res(R.string.assistant_copy_check_in, nameOf(card.subjectId)),
+            res(R.string.assistant_copy_confirm_by, time(card.expectedUntil, zone, today))
         )
         is AssistantCardDto.Alert -> listOf(
-            "${nameOf(card.subjectId)} — ${alertReason(card.reason)}",
-            "Raised ${time(card.raisedAt, zone, today)} · ${if (card.state == "Acknowledged") "someone has responded" else "nobody has responded yet"}",
-            "Circle members were notified in Cirava. Emergency services were not contacted."
+            res(R.string.assistant_copy_alert_reason, nameOf(card.subjectId), alertReason(card.reason)),
+            if (card.state == "Acknowledged") res(R.string.assistant_copy_raised_responded, time(card.raisedAt, zone, today))
+            else res(R.string.assistant_copy_raised_not_responded, time(card.raisedAt, zone, today)),
+            res(R.string.assistant_copy_alert_who_was_told)
         )
         is AssistantCardDto.Event -> listOfNotNull(
-            card.title,
-            "Starts ${time(card.startsAt, zone, today)}" + (card.endsAt?.let { " · ends ${time(it, zone, today)}" } ?: "")
+            card.title.raw(),
+            card.endsAt?.let { res(R.string.assistant_copy_starts_ends, time(card.startsAt, zone, today), time(it, zone, today)) }
+                ?: res(R.string.assistant_copy_starts, time(card.startsAt, zone, today))
         )
         is AssistantCardDto.Task -> listOfNotNull(
-            card.title,
-            card.dueAt?.let { "Due ${time(it, zone, today)}" },
-            card.assigneeId?.let { "Assigned to ${nameOf(it)}" }
+            card.title.raw(),
+            card.dueAt?.let { res(R.string.assistant_copy_due, time(it, zone, today)) },
+            card.assigneeId?.let { res(R.string.assistant_copy_assigned_to, nameOf(it)) }
         )
         is AssistantCardDto.ProposedTask -> listOfNotNull(
-            "Suggested task: ${card.title}",
-            card.dueAt?.let { "Due ${time(it, zone, today)}" },
-            card.notes,
-            "Nothing is added unless you tap below, before ${time(card.expiresAt, zone, today)}."
+            res(R.string.assistant_copy_suggested_task, card.title),
+            card.dueAt?.let { res(R.string.assistant_copy_due, time(it, zone, today)) },
+            card.notes?.raw(),
+            res(R.string.assistant_copy_nothing_added_unless, time(card.expiresAt, zone, today))
         )
     }
 
-    private fun alertReason(reason: String) = when (reason) {
-        "HelpRequested" -> "asked for help"
-        "MissedCheckIn" -> "missed a check-in"
-        "RouteDeviation" -> "left their expected route"
-        else -> "safety alert"
+    private fun alertReason(reason: String): UiText = when (reason) {
+        "HelpRequested" -> res(R.string.assistant_copy_reason_help)
+        "MissedCheckIn" -> res(R.string.assistant_copy_reason_missed_check_in)
+        "RouteDeviation" -> res(R.string.assistant_copy_reason_route_deviation)
+        else -> res(R.string.assistant_copy_reason_other)
     }
 }

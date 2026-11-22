@@ -1,5 +1,6 @@
 package com.cirava.app.features.driving
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import android.Manifest
@@ -157,16 +158,17 @@ private fun Content(
     ) {
         val active = state.active
         if (active != null) {
-            val elapsed = DrivingCopy.duration(active.elapsedAt(state.now))
+            val elapsed = DrivingCopy.duration(active.elapsedAt(state.now)).resolve()
+            val activeDescription = stringResource(R.string.driving_home_on_description, elapsed)
             Surface(
                 tonalElevation = CiravaElevation.raised,
                 shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Driving mode on, $elapsed" }
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = activeDescription }
             ) {
                 Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                     Text(stringResource(R.string.driving_home_driving_mode_on), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Since ${DrivingCopy.time(active.startedAt)} · $elapsed", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    state.shareCircleName?.let { Text("$it can see this", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Text(stringResource(R.string.driving_home_since_elapsed, DrivingCopy.time(active.startedAt), elapsed), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    state.shareCircleName?.let { Text(stringResource(R.string.driving_home_circle_can_see, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         ?: Text(stringResource(R.string.driving_home_private_nobody_else_can_see_this), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -178,13 +180,13 @@ private fun Content(
             Button(onClick = onStart, modifier = Modifier.fillMaxWidth().height(64.dp)) {
                 Text(stringResource(R.string.driving_home_start_driving), style = MaterialTheme.typography.titleMedium)
             }
-            Text(DrivingCopy.NOT_NAVIGATION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(DrivingCopy.NOT_NAVIGATION.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         state.safety?.let { session ->
             Surface(tonalElevation = CiravaElevation.raised, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
-                    Text("Check-in running · ${SafetyCopy.remaining(session, state.now).lowercase()}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.driving_home_check_in_running, SafetyCopy.remainingInline(session, state.now).resolve()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                     TextButton(onClick = onOpenSafety) { Text(stringResource(R.string.driving_home_open_safety)) }
                 }
             }
@@ -193,34 +195,35 @@ private fun Content(
         HorizontalDivider()
         Text(stringResource(R.string.driving_home_what_cirava_can_see_right_now), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         val a = state.assessment
-        Text(DrivingCopy.confidence(a.confidence), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        a.reasons.forEach { Text("· ${DrivingCopy.reason(it)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        DrivingCopy.elevatedFor(a)?.let { Text("· $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        Text("Location: ${location.headline}${location.ageLabel?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        location.caveats.forEach { Text("· $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Text(DrivingCopy.confidence(a.confidence).resolve(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        a.reasons.forEach { Text(stringResource(R.string.driving_home_bullet, DrivingCopy.reason(it).resolve()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        DrivingCopy.elevatedFor(a)?.let { Text(stringResource(R.string.driving_home_bullet, it.resolve()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Text(location.ageLabel?.let { stringResource(R.string.driving_home_location_aged, location.headline.resolve(), it.resolve()) }
+            ?: stringResource(R.string.driving_home_location, location.headline.resolve()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        location.caveats.forEach { Text(stringResource(R.string.driving_home_bullet, it.resolve()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (a.confidence == DrivingConfidence.Unknown && location.remediation != null && active != null) {
-            DegradedBanner(message = stringResource(R.string.driving_home_cirava_can_t_see_movement), detail = location.detail ?: location.headline)
+            DegradedBanner(message = stringResource(R.string.driving_home_cirava_can_t_see_movement), detail = (location.detail ?: location.headline).resolve())
         }
-        Text(DrivingCopy.OBSERVATION_LIMIT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(DrivingCopy.OBSERVATION_LIMIT.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         if (active != null && state.preferences.distractionAwareness) {
             HorizontalDivider()
             Text(stringResource(R.string.driving_home_phone_use), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(DrivingCopy.interactions(active), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(DrivingCopy.INTERACTION_CAVEAT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(DrivingCopy.interactions(active).resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(DrivingCopy.INTERACTION_CAVEAT.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         if (state.recent.isNotEmpty()) {
             HorizontalDivider()
             Text(stringResource(R.string.driving_home_recent), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            state.recent.forEach { Text(DrivingCopy.sessionSummary(it, state.now), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            state.recent.forEach { Text(DrivingCopy.sessionSummary(it, state.now).resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text(stringResource(R.string.driving_home_kept_for_7_days_on_this_phone_as_a_summa), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
             when {
-                !state.reachesOtherPhones -> DrivingCopy.REMOTE_LIMITATION
-                state.share != null -> DrivingCopy.sharedLine(state.shareCircleName)
-                else -> DrivingCopy.PRIVATE_LINE
+                !state.reachesOtherPhones -> DrivingCopy.REMOTE_LIMITATION.resolve()
+                state.share != null -> DrivingCopy.sharedLine(state.shareCircleName).resolve()
+                else -> DrivingCopy.PRIVATE_LINE.resolve()
             },
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )

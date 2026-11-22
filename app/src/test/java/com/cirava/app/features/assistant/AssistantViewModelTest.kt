@@ -1,5 +1,7 @@
 package com.cirava.app.features.assistant
 
+import com.cirava.app.testing.en
+import com.cirava.app.core.text.raw
 import com.cirava.app.data.circle.LocalCircleRepository
 import com.cirava.app.domain.assistant.AssistantAvailability
 import com.cirava.app.domain.assistant.AssistantGateway
@@ -122,8 +124,8 @@ class AssistantViewModelTest {
         gateway.answers += AssistantResult.Ok(answer("Sara isn't sharing her location with you [c1].", listOf(card)))
         val vm = viewModel()
         vm.open(circle); advanceUntilIdle()
-        assertEquals("You", vm.state.value.nameOf(me.value))
-        assertEquals("Sara", vm.state.value.nameOf(sara.value))
+        assertEquals("You", vm.state.value.nameOf(me.value).en())
+        assertEquals("Sara", vm.state.value.nameOf(sara.value).en())
         assertEquals(AssistantState.UNNAMED, vm.state.value.nameOf("someone-else"))
 
         vm.ask("  Where is Sara?  "); advanceUntilIdle()
@@ -212,7 +214,7 @@ class AssistantViewModelTest {
     @Test
     fun `an alert card says who was told, and that emergency services were not`() {
         val alert = AssistantCardDto.Alert("c1", now, "a1", sara.value, "HelpRequested", "Open", now.minusSeconds(120))
-        val lines = AssistantCopy.lines(alert, { if (it == sara.value) "Sara" else "?" }, now, zone, now)
+        val lines = AssistantCopy.lines(alert, { if (it == sara.value) "Sara".raw() else "?".raw() }, now, zone, now).map { it.en() }
         assertEquals("Sara — asked for help", lines[0])
         assertTrue(lines.any { it == "Circle members were notified in Cirava. Emergency services were not contacted." })
         assertTrue(lines.any { it.contains("nobody has responded yet") })
@@ -221,7 +223,7 @@ class AssistantViewModelTest {
     @Test
     fun `a location card gives its age and every caveat it carries`() {
         val card = AssistantCardDto.MemberLocation("c1", now, sara.value, 31.5, 74.3, 20f, now.minusSeconds(240), "Recent", approximate = true, mocked = true)
-        val lines = AssistantCopy.lines(card, { "Sara" }, now, zone, now)
+        val lines = AssistantCopy.lines(card, { "Sara".raw() }, now, zone, now).map { it.en() }
         assertEquals("Sara — location from 16:56", lines[0])
         assertEquals("4 minutes before this answer · Recent", lines[1])
         assertTrue(lines.any { it.startsWith("Approximate") })
@@ -231,8 +233,8 @@ class AssistantViewModelTest {
 
     @Test
     fun `an answer that read nothing from Cirava is labelled as unchecked`() {
-        assertTrue(AssistantCopy.outcomeNote(AssistantOutcomes.ANSWERED, grounded = false)!!.startsWith("Not checked"))
+        assertTrue(AssistantCopy.outcomeNote(AssistantOutcomes.ANSWERED, grounded = false)!!.en().startsWith("Not checked"))
         assertEquals(null, AssistantCopy.outcomeNote(AssistantOutcomes.ANSWERED, grounded = true))
-        assertTrue(AssistantCopy.outcomeNote(AssistantOutcomes.REFUSED, grounded = true)!!.contains("declined"))
+        assertTrue(AssistantCopy.outcomeNote(AssistantOutcomes.REFUSED, grounded = true)!!.en().contains("declined"))
     }
 }

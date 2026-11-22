@@ -1,5 +1,7 @@
 package com.cirava.app.domain.map
 
+import com.cirava.app.testing.en
+import com.cirava.app.core.text.raw
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.location.LocationAccuracyMode
@@ -29,15 +31,15 @@ class MapCameraPolicyTest {
     private val me = AccountId("acct_me")
 
     private fun own(coordinate: Coordinate?) = LocationPresentationModel(
-        headline = "x", detail = null, remediation = LocationRemediation.StopCollecting,
+        headline = "x".raw(), detail = null, remediation = LocationRemediation.StopCollecting,
         coordinate = coordinate, accuracyRadiusMeters = 10f, accuracyMode = LocationAccuracyMode.Precise,
         freshness = coordinate?.let { LocationFreshness.Live }, ageLabel = null, capturedAt = now,
         source = LocationSource.Unknown, isLastKnown = false, isCollecting = true, caveats = emptyList()
     )
 
     private fun marker(id: String, kind: MarkerKind, at: Coordinate) = MapMarker(
-        id = id, kind = kind, coordinate = at, label = id, freshness = LocationFreshness.Live,
-        accuracyRadiusMeters = null, accuracyMode = null, isLastKnown = false, accessibleDescription = id
+        id = id, kind = kind, coordinate = at, label = id.raw(), freshness = LocationFreshness.Live,
+        accuracyRadiusMeters = null, accuracyMode = null, isLastKnown = false, accessibleDescription = id.raw()
     )
 
     private val place = Place(PlaceId("p"), me, PlaceScope.Private, "Home", Coordinate(48.9, 2.4), null, PlaceSource.UserCreated, now, now)

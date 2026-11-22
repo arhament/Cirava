@@ -1,5 +1,6 @@
 package com.cirava.app
 
+import com.cirava.app.R
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -56,9 +57,9 @@ class MainActivity : ComponentActivity() {
     private fun shareLink(link: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "Join my circle on Cirava: $link")
+            putExtra(Intent.EXTRA_TEXT, getString(R.string.main_share_invitation_text, link))
         }
-        startActivity(Intent.createChooser(send, "Send invitation"))
+        startActivity(Intent.createChooser(send, getString(R.string.main_share_invitation_chooser)))
     }
 
     override fun onStart() {

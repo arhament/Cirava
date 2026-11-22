@@ -1,5 +1,9 @@
 package com.cirava.app.features.calls
 
+import com.cirava.app.core.text.UiText
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import android.Manifest
@@ -68,13 +72,13 @@ fun CallScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val peer = state.peer(me)?.let { names[it] ?: com.cirava.app.domain.identity.PersonNames.of(com.cirava.app.domain.identity.AccountId(it)) } ?: CallCopy.SOMEONE
+    val peer = state.peer(me)?.let { names[it] ?: com.cirava.app.domain.identity.PersonNames.of(com.cirava.app.domain.identity.AccountId(it)) } ?: CallCopy.SOMEONE.resolve()
     val context = LocalContext.current
     var permissionMessage by remember { mutableStateOf<String?>(null) }
     val incomingVideo = (state.phase as? CallPhase.Incoming)?.call?.media == com.cirava.contract.v1.CallMedia.VIDEO
     val askToAnswer = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted[Manifest.permission.RECORD_AUDIO] == true) { permissionMessage = null; onAccept() }
-        else permissionMessage = CallCopy.NEED_MICROPHONE_TO_ANSWER
+        else permissionMessage = CallCopy.NEED_MICROPHONE_TO_ANSWER.resolve(context)
     }
     Scaffold(modifier = modifier.fillMaxSize()) { inner ->
         Column(
@@ -89,10 +93,10 @@ fun CallScreen(
                 Box(Modifier.weight(1f))
             }
             Text(peer, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
-            Text(CallCopy.status(phase), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Text(CallCopy.status(phase).resolve(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             if (phase is CallPhase.Connected) Elapsed(phase.since)
             CallCopy.detail(phase, state.relayAvailable)?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                Text(it.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
             permissionMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
             Box(Modifier.weight(1f))
@@ -157,42 +161,42 @@ private fun TrackView(media: WebRtcCallMedia, track: VideoTrack?, mirror: Boolea
 
 /** The words, testable without composing anything. */
 object CallCopy {
-    const val SOMEONE = "Someone in your circles"
-    const val NEED_MICROPHONE_TO_ANSWER = "Cirava needs the microphone to answer. The call is still ringing."
-    const val NEED_MICROPHONE_TO_CALL = "Cirava needs the microphone to place a call."
+    val SOMEONE: UiText = res(R.string.call_copy_someone_someone_in_your_circles)
+    val NEED_MICROPHONE_TO_ANSWER: UiText = res(R.string.call_copy_need_microphone_to_answer_cirava_needs_the_microphone_to)
+    val NEED_MICROPHONE_TO_CALL: UiText = res(R.string.call_copy_need_microphone_to_call_cirava_needs_the_microphone_to)
 
-    fun status(phase: CallPhase): String = when (phase) {
-        CallPhase.Idle -> ""
-        CallPhase.Preparing -> "Starting the call…"
-        is CallPhase.Calling -> "Calling… ringing on their phone"
-        is CallPhase.Incoming -> if (phase.call.media == com.cirava.contract.v1.CallMedia.VIDEO) "Video call" else "Call"
-        is CallPhase.Connecting -> if (phase.reconnecting) "Reconnecting…" else "Connecting…"
-        is CallPhase.Connected -> "Connected"
+    fun status(phase: CallPhase): UiText = when (phase) {
+        CallPhase.Idle -> UiText.Raw("")
+        CallPhase.Preparing -> res(R.string.call_copy_status_preparing)
+        is CallPhase.Calling -> res(R.string.call_copy_status_calling)
+        is CallPhase.Incoming -> if (phase.call.media == com.cirava.contract.v1.CallMedia.VIDEO) res(R.string.call_copy_status_incoming) else res(R.string.call_copy_status_call)
+        is CallPhase.Connecting -> if (phase.reconnecting) res(R.string.call_copy_status_connecting) else res(R.string.call_copy_status_connecting_2)
+        is CallPhase.Connected -> res(R.string.call_copy_status_connected)
         is CallPhase.Ended -> ended(phase.ending)
     }
 
-    fun detail(phase: CallPhase, relayAvailable: Boolean?): String? = when {
-        phase is CallPhase.Ended -> phase.message ?: if (phase.ending == CallEnding.CouldNotConnect && relayAvailable == false) NO_RELAY else null
+    fun detail(phase: CallPhase, relayAvailable: Boolean?): UiText? = when {
+        phase is CallPhase.Ended -> phase.message?.raw() ?: if (phase.ending == CallEnding.CouldNotConnect && relayAvailable == false) NO_RELAY else null
         (phase is CallPhase.Calling || phase is CallPhase.Connecting) && relayAvailable == false -> NO_RELAY
         else -> null
     }
 
-    const val NO_RELAY = "This server has no relay, so the call connects only if both phones can reach each other directly — for example, on the same Wi-Fi."
+    val NO_RELAY: UiText = res(R.string.call_copy_no_relay_this_server_has_no_relay)
 
-    fun ended(ending: CallEnding): String = when (ending) {
-        CallEnding.YouHungUp -> "You ended the call"
-        CallEnding.TheyHungUp -> "They ended the call"
-        CallEnding.YouDeclined -> "You declined"
-        CallEnding.TheyDeclined -> "They declined"
-        CallEnding.YouCancelled -> "Call cancelled"
-        CallEnding.TheyCancelled -> "They hung up before you answered"
-        CallEnding.Missed -> "Missed call"
-        CallEnding.NoAnswer -> "No answer"
-        CallEnding.Lost -> "The call was lost"
-        CallEnding.CouldNotConnect -> "Couldn't connect"
-        CallEnding.Busy -> "They're on another call"
-        CallEnding.Refused -> "The call couldn't be placed"
-        CallEnding.Unreachable -> "Cirava couldn't be reached"
+    fun ended(ending: CallEnding): UiText = when (ending) {
+        CallEnding.YouHungUp -> res(R.string.call_copy_ended_you_hung_up)
+        CallEnding.TheyHungUp -> res(R.string.call_copy_ended_they_hung_up)
+        CallEnding.YouDeclined -> res(R.string.call_copy_ended_you_declined)
+        CallEnding.TheyDeclined -> res(R.string.call_copy_ended_they_declined)
+        CallEnding.YouCancelled -> res(R.string.call_copy_ended_you_cancelled)
+        CallEnding.TheyCancelled -> res(R.string.call_copy_ended_they_cancelled)
+        CallEnding.Missed -> res(R.string.call_copy_ended_missed)
+        CallEnding.NoAnswer -> res(R.string.call_copy_ended_no_answer)
+        CallEnding.Lost -> res(R.string.call_copy_ended_lost)
+        CallEnding.CouldNotConnect -> res(R.string.call_copy_ended_could_not_connect)
+        CallEnding.Busy -> res(R.string.call_copy_ended_busy)
+        CallEnding.Refused -> res(R.string.call_copy_ended_refused)
+        CallEnding.Unreachable -> res(R.string.call_copy_ended_unreachable)
     }
 
     fun elapsed(d: Duration): String {
@@ -214,7 +218,7 @@ fun rememberCallPlacer(viewModel: CallViewModel?, onPlaced: () -> Unit, onDenied
         val (conversation, video) = pending ?: return@rememberLauncherForActivityResult
         pending = null
         if (granted[Manifest.permission.RECORD_AUDIO] == true) { viewModel.place(conversation, video && granted[Manifest.permission.CAMERA] == true); onPlaced() }
-        else onDenied(CallCopy.NEED_MICROPHONE_TO_CALL)
+        else onDenied(CallCopy.NEED_MICROPHONE_TO_CALL.resolve(context))
     }
     return { conversation, video ->
         val needed = listOfNotNull(Manifest.permission.RECORD_AUDIO, if (video) Manifest.permission.CAMERA else null)

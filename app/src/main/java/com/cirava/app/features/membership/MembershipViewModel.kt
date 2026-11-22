@@ -1,5 +1,9 @@
 package com.cirava.app.features.membership
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.data.billing.BillingGateway
@@ -59,8 +63,8 @@ class MembershipViewModel @Inject constructor(
     private val mutableState = MutableStateFlow<MembershipState>(if (this.gateway == null) MembershipState.NoBackend else MembershipState.Loading)
     val state: StateFlow<MembershipState> = mutableState.asStateFlow()
 
-    private val mutableMessage = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = mutableMessage.asStateFlow()
+    private val mutableMessage = MutableStateFlow<UiText?>(null)
+    val message: StateFlow<UiText?> = mutableMessage.asStateFlow()
 
     /** The circle a family plan bought now should cover; chosen on the screen before buying. */
     private var pendingFamilyCircle: String? = null
@@ -71,7 +75,7 @@ class MembershipViewModel @Inject constructor(
                 when (update) {
                     is StoreUpdate.Purchased -> registerAll(update.purchases.map { Triple(it.productIds, it.token, it.pending) }, fromPurchase = true)
                     StoreUpdate.Cancelled -> busy(false)
-                    is StoreUpdate.Failed -> { mutableMessage.value = "Google Play couldn't complete that. Nothing was charged by Cirava."; busy(false) }
+                    is StoreUpdate.Failed -> { mutableMessage.value = res(R.string.membership_vm_play_failed); busy(false) }
                 }
             }
         }
@@ -82,7 +86,7 @@ class MembershipViewModel @Inject constructor(
         viewModelScope.launch {
             val entitlements = when (val r = gateway.entitlements()) {
                 is BillingResult.Ok -> r.value
-                is BillingResult.Refused -> { mutableMessage.value = r.message; mutableState.value = MembershipState.Unreachable; return@launch }
+                is BillingResult.Refused -> { mutableMessage.value = r.message.raw(); mutableState.value = MembershipState.Unreachable; return@launch }
                 BillingResult.Unreachable -> { mutableState.value = MembershipState.Unreachable; return@launch }
             }
             mutableState.value = MembershipState.Content(entitlements, if (entitlements.purchasable) StoreState.Checking else StoreState.NotOnSale)
@@ -108,7 +112,7 @@ class MembershipViewModel @Inject constructor(
         busy(true)
         viewModelScope.launch {
             if (store.launch(host, offer, BillingIdentity.obfuscate(account.value)) is StoreResult.Unavailable) {
-                mutableMessage.value = "Google Play isn't available on this phone right now."
+                mutableMessage.value = res(R.string.membership_vm_play_unavailable)
                 busy(false)
             }
         }
@@ -119,9 +123,9 @@ class MembershipViewModel @Inject constructor(
         busy(true)
         viewModelScope.launch {
             when (val r = gateway.setFamilyCircle(circleId)) {
-                is BillingResult.Ok -> { show(r.value); mutableMessage.value = if (circleId == null) "Your family plan covers only you now." else "Your family plan now covers that circle." }
-                is BillingResult.Refused -> { mutableMessage.value = r.message; busy(false) }
-                BillingResult.Unreachable -> { mutableMessage.value = "Cirava couldn't be reached. Nothing changed."; busy(false) }
+                is BillingResult.Ok -> { show(r.value); mutableMessage.value = if (circleId == null) res(R.string.membership_vm_family_only_you) else res(R.string.membership_vm_family_covers_circle) }
+                is BillingResult.Refused -> { mutableMessage.value = r.message.raw(); busy(false) }
+                BillingResult.Unreachable -> { mutableMessage.value = res(R.string.membership_vm_unreachable); busy(false) }
             }
         }
     }
@@ -132,18 +136,18 @@ class MembershipViewModel @Inject constructor(
         val gateway = gateway ?: return
         for ((products, token, pending) in purchases) {
             if (pending) {
-                mutableMessage.value = "Your payment is pending with Google Play. Plus starts when Google Play confirms it."
+                mutableMessage.value = res(R.string.membership_vm_pending)
                 continue
             }
             val product = products.firstOrNull { it in BillingProducts.ALL } ?: continue
             when (val r = gateway.register(product, token, pendingFamilyCircle.takeIf { product == BillingProducts.PLUS_FAMILY })) {
                 is BillingResult.Ok -> {
                     show(r.value)
-                    if (fromPurchase) mutableMessage.value = if (r.value.plan == "plus") "Cirava Plus is on. Thank you." else "Google Play reported the purchase, but Cirava couldn't confirm it yet."
+                    if (fromPurchase) mutableMessage.value = if (r.value.plan == "plus") res(R.string.membership_vm_plus_on) else res(R.string.membership_vm_not_confirmed)
                 }
-                is BillingResult.Refused -> mutableMessage.value = r.message
+                is BillingResult.Refused -> mutableMessage.value = r.message.raw()
                 // The purchase is safe with Play; the next refresh hands it over again.
-                BillingResult.Unreachable -> mutableMessage.value = "Your purchase is safe with Google Play. Cirava will confirm it when it can be reached."
+                BillingResult.Unreachable -> mutableMessage.value = res(R.string.membership_vm_purchase_safe)
             }
         }
         pendingFamilyCircle = null

@@ -1,5 +1,8 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.core.text.res
+import com.cirava.app.core.text.UiText
+import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.domain.circle.CircleId
@@ -176,14 +179,14 @@ class SafetyViewModel @Inject constructor(
     override fun start(audience: CircleId, kind: SafetySessionKind, note: String?, duration: Duration, arriveAt: PlaceId?) = act {
         val watching = arriveAt?.let { SafetyWatch.ArrivingAtPlace(it.value) }
         service.start(it, audience, kind, note, duration, watching).report {
-            if (watching != null) "Check-in started. It ends by itself when you arrive, or confirm you're okay before it ends."
-            else "Check-in started. Confirm you're okay before it ends."
+            if (watching != null) res(R.string.safety_vm_check_in_started_watching)
+            else res(R.string.safety_vm_check_in_started)
         }
     }
 
-    override fun completeSession(id: SafetySessionId) = act { service.complete(it, id).report { "Thanks — your check-in is complete." } }
+    override fun completeSession(id: SafetySessionId) = act { service.complete(it, id).report { res(R.string.safety_vm_check_in_complete) } }
 
-    override fun cancelSession(id: SafetySessionId) = act { service.cancel(it, id).report { "Check-in cancelled." } }
+    override fun cancelSession(id: SafetySessionId) = act { service.cancel(it, id).report { res(R.string.safety_vm_check_in_cancelled) } }
 
     override fun requestHelp(audience: CircleId) = act {
         // The copy reads what the server actually answered per person, rather than asserting it.
@@ -192,13 +195,13 @@ class SafetyViewModel @Inject constructor(
 
     override fun selectAlert(id: SafetyAlertId) { selected.value = id }
 
-    override fun acknowledge(id: SafetyAlertId) = act { service.acknowledge(it, id).report { "Acknowledged. They'll see that you have." } }
+    override fun acknowledge(id: SafetyAlertId) = act { service.acknowledge(it, id).report { res(R.string.safety_vm_acknowledged) } }
 
     override fun resolve(id: SafetyAlertId, resolution: SafetyAlertResolution) = act {
         service.resolve(it, id, resolution).report {
             when (resolution) {
-                SafetyAlertResolution.ConfirmedOkay -> "Thanks — your alert is resolved."
-                SafetyAlertResolution.Withdrawn -> "Alert withdrawn."
+                SafetyAlertResolution.ConfirmedOkay -> res(R.string.safety_vm_alert_resolved)
+                SafetyAlertResolution.Withdrawn -> res(R.string.safety_vm_alert_withdrawn)
             }
         }
     }
@@ -209,23 +212,23 @@ class SafetyViewModel @Inject constructor(
     override fun resetStore() {
         viewModelScope.launch {
             repository.reset()
-            messageFlow.value = SafetyMessage.Success("Safety records were cleared. You can start again.")
+            messageFlow.value = SafetyMessage.Success(res(R.string.safety_vm_records_cleared))
         }
     }
 
     override fun clearMessage() { messageFlow.value = null }
 
     private fun act(block: suspend (AccountId) -> Unit) {
-        val me = subject.value ?: run { messageFlow.value = SafetyMessage.Failure("Sign in first."); return }
+        val me = subject.value ?: run { messageFlow.value = SafetyMessage.Failure(res(R.string.safety_vm_sign_in_first)); return }
         viewModelScope.launch { block(me) }
     }
 
-    private fun <T> SafetyOutcome<T>.report(success: (T) -> String) {
+    private fun <T> SafetyOutcome<T>.report(success: (T) -> UiText) {
         messageFlow.value = when (this) {
             // Done here, and said so; but if the server has not heard, the circle may not know yet,
             // and that is the part of the sentence a person needs most.
             is SafetyOutcome.Ok -> SafetyMessage.Success(
-                success(value) + if (service.unsentToServer.value) " " + SafetyCopy.NOT_YET_SENT else ""
+                success(value).let { if (service.unsentToServer.value) SafetyCopy.withNotYetSent(it) else it }
             )
             is SafetyOutcome.Err -> SafetyMessage.Failure(SafetyCopy.error(error))
         }

@@ -1,5 +1,6 @@
 package com.cirava.app.features.messaging
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -125,11 +126,11 @@ fun ConversationDetailContent(
                 ConversationDetailState.Loading -> Header(stringResource(R.string.conversation_detail_conversation), onBack, null)
                 ConversationDetailState.Unavailable -> {
                     Header(stringResource(R.string.conversation_detail_conversation), onBack, null)
-                    ErrorState(title = MessagingCopy.UNAVAILABLE_TITLE, description = MessagingCopy.UNAVAILABLE_BODY)
+                    ErrorState(title = MessagingCopy.UNAVAILABLE_TITLE.resolve(), description = MessagingCopy.UNAVAILABLE_BODY.resolve())
                 }
                 is ConversationDetailState.Content -> {
                     val view = state.view
-                    Header(MessagingCopy.title(view.summary, state.me, view.labels), onBack, onOpenSettings)
+                    Header(MessagingCopy.title(view.summary, state.me, view.labels).resolve(), onBack, onOpenSettings)
                     if (onCall != null && view.summary.conversation.kind == ConversationKind.Direct && view.summary.conversation.isActive) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg),
@@ -187,7 +188,7 @@ private fun MessageList(
     var actions by remember { mutableStateOf<Message?>(null) }
     if (messages.isEmpty()) {
         Box(modifier = modifier.fillMaxWidth()) {
-            EmptyState(title = MessagingCopy.EMPTY_DETAIL, description = MessagingCopy.PRIVATE_LIMITATION)
+            EmptyState(title = MessagingCopy.EMPTY_DETAIL.resolve(), description = MessagingCopy.PRIVATE_LIMITATION.resolve())
         }
         return
     }
@@ -197,7 +198,7 @@ private fun MessageList(
         messages.forEach { message ->
             val newDay = previous == null || MessagingCopy.dayOf(previous!!.createdAt) != MessagingCopy.dayOf(message.createdAt)
             if (newDay) {
-                item(key = "day-${message.localSequence}") { DayLabel(MessagingCopy.day(message.createdAt, view.now)) }
+                item(key = "day-${message.localSequence}") { DayLabel(MessagingCopy.day(message.createdAt, view.now).resolve()) }
             }
             if (unreadAnchor != null && message.localSequence == unreadAnchor) {
                 item(key = "unread") { UnreadLine() }
@@ -210,7 +211,7 @@ private fun MessageList(
         }
         if (!view.summary.conversation.isActive) {
             item(key = "closed") {
-                Text(MessagingCopy.CLOSED, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(CiravaSpacing.lg))
+                Text(MessagingCopy.CLOSED.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(CiravaSpacing.lg))
             }
         }
     }
@@ -239,7 +240,7 @@ private fun DayLabel(text: String) {
 private fun UnreadLine() {
     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
         HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
-        Text(MessagingCopy.NEW_MESSAGES, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = CiravaSpacing.sm))
+        Text(MessagingCopy.NEW_MESSAGES.resolve(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = CiravaSpacing.sm))
         HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
     }
 }
@@ -250,13 +251,13 @@ private fun MessageRow(message: Message, me: AccountId, labels: Map<AccountId, P
     val mine = message.senderId == me
     val stateLine = buildList {
         add(MessagingCopy.time(message.createdAt))
-        if (message.editedAt != null && !message.isDeleted) add(MessagingCopy.EDITED)
-        if (mine && !message.isDeleted) MessagingCopy.delivery(message)?.let { add(it) }
+        if (message.editedAt != null && !message.isDeleted) add(MessagingCopy.EDITED.resolve())
+        if (mine && !message.isDeleted) MessagingCopy.delivery(message)?.resolve()?.let { add(it) }
         if (mine && readByOther) add(stringResource(R.string.conversation_detail_read))
     }.joinToString(" · ")
-    val body = if (message.isDeleted) MessagingCopy.DELETED else message.body
+    val body = if (message.isDeleted) MessagingCopy.DELETED.resolve() else message.body
     val description = buildString {
-        append(if (mine) stringResource(R.string.conversation_detail_you) else MessagingCopy.person(message.senderId, me, labels)); append(": "); append(body); append(". "); append(stateLine)
+        append(if (mine) stringResource(R.string.conversation_detail_you) else MessagingCopy.person(message.senderId, me, labels).resolve()); append(": "); append(body); append(". "); append(stateLine)
         if (message.reactions.isNotEmpty()) { append(stringResource(R.string.conversation_detail_reactions)); append(message.reactions.joinToString(" ") { it.emoji }) }
     }
     val failed = message.delivery is DeliveryState.Failed
@@ -265,7 +266,7 @@ private fun MessageRow(message: Message, me: AccountId, labels: Map<AccountId, P
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start
     ) {
         if (showSender) {
-            Text(MessagingCopy.person(message.senderId, me, labels), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 2.dp))
+            Text(MessagingCopy.person(message.senderId, me, labels).resolve(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 2.dp))
         }
         Surface(
             color = when {
@@ -319,7 +320,8 @@ private fun MessageActionsDialog(
                     if (!message.isDeleted && canSend) {
                         Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                             ReactionPolicy.ALLOWED.forEach { emoji ->
-                                TextButton(onClick = { onReact(if (myReaction == emoji) null else emoji) }, modifier = Modifier.semantics { contentDescription = if (myReaction == emoji) "Remove reaction $emoji" else "React $emoji" }) {
+                                val reactionDescription = if (myReaction == emoji) stringResource(R.string.conversation_detail_remove_reaction, emoji) else stringResource(R.string.conversation_detail_react, emoji)
+                                TextButton(onClick = { onReact(if (myReaction == emoji) null else emoji) }, modifier = Modifier.semantics { contentDescription = reactionDescription }) {
                                     Text(emoji, style = MaterialTheme.typography.titleMedium)
                                 }
                             }
@@ -357,10 +359,12 @@ private fun Composer(conversationId: ConversationId, view: ConversationView, onS
     val length = text.codePointCount(0, text.length)
     val max = MessagePolicy.DEFAULT_MAX_LENGTH
     val canSend = view.canSend && text.isNotBlank() && length <= max
+    val messageFieldDescription = stringResource(R.string.conversation_detail_message)
+    val sendDescription = stringResource(R.string.conversation_detail_send_message)
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm)) {
         if (!view.canSend) {
             Text(
-                if (!view.summary.conversation.isActive) MessagingCopy.CLOSED else stringResource(R.string.conversation_detail_you_can_t_send_here_any_more),
+                if (!view.summary.conversation.isActive) MessagingCopy.CLOSED.resolve() else stringResource(R.string.conversation_detail_you_can_t_send_here_any_more),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = CiravaSpacing.xs)
             )
         }
@@ -368,7 +372,7 @@ private fun Composer(conversationId: ConversationId, view: ConversationView, onS
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                modifier = Modifier.weight(1f).semantics { contentDescription = "Message" },
+                modifier = Modifier.weight(1f).semantics { contentDescription = messageFieldDescription },
                 placeholder = { Text(stringResource(R.string.conversation_detail_message)) },
                 enabled = view.canSend,
                 maxLines = 5,
@@ -378,7 +382,7 @@ private fun Composer(conversationId: ConversationId, view: ConversationView, onS
             Button(
                 onClick = { val out = text; text = ""; lastSaved = ""; onSend(out) },
                 enabled = canSend,
-                modifier = Modifier.height(56.dp).semantics { contentDescription = "Send message" }
+                modifier = Modifier.height(56.dp).semantics { contentDescription = sendDescription }
             ) { Text(stringResource(R.string.conversation_detail_send)) }
         }
     }

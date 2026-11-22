@@ -1,5 +1,6 @@
 package com.cirava.app.features.driving
 
+import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -74,12 +75,14 @@ fun DrivingSettingsContent(
             )
 
             HorizontalDivider()
+            val awarenessDescription = if (state.preferences.distractionAwareness) stringResource(R.string.driving_settings_awareness_on)
+                else stringResource(R.string.driving_settings_awareness_off)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
                     .toggleable(value = state.preferences.distractionAwareness, role = Role.Switch, onValueChange = onDistractionAwareness)
-                    .semantics(mergeDescendants = true) { contentDescription = "Phone use awareness, ${if (state.preferences.distractionAwareness) "on" else "off"}" }
+                    .semantics(mergeDescendants = true) { contentDescription = awarenessDescription }
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.driving_settings_phone_use_awareness), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
@@ -95,11 +98,11 @@ fun DrivingSettingsContent(
             HorizontalDivider()
             Text(stringResource(R.string.driving_settings_how_this_works), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Explanation(stringResource(R.string.driving_settings_driving_mode_starts_only_when_you_start))
-            Explanation(DrivingCopy.OBSERVATION_LIMIT)
+            Explanation(DrivingCopy.OBSERVATION_LIMIT.resolve())
             Explanation(stringResource(R.string.driving_settings_movement_is_read_from_the_phone_s_locati))
             Explanation(stringResource(R.string.driving_settings_a_session_that_hasn_t_been_observed_for))
             Explanation(stringResource(R.string.driving_settings_cirava_keeps_a_summary_of_recent_session))
-            Explanation(DrivingCopy.NOT_NAVIGATION)
+            Explanation(DrivingCopy.NOT_NAVIGATION.resolve())
         }
     }
 }

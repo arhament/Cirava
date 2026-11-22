@@ -1,5 +1,10 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.R
+import com.cirava.app.core.text.UiText
+import com.cirava.app.core.text.plural
+import com.cirava.app.core.text.raw
+import com.cirava.app.core.text.res
 import com.cirava.app.domain.safety.DeliveryStatus
 import com.cirava.app.domain.safety.SafetyAlert
 import com.cirava.app.domain.safety.SafetyAlertCause
@@ -20,6 +25,8 @@ import java.util.Locale
 /**
  * Every sentence the safety screens say. Calm, specific, and never more certain than
  * the system is: nothing here claims anyone was told, reached, or found.
+ *
+ * Chooses the sentence; `res/values/strings.xml` holds its words (docs/l10n/localization-plan.md).
  */
 object SafetyCopy {
 
@@ -43,126 +50,135 @@ object SafetyCopy {
      * nothing extra rather than to find a different caveat, because the screen already shows what
      * actually happened per person.
      */
-    fun remoteLimitation(remoteDeliveryAvailable: Boolean): String? =
-        if (remoteDeliveryAvailable) {
-            null
-        } else {
-            "Alerts are recorded on this phone. Cirava can't deliver them to anyone else's phone on this build — if you need someone now, tell them directly."
-        }
+    fun remoteLimitation(remoteDeliveryAvailable: Boolean): UiText? =
+        if (remoteDeliveryAvailable) null else res(R.string.safety_copy_remote_limitation)
 
     /** What to say the moment help is asked for. Reads what the server actually answered, per person. */
-    fun helpRecorded(alert: SafetyAlert?): String = when {
+    fun helpRecorded(alert: SafetyAlert?): UiText = when {
         alert == null || alert.deliveries.isEmpty() ||
             alert.deliveries.values.all { it == DeliveryStatus.AwaitingRemoteCapability } ->
-            "Help requested — recorded on this phone. Cirava hasn't reached anyone else's phone; contact someone directly."
-        else ->
-            "Help requested, and sent to your circle. Nobody has acknowledged it yet — contact someone directly if you need them now."
+            res(R.string.safety_copy_help_recorded_here)
+        else -> res(R.string.safety_copy_help_sent)
     }
 
-    const val EMERGENCY_LINE =
-        "If you're in immediate danger, call your local emergency number. Cirava does not contact emergency services."
+    val EMERGENCY_LINE: UiText = res(R.string.safety_copy_emergency_line)
 
     /** The help dialog when the last circle that could be asked has gone while it was open. */
-    const val NO_AUDIENCE_FOR_HELP =
-        "You're no longer in a circle that could be asked. Nothing was recorded. If you need someone now, contact them directly."
+    val NO_AUDIENCE_FOR_HELP: UiText = res(R.string.safety_copy_no_audience_for_help)
 
     /** The help dialog when the circle the person chose has gone while it was open. */
-    const val CHOSEN_CIRCLE_GONE = "The circle you chose is no longer available. Pick another, or close this."
+    val CHOSEN_CIRCLE_GONE: UiText = res(R.string.safety_copy_chosen_circle_gone)
 
     /** The person's own short time (7:05 PM or 19:05), in their locale and zone at the moment of rendering. */
     fun time(instant: Instant, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
         DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(instant.atZone(zone))
 
-    fun duration(d: Duration): String {
+    fun duration(d: Duration): UiText {
         val minutes = d.toMinutes()
         return when {
-            minutes < 60 -> "$minutes min"
-            minutes % 60 == 0L -> "${minutes / 60} h"
-            else -> "${minutes / 60} h ${minutes % 60} min"
+            minutes < 60 -> plural(R.plurals.safety_copy_duration_minutes, minutes.toInt(), minutes)
+            minutes % 60 == 0L -> plural(R.plurals.safety_copy_duration_hours, (minutes / 60).toInt(), minutes / 60)
+            else -> res(R.string.safety_copy_duration_hours_minutes, minutes / 60, minutes % 60)
         }
     }
 
     /** "Ends in 42 min", or the honest past tense once it has passed. */
-    fun remaining(session: SafetySession, now: Instant): String {
+    fun remaining(session: SafetySession, now: Instant): UiText {
         val left = session.remainingAt(now)
-        if (left.isZero) return "Time is up — confirm you're okay"
-        val wholeMinutes = Duration.ofMinutes((left.seconds + 59) / 60)
-        return "Ends in ${duration(wholeMinutes)}"
+        if (left.isZero) return res(R.string.safety_copy_time_is_up)
+        return res(R.string.safety_copy_ends_in, duration(Duration.ofMinutes((left.seconds + 59) / 60)))
     }
 
-    fun kind(kind: SafetySessionKind): String = when (kind) {
-        SafetySessionKind.CheckIn -> "Check-in"
-        is SafetySessionKind.Journey -> "Heading to ${kind.destinationLabel}"
+    /** [remaining] as the tail of a sentence ("Check-in running · ends in 42 min"). */
+    fun remainingInline(session: SafetySession, now: Instant): UiText {
+        val left = session.remainingAt(now)
+        if (left.isZero) return res(R.string.safety_copy_time_is_up_inline)
+        return res(R.string.safety_copy_ends_in_inline, duration(Duration.ofMinutes((left.seconds + 59) / 60)))
     }
 
-    fun sessionState(state: SafetySessionState): String = when (state) {
-        SafetySessionState.Active -> "Running"
-        SafetySessionState.Completed -> "Confirmed okay"
-        SafetySessionState.Cancelled -> "Cancelled"
-        SafetySessionState.Missed -> "Not confirmed in time"
+    fun kind(kind: SafetySessionKind): UiText = when (kind) {
+        SafetySessionKind.CheckIn -> res(R.string.safety_copy_kind_check_in)
+        is SafetySessionKind.Journey -> res(R.string.safety_copy_kind_heading_to, kind.destinationLabel)
+    }
+
+    fun sessionState(state: SafetySessionState): UiText = when (state) {
+        SafetySessionState.Active -> res(R.string.safety_copy_state_running)
+        SafetySessionState.Completed -> res(R.string.safety_copy_state_confirmed_okay)
+        SafetySessionState.Cancelled -> res(R.string.safety_copy_state_cancelled)
+        SafetySessionState.Missed -> res(R.string.safety_copy_state_missed)
+    }
+
+    /** [sessionState] inside a sentence, where English writes it in lower case. */
+    private fun sessionStateInline(state: SafetySessionState): UiText = when (state) {
+        SafetySessionState.Active -> res(R.string.safety_copy_state_running_inline)
+        SafetySessionState.Completed -> res(R.string.safety_copy_state_confirmed_okay_inline)
+        SafetySessionState.Cancelled -> res(R.string.safety_copy_state_cancelled_inline)
+        SafetySessionState.Missed -> res(R.string.safety_copy_state_missed_inline)
     }
 
     /** Added to a confirmation when the server could not be reached; Cirava keeps trying while the app is open. */
-    const val NOT_YET_SENT = "Cirava couldn't be reached, so your circle may not know yet. It's sent as soon as Cirava can be reached, even if you close the app. If you restart your phone, open Cirava once."
+    val NOT_YET_SENT: UiText = res(R.string.safety_copy_not_yet_sent)
+
+    /** A confirmation with [NOT_YET_SENT] after it. */
+    fun withNotYetSent(confirmation: UiText): UiText = res(R.string.safety_copy_sentence_then_not_yet_sent, confirmation, NOT_YET_SENT)
 
     /** A line for an ended session in the recent list. */
-    fun sessionSummary(session: SafetySession, circleName: String? = null): String {
-        val who = circleName?.let { " · $it" } ?: ""
+    fun sessionSummary(session: SafetySession, circleName: String? = null): UiText {
         // A missed check-in is about its deadline; one the person ended is about when they ended it,
         // not when it would have run out.
         val at = if (session.state == SafetySessionState.Missed) session.expectedUntil else session.endedAt ?: session.expectedUntil
-        return "${kind(session.kind)}$who · ${sessionState(session.state)} · ${time(at)}"
+        return if (circleName == null) res(R.string.safety_copy_session_summary, kind(session.kind), sessionState(session.state), time(at))
+        else res(R.string.safety_copy_session_summary_in_circle, kind(session.kind), circleName, sessionState(session.state), time(at))
     }
 
-    fun alertTitle(row: AlertRow): String = when (row.alert.cause) {
+    fun alertTitle(row: AlertRow): UiText = when (row.alert.cause) {
         is SafetyAlertCause.MissedCheckIn ->
-            if (row.isMine) "You didn't confirm in time" else "Someone in ${row.circleName} didn't confirm they're okay"
+            if (row.isMine) res(R.string.safety_copy_title_you_missed) else res(R.string.safety_copy_title_someone_missed, row.circleName)
         SafetyAlertCause.HelpRequested ->
-            if (row.isMine) "You asked ${row.circleName} for help" else "Someone in ${row.circleName} asked for help"
+            if (row.isMine) res(R.string.safety_copy_title_you_asked_help, row.circleName) else res(R.string.safety_copy_title_someone_asked_help, row.circleName)
         is SafetyAlertCause.RouteDeviation ->
-            if (row.isMine) "You went well off your route" else "Someone in ${row.circleName} went well off their route"
+            if (row.isMine) res(R.string.safety_copy_title_you_off_route) else res(R.string.safety_copy_title_someone_off_route, row.circleName)
     }
 
-    fun alertState(alert: SafetyAlert): String = when (alert.state) {
-        SafetyAlertState.Open -> "Open — nobody has acknowledged it yet"
-        SafetyAlertState.Acknowledged -> "Acknowledged by ${alert.acknowledgements.size} ${if (alert.acknowledgements.size == 1) "person" else "people"}"
+    fun alertState(alert: SafetyAlert): UiText = when (alert.state) {
+        SafetyAlertState.Open -> res(R.string.safety_copy_alert_open)
+        SafetyAlertState.Acknowledged -> plural(R.plurals.safety_copy_alert_acknowledged_by, alert.acknowledgements.size, alert.acknowledgements.size)
         SafetyAlertState.Resolved -> when (alert.resolution) {
-            SafetyAlertResolution.ConfirmedOkay -> "Resolved — confirmed okay at ${time(alert.resolvedAt!!)}"
-            SafetyAlertResolution.Withdrawn -> "Withdrawn at ${time(alert.resolvedAt!!)}"
-            null -> "Resolved"
+            SafetyAlertResolution.ConfirmedOkay -> res(R.string.safety_copy_alert_resolved_okay_at, time(alert.resolvedAt!!))
+            SafetyAlertResolution.Withdrawn -> res(R.string.safety_copy_alert_withdrawn_at, time(alert.resolvedAt!!))
+            null -> res(R.string.safety_copy_alert_resolved)
         }
     }
 
     /** The honest delivery line: who would be told, and that nobody has been. */
-    fun delivery(alert: SafetyAlert): String {
+    fun delivery(alert: SafetyAlert): UiText {
         val awaiting = alert.deliveries.values.count { it == DeliveryStatus.AwaitingRemoteCapability }
         val acknowledged = alert.deliveries.values.count { it == DeliveryStatus.Acknowledged }
         val total = alert.deliveries.size
-        if (total == 0) return "Nobody else is in this circle yet, so there is nobody to tell."
-        val people = if (total == 1) "1 person" else "$total people"
-        val parts = mutableListOf("$people in the circle")
-        if (acknowledged > 0) parts += "$acknowledged acknowledged on this phone"
-        if (awaiting > 0) parts += "$awaiting not reachable from this phone (no remote delivery yet)"
-        return parts.joinToString(" · ")
+        if (total == 0) return res(R.string.safety_copy_delivery_nobody)
+        val parts = mutableListOf(plural(R.plurals.safety_copy_delivery_people_in_circle, total, total))
+        if (acknowledged > 0) parts += plural(R.plurals.safety_copy_delivery_acknowledged_here, acknowledged, acknowledged)
+        if (awaiting > 0) parts += plural(R.plurals.safety_copy_delivery_not_reachable, awaiting, awaiting)
+        return UiText.Join(parts, R.string.list_separator_dot)
     }
 
     /** When the miss was found long after it was due, say so rather than pretending it was instant. */
-    fun missedGap(session: SafetySession): String? {
+    fun missedGap(session: SafetySession): UiText? {
         val observed = session.missedObservedAt ?: return null
         val gap = Duration.between(session.expectedUntil, observed)
         return if (gap < Duration.ofMinutes(2)) null
-        else "Due at ${time(session.expectedUntil)}; this phone noticed at ${time(observed)} (${duration(Duration.ofMinutes(gap.toMinutes()))} later — Cirava was not open to notice sooner)."
+        else res(R.string.safety_copy_missed_gap, time(session.expectedUntil), time(observed), duration(Duration.ofMinutes(gap.toMinutes())))
     }
 
-    fun error(error: SafetyError): String = when (error) {
-        SafetyError.SessionNotFound -> "There's nothing to confirm right now."
-        SafetyError.AlertNotFound -> "That alert no longer exists."
-        SafetyError.CircleNotFound -> "That circle no longer exists."
-        is SafetyError.Denied -> "You can't do that: ${CircleCopy.denial(error.reason)}."
-        is SafetyError.InvalidSessionTransition -> "That check-in already ended (${sessionState(error.from).lowercase()})."
-        is SafetyError.InvalidAlertTransition -> "That alert is already resolved."
-        is SafetyError.InvalidInput -> error.message
-        SafetyError.SessionAlreadyActive -> "You already have a check-in running. Confirm or cancel it first."
-        SafetyError.StorageUnavailable -> "Safety records can't be saved on this phone right now."
+    fun error(error: SafetyError): UiText = when (error) {
+        SafetyError.SessionNotFound -> res(R.string.safety_copy_error_session_not_found)
+        SafetyError.AlertNotFound -> res(R.string.safety_copy_error_alert_not_found)
+        SafetyError.CircleNotFound -> res(R.string.safety_copy_error_circle_not_found)
+        is SafetyError.Denied -> res(R.string.safety_copy_error_denied, CircleCopy.denial(error.reason))
+        is SafetyError.InvalidSessionTransition -> res(R.string.safety_copy_error_session_already_ended, sessionStateInline(error.from))
+        is SafetyError.InvalidAlertTransition -> res(R.string.safety_copy_error_alert_already_resolved)
+        is SafetyError.InvalidInput -> error.message.raw()
+        SafetyError.SessionAlreadyActive -> res(R.string.safety_copy_error_session_already_active)
+        SafetyError.StorageUnavailable -> res(R.string.safety_copy_error_storage_unavailable)
     }
 }

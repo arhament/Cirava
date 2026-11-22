@@ -1,5 +1,6 @@
 package com.cirava.app.features.auth
 
+import com.cirava.app.testing.en
 import com.cirava.app.domain.identity.AuthFailure
 import com.cirava.contract.v1.PasskeyConfigurationProblems
 import com.cirava.contract.v1.PasskeyConfigurationResponse
@@ -21,7 +22,7 @@ class PasskeyFailureCopyTest {
 
     @Test
     fun `every failure has its own headline, so no two causes read the same`() {
-        val headlines = AuthFailure.entries.map { AuthCopy.headline(it) }
+        val headlines = AuthFailure.entries.map { AuthCopy.headline(it).en() }
         assertEquals("a shared headline means two causes are indistinguishable", headlines.size, headlines.toSet().size)
         headlines.forEach { assertTrue("an empty headline", it.isNotBlank()) }
     }
@@ -30,14 +31,14 @@ class PasskeyFailureCopyTest {
     fun `no failure message says only that something failed`() {
         // The message §22 forbids. A person who reads this learns nothing and can do nothing.
         AuthFailure.entries.forEach {
-            val text = AuthCopy.headline(it) + " " + (AuthCopy.detail(it) ?: "")
+            val text = AuthCopy.headline(it).en() + " " + (AuthCopy.detail(it)?.en() ?: "")
             assertFalse("'$it' says only that it failed: $text", text.trim().equals("Passkey failed.", ignoreCase = true))
         }
     }
 
     @Test
     fun `a misconfigured app association is named as Cirava's fault, not the phone's`() {
-        val detail = AuthCopy.detail(AuthFailure.PasskeyAppNotAssociated)
+        val detail = AuthCopy.detail(AuthFailure.PasskeyAppNotAssociated)?.en()
         assertNotNull(detail)
         // The distinction that matters: the person must not go looking at their own settings.
         assertTrue("does not exonerate the phone: $detail", detail!!.contains("isn't your phone's fault"))
@@ -48,14 +49,14 @@ class PasskeyFailureCopyTest {
     @Test
     fun `a cancelled ceremony is not treated as a fault, and does not push the person elsewhere`() {
         assertFalse(AuthCopy.emailCodeIsTheWayIn(AuthFailure.PasskeyCancelled))
-        assertTrue(AuthCopy.detail(AuthFailure.PasskeyCancelled)!!.contains("Nothing was changed"))
+        assertTrue(AuthCopy.detail(AuthFailure.PasskeyCancelled)!!.en().contains("Nothing was changed"))
     }
 
     @Test
     fun `no failure message exposes anything cryptographic`() {
         val forbidden = listOf("challenge", "signature", "origin", "rpId", "assertion", "clientData", "COSE", "base64")
         AuthFailure.entries.forEach { f ->
-            val text = (AuthCopy.headline(f) + " " + (AuthCopy.detail(f) ?: "")).lowercase()
+            val text = (AuthCopy.headline(f).en() + " " + (AuthCopy.detail(f)?.en() ?: "")).lowercase()
             forbidden.forEach { word ->
                 assertFalse("'$f' leaks '$word': $text", text.contains(word.lowercase()))
             }
@@ -151,11 +152,11 @@ class PasskeyFailureCopyTest {
             PasskeyConfigurationProblems.NO_ANDROID_ORIGIN,
             PasskeyConfigurationProblems.NO_CERTIFICATE_FINGERPRINT
         ).forEach {
-            val text = AuthCopy.configurationProblem(it)
+            val text = AuthCopy.configurationProblem(it).en()
             assertTrue("$it fell through to the generic sentence: $text", !text.contains("($it)"))
         }
         // And an unknown code still says something rather than crashing.
-        assertTrue(AuthCopy.configurationProblem("SomethingNew").contains("SomethingNew"))
+        assertTrue(AuthCopy.configurationProblem("SomethingNew").en().contains("SomethingNew"))
     }
 
     // ---- the signal documents -------------------------------------------------------------------

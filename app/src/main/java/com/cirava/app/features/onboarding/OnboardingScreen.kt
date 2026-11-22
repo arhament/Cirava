@@ -51,21 +51,22 @@ fun OnboardingScreen(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)) {
+                val pageDescription = stringResource(R.string.onboarding_page_description, page + 1, OnboardingPages.size)
                 Text(
-                    text = "${page + 1} of ${OnboardingPages.size}",
+                    text = stringResource(R.string.onboarding_page_counter, page + 1, OnboardingPages.size),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.semantics {
-                        contentDescription = "Page ${page + 1} of ${OnboardingPages.size}"
+                        contentDescription = pageDescription
                     }
                 )
                 Text(
-                    text = current.title,
+                    text = stringResource(current.title),
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = current.body,
+                    text = stringResource(current.body),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -87,33 +88,13 @@ fun OnboardingScreen(
     }
 }
 
-internal data class OnboardingPage(val title: String, val body: String)
+internal data class OnboardingPage(@androidx.annotation.StringRes val title: Int, @androidx.annotation.StringRes val body: Int)
 
 internal val OnboardingPages = listOf(
-    OnboardingPage(
-        title = "Know the people you care about are okay",
-        body = "Cirava is for the small group of people who matter to you — family, close " +
-            "friends, a household. It helps you know they're safe, where they said they'd " +
-            "be, and whether anyone needs a hand."
-    ),
-    OnboardingPage(
-        title = "Location is honest, not just a dot",
-        body = "When Cirava shows where someone is, it also shows how recent that is and how " +
-            "sure it is. If a location is out of date, you'll know. Cirava never pretends " +
-            "to know more than it does."
-    ),
-    OnboardingPage(
-        title = "You're always in control",
-        body = "You decide who can see you, how precisely, and for how long — and you can " +
-            "always see who's looking. There is no hidden mode. If someone can see you, " +
-            "you can see them, and you can see that they looked."
-    ),
-    OnboardingPage(
-        title = "Circles are agreements",
-        body = "A circle is a group that agrees to share with each other. Some are ongoing, " +
-            "like family. Some last for one trip or one evening and then end on their own. " +
-            "You'll create your first one after you sign in."
-    )
+    OnboardingPage(title = R.string.onboarding_page1_title, body = R.string.onboarding_page1_body),
+    OnboardingPage(title = R.string.onboarding_page2_title, body = R.string.onboarding_page2_body),
+    OnboardingPage(title = R.string.onboarding_page3_title, body = R.string.onboarding_page3_body),
+    OnboardingPage(title = R.string.onboarding_page4_title, body = R.string.onboarding_page4_body)
 )
 
 @Preview(name = "Onboarding · light", showBackground = true)

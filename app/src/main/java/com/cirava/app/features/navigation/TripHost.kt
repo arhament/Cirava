@@ -1,5 +1,6 @@
 package com.cirava.app.features.navigation
 
+import com.cirava.app.core.text.UiText
 import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.navigation.GuidanceStatus
@@ -18,7 +19,7 @@ data class TripUi(
     val guidance: GuidanceStatus,
     /** False on a build with no backend: route planning is impossible and the screen says so. */
     val routingAvailable: Boolean,
-    val message: String? = null,
+    val message: UiText? = null,
     /**
      * The circles this trip could be shared with. Nothing is selected by default: a person
      * who says nothing has shared nothing (docs/adr/0043).
@@ -86,7 +87,7 @@ sealed interface TripWatchState {
     /** Running, but not shared with anybody yet. */
     data object NeedsSharing : TripWatchState
 
-    data class Offer(val circleName: String) : TripWatchState
+    data class Offer(val circleName: UiText) : TripWatchState
 
-    data class Watching(val circleName: String, val until: java.time.Instant) : TripWatchState
+    data class Watching(val circleName: UiText, val until: java.time.Instant) : TripWatchState
 }

@@ -67,11 +67,12 @@ fun CiravaApp(
     // where both the gate and the account view model are in scope, and a dialog needs no route.
     val offerPasskey by gate.passkeyOffer.collectAsStateWithLifecycle()
     val activity = androidx.compose.ui.platform.LocalContext.current
+    val thisPhone = androidx.compose.ui.res.stringResource(R.string.session_this_phone)
     if (offerPasskey && sessionState is com.cirava.app.domain.identity.SessionState.Authenticated) {
         com.cirava.app.features.auth.PasskeyOfferDialog(
             onCreate = {
                 gate.dismissPasskeyOffer()
-                account.addPasskey(activity, android.os.Build.MODEL ?: "This phone")
+                account.addPasskey(activity, android.os.Build.MODEL ?: thisPhone)
             },
             onDismiss = gate::dismissPasskeyOffer
         )
