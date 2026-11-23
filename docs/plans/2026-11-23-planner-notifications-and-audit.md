@@ -179,3 +179,43 @@ notified nobody else. Both test gatherings were called off.
 **Left:** gatherings created before 51436d3 keep their stored UTC zone and still say "times shown in Z".
 Calling a gathering off takes a few seconds over the network, and the screen shows nothing while it
 waits.
+
+## Whole-app pass on the phone (release 5a597e3), 2026-11-23 night
+
+Tested by driving the app over adb. Nothing was sent to anybody: the owner is the only member of the one
+circle, and every test object was removed afterwards. That covers an invitation link (created, then
+revoked), a check-in (started, then cancelled), two tasks, a birthday and an announcement.
+
+**Worked:**
+- **Map:** switching scope between Everyone and Family, place markers, "Show my location" (live, precise)
+  and Hide, "Save here as a place" (form, then cancel).
+- **Places:** the list, place details with Directions, delete confirmation, and the move-on-map fix
+  (backing out, then a long press offers a new place and does not move the old one).
+- **Circles:** circle details and permissions, the assistant's "not set up" state, invitation links
+  (create and revoke), and the Join screen rejecting a bad link.
+- **Planner:** tasks (add, tick, remove), birthdays (the invalid-date check, add, remove), plus
+  gatherings and announcements as tested earlier.
+- **Safety:** home, check-in start and cancel, settings, and emergency contacts (the add form stays
+  disabled while empty).
+- **Messages:** the empty state and the New screen.
+
+**Found and fixed (this commit):**
+1. "Share a trip" did nothing visible without a location fix: its message was shown only beside a trip.
+2. Tasks, shopping lists and items could be added only with the keyboard's Done key. Each field now has
+   an Add button.
+3. A ticked task vanished at once, with no way to undo. It now stays under "Done just now" for the session.
+4. "Year (optional)" wrapped onto two lines and made that box taller than Day and Month. It now has the
+   label "Year" with the hint "Optional".
+5. A birthday was removed on one tap of the bin beside the name. It now asks first.
+6. Safety, driving, messages, circles, the map, guidance and sign-in showed 24-hour times ("21:05") on a
+   12-hour phone. Every short time now follows the phone's setting.
+
+**Not tested, on purpose:**
+- **Ask for help:** it would alert emergency contacts. The tool sandbox also refused to open even its
+  dialog; the code shows a confirmation comes first.
+- **Calls, and sending messages:** they would reach other people, and the owner's only circle has
+  nobody else in it.
+- **Shopping lists:** there is no way to delete or rename one, so a test list would stay in the owner's
+  account for good. That missing delete is itself a gap, left for a follow-up.
+- **The You tab** (location, notifications, account, driving, automations, privacy, membership): the
+  owner started using the phone partway through, so driving it stopped.

@@ -41,7 +41,7 @@ object GuidanceCopy {
     val DEVIATED: UiText = res(R.string.guidance_copy_deviated)
     val REVOKE_FAILED: UiText = res(R.string.guidance_copy_revoke_failed)
 
-    private val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+    private val time get() = com.cirava.app.core.design.component.PhoneClock.shortTime()
 
     fun distance(metres: Int): UiText = when {
         metres < 950 -> res(R.string.guidance_copy_distance_metres, metres)

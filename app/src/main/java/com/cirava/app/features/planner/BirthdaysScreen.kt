@@ -75,7 +75,11 @@ fun BirthdaysScreen(
                 OutlinedTextField(
                     // Optional, because knowing someone's birthday does not require knowing their age.
                     value = year, onValueChange = { year = it.filter(Char::isDigit).take(4) },
-                    label = { Text(stringResource(R.string.birthdays_year_optional)) }, singleLine = true, keyboardOptions = numbers,
+                    // "Year (optional)" wrapped onto two lines at a phone's width and made this box taller than
+                    // the two beside it (seen on the phone): the label says what it is, the hint says it is optional.
+                    label = { Text(stringResource(R.string.birthdays_year)) },
+                    placeholder = { Text(stringResource(R.string.birthdays_optional)) },
+                    singleLine = true, keyboardOptions = numbers,
                     modifier = Modifier.weight(1.2f).testTag("birthday.year")
                 )
             }
@@ -140,8 +144,20 @@ private fun BirthdayLine(birthday: Birthday, today: LocalDate, onRemove: (com.ci
         if (next == today) {
             Text(stringResource(R.string.birthdays_today), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
-        androidx.compose.material3.IconButton(onClick = { onRemove(birthday.id) }, modifier = Modifier.testTag("birthday.remove.${birthday.id.value}")) {
+        // Removing takes it off the circle's list for everyone, and the bin sits right beside the name.
+        var confirming by androidx.compose.runtime.saveable.rememberSaveable(birthday.id.value) { mutableStateOf(false) }
+        androidx.compose.material3.IconButton(onClick = { confirming = true }, modifier = Modifier.testTag("birthday.remove.${birthday.id.value}")) {
             androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Delete, contentDescription = stringResource(R.string.planner_remove_named, who))
+        }
+        if (confirming) {
+            com.cirava.app.core.design.component.ConfirmDialog(
+                title = stringResource(R.string.birthday_remove_confirm_title, who),
+                body = stringResource(R.string.birthday_remove_confirm_body),
+                confirmLabel = stringResource(R.string.planner_remove),
+                onConfirm = { onRemove(birthday.id) },
+                onDismiss = { confirming = false },
+                tag = "birthday.remove"
+            )
         }
     }
 }

@@ -76,10 +76,16 @@ fun TasksScreen(
             keyboardActions = KeyboardActions(onDone = {
                 if (draft.isNotBlank()) { onCreate(draft); draft = "" }
             }),
+            trailingIcon = {
+                PlannerAddButton(enabled = draft.isNotBlank(), description = stringResource(R.string.tasks_add_button), tag = "tasks.add") {
+                    onCreate(draft); draft = ""
+                }
+            },
             modifier = Modifier.fillMaxWidth().padding(CiravaSpacing.md).testTag("tasks.input")
         )
 
-        if (ui.tasks.isEmpty()) {
+        val doneHere = RecentlyDone.shown(ui)
+        if (ui.tasks.isEmpty() && doneHere.isEmpty()) {
             EmptyState(
                 title = stringResource(R.string.tasks_nothing_to_do),
                 description = stringResource(R.string.tasks_tasks_your_circle_adds_show_up_here_anyo),
@@ -95,6 +101,19 @@ fun TasksScreen(
         ) {
             items(ui.tasks, key = { it.id.value }) { task ->
                 TaskLine(task, now, readerZone, onToggle, onDelete)
+            }
+            if (doneHere.isNotEmpty()) {
+                item {
+                    Text(
+                        stringResource(R.string.tasks_done_just_now),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = CiravaSpacing.md).testTag("tasks.donejustnow")
+                    )
+                }
+                items(doneHere, key = { "done-" + it.id.value }) { task ->
+                    TaskLine(task, now, readerZone, onToggle, onDelete)
+                }
             }
         }
     }

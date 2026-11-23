@@ -125,7 +125,8 @@ class PlannerViewModel @Inject constructor(
         // Nothing of the previous circle's may stand in for this one while it loads.
         content.value = content.value.copy(
             today = null, tasks = emptyList(), lists = emptyList(), items = emptyMap(),
-            birthdays = emptyList(), announcements = emptyList(), calendar = emptyList(), loadProblem = null
+            birthdays = emptyList(), announcements = emptyList(), calendar = emptyList(), loadProblem = null,
+            recentlyDone = emptyList()
         )
         refresh()
     }
@@ -326,12 +327,19 @@ class PlannerViewModel @Inject constructor(
         mutate(PendingOperation.CreateTask(circleId, draft, now)) { gateway.createTask(circleId, draft) }
     }
 
-    override fun setTaskCompleted(taskId: TaskId, completed: Boolean) =
+    override fun setTaskCompleted(taskId: TaskId, completed: Boolean) {
+        // The server lists open tasks only, so a ticked task vanished at once and an accidental tick could
+        // not be taken back (found on the phone). It stays here, ticked, until the circle changes.
+        content.value = content.value.copy(recentlyDone = RecentlyDone.after(content.value, taskId, completed, subject.value, clock.instant()))
         mutate(PendingOperation.SetTaskCompleted(taskId, completed, clock.instant())) {
             gateway.setTaskCompleted(taskId, completed)
         }
+    }
 
-    override fun deleteTask(taskId: TaskId) = mutate { gateway.deleteTask(taskId) }
+    override fun deleteTask(taskId: TaskId) {
+        content.value = content.value.copy(recentlyDone = content.value.recentlyDone.filterNot { it.id == taskId })
+        mutate { gateway.deleteTask(taskId) }
+    }
 
     override fun removeBirthday(birthdayId: com.cirava.app.domain.planner.BirthdayId) = mutate { gateway.removeBirthday(birthdayId) }
 

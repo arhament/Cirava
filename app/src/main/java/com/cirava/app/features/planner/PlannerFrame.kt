@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import com.cirava.app.core.text.resolve
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -113,5 +114,17 @@ fun PlannerFrame(
             }
         }
         content(Modifier.weight(1f))
+    }
+}
+
+/**
+ * The add button at the end of a planner text field (2026-11-23). Tasks, lists and items could only be
+ * added with the keyboard's Done key — found on the phone, where nothing on screen said how to add one,
+ * and a TalkBack user had no control to find at all.
+ */
+@Composable
+internal fun PlannerAddButton(enabled: Boolean, description: String, tag: String, onClick: () -> Unit) {
+    androidx.compose.material3.IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag)) {
+        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Add, contentDescription = description)
     }
 }

@@ -54,7 +54,7 @@ fun CloudSharingSection(host: CloudSharingHost, now: Instant, modifier: Modifier
 
 @Composable
 fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost, modifier: Modifier = Modifier) {
-    val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
+    val time = remember { com.cirava.app.core.design.component.PhoneClock.shortTime().withZone(ZoneId.systemDefault()) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
         HorizontalDivider()
         Text(stringResource(R.string.cloud_sharing_sharing_with_cirava), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)

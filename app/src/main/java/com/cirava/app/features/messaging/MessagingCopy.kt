@@ -51,7 +51,7 @@ object MessagingCopy {
 
     /** The person's own short time, in their locale and zone. */
     fun time(instant: Instant, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
-        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(instant.atZone(zone))
+        com.cirava.app.core.design.component.PhoneClock.shortTime().withLocale(locale).format(instant.atZone(zone))
 
     /** "Today", "Yesterday", or the person's own short date. */
     fun day(instant: Instant, now: Instant, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): UiText {

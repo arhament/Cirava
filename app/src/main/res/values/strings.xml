@@ -2138,4 +2138,15 @@
 
     <!-- Host line on Today (2026-11-23) -->
     <string name="planner_copy_hosting">You\'re hosting</string>
+
+    <!-- Found testing the app on the phone (2026-11-23) -->
+    <string name="birthdays_year">Year</string>
+    <string name="birthdays_optional">Optional</string>
+    <string name="planner_remove">Remove</string>
+    <string name="birthday_remove_confirm_title">Remove %1$s\'s birthday?</string>
+    <string name="birthday_remove_confirm_body">It comes off the circle\'s list for everyone, and the circle stops being reminded.</string>
+    <string name="tasks_add_button">Add task</string>
+    <string name="tasks_done_just_now">Done just now</string>
+    <string name="shopping_add_item_button">Add item</string>
+    <string name="shopping_create_list_button">Create list</string>
 </resources>

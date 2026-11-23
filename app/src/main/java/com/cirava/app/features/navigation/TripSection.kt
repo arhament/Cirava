@@ -67,6 +67,12 @@ fun TripSection(
                 Text(GuidanceCopy.routeError(it).resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.testTag("trip.error"))
             }
         }
+        // Why a trip could not be planned ("Cirava needs your position first") — said even though no trip
+        // exists yet. It was shown only beside a trip, so "Share a trip" without a location fix looked
+        // like a button that ignored the tap (found on the phone, 2026-11-23).
+        ui.message?.let {
+            Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = modifier.testTag("trip.message"))
+        }
         return
     }
 
@@ -178,7 +184,7 @@ fun TripSection(
                     stringResource(
                         R.string.trip_watch_active,
                         watch.circleName.resolve(),
-                        java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT).withZone(java.time.ZoneId.systemDefault()).format(watch.until)
+                        com.cirava.app.core.design.component.PhoneClock.shortTime().withZone(java.time.ZoneId.systemDefault()).format(watch.until)
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,

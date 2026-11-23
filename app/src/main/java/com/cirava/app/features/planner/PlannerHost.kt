@@ -72,6 +72,8 @@ data class PlannerUi(
     val loadProblem: UiText? = null,
     /** The selected circle's other active members, so a gathering can invite them by name. */
     val members: List<com.cirava.app.domain.identity.AccountId> = emptyList(),
+    /** Tasks ticked off on this phone this session, newest first, so a tick can be undone. */
+    val recentlyDone: List<Task> = emptyList(),
     /** A day the calendar should open on (the one a gathering was just planned for). */
     val focus: LocalDate? = null
 )
@@ -186,4 +188,20 @@ data class GatheringDraft(
 
     /** The venue removed; again, nothing else. */
     fun withoutVenue(): GatheringDraft = copy(venue = null, pickedPoint = null)
+}
+
+/** Keeps the tasks ticked off this session (2026-11-23), so an accidental tick can be undone. */
+object RecentlyDone {
+    const val LIMIT = 5
+
+    fun after(ui: PlannerUi, taskId: TaskId, completed: Boolean, me: com.cirava.app.domain.identity.AccountId?, now: Instant): List<Task> {
+        val rest = ui.recentlyDone.filterNot { it.id == taskId }
+        if (!completed) return rest
+        val task = ui.tasks.firstOrNull { it.id == taskId } ?: return ui.recentlyDone
+        val by = me ?: return ui.recentlyDone
+        return (listOf(task.complete(by, now)) + rest).take(LIMIT)
+    }
+
+    /** What the screen shows: ticked here, and not back in the open list from the server. */
+    fun shown(ui: PlannerUi): List<Task> = ui.recentlyDone.filter { done -> ui.tasks.none { it.id == done.id } }
 }

@@ -50,6 +50,12 @@ object PhoneClock {
         null -> DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
     }
 
+    /**
+     * What every screen's short time uses (2026-11-23): safety, driving, messages, circles, the map,
+     * guidance and sign-in all wrote "21:05" on a 12-hour phone, found while testing the app on it.
+     */
+    fun shortTime(): DateTimeFormatter = timeFormatter()
+
     /** A medium date followed by the time, the same way. */
     fun dateAndTimeFormatter(): DateTimeFormatter = when (is24Hour) {
         null -> DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)

@@ -120,7 +120,7 @@ private fun EmailStep(enabled: Boolean, onRequestCode: (String) -> Unit, onUsePa
 @Composable
 private fun CodeStep(state: AuthAttemptState.AwaitingCode, failure: AuthFailure?, onVerify: (String) -> Unit, onCancel: () -> Unit) {
     var code by rememberSaveable { mutableStateOf("") }
-    val until = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()).format(state.expiresAt)
+    val until = com.cirava.app.core.design.component.PhoneClock.shortTime().withZone(ZoneId.systemDefault()).format(state.expiresAt)
     Text(
         text = stringResource(R.string.auth_entry_code_sent, state.email, until),
         style = MaterialTheme.typography.bodyMedium,

@@ -116,7 +116,7 @@ internal object CircleCopy {
 
     /** A time of day in the reader's zone and locale, for "driving since 14:05". */
     fun clock(at: Instant): String =
-        java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT).withZone(java.time.ZoneId.systemDefault()).format(at)
+        com.cirava.app.core.design.component.PhoneClock.shortTime().withZone(java.time.ZoneId.systemDefault()).format(at)
 
     fun action(action: Action): UiText = when (action) {
         Action.ViewCircle -> res(R.string.circle_copy_action_view_circle)

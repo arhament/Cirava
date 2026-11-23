@@ -88,6 +88,11 @@ fun ShoppingScreen(
                     keyboardActions = KeyboardActions(onDone = {
                         if (listName.isNotBlank()) { onCreateList(listName); listName = "" }
                     }),
+                    trailingIcon = {
+                        PlannerAddButton(enabled = listName.isNotBlank(), description = stringResource(R.string.shopping_create_list_button), tag = "shopping.newlist.add") {
+                            onCreateList(listName); listName = ""
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().testTag("shopping.newlist")
                 )
             }
@@ -122,6 +127,11 @@ fun ShoppingScreen(
             keyboardActions = KeyboardActions(onDone = {
                 if (draft.isNotBlank()) { onAddItem(listId, draft); draft = "" }
             }),
+            trailingIcon = {
+                PlannerAddButton(enabled = draft.isNotBlank(), description = stringResource(R.string.shopping_add_item_button), tag = "shopping.input.add") {
+                    onAddItem(listId, draft); draft = ""
+                }
+            },
             modifier = Modifier.fillMaxWidth().padding(CiravaSpacing.md).testTag("shopping.input")
         )
 

@@ -71,7 +71,7 @@ object SafetyCopy {
 
     /** The person's own short time (7:05 PM or 19:05), in their locale and zone at the moment of rendering. */
     fun time(instant: Instant, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
-        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(instant.atZone(zone))
+        com.cirava.app.core.design.component.PhoneClock.shortTime().withLocale(locale).format(instant.atZone(zone))
 
     fun duration(d: Duration): UiText {
         val minutes = d.toMinutes()

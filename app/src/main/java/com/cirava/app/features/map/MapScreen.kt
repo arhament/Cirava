@@ -502,7 +502,7 @@ private fun SelectedCard(marker: MapMarker, onClear: () -> Unit, onRouteHere: ((
 @Composable
 private fun OwnCard(state: MapScreenState, now: Instant, onRemediate: (LocationRemediation) -> Unit, onSaveHere: () -> Unit) {
     val p = state.own
-    val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
+    val time = remember { com.cirava.app.core.design.component.PhoneClock.shortTime().withZone(ZoneId.systemDefault()) }
     SectionHeader(stringResource(R.string.map_you))
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
