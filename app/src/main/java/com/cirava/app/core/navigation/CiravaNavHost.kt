@@ -779,7 +779,8 @@ fun CiravaNavHost(
                                 { openDirections(venue.coordinate, venue.label) }
                             },
                             onCancel = { ui.open?.let { planner.cancelGathering(it.gathering.id) } },
-                            onBack = { planner.closeGathering(); navController.popBackStack() }
+                            onBack = { planner.closeGathering(); navController.popBackStack() },
+                            isHost = ui.open != null && ui.me != null && ui.open.gathering.host == ui.me
                         )
                     }
                 }

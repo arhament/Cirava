@@ -69,7 +69,9 @@ class PlannerViewModel @Inject constructor(
     private val gateway: PlannerGateway,
     private val cloud: com.cirava.app.data.location.cloud.LocationCloudService,
     private val outbox: com.cirava.app.domain.planner.PlannerOutbox,
-    private val clock: Clock
+    private val clock: Clock,
+    /** The phone's own zone, read at each use: the injected clock is UTC (IdentityModule). */
+    private val zones: com.cirava.app.domain.notification.ZoneSource
 ) : ViewModel(), PlannerHost {
 
     private val subject: StateFlow<AccountId?> = identity.sessionState
@@ -90,7 +92,10 @@ class PlannerViewModel @Inject constructor(
         ui.copy(circles = options, selected = picked ?: options.firstOrNull()?.circleId, me = subject.value)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlannerUi(available = gateway !== UnavailablePlannerGateway))
 
-    private val zone: ZoneId get() = clock.zone
+    // Was `clock.zone`. The app's clock is Clock.systemUTC(), so every gathering was created in UTC and
+    // shown in UTC (8:30 pm in Lahore read "15:30"), and Today's "today" was UTC's day: after 7 pm in
+    // Pakistan tomorrow's dinner appeared under today. Found on the phone, 2026-11-23.
+    private val zone: ZoneId get() = zones.current()
 
     init {
         // Somebody else changed something in this circle: go and look, through the ordinary

@@ -2132,4 +2132,7 @@
     <string name="directions_open">Directions</string>
     <string name="directions_no_app">No app on this phone can give directions. Install Google Maps or another maps app.</string>
     <string name="map_share_trip">Share a trip</string>
+
+    <!-- Host line on a gathering (2026-11-23) -->
+    <string name="gathering_detail_you_are_hosting">You\'re hosting this.</string>
 </resources>

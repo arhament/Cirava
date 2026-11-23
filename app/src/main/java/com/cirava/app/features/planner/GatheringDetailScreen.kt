@@ -62,7 +62,9 @@ fun GatheringDetailScreen(
     onNavigate: (() -> Unit)?,
     onCancel: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The reader planned it. A host is never "not invited" to their own gathering (found on the phone). */
+    isHost: Boolean = false
 ) {
     if (view == null) {
         EmptyState(
@@ -128,7 +130,14 @@ fun GatheringDetailScreen(
 
         HorizontalDivider()
 
-        if (view.myRsvp == null) {
+        if (isHost) {
+            Text(
+                stringResource(R.string.gathering_detail_you_are_hosting),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("gathering.hosting")
+            )
+        } else if (view.myRsvp == null) {
             // Never asked is not the same as not answered, and the screen says which.
             Text(
                 stringResource(R.string.gathering_detail_you_re_not_invited_to_this_one_you_can_s),
