@@ -95,8 +95,8 @@ fun StartCheckInContent(
     val choiceGone = chosenByPerson && audience == null
     var duration by remember { mutableStateOf(preferences.defaultDuration) }
     var journey by remember { mutableStateOf(false) }
-    var label by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
+    var label by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var note by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var arriveAt by remember { mutableStateOf<PlaceId?>(null) }
     // A place deleted while the form is open is not silently kept: its id would watch nothing.
     LaunchedEffect(places) { if (arriveAt != null && places.none { it.id == arriveAt }) arriveAt = null }

@@ -173,6 +173,7 @@ dependencies {
     // Calls (docs/adr/0050): peer-to-peer media; the server never carries any. The AAR is used with its
     // copy of `org.jni_zero` removed — see `strippedWebrtcAar` below.
     implementation(files(strippedWebrtcAar.flatMap { it.archiveFile }).builtBy(strippedWebrtcAar))
+    testImplementation(libs.ktor.client.mock)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))

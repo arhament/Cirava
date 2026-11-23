@@ -87,6 +87,13 @@ class TripViewModel @Inject constructor(
     private val snapshots = MutableStateFlow(TripSnapshot(trip = null))
     private val messages = MutableStateFlow<UiText?>(null)
     private val routingAvailable = gateway !== UnavailableRoutePlanningGateway
+
+    /**
+     * The server said it has no route provider (production has no Routes key, 2026-11-23). Learned
+     * once, so the in-app trip stops being offered instead of failing on every tap; directions still
+     * work through the phone's maps app.
+     */
+    private val routingUnconfigured = MutableStateFlow(false)
     private val sharingAvailable = sharing !== UnavailableTripSharingGateway
 
     /** Who is following this trip, and everything Cirava does about it. Empty until the person chooses. */
@@ -154,10 +161,11 @@ class TripViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TripWatchState.NotOffered)
 
-    override val state: StateFlow<TripUi> = combine(snapshots, navigation.status, messages, audienceOptions, shared, watchState) { values ->
+    override val state: StateFlow<TripUi> = combine(snapshots, navigation.status, messages, audienceOptions, shared, watchState, routingUnconfigured) { values ->
         @Suppress("UNCHECKED_CAST")
         TripUi(
-            snapshot = values[0] as TripSnapshot, guidance = values[1] as GuidanceStatus, routingAvailable = routingAvailable,
+            snapshot = values[0] as TripSnapshot, guidance = values[1] as GuidanceStatus,
+            routingAvailable = routingAvailable && !(values[6] as Boolean),
             message = values[2] as UiText?,
             audience = if (sharingAvailable) values[3] as List<TripAudienceOption> else emptyList(),
             sharing = (values[4] as Set<*>).isNotEmpty(),
@@ -197,7 +205,9 @@ class TripViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            snapshots.value = controller.plan(me, origin, destination, mode)
+            val planned = controller.plan(me, origin, destination, mode)
+            if (planned.error == com.cirava.app.domain.navigation.RouteError.NotConfigured) routingUnconfigured.value = true
+            snapshots.value = planned
             routeShape = decode()
         }
     }

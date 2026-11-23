@@ -222,7 +222,9 @@ fun MapScreenContent(
     tripUi: com.cirava.app.features.navigation.TripUi? = null,
     onOpenNavigation: (() -> Unit)? = null,
     onCheckIn: (() -> Unit)? = null,
-    onOpenSafety: (() -> Unit)? = null
+    onOpenSafety: (() -> Unit)? = null,
+    /** Hands a destination to the phone's maps app for turn-by-turn. Replaceable in tests. */
+    openDirections: (Coordinate, String?) -> Unit = com.cirava.app.core.navigation.rememberOpenDirections()
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val peek = maxHeight * PEEK_FRACTION
@@ -376,7 +378,12 @@ fun MapScreenContent(
                         SelectedCard(
                             marker,
                             onClear = { onSelect(null) },
-                            onRouteHere = if (trip != null && tripUi?.routingAvailable == true && tripUi.snapshot.trip == null) {
+                            // Real turn-by-turn from where the phone is, in the phone's maps app. It used
+                            // to plan through the server's Routes API, which production has no key for:
+                            // every tap answered 503 and nothing happened.
+                            onRouteHere = { openDirections(marker.coordinate, markerName) },
+                            // Cirava's own trip — an ETA the circle can follow — where routing is set up.
+                            onShareTrip = if (trip != null && tripUi?.routingAvailable == true && tripUi.snapshot.trip == null) {
                                 { trip.plan(com.cirava.app.features.map.destinationOf(marker, markerName)) }
                             } else null
                         )
@@ -473,7 +480,7 @@ private fun MapCanvas(
 }
 
 @Composable
-private fun SelectedCard(marker: MapMarker, onClear: () -> Unit, onRouteHere: (() -> Unit)? = null) {
+private fun SelectedCard(marker: MapMarker, onClear: () -> Unit, onRouteHere: (() -> Unit)? = null, onShareTrip: (() -> Unit)? = null) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(CiravaSpacing.md), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
@@ -482,6 +489,9 @@ private fun SelectedCard(marker: MapMarker, onClear: () -> Unit, onRouteHere: ((
             }
             onRouteHere?.let { route ->
                 TextButton(onClick = route, modifier = Modifier.testTag("map.routehere")) { Text(stringResource(R.string.map_route_here)) }
+            }
+            onShareTrip?.let { share ->
+                TextButton(onClick = share, modifier = Modifier.testTag("map.sharetrip")) { Text(stringResource(R.string.map_share_trip)) }
             }
             TextButton(onClick = onClear) { Text(stringResource(R.string.map_close)) }
         }

@@ -159,6 +159,15 @@ fun NavigationScreen(
                                 OutlinedButton(onClick = { host.stopGuidance() }, modifier = Modifier.testTag("nav.stop")) { Text(stringResource(R.string.navigation_stop_navigation)) }
                             } else if (ui.guidance.canStart) {
                                 Button(onClick = { host.startGuidance() }, modifier = Modifier.testTag("nav.start")) { Text(stringResource(R.string.navigation_navigate)) }
+                            } else {
+                                // Cirava's own guidance is not available on this build or phone: the
+                                // phone's maps app still gives turn-by-turn from here.
+                                val openDirections = com.cirava.app.core.navigation.rememberOpenDirections()
+                                ui.snapshot.trip?.destination?.let { d ->
+                                    Button(onClick = { openDirections(d.coordinate, d.label) }, modifier = Modifier.testTag("nav.directions")) {
+                                        Text(stringResource(R.string.directions_open))
+                                    }
+                                }
                             }
                         }
                     }

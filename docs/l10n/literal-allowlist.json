@@ -262,6 +262,16 @@
    "file": "app/src/main/java/com/cirava/app/domain/identity/PersonNames.kt",
    "text": "Member ",
    "reason": "names"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/core/navigation/ExternalDirections.kt",
+   "text": "google.navigation:q=$lat,$lng&mode=d",
+   "reason": "wire"
+  },
+  {
+   "file": "app/src/main/java/com/cirava/app/core/navigation/ExternalDirections.kt",
+   "text": "geo:$lat,$lng?q=$lat,$lng$name",
+   "reason": "wire"
   }
  ]
 }

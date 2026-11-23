@@ -67,17 +67,19 @@ fun CalendarScreen(
     onNewGathering: (() -> Unit)? = null,
     today: LocalDate = LocalDate.now(readerZone)
 ) {
-    var selected by remember(ui.month) { mutableStateOf(if (ui.month.month == today.month) today else ui.month) }
+    // The day just planned, when the planner was asked to show it; otherwise today in today's month.
+    var selected by remember(ui.month, ui.focus) {
+        mutableStateOf(
+            ui.focus?.takeIf { YearMonth.from(it) == YearMonth.from(ui.month) }
+                ?: if (YearMonth.from(ui.month) == YearMonth.from(today)) today else ui.month
+        )
+    }
     val month = YearMonth.from(ui.month)
 
     // Every occurrence in the month, keyed by its local day, so a recurring gathering marks
     // each day it actually falls on rather than only the day its series began.
     val byDay: Map<LocalDate, List<Pair<GatheringView, Instant>>> = remember(ui.calendar, readerZone) {
-        ui.calendar.flatMap { view ->
-            val starts = view.occurrences.ifEmpty { listOf(view.gathering.window.startsAt) }
-            starts.map { view to it }
-        }.filterNot { it.first.gathering.isCancelled }
-            .groupBy { it.second.atZone(readerZone).toLocalDate() }
+        CalendarDays.group(ui.calendar, readerZone)
     }
 
     Column(modifier = modifier.fillMaxSize().testTag("planner.calendar")) {
@@ -246,4 +248,14 @@ private fun DayCell(
             }
         }
     }
+}
+
+/** Which day each gathering is drawn on: every occurrence, on its own local date in the reader's zone. */
+object CalendarDays {
+    fun group(calendar: List<GatheringView>, readerZone: ZoneId): Map<LocalDate, List<Pair<GatheringView, Instant>>> =
+        calendar.flatMap { view ->
+            val starts = view.occurrences.ifEmpty { listOf(view.gathering.window.startsAt) }
+            starts.map { view to it }
+        }.filterNot { it.first.gathering.isCancelled }
+            .groupBy { it.second.atZone(readerZone).toLocalDate() }
 }

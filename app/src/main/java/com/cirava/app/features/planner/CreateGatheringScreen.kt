@@ -70,15 +70,29 @@ fun CreateGatheringScreen(
     /** The moment the screen treats as now: what "today" and "already passed" are measured against. */
     now: Instant = Instant.now(),
     /** Whether the clock reads 24-hour. Null follows the phone's own setting, which is what people expect. */
-    is24Hour: Boolean? = null
+    is24Hour: Boolean? = null,
+    /**
+     * Everything typed so far, held by the view model (2026-11-23). It lived in this composable's own
+     * `remember`, which is thrown away the moment the venue picker opens: somebody who named the
+     * gathering and chose next Friday came back from choosing a venue to an empty name and today's
+     * date — and if they did not notice, the gathering was created for today. Null keeps it here,
+     * for previews and tests that have no view model.
+     */
+    draft: GatheringDraft? = null,
+    onDraftChange: (GatheringDraft) -> Unit = {},
+    /** Why the last save did not go through. The form stays as it was, so it can simply be tried again. */
+    problem: String? = null
 ) {
     val twentyFour = is24Hour ?: com.cirava.app.core.design.component.rememberIs24HourClock()
     val today = remember(now, zone) { now.atZone(zone).toLocalDate() }
-    var title by remember { mutableStateOf("") }
-    var allDay by remember { mutableStateOf(false) }
-    var date by remember { mutableStateOf(GatheringSchedule.initialDate(now, zone)) }
-    var time by remember { mutableStateOf(GatheringSchedule.EVENING) }
-    var invited by remember { mutableStateOf(setOf<String>()) }
+    var held by remember { mutableStateOf(GatheringDraft()) }
+    val current = draft ?: held
+    val update: (GatheringDraft) -> Unit = { next -> if (draft != null) onDraftChange(next) else held = next }
+    val title = current.title
+    val allDay = current.allDay
+    val date = current.date ?: GatheringSchedule.initialDate(now, zone)
+    val time = current.time ?: GatheringSchedule.EVENING
+    val invited = current.invited
     var pickingTime by remember { mutableStateOf(false) }
     var pickingDate by remember { mutableStateOf(false) }
 
@@ -95,7 +109,7 @@ fun CreateGatheringScreen(
             title = stringResource(R.string.create_gathering_choose_time),
             initial = time,
             is24Hour = twentyFour,
-            onConfirm = { time = it; pickingTime = false },
+            onConfirm = { update(current.copy(time = it)); pickingTime = false },
             onDismiss = { pickingTime = false },
             tag = "gatheringCreate"
         )
@@ -104,7 +118,7 @@ fun CreateGatheringScreen(
         GatheringDateDialog(
             initial = date,
             earliest = today,
-            onConfirm = { date = it; pickingDate = false },
+            onConfirm = { update(current.copy(date = it)); pickingDate = false },
             onDismiss = { pickingDate = false }
         )
     }
@@ -125,7 +139,7 @@ fun CreateGatheringScreen(
 
             OutlinedTextField(
                 value = title,
-                onValueChange = { title = it.take(Gathering.MAX_TITLE_LENGTH) },
+                onValueChange = { update(current.copy(title = it.take(Gathering.MAX_TITLE_LENGTH))) },
                 label = { Text(PlannerVenueCopy.CREATE_TITLE_LABEL.resolve()) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("gatheringCreate.title")
@@ -136,14 +150,14 @@ fun CreateGatheringScreen(
                 // A day either side stays one tap away; the date itself opens a calendar for anything
                 // further. Each control says what it does, so the row works with TalkBack.
                 val dateDescription = stringResource(R.string.create_gathering_date_described, dateText)
-                StepperButton("−", stringResource(R.string.create_gathering_earlier_day), "gatheringCreate.dateBack", enabled = date.isAfter(today)) { date = date.minusDays(1) }
+                StepperButton("−", stringResource(R.string.create_gathering_earlier_day), "gatheringCreate.dateBack", enabled = date.isAfter(today)) { update(current.copy(date = date.minusDays(1))) }
                 androidx.compose.material3.OutlinedButton(
                     onClick = { pickingDate = true },
                     modifier = Modifier.weight(1f).semantics { contentDescription = dateDescription }.testTag("gatheringCreate.date")
                 ) {
                     Text(dateText, style = MaterialTheme.typography.bodyLarge)
                 }
-                StepperButton("+", stringResource(R.string.create_gathering_later_day), "gatheringCreate.dateForward") { date = date.plusDays(1) }
+                StepperButton("+", stringResource(R.string.create_gathering_later_day), "gatheringCreate.dateForward") { update(current.copy(date = date.plusDays(1))) }
             }
             if (!allDay) {
                 // The time opens a real clock: 12-hour with an explicit AM/PM where the phone reads
@@ -158,7 +172,7 @@ fun CreateGatheringScreen(
             }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(PlannerVenueCopy.ALL_DAY.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                Switch(checked = allDay, onCheckedChange = { allDay = it }, modifier = Modifier.testTag("gatheringCreate.allDay"))
+                Switch(checked = allDay, onCheckedChange = { update(current.copy(allDay = it)) }, modifier = Modifier.testTag("gatheringCreate.allDay"))
             }
 
             HorizontalDivider()
@@ -188,13 +202,14 @@ fun CreateGatheringScreen(
                         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         Switch(
                             checked = id in invited,
-                            onCheckedChange = { on -> invited = if (on) invited + id else invited - id },
+                            onCheckedChange = { on -> update(current.copy(invited = if (on) invited + id else invited - id)) },
                             modifier = Modifier.semantics { contentDescription = inviteDescription }
                         )
                     }
                 }
             }
 
+            problem?.let { DegradedBanner(message = it, modifier = Modifier.testTag("gatheringCreate.problem")) }
             blocker?.let { DegradedBanner(message = stringResource(R.string.create_gathering_not_ready_yet), detail = it, modifier = Modifier.testTag("gatheringCreate.blocker")) }
 
             Button(

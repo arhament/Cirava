@@ -320,6 +320,8 @@ fun CiravaNavHost(
         }
     }
 
+    val openDirections = rememberOpenDirections()
+
     val backEntry by navController.currentBackStackEntryAsState()
     val currentTab = CiravaTab.of(backEntry?.destination?.route)
     val unread = (conversationsOverview as? ConversationsState.Content)?.view?.unreadTotal ?: 0
@@ -492,6 +494,11 @@ fun CiravaNavHost(
 
                 composable(CiravaDestinations.Main.MAP) {
                     val event by map.event.collectAsStateWithLifecycle()
+                    // A map that was not opened by a place's "Move on map" is not moving anything. The
+                    // move target used to outlive backing out of that flow, so the next long press
+                    // anywhere silently moved the place and popped the Map tab's own root.
+                    val openedForMove = navController.previousBackStackEntry?.destination?.route == CiravaDestinations.Main.PLACE_DETAIL
+                    LaunchedEffect(openedForMove) { if (!openedForMove) map.cancelPick() }
                     LaunchedEffect(event) {
                         when (val e = event ?: return@LaunchedEffect) {
                             is MapEvent.CreatePlaceAt -> {
@@ -514,7 +521,7 @@ fun CiravaNavHost(
                                     )
                                 }
                             }
-                            is MapEvent.PlaceMoved -> navController.popBackStack()
+                            is MapEvent.PlaceMoved -> if (openedForMove) navController.popBackStack()
                             is MapEvent.Failed -> snackbar.showSnackbar(e.text.resolve(context))
                         }
                         map.consumeEvent()
@@ -605,19 +612,35 @@ fun CiravaNavHost(
                     composable(CiravaDestinations.Main.GATHERING_NEW) {
                         val ui = planner.state.collectAsStateWithLifecycle().value
                         val draft = planner.gatheringDraft.collectAsStateWithLifecycle().value
+                        // Saving: the form waits for the server, and closes only once the gathering exists.
+                        var saving by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) { planner.clearMessage() }
                         com.cirava.app.features.planner.CreateGatheringScreen(
                             circleName = ui.circles.firstOrNull { it.circleId == ui.selected }?.name,
                             venue = draft.venue,
                             // The circle's other active members, by the name this reader knows them by
                             // (ADR 0053): a nickname, their chosen name, or a short code — never an email.
                             invitable = ui.members.map { it.value to com.cirava.app.domain.identity.PersonNames.of(it) },
-                            busy = ui.loading,
+                            busy = ui.loading || saving,
+                            problem = if (saving) null else ui.message?.resolve(),
                             onPickVenue = { navController.navigate(CiravaDestinations.Main.GATHERING_VENUE) },
                             onClearVenue = planner::clearVenue,
+                            draft = draft,
+                            onDraftChange = planner::editGatheringDraft,
                             onCreate = { title, start, end, allDay, invite ->
-                                planner.createGathering(title, start, end, allDay, draft.venue, invite)
-                                planner.cancelGatheringDraft()
-                                navController.popBackStack()
+                                // It used to clear the form and close before the server answered, so a
+                                // refused or offline create lost everything that had been typed.
+                                saving = true
+                                planner.createGathering(title, start, end, allDay, draft.venue, invite) { created ->
+                                    saving = false
+                                    if (created) {
+                                        planner.cancelGatheringDraft()
+                                        // Back on the calendar at the day it was planned for, so it is
+                                        // seen where it was put — next month's dinner used to be out of view.
+                                        planner.focusOn(start.atZone(java.time.ZoneId.systemDefault()).toLocalDate())
+                                        navController.popBackStack()
+                                    }
+                                }
                             },
                             onCancel = { planner.cancelGatheringDraft(); navController.popBackStack() }
                         )
@@ -749,8 +772,11 @@ fun CiravaNavHost(
                             // The gathering link only travels where the consent did: with the
                             // sharing switch off, this is an ordinary trip to a place, and
                             // nobody at the gathering is told anything about it.
-                            onNavigate = plannerNavigation(trip, ui.open, ui.open?.sharingArrival == true) {
-                                selectTab(CiravaTab.Map)
+                            // Directions to the venue from where the phone is, in its maps app. This
+                            // used to plan through the server's Routes API (no key in production, so a
+                            // 503 every time) and then show the map with nothing on it.
+                            onNavigate = ui.open?.gathering?.takeIf { !it.isCancelled }?.venue?.let { venue ->
+                                { openDirections(venue.coordinate, venue.label) }
                             },
                             onCancel = { ui.open?.let { planner.cancelGathering(it.gathering.id) } },
                             onBack = { planner.closeGathering(); navController.popBackStack() }
@@ -814,10 +840,13 @@ fun CiravaNavHost(
                 ) { entry ->
                     val id = PlaceId(entry.arguments!!.getString(CiravaDestinations.Main.PLACE_ID_ARG)!!)
                     LaunchedEffect(id) { places.select(id) }
+                    // Back on the place means the map is no longer moving it, moved or not.
+                    LaunchedEffect(Unit) { map.cancelPick() }
                     val detail by places.detail.collectAsStateWithLifecycle()
                     PlaceDetailScreen(
                         place = detail,
                         onBack = { navController.popBackStack() },
+                        onDirections = { p -> openDirections(p.coordinate, p.name) },
                         onRename = { name -> places.rename(id, name) },
                         onSetKind = { kind -> places.setKind(id, kind) },
                         onMove = {
@@ -1225,29 +1254,3 @@ private fun safetyStatusLine(state: SafetyOverviewState, now: Instant): UiText? 
     }
 }
 
-/**
- * The gathering screen's Navigate action, or null when there is nothing honest for it to do
- * (docs/adr/0044).
- *
- * Null on a build with no trip flow at all, for a gathering with no venue, and for one that
- * has been called off — a button that is present and does nothing is worse than no button.
- *
- * What it does when it exists is the whole of the handoff: turn the venue into the
- * destination Phase 14 already understands, hand it to the trip flow to plan, and show the
- * person the trip surface. It does **not** start the journey. Setting off is a decision, and
- * the planner does not make it on anybody's behalf.
- */
-private fun plannerNavigation(
-    trip: com.cirava.app.features.navigation.TripHost?,
-    view: com.cirava.app.domain.planner.GatheringView?,
-    sharingArrival: Boolean,
-    onShowTrip: () -> Unit
-): (() -> Unit)? {
-    if (trip == null || view == null) return null
-    val destination = com.cirava.app.domain.planner.GatheringNavigation
-        .destinationOf(view.gathering, linkToGathering = sharingArrival) ?: return null
-    return {
-        trip.plan(destination)
-        onShowTrip()
-    }
-}

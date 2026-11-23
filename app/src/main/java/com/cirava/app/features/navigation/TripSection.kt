@@ -201,6 +201,12 @@ fun TripSection(
                             OutlinedButton(onClick = onStopGuidance, modifier = Modifier.testTag("trip.stopnav")) { Text(stringResource(R.string.trip_stop_navigation)) }
                         } else if (ui.guidance.canStart) {
                             Button(onClick = onStartGuidance, modifier = Modifier.testTag("trip.startnav")) { Text(stringResource(R.string.trip_navigate)) }
+                        } else {
+                            val openDirections = com.cirava.app.core.navigation.rememberOpenDirections()
+                            Button(
+                                onClick = { openDirections(trip.destination.coordinate, trip.destination.label) },
+                                modifier = Modifier.testTag("trip.directions")
+                            ) { Text(stringResource(R.string.directions_open)) }
                         }
                         OutlinedButton(onClick = onCancel, modifier = Modifier.testTag("trip.cancel")) { Text(stringResource(R.string.trip_end_trip)) }
                     }

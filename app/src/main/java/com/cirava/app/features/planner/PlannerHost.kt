@@ -71,7 +71,9 @@ data class PlannerUi(
      */
     val loadProblem: UiText? = null,
     /** The selected circle's other active members, so a gathering can invite them by name. */
-    val members: List<com.cirava.app.domain.identity.AccountId> = emptyList()
+    val members: List<com.cirava.app.domain.identity.AccountId> = emptyList(),
+    /** A day the calendar should open on (the one a gathering was just planned for). */
+    val focus: LocalDate? = null
 )
 
 /**
@@ -89,13 +91,18 @@ interface PlannerHost {
 
     fun showMonth(month: LocalDate)
 
+    /** Opens the calendar on [day]'s month with [day] chosen. */
+    fun focusOn(day: LocalDate)
+
     fun createGathering(
         title: String,
         startsAt: Instant,
         endsAt: Instant?,
         allDay: Boolean,
         venue: Venue?,
-        invite: List<String>
+        invite: List<String>,
+        /** True once the server has the gathering; false when it was refused or could not be sent. */
+        onSettled: (Boolean) -> Unit = {}
     )
 
     /**
@@ -124,6 +131,9 @@ interface PlannerHost {
     fun venuePointPicked(coordinate: com.cirava.app.domain.location.Coordinate)
 
     fun cancelGatheringDraft()
+
+    /** The form changed (a name typed, a day or time chosen, someone invited). */
+    fun editGatheringDraft(draft: GatheringDraft)
 
     fun respond(gatheringId: GatheringId, answer: Rsvp, shareArrival: Boolean)
 
@@ -161,5 +171,19 @@ interface PlannerHost {
 data class GatheringDraft(
     val venue: Venue? = null,
     val pickingOnMap: Boolean = false,
-    val pickedPoint: com.cirava.app.domain.location.Coordinate? = null
-)
+    val pickedPoint: com.cirava.app.domain.location.Coordinate? = null,
+    // The form itself (2026-11-23): kept here, not in the screen, so the venue picker and the map can
+    // come and go without taking the name, the day or the time with them.
+    val title: String = "",
+    /** Null until chosen: the screen then offers this evening, or tomorrow's. */
+    val date: java.time.LocalDate? = null,
+    val time: java.time.LocalTime? = null,
+    val allDay: Boolean = false,
+    val invited: Set<String> = emptySet()
+) {
+    /** A venue was chosen: the map stops answering, and nothing typed so far is touched. */
+    fun withVenue(chosen: Venue): GatheringDraft = copy(venue = chosen, pickingOnMap = false, pickedPoint = null)
+
+    /** The venue removed; again, nothing else. */
+    fun withoutVenue(): GatheringDraft = copy(venue = null, pickedPoint = null)
+}

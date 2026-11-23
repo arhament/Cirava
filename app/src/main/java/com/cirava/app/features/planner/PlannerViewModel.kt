@@ -214,6 +214,11 @@ class PlannerViewModel @Inject constructor(
         }
     }
 
+    override fun focusOn(day: LocalDate) {
+        content.value = content.value.copy(focus = day)
+        showMonth(day)
+    }
+
     override fun showMonth(month: LocalDate) {
         content.value = content.value.copy(month = month.withDayOfMonth(1))
         val circleId = state.value.selected ?: return
@@ -237,10 +242,11 @@ class PlannerViewModel @Inject constructor(
         endsAt: Instant?,
         allDay: Boolean,
         venue: Venue?,
-        invite: List<String>
+        invite: List<String>,
+        onSettled: (Boolean) -> Unit
     ) {
-        val circleId = state.value.selected ?: return
-        val me = subject.value ?: return
+        val circleId = state.value.selected ?: return onSettled(false)
+        val me = subject.value ?: return onSettled(false)
         val now = clock.instant()
         val draft = runCatching {
             Gathering(
@@ -251,9 +257,9 @@ class PlannerViewModel @Inject constructor(
             )
         }.getOrNull() ?: run {
             content.value = content.value.copy(message = PlannerCopy.INVALID_GATHERING)
-            return
+            return onSettled(false)
         }
-        mutate { gateway.createGathering(circleId, draft, invite.map { AccountId(it) }) }
+        mutate(onSettled = onSettled) { gateway.createGathering(circleId, draft, invite.map { AccountId(it) }) }
     }
 
     // ---- the gathering draft (docs/adr/0046) ----------------------------------------------------
@@ -263,9 +269,15 @@ class PlannerViewModel @Inject constructor(
 
     override fun startGatheringDraft() { draft.value = GatheringDraft() }
 
-    override fun chooseVenue(venue: Venue) { draft.value = GatheringDraft(venue = venue) }
+    // Choosing a venue used to replace the whole draft with `GatheringDraft(venue = venue)`.
+    override fun chooseVenue(venue: Venue) { draft.value = draft.value.withVenue(venue) }
 
-    override fun clearVenue() { draft.value = draft.value.copy(venue = null, pickedPoint = null) }
+    override fun clearVenue() { draft.value = draft.value.withoutVenue() }
+
+    override fun editGatheringDraft(draft: GatheringDraft) {
+        // The venue and the map-picking state are the picker's to change, never the form's.
+        this.draft.value = draft.copy(venue = this.draft.value.venue, pickingOnMap = this.draft.value.pickingOnMap, pickedPoint = this.draft.value.pickedPoint)
+    }
 
     override fun beginPickingVenueOnMap() { draft.value = draft.value.copy(pickingOnMap = true, pickedPoint = null) }
 

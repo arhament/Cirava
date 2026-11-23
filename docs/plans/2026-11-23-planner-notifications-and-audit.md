@@ -106,3 +106,46 @@ Empty, loading, error and unavailable states come from the planner frame.
 - Notification taps that target a tab root (Safety) still push it rather than switching tabs.
   Harmless, and changing it means reordering the host's effects.
 - Notification text still names no gathering title. That is by design (ADR 0044: lock-screen safe).
+
+## Follow-up the same day: form state, dates, directions
+
+**Gathering form reset after choosing a venue.** The form kept its fields in plain `remember`, which
+is discarded when the venue picker opens. `chooseVenue` also replaced the whole draft with
+`GatheringDraft(venue = venue)`. The name went blank and the date fell back to today. The form now
+lives in the view model's `GatheringDraft` (title, date, time, all-day, invitations), and choosing or
+removing a venue touches only the venue (`withVenue` / `withoutVenue`). Saving now waits for the
+server: the form closes only once the gathering exists, and a refusal keeps everything typed and
+says why. Before, it cleared and closed on tap.
+
+**Future gathering showing on today.** The same reset was the cause: the date silently fell back to
+today, so the gathering really was created for today. The rest of the path was checked and is
+correct. Screen arithmetic, the request body, the server's window query and occurrence expansion, and
+the calendar's day grouping are now pinned by `GatheringDateRoundTripTest`, which runs the real
+gateway against a scripted server. After creating, the calendar opens on the gathering's own day and
+month. Before, a gathering next month was simply out of view.
+
+**"Route here" / "Navigate" did nothing.** Production has no `CIRAVA_ROUTES_API_KEY` (Google Routes is
+paid), and the server log shows every `POST /v1/routes:plan` answering 503. These actions now hand the
+destination to the phone's maps app (`ExternalDirections`). It tries Google Maps' own
+`google.navigation:` first, then any `geo:` app, then the browser. That gives live, rerouting
+turn-by-turn from the current GPS position. The maps app asks for its own location permission, so
+Cirava needs none for this, and nothing about the person leaves the phone.
+- **Map marker card:** "Route here" opens directions. "Share a trip" (Cirava's own trip, with an ETA
+  the circle can follow) stays where routing is configured. The trip view model learns the server's
+  "not configured" answer and stops offering it for the session.
+- **Gathering "Navigate"** opens directions to the venue.
+- **Saved place details** gain "Directions".
+- **Trips:** the trip card and navigation screen offer "Directions" wherever Cirava's in-app guidance
+  cannot start.
+
+**Other sub-screen and map flows.**
+- The same trap as the venue picker existed for "Move on map". Backing out left the place in move
+  mode, so a later long-press anywhere moved it and popped the Map tab's root. Moving now ends when
+  the place screen returns or when the map wasn't opened for a move.
+- Typed text in Birthdays, Shopping, Tasks and the check-in label/note now survives rotation and the
+  app being reclaimed in the background (`rememberSaveable`).
+- The venue picker, place create/rename and announcements already kept their input.
+- There is no edit-gathering screen to check.
+
+Still left: Cirava's own trip and route watch need a Routes key on the server (a paid Google
+service). Without it they are not offered, and directions go through the maps app instead.

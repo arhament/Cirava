@@ -55,7 +55,7 @@ fun TasksScreen(
     onDelete: (TaskId) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var draft by remember { mutableStateOf("") }
+    var draft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
 
     Column(modifier.fillMaxSize().testTag("planner.tasks")) {
         PlannerCopy.sync(ui.sync)?.resolve()?.let {

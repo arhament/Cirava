@@ -45,10 +45,10 @@ fun BirthdaysScreen(
     modifier: Modifier = Modifier,
     onRemove: (com.cirava.app.domain.planner.BirthdayId) -> Unit = {}
 ) {
-    var name by remember { mutableStateOf("") }
-    var day by remember { mutableStateOf("") }
-    var month by remember { mutableStateOf("") }
-    var year by remember { mutableStateOf("") }
+    var name by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var day by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var month by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var year by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val checked = BirthdayInput.check(name, day, month, year, today)
     val numbers = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
 

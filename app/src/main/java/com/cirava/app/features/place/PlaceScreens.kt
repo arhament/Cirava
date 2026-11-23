@@ -190,7 +190,9 @@ fun PlaceDetailScreen(
     onSetKind: (PlaceKind) -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Turn-by-turn to this place in the phone's maps app. Null offers no button. */
+    onDirections: ((Place) -> Unit)? = null
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         if (place == null) {
@@ -218,6 +220,9 @@ fun PlaceDetailScreen(
             )
             Text(stringResource(R.string.place_spot, PlaceCopy.coordinate(place.coordinate)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             place.address?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            onDirections?.let { go ->
+                Button(onClick = { go(place) }, modifier = Modifier.testTag("place.directions")) { Text(stringResource(R.string.directions_open)) }
+            }
 
             HorizontalDivider()
 

@@ -59,7 +59,7 @@ fun ShoppingScreen(
     onRemoveItem: ((ShoppingItemId) -> Unit)? = null
 ) {
     var selected by remember(ui.lists) { mutableStateOf(ui.lists.firstOrNull()?.id) }
-    var draft by remember { mutableStateOf("") }
+    var draft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
 
     Column(modifier.fillMaxSize().testTag("planner.shopping")) {
         PlannerCopy.sync(ui.sync)?.resolve()?.let {
@@ -72,7 +72,7 @@ fun ShoppingScreen(
         }
 
         if (ui.lists.isEmpty()) {
-            var listName by remember { mutableStateOf("") }
+            var listName by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
             Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                 EmptyState(
                     title = stringResource(R.string.shopping_no_lists_yet),
