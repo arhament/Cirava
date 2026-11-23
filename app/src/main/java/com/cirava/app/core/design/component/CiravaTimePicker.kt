@@ -34,6 +34,33 @@ object ClockFormat {
         DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a", locale).format(time)
 }
 
+/**
+ * The phone's 12/24-hour choice for code that formats times outside composition (2026-11-23). Set by the
+ * activity whenever it starts; null where nothing has set it (JVM tests), which keeps the language's own
+ * default. Found on the phone: a 12-hour phone showed planner times as "20:30" while the time picker
+ * said "8:30 pm".
+ */
+object PhoneClock {
+    @Volatile var is24Hour: Boolean? = null
+
+    /** A time formatter that follows [is24Hour] when it is known. */
+    fun timeFormatter(): DateTimeFormatter = when (is24Hour) {
+        true -> DateTimeFormatter.ofPattern("HH:mm")
+        false -> DateTimeFormatter.ofPattern("h:mm a")
+        null -> DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+    }
+
+    /** A medium date followed by the time, the same way. */
+    fun dateAndTimeFormatter(): DateTimeFormatter = when (is24Hour) {
+        null -> DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
+        else -> java.time.format.DateTimeFormatterBuilder()
+            .appendLocalized(java.time.format.FormatStyle.MEDIUM, null)
+            .appendLiteral(", ")
+            .appendPattern(if (is24Hour == true) "HH:mm" else "h:mm a")
+            .toFormatter()
+    }
+}
+
 /** Whether this phone reads a 24-hour clock: the person's own setting, not a guess from the language. */
 @Composable
 fun rememberIs24HourClock(): Boolean {

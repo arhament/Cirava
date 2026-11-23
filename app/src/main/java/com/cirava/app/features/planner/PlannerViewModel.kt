@@ -93,8 +93,9 @@ class PlannerViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlannerUi(available = gateway !== UnavailablePlannerGateway))
 
     // Was `clock.zone`. The app's clock is Clock.systemUTC(), so every gathering was created in UTC and
-    // shown in UTC (8:30 pm in Lahore read "15:30"), and Today's "today" was UTC's day: after 7 pm in
-    // Pakistan tomorrow's dinner appeared under today. Found on the phone, 2026-11-23.
+    // shown in UTC (8:30 pm in Lahore read "15:30", "times shown in Z"), and Today's day boundaries were
+    // UTC's: in Pakistan, anything between midnight and 5 am fell on the wrong day. Found on the phone,
+    // 2026-11-23.
     private val zone: ZoneId get() = zones.current()
 
     init {

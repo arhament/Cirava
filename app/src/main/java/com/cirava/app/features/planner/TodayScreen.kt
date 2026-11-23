@@ -117,9 +117,9 @@ fun TodayScreen(
                 )
             }
 
-            section(R.string.today_happening_now, today.happeningNow, readerZone, onOpenGathering, "planner.now")
-            section(R.string.today_later_today, today.laterToday, readerZone, onOpenGathering, "planner.later")
-            section(R.string.today_tomorrow, today.tomorrow, readerZone, onOpenGathering, "planner.tomorrow")
+            section(R.string.today_happening_now, today.happeningNow, readerZone, onOpenGathering, "planner.now", ui.me)
+            section(R.string.today_later_today, today.laterToday, readerZone, onOpenGathering, "planner.later", ui.me)
+            section(R.string.today_tomorrow, today.tomorrow, readerZone, onOpenGathering, "planner.tomorrow", ui.me)
 
             if (today.overdue.isNotEmpty()) {
                 item { SectionHeading(stringResource(R.string.today_overdue), "planner.overdue") }
@@ -155,11 +155,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.section(
     lines: List<TodayGathering>,
     readerZone: ZoneId,
     onOpen: (String) -> Unit,
-    tag: String
+    tag: String,
+    me: com.cirava.app.domain.identity.AccountId? = null
 ) {
     if (lines.isEmpty()) return
     item { SectionHeading(stringResource(heading), tag) }
-    items(lines, key = { it.gathering.id.value + it.startsAt }) { GatheringRow(it, readerZone, onOpen) }
+    items(lines, key = { it.gathering.id.value + it.startsAt }) { GatheringRow(it, readerZone, onOpen, me) }
 }
 
 @Composable
@@ -173,7 +174,7 @@ private fun SectionHeading(text: String, tag: String) {
 }
 
 @Composable
-private fun GatheringRow(line: TodayGathering, readerZone: ZoneId, onOpen: (String) -> Unit) {
+private fun GatheringRow(line: TodayGathering, readerZone: ZoneId, onOpen: (String) -> Unit, me: com.cirava.app.domain.identity.AccountId? = null) {
     Surface(
         tonalElevation = CiravaElevation.raised,
         shape = MaterialTheme.shapes.medium,
@@ -195,7 +196,12 @@ private fun GatheringRow(line: TodayGathering, readerZone: ZoneId, onOpen: (Stri
                 Text(it.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                stringResource(R.string.planner_pair, PlannerCopy.rsvp(line.myRsvp).resolve(), PlannerCopy.summary(line.summary).resolve()),
+                // The host is "hosting", not "not invited" (found on the phone).
+                stringResource(
+                    R.string.planner_pair,
+                    if (me != null && line.gathering.host == me) stringResource(R.string.planner_copy_hosting) else PlannerCopy.rsvp(line.myRsvp).resolve(),
+                    PlannerCopy.summary(line.summary).resolve()
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

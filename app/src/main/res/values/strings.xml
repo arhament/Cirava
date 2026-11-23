@@ -2135,4 +2135,7 @@
 
     <!-- Host line on a gathering (2026-11-23) -->
     <string name="gathering_detail_you_are_hosting">You\'re hosting this.</string>
+
+    <!-- Host line on Today (2026-11-23) -->
+    <string name="planner_copy_hosting">You\'re hosting</string>
 </resources>

@@ -64,6 +64,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // The person may have switched between a 12- and a 24-hour clock while Cirava was away.
+        com.cirava.app.core.design.component.PhoneClock.is24Hour = android.text.format.DateFormat.is24HourFormat(this)
         foreground.set(true)
     }
 

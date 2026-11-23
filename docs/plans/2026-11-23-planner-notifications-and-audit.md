@@ -149,3 +149,33 @@ Cirava needs none for this, and nothing about the person leaves the phone.
 
 Still left: Cirava's own trip and route watch need a Routes key on the server (a paid Google
 service). Without it they are not offered, and directions go through the maps app instead.
+
+## Tested on the phone (release build), 2026-11-23 evening
+
+Driven over adb on the owner's Xiaomi. The only member of "Family" is the owner, so the test gatherings
+notified nobody else. Both test gatherings were called off.
+
+**Worked:**
+- The form kept its name, date, time and venue through the saved-place picker, through picking on the
+  map, and through a rotation.
+- Past days are disabled in the date picker, and the clock shows an explicit a.m./p.m. selector.
+- After saving, the calendar opened on the gathering's day.
+- Navigate opened Google Maps in turn-by-turn navigation from the current position.
+- Call this off asked first, then showed "Called off".
+
+**Found and fixed:**
+- **Times were stored and shown in UTC.** The planner took its zone from the app's `Clock`, which is
+  `Clock.systemUTC()`, so 8:30 pm read "15:30, times shown in Z" (51436d3). Correction to the first
+  write-up and that commit message: Pakistan is UTC+5, so the wrong day boundary affected only
+  gatherings between midnight and 5 am. It did not move evening gatherings to "today". The "future date
+  shows as today" report came from the form losing its date (9682a3f).
+- A host was told "You're not invited to this one" on the gathering screen (51436d3), and "Not invited"
+  on Today (this commit).
+- Planner times ignored the phone's 12-hour setting ("20:30" next to a picker saying "8:30 pm"). They
+  now follow it (`PhoneClock`, set when the activity starts).
+- In landscape the calendar did not scroll, so the day's gatherings under the grid were unreachable.
+  The screen now scrolls as one column.
+
+**Left:** gatherings created before 51436d3 keep their stored UTC zone and still say "times shown in Z".
+Calling a gathering off takes a few seconds over the network, and the screen shows nothing while it
+waits.

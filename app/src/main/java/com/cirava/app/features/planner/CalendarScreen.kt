@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -82,7 +83,9 @@ fun CalendarScreen(
         CalendarDays.group(ui.calendar, readerZone)
     }
 
-    Column(modifier = modifier.fillMaxSize().testTag("planner.calendar")) {
+    // Scrolls as a whole: in landscape the month grid fills the height, and the day's gatherings under
+    // it were cut off with no way to reach them (found on the phone).
+    Column(modifier = modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).testTag("planner.calendar")) {
         Row(
             Modifier.fillMaxWidth().padding(CiravaSpacing.sm),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -171,12 +174,11 @@ fun CalendarScreen(
                 modifier = Modifier.padding(CiravaSpacing.md).testTag("calendar.empty")
             )
         } else {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(CiravaSpacing.md),
+            Column(
+                Modifier.fillMaxWidth().padding(CiravaSpacing.md),
                 verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)
             ) {
-                items(agenda, key = { it.first.gathering.id.value + it.second }) { (view, start) ->
+                agenda.forEach { (view, start) ->
                     Surface(
                         tonalElevation = CiravaElevation.raised,
                         shape = MaterialTheme.shapes.medium,

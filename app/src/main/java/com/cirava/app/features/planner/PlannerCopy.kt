@@ -53,10 +53,14 @@ object PlannerCopy {
     private val dayOnly = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
     private val monthOnly = DateTimeFormatter.ofPattern("LLLL yyyy")
 
-    /** A gathering's own zone decides what "7pm" means, not the reader's. */
-    fun timeOf(instant: Instant, zone: ZoneId): String = time.format(instant.atZone(zone))
+    /** A gathering's own zone decides what "7pm" means, not the reader's. The phone's clock decides how it is written. */
+    fun timeOf(instant: Instant, zone: ZoneId): String =
+        (if (com.cirava.app.core.design.component.PhoneClock.is24Hour == null) time else com.cirava.app.core.design.component.PhoneClock.timeFormatter())
+            .format(instant.atZone(zone))
 
-    fun dateAndTimeOf(instant: Instant, zone: ZoneId): String = dayAndTime.format(instant.atZone(zone))
+    fun dateAndTimeOf(instant: Instant, zone: ZoneId): String =
+        (if (com.cirava.app.core.design.component.PhoneClock.is24Hour == null) dayAndTime else com.cirava.app.core.design.component.PhoneClock.dateAndTimeFormatter())
+            .format(instant.atZone(zone))
 
     fun dayOf(date: LocalDate): String = dayOnly.format(date)
 
