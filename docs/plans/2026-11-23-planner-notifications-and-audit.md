@@ -219,3 +219,33 @@ revoked), a check-in (started, then cancelled), two tasks, a birthday and an ann
   account for good. That missing delete is itself a gap, left for a follow-up.
 - **The You tab** (location, notifications, account, driving, automations, privacy, membership): the
   owner started using the phone partway through, so driving it stopped.
+
+### The You tab and Messages settings (continued the same night)
+
+**Worked:**
+- **Your location:** Start and Stop collecting.
+- **Notifications:** the new Plans switch (off, then back on); quiet hours with the a.m./p.m. picker
+  (turned on, then back off).
+- **Account & security:** sessions, devices, passkeys and security history.
+- **Driving:** start and end, and settings.
+- **Automations:** a test rule ("When I stop driving, remind me", just me) was created, its history
+  read, switched off and on, and deleted after confirming.
+- **Membership and Privacy & data:** both read well, and the privacy policy link opens (200).
+
+**Found and fixed (this commit):**
+7. Messaging settings said messages and read receipts would sync "once messaging sync is available".
+   The server already syncs them. The settings now say so when connected, as the conversation list did.
+8. Driving settings said "no remote delivery yet". The phone publishes driving presence to the server,
+   so the chosen circle's phones do see it. The copy now says that when connected.
+9. Automations: an automation's on/off switch had no label for TalkBack, and its preset times read
+   "8:00" and "18:00" on a 12-hour phone. Both are fixed.
+10. Account and location times were 24-hour with seconds ("21:14:15"); they now follow the phone's clock.
+
+**For the owner, not changed by me:**
+- Android's notification permission for Cirava is **off** on this phone ("Notifications are off for this
+  phone"). Until it is turned on, no gathering, announcement or safety notification can appear.
+- Two older sessions for this same phone (22 Nov) are still signed in. The owner may want to sign them
+  out from Account & security.
+
+**Gap noted:** the automation builder offers only fixed times ("every day at 8:00", "after 18:00"), with
+no way to choose a time. It needs the same time picker the planner has: a follow-up.

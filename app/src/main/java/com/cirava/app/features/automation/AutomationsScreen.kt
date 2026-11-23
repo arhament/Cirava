@@ -143,11 +143,15 @@ private fun AutomationRowView(
                 )
             }
             if (canChange) {
+                val toggleDescription = stringResource(R.string.automation_toggle_described, row.summary)
                 Switch(
                     checked = row.enabled,
                     onCheckedChange = { onSetEnabled(row.id, it) },
                     enabled = !busy,
-                    modifier = Modifier.testTag("automation.toggle.${row.id}")
+                    // It had no label: TalkBack announced a switch without saying what it turns on or off.
+                    modifier = Modifier
+                        .semantics { contentDescription = toggleDescription }
+                        .testTag("automation.toggle.${row.id}")
                 )
             }
         }

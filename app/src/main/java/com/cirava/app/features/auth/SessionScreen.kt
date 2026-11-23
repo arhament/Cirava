@@ -83,7 +83,7 @@ fun SessionScreen(
     onOpenPrivacy: (() -> Unit)? = null
 ) {
     val activity = LocalActivity.current ?: LocalContext.current
-    val dateTime = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
+    val dateTime = remember { com.cirava.app.core.design.component.PhoneClock.dateAndTimeFormatter().withZone(ZoneId.systemDefault()) }
     val method = when (session.method) {
         AuthenticationMethod.Passkey -> stringResource(R.string.session_a_passkey)
         AuthenticationMethod.EmailCode -> stringResource(R.string.session_an_email_code)

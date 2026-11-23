@@ -176,7 +176,7 @@ fun LocationScreenContent(
                                 stringResource(
                                     R.string.location_viewer_allowed_until,
                                     com.cirava.app.domain.identity.PersonNames.of(v.account),
-                                    java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withZone(java.time.ZoneId.systemDefault()).format(it)
+                                    com.cirava.app.core.design.component.PhoneClock.dateAndTimeFormatter().withZone(java.time.ZoneId.systemDefault()).format(it)
                                 )
                             } ?: stringResource(R.string.location_viewer_allowed, com.cirava.app.domain.identity.PersonNames.of(v.account)),
                             style = MaterialTheme.typography.bodyMedium,

@@ -116,7 +116,8 @@ class DrivingViewModel @Inject constructor(
             DrivingSettingsState(
                 preferences = record.preferences,
                 share = me?.let { account -> record.grants.firstOrNull { it.granter == account && DrivingGrantPolicy.isEffective(it, now) } },
-                circles = mine
+                circles = mine,
+                reachesOtherPhones = service.reachesOtherPhones
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DrivingSettingsState(DrivingPreferences.Default, null, emptyList()))
 

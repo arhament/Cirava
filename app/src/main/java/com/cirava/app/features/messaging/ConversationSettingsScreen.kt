@@ -188,10 +188,19 @@ fun MessagingSettingsScreen(host: MessagingHost, onBack: () -> Unit, onOpenNotif
                 Text(stringResource(R.string.conversation_settings_messaging), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                 TextButton(onClick = {}, enabled = false) { Text(" ") }
             }
-            SwitchRow(MessagingCopy.READ_RECEIPTS_TITLE.resolve(), MessagingCopy.READ_RECEIPTS_BODY.resolve(), state.preferences.shareReadReceipts, host::setShareReadReceipts)
+            // With the server connected, messages and read receipts do sync: "once messaging sync is available"
+            // was out of date on every device that had one (found on the phone, 2026-11-23).
+            val synced = host.remoteConnected
+            SwitchRow(
+                MessagingCopy.READ_RECEIPTS_TITLE.resolve(),
+                (if (synced) MessagingCopy.READ_RECEIPTS_BODY_SYNCED else MessagingCopy.READ_RECEIPTS_BODY).resolve(),
+                state.preferences.shareReadReceipts, host::setShareReadReceipts
+            )
             HorizontalDivider(modifier = Modifier.padding(vertical = CiravaSpacing.sm), color = MaterialTheme.colorScheme.outlineVariant)
             TextButton(onClick = onOpenNotifications, modifier = Modifier.padding(horizontal = CiravaSpacing.sm)) { Text(stringResource(R.string.conversation_settings_notification_settings)) }
-            Text(MessagingCopy.SYNC_LIMITATION.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(CiravaSpacing.lg))
+            if (!synced) {
+                Text(MessagingCopy.SYNC_LIMITATION.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(CiravaSpacing.lg))
+            }
         }
     }
 }

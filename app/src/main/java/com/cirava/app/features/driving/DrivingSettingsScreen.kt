@@ -69,7 +69,9 @@ fun DrivingSettingsContent(
                 ChoiceRow(circle.displayName, selected = current == circle.id) { onShareWith(circle.id) }
             }
             Text(
-                stringResource(R.string.driving_settings_whether_you_re_in_driving_mode_never_whe),
+                // "No remote delivery yet" was true before the server took driving presence; with it, the
+                // chosen circle's phones do see it (found on the phone, 2026-11-23).
+                stringResource(if (state.reachesOtherPhones) R.string.driving_settings_who_sees_it_synced else R.string.driving_settings_whether_you_re_in_driving_mode_never_whe),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

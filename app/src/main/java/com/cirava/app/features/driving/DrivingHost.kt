@@ -40,7 +40,9 @@ data class DrivingSettingsState(
     val preferences: DrivingPreferences,
     val share: DrivingShareGrant?,
     /** Circles the person is an active member of: the only possible audiences. */
-    val circles: List<Circle>
+    val circles: List<Circle>,
+    /** The server hears this phone's driving state, so the chosen circle's phones can show it. */
+    val reachesOtherPhones: Boolean = false
 )
 
 sealed interface DrivingMessage {

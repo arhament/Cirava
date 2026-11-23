@@ -2149,4 +2149,15 @@
     <string name="tasks_done_just_now">Done just now</string>
     <string name="shopping_add_item_button">Add item</string>
     <string name="shopping_create_list_button">Create list</string>
+
+    <!-- Read receipts with sync connected (2026-11-23) -->
+    <string name="messaging_copy_read_receipts_body_synced">When on, the people you talk to can see that you\'ve read their messages. Off, nobody is told.</string>
+
+    <!-- Driving settings with the server connected (2026-11-23) -->
+    <string name="driving_settings_who_sees_it_synced">Whether you\'re in driving mode — never where you are. The active members of the circle you choose see it in Cirava, whatever their role; your position stays behind location sharing.</string>
+
+    <!-- Automation times and switch label (2026-11-23) -->
+    <string name="automation_builder_every_day_at">Every day at %1$s</string>
+    <string name="automation_builder_after">After %1$s</string>
+    <string name="automation_toggle_described">Run “%1$s”</string>
 </resources>

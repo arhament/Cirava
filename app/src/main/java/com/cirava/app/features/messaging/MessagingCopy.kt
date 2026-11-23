@@ -47,6 +47,7 @@ object MessagingCopy {
     val PRIVATE_LIMITATION: UiText = res(R.string.messaging_copy_private_limitation)
     val READ_RECEIPTS_TITLE: UiText = res(R.string.messaging_copy_read_receipts_title)
     val READ_RECEIPTS_BODY: UiText = res(R.string.messaging_copy_read_receipts_body)
+    val READ_RECEIPTS_BODY_SYNCED: UiText = res(R.string.messaging_copy_read_receipts_body_synced)
     val DELETE_FOR_EVERYONE_NOTE: UiText = res(R.string.messaging_copy_delete_for_everyone_note)
 
     /** The person's own short time, in their locale and zone. */

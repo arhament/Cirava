@@ -111,7 +111,7 @@ internal object CircleCopy {
 
     // A raw instant ("2026-11-01T12:00:00Z") is a log line, not a time a person reads.
     private fun until(expiresAt: Instant): String =
-        java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
+        com.cirava.app.core.design.component.PhoneClock.dateAndTimeFormatter()
             .withZone(java.time.ZoneId.systemDefault()).format(expiresAt)
 
     /** A time of day in the reader's zone and locale, for "driving since 14:05". */

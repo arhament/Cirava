@@ -123,7 +123,7 @@ fun AutomationBuilderScreen(
                     // on a server in another one.
                     val everyDay = DayOfWeek.entries.toSet()
                     val eightAm = AutomationTrigger.AtTime(LocalTime.of(8, 0), everyDay, zone)
-                    Chip(stringResource(R.string.automation_builder_every_day_at_8_00), state.trigger == eightAm) { onChooseTrigger(eightAm) }
+                    Chip(stringResource(R.string.automation_builder_every_day_at, com.cirava.app.core.design.component.ClockFormat.format(java.time.LocalTime.of(8, 0), com.cirava.app.core.design.component.rememberIs24HourClock(), java.util.Locale.getDefault())), state.trigger == eightAm) { onChooseTrigger(eightAm) }
 
                     // Observed on this phone and published to the server (docs/adr/0046, "Gap C
                     // closed"). `BecomesActivity(Walking)` rather than every kind: Cycling is offered
@@ -155,7 +155,7 @@ fun AutomationBuilderScreen(
                     val onTrip = AutomationCondition.OnATrip
                     val lowBattery = AutomationCondition.BatteryBelow(20)
                     Toggle(stringResource(R.string.automation_builder_on_weekdays), weekdays, state, onAddCondition, onRemoveCondition)
-                    Toggle(stringResource(R.string.automation_builder_after_18_00), evening, state, onAddCondition, onRemoveCondition)
+                    Toggle(stringResource(R.string.automation_builder_after, com.cirava.app.core.design.component.ClockFormat.format(java.time.LocalTime.of(18, 0), com.cirava.app.core.design.component.rememberIs24HourClock(), java.util.Locale.getDefault())), evening, state, onAddCondition, onRemoveCondition)
                     Toggle(stringResource(R.string.automation_builder_while_driving), driving, state, onAddCondition, onRemoveCondition)
                     Toggle(stringResource(R.string.automation_builder_while_on_a_trip), onTrip, state, onAddCondition, onRemoveCondition)
                     Toggle(stringResource(R.string.automation_builder_battery_under_20), lowBattery, state, onAddCondition, onRemoveCondition)
