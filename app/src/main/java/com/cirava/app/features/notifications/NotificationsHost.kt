@@ -41,6 +41,7 @@ interface NotificationsHost {
     fun setSafetyEnabled(enabled: Boolean)
     fun setDrivingEnabled(enabled: Boolean)
     fun setMessagingEnabled(enabled: Boolean)
+    fun setPlannerEnabled(enabled: Boolean)
     fun setQuietEnabled(enabled: Boolean)
     fun setQuietWindow(start: LocalTime, end: LocalTime)
 

@@ -34,6 +34,12 @@ sealed interface NotificationTarget {
      * somebody was later removed from is not opened by a notification they still have.
      */
     data class OpenGathering(val gatheringId: com.cirava.app.domain.planner.GatheringId) : NotificationTarget
+
+    /**
+     * One circle's announcements, re-authorized as membership of that circle at tap time. Its own
+     * target because "someone posted a notice" opened Today, where the notice is one line among many.
+     */
+    data class OpenAnnouncements(val circleId: CircleId) : NotificationTarget
 }
 
 /**
@@ -56,6 +62,7 @@ object NotificationTargetCodec {
         is NotificationTarget.OpenConversation -> "conversation" to target.conversationId.value
         NotificationTarget.OpenPlanner -> "planner" to null
         is NotificationTarget.OpenGathering -> "gathering" to target.gatheringId.value
+        is NotificationTarget.OpenAnnouncements -> "announcements" to target.circleId.value
     }
 
     fun decode(type: String?, id: String?): NotificationTarget? = when (type) {
@@ -72,6 +79,7 @@ object NotificationTargetCodec {
         "gathering" -> id?.takeIf { it.isNotBlank() }?.let {
             NotificationTarget.OpenGathering(com.cirava.app.domain.planner.GatheringId(it))
         }
+        "announcements" -> id?.takeIf { it.isNotBlank() }?.let { NotificationTarget.OpenAnnouncements(CircleId(it)) }
         else -> null
     }
 }

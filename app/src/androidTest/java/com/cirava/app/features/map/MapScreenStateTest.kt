@@ -197,6 +197,8 @@ class MapScreenStateTest {
         screenshot("place-detail")
 
         composeTestRule.onNodeWithText("Delete place").performScrollTo().performClick()
+        // Deleting asks first now; the dialog's own button carries it out.
+        composeTestRule.onNodeWithTag("place.delete.confirm").performClick()
         // Back on the map; the list confirms the deletion.
         composeTestRule.onNodeWithText("On this map").assertIsDisplayed()
         composeTestRule.onNodeWithText("Places").performClick()

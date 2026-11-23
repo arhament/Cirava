@@ -73,4 +73,35 @@ object PushKeys {
      * `GET /v1/calls/{id}`. The id is the call; who is calling and the offer are read, not carried.
      */
     const val TARGET_CALL = "call"
+
+    /*
+     * The planner (docs/adr/0044). Before these existed a gathering, an announcement or a reminder
+     * reached only phones whose realtime socket happened to be open at that moment: nobody else was
+     * ever told that dinner had been planned. Each target names what happened, because the phone
+     * cannot tell a new gathering from an edited one by reading it, and the id is the gathering's
+     * (or, for an announcement, the circle's). The title, the venue and the words still never
+     * travel: the phone reads the gathering through the authorised route and the notification says
+     * only that something happened in which circle.
+     */
+
+    /** A gathering was created that this person can see, or they were invited to one. Id: the gathering. */
+    const val TARGET_GATHERING_INVITED = "gathering-invited"
+
+    /** A gathering this person can see was edited. Id: the gathering. */
+    const val TARGET_GATHERING_CHANGED = "gathering-changed"
+
+    /** A gathering this person can see was called off. Id: the gathering. */
+    const val TARGET_GATHERING_CANCELLED = "gathering-cancelled"
+
+    /** A gathering this person is coming to (or hosting) starts within the reminder lead. Id: the gathering. */
+    const val TARGET_GATHERING_SOON = "gathering-soon"
+
+    /** Somebody posted an announcement in a circle. Id: the circle. */
+    const val TARGET_ANNOUNCEMENT = "announcement"
+
+    /** Every planner target, so a phone can tell a planner wake-up from anything else at a glance. */
+    val PLANNER_TARGETS: Set<String> = setOf(
+        TARGET_GATHERING_INVITED, TARGET_GATHERING_CHANGED, TARGET_GATHERING_CANCELLED,
+        TARGET_GATHERING_SOON, TARGET_ANNOUNCEMENT
+    )
 }

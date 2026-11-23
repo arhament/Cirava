@@ -85,6 +85,26 @@ class PushFanOut(
             val recipient = id("recipient") ?: return null
             return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_CALL, event.aggregateId), setOf(recipient))
         }
+        // The planner (docs/adr/0044). Until this branch a new gathering, an edit, a cancellation, an
+        // announcement and the reminder before a gathering woke nobody: they were realtime frames only,
+        // so the people who most needed telling — the ones with the app closed — never heard. The
+        // service decided who each change concerns (visibility and invitations are planner rules);
+        // this only drops anybody who stopped being an active member before the event was delivered.
+        if (event.aggregateType == com.cirava.backend.planner.PlannerPushEvents.AGGREGATE) {
+            val target = com.cirava.backend.planner.PlannerPushEvents.targetFor(event.eventType) ?: return null
+            val circleId = id("circleId") ?: return null
+            val subject = payload["subject"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return null
+            val named = (payload["recipients"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                .mapNotNull { runCatching { UUID.fromString(it.jsonPrimitive.content) }.getOrNull() }
+                .toSet()
+            if (named.isEmpty()) return null
+            val active = db.read { tx ->
+                tx.query("SELECT account_id FROM memberships WHERE circle_id = ? AND state = 'Active'", circleId) { rs -> rs.getObject("account_id", UUID::class.java) }
+            }.toSet()
+            val accounts = named intersect active
+            if (accounts.isEmpty()) return null
+            return Plan(PushWakeUp(event.id.toString(), target, subject), accounts)
+        }
         if (event.aggregateType == "EmergencyContact") {
             val asked = id("accountId") ?: return null
             return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_CONTACT_REQUEST, event.aggregateId), setOf(asked))

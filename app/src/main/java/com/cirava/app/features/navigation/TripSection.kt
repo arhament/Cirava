@@ -178,7 +178,7 @@ fun TripSection(
                     stringResource(
                         R.string.trip_watch_active,
                         watch.circleName.resolve(),
-                        java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault()).format(watch.until)
+                        java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT).withZone(java.time.ZoneId.systemDefault()).format(watch.until)
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,

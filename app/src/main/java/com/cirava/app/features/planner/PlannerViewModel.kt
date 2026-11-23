@@ -116,8 +116,17 @@ class PlannerViewModel @Inject constructor(
     override fun selectCircle(circleId: CircleId) {
         if (chosen.value == circleId) return
         chosen.value = circleId
+        // Nothing of the previous circle's may stand in for this one while it loads.
+        content.value = content.value.copy(
+            today = null, tasks = emptyList(), lists = emptyList(), items = emptyMap(),
+            birthdays = emptyList(), announcements = emptyList(), calendar = emptyList(), loadProblem = null
+        )
         refresh()
     }
+
+    /** The circle whose answers [content] currently holds, and the gatherings Today was built from. */
+    private var loadedFor: CircleId? = null
+    private var lastGatherings: List<GatheringView> = emptyList()
 
     override fun refresh() {
         val circleId = state.value.selected ?: chosen.value ?: return
@@ -133,29 +142,45 @@ class PlannerViewModel @Inject constructor(
             // Five independent questions, asked at once rather than one after another. Answering
             // them in series cost a round trip each, which on a phone is the difference between
             // a screen that appears and a screen that arrives in pieces.
+            //
+            // A read that fails keeps what this circle last showed rather than becoming an empty list:
+            // offline, the planner used to say "Nothing planned today" and show every list empty, which
+            // is a guess presented as an answer. The failure itself is said once, with a retry.
+            val before = content.value.takeIf { loadedFor == circleId }
+            val problems = mutableListOf<PlannerError>()
+            fun <T> PlannerOutcome<T>.orKept(kept: T): T = when (this) {
+                is PlannerOutcome.Ok -> value
+                is PlannerOutcome.Err -> { problems += error; kept }
+            }
+            val todaysGatherings = before?.today?.let { lastGatherings } ?: emptyList()
             val gatherings: List<GatheringView>
             val tasks: List<Task>
             val birthdays: List<Birthday>
             val announcements: List<Announcement>
             val lists: List<ShoppingList>
             coroutineScope {
-                val calendarAt = async { gateway.calendar(circleId, dayFrom, dayTo).valueOr(emptyList()) }
-                val tasksAt = async { gateway.tasks(circleId).valueOr(emptyList()) }
-                val birthdaysAt = async { gateway.birthdays(circleId).valueOr(emptyList()) }
-                val announcementsAt = async { gateway.announcements(circleId).valueOr(emptyList()) }
-                val listsAt = async { gateway.shoppingLists(circleId).valueOr(emptyList()) }
-                gatherings = calendarAt.await()
-                tasks = tasksAt.await()
-                birthdays = birthdaysAt.await()
-                announcements = announcementsAt.await()
-                lists = listsAt.await()
+                val calendarAt = async { gateway.calendar(circleId, dayFrom, dayTo) }
+                val tasksAt = async { gateway.tasks(circleId) }
+                val birthdaysAt = async { gateway.birthdays(circleId) }
+                val announcementsAt = async { gateway.announcements(circleId) }
+                val listsAt = async { gateway.shoppingLists(circleId) }
+                gatherings = calendarAt.await().orKept(todaysGatherings)
+                tasks = tasksAt.await().orKept(before?.tasks.orEmpty())
+                birthdays = birthdaysAt.await().orKept(before?.birthdays.orEmpty())
+                announcements = announcementsAt.await().orKept(before?.announcements.orEmpty())
+                lists = listsAt.await().orKept(before?.lists.orEmpty())
             }
             // The items depend on knowing the lists, so they are a second round — still one round
             // rather than one per list.
             val items = coroutineScope {
-                lists.map { list -> list.id.value to async { gateway.shoppingItems(list.id).valueOr(emptyList()) } }
-                    .associate { (id, pending) -> id to pending.await() }
+                lists.map { list -> list.id.value to async { gateway.shoppingItems(list.id) } }
+                    .associate { (id, pending) -> id to pending.await().orKept(before?.items?.get(id).orEmpty()) }
             }
+            // Another circle was chosen while this read was out: its answer is not this screen's.
+            // `chosen` rather than `state`: the combined state only updates while something observes it.
+            if (chosen.value.let { it != null && it != circleId }) return@launch
+            lastGatherings = gatherings
+            if (problems.isEmpty() || before == null) loadedFor = circleId
 
             // Who else is here, and whether this reader runs the circle: the invite list and the
             // right to take down a notice both come from live membership, never from a cached guess.
@@ -177,7 +202,8 @@ class PlannerViewModel @Inject constructor(
                 items = items,
                 birthdays = birthdays,
                 announcements = announcements,
-                loading = false
+                loading = false,
+                loadProblem = problems.firstOrNull()?.let(::wording)
             )
             loadMonth(circleId, content.value.month)
             // A gathering open on screen is re-read too. The writes that trigger a refresh are
@@ -242,6 +268,8 @@ class PlannerViewModel @Inject constructor(
     override fun clearVenue() { draft.value = draft.value.copy(venue = null, pickedPoint = null) }
 
     override fun beginPickingVenueOnMap() { draft.value = draft.value.copy(pickingOnMap = true, pickedPoint = null) }
+
+    override fun stopPickingOnMap() { if (draft.value.pickingOnMap) draft.value = draft.value.copy(pickingOnMap = false) }
 
     /**
      * A point came back from the map.
@@ -351,9 +379,9 @@ class PlannerViewModel @Inject constructor(
         mutate { gateway.addBirthday(circleId, draft) }
     }
 
-    override fun postAnnouncement(body: String, expiresAt: Instant?) {
-        val circleId = state.value.selected ?: return
-        val me = subject.value ?: return
+    override fun postAnnouncement(body: String, expiresAt: Instant?, onSettled: (Boolean) -> Unit) {
+        val circleId = state.value.selected ?: return onSettled(false)
+        val me = subject.value ?: return onSettled(false)
         val now = clock.instant()
         val draft = runCatching {
             Announcement(
@@ -362,9 +390,9 @@ class PlannerViewModel @Inject constructor(
             )
         }.getOrNull() ?: run {
             content.value = content.value.copy(message = PlannerCopy.INVALID_ANNOUNCEMENT)
-            return
+            return onSettled(false)
         }
-        mutate(PendingOperation.PostAnnouncement(circleId, draft, now)) { gateway.postAnnouncement(circleId, draft) }
+        mutate(PendingOperation.PostAnnouncement(circleId, draft, now), onSettled) { gateway.postAnnouncement(circleId, draft) }
     }
 
     /**
@@ -398,16 +426,24 @@ class PlannerViewModel @Inject constructor(
      * while it is in flight and *Saved* only once the server has answered; a refusal sets
      * [SyncState.Failed] and says why, rather than leaving the change looking accepted.
      */
-    private fun mutate(queued: PendingOperation? = null, block: suspend () -> PlannerOutcome<*>) {
+    private fun mutate(
+        queued: PendingOperation? = null,
+        /** Told true once the change is saved or safely queued, false once it was refused. */
+        onSettled: (Boolean) -> Unit = {},
+        block: suspend () -> PlannerOutcome<*>
+    ) {
         if (!content.value.available) {
             content.value = content.value.copy(message = PlannerCopy.NO_BACKEND)
+            onSettled(false)
             return
         }
         content.value = content.value.copy(sync = SyncState.Saving)
         viewModelScope.launch {
             when (val outcome = block()) {
                 is PlannerOutcome.Ok -> {
-                    content.value = content.value.copy(sync = SyncState.Saved)
+                    // A success also clears the last failure's message: it is no longer what is true.
+                    content.value = content.value.copy(sync = SyncState.Saved, message = null)
+                    onSettled(true)
                     refresh()
                 }
                 is PlannerOutcome.Err -> {
@@ -422,6 +458,7 @@ class PlannerViewModel @Inject constructor(
                         pending = outbox.pending().size,
                         message = wording(outcome.error)
                     )
+                    onSettled(waiting)
                 }
             }
         }

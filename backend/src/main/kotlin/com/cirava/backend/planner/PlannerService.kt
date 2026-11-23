@@ -88,7 +88,13 @@ class PlannerService(
      * Where a gathering's changes become automation facts (docs/adr/0046). Defaulted to the no-op, so
      * a deployment or a test without automation behaves exactly as it did before.
      */
-    private val facts: com.cirava.backend.automation.AutomationFacts = com.cirava.backend.automation.AutomationFacts.None
+    private val facts: com.cirava.backend.automation.AutomationFacts = com.cirava.backend.automation.AutomationFacts.None,
+    /**
+     * Where a planner change becomes a push to the people it concerns (see [PlannerPushEvents]).
+     * Null leaves a test or a deployment without push exactly as it was; the realtime frame the
+     * routes publish is unaffected either way.
+     */
+    private val outbox: com.cirava.backend.events.OutboxWriter? = null
 ) {
 
     // ---- reads ------------------------------------------------------------------------------------
@@ -266,7 +272,12 @@ class PlannerService(
             if (account == actor) continue // hosting is not an RSVP
             PlannerStore.invite(tx, Attendee(draft.id, AccountId(account.toString()), invitedAt = now))
         }
-        PlannerOutcome.Ok(fanOut(tx, PlannerStore.getGathering(tx, id)!!, circleId))
+        val created = fanOut(tx, PlannerStore.getGathering(tx, id)!!, circleId)
+        // Everybody the new gathering is visible to, except its host, hears about it — on the same
+        // transaction, so a gathering that rolled back is never announced. Only here and not on the
+        // retry above: a replayed create is the same gathering and must not ring everyone again.
+        notify(tx, PlannerPushEvents.GATHERING_CREATED, circleId, draft.id.value, created.recipients - actor)
+        PlannerOutcome.Ok(created)
     }
 
     /**
@@ -292,7 +303,9 @@ class PlannerService(
         if (!PlannerStore.updateGathering(tx, updated, ifUnchangedSince)) {
             return@transaction PlannerOutcome.Err(PlannerFailure.Stale)
         }
-        PlannerOutcome.Ok(fanOut(tx, PlannerStore.getGathering(tx, gatheringId)!!, circleId))
+        val changed = fanOut(tx, PlannerStore.getGathering(tx, gatheringId)!!, circleId)
+        notify(tx, PlannerPushEvents.GATHERING_CHANGED, circleId, g.id.value, changed.recipients - actor)
+        PlannerOutcome.Ok(changed)
     }
 
     /** Calls a gathering off. The host may, and so may the circle's owner or admin — the evaluator decides. */
@@ -307,6 +320,7 @@ class PlannerService(
         val gate = authorize(tx, actor, Action.CancelGathering, gatheringResource(g), gathering = g)
         if (gate != null) return@transaction PlannerOutcome.Err(gate)
 
+        val alreadyCancelled = g.lifecycle == GatheringLifecycle.Cancelled
         val cancelled = g.copy(lifecycle = GatheringLifecycle.Cancelled, cancelledAt = now, updatedAt = now)
         PlannerStore.updateGathering(tx, cancelled, expectedUpdatedAt = null)
         // Sharing ends with the occasion: nobody keeps being visible on their way to something
@@ -314,7 +328,10 @@ class PlannerService(
         PlannerStore.attendees(tx, gatheringId).forEach {
             PlannerStore.revokeShare(tx, gatheringId, UUID.fromString(it.accountId.value), now)
         }
-        PlannerOutcome.Ok(fanOut(tx, PlannerStore.getGathering(tx, gatheringId)!!, circleId))
+        val result = fanOut(tx, PlannerStore.getGathering(tx, gatheringId)!!, circleId)
+        // Called off once: a second cancel (a retry, or two people tapping it) tells nobody again.
+        if (!alreadyCancelled) notify(tx, PlannerPushEvents.GATHERING_CANCELLED, circleId, g.id.value, result.recipients - actor)
+        PlannerOutcome.Ok(result)
     }
 
     /**
@@ -368,14 +385,17 @@ class PlannerService(
         val gate = authorize(tx, actor, Action.ManageAttendees, gatheringResource(g), gathering = g)
         if (gate != null) return@transaction PlannerOutcome.Err(gate)
 
+        val newlyInvited = HashSet<UUID>()
         for (account in accounts.distinct().take(PlannerLimits.MAX_INVITES_PER_CALL)) {
             val membership = CircleStore.getMembership(tx, circleId, account)
             if (membership == null || membership.state != MembershipState.Active) {
                 return@transaction PlannerOutcome.Err(PlannerFailure.Denied(PlannerReasons.NOT_A_MEMBER))
             }
             if (account == actor) continue
-            PlannerStore.invite(tx, Attendee(g.id, AccountId(account.toString()), invitedAt = now))
+            if (PlannerStore.invite(tx, Attendee(g.id, AccountId(account.toString()), invitedAt = now)) > 0) newlyInvited += account
         }
+        // Only the people this call actually invited: somebody invited twice is not told twice.
+        notify(tx, PlannerPushEvents.GATHERING_INVITED, circleId, g.id.value, newlyInvited)
         PlannerOutcome.Ok(fanOut(tx, g, circleId))
     }
 
@@ -570,9 +590,13 @@ class PlannerService(
         db.transaction { tx ->
             val gate = authorize(tx, actor, Action.CreateAnnouncement, Resource.CircleResource(CircleId(circleId.toString())))
             if (gate != null) return@transaction PlannerOutcome.Err(gate)
-            val id = UUID.fromString(draft.id.value)
-            PlannerStore.insertAnnouncement(tx, draft)
-            PlannerOutcome.Ok(PlannerFanOut(draft, circleId, recipients(tx, circleId, actor)))
+            val others = recipients(tx, circleId, actor)
+            // A retried post (the phone's offline queue replaying it) is the same announcement and
+            // rings nobody a second time.
+            if (PlannerStore.insertAnnouncement(tx, draft) > 0) {
+                notify(tx, PlannerPushEvents.ANNOUNCEMENT_POSTED, circleId, circleId.toString(), others)
+            }
+            PlannerOutcome.Ok(PlannerFanOut(draft, circleId, others))
         }
 
     /**
@@ -594,11 +618,16 @@ class PlannerService(
                 .filter { it.rsvp.isAttending }
                 .map { UUID.fromString(it.accountId.value) }
                 .toSet()
-            ReminderDue(
+            val due = ReminderDue(
                 gathering = gathering,
                 circleId = UUID.fromString(gathering.circleId.value),
                 recipients = attending + UUID.fromString(gathering.host.value)
             )
+            // The reminder used to be a realtime frame only, which reached nobody whose app was
+            // closed — the very person a reminder is for. The claim above is in this transaction,
+            // so a reminder is pushed exactly once.
+            notify(tx, PlannerPushEvents.GATHERING_STARTING_SOON, due.circleId, gathering.id.value, due.recipients)
+            due
         }
     }
 
@@ -824,6 +853,27 @@ class PlannerService(
         )
     }
 
+    /**
+     * Appends the push for a planner change to the caller's transaction.
+     *
+     * The recipients travel in the payload because who a change concerns is decided *here*, from the
+     * gathering's visibility and its invitations, and the fan-out must not re-derive a planner rule.
+     * The fan-out still drops anybody who is no longer an active member by the time it runs. Large
+     * circles are split across events so a payload stays a list of identifiers, not a document.
+     */
+    private fun notify(tx: Tx, eventType: String, circleId: UUID, subject: String, recipients: Set<UUID>) {
+        val writer = outbox ?: return
+        if (recipients.isEmpty()) return
+        recipients.sorted().chunked(PlannerPushEvents.RECIPIENTS_PER_EVENT).forEach { chunk ->
+            val payload = kotlinx.serialization.json.buildJsonObject {
+                put("circleId", kotlinx.serialization.json.JsonPrimitive(circleId.toString()))
+                put("subject", kotlinx.serialization.json.JsonPrimitive(subject))
+                put("recipients", kotlinx.serialization.json.JsonArray(chunk.map { kotlinx.serialization.json.JsonPrimitive(it.toString()) }))
+            }.toString()
+            writer.append(tx, PlannerPushEvents.AGGREGATE, subject, eventType, payload)
+        }
+    }
+
     private fun taskFanOut(tx: Tx, t: Task, circleId: UUID) =
         PlannerFanOut(t, circleId, recipients(tx, circleId, UUID.fromString(t.creator.value)))
 
@@ -837,5 +887,34 @@ class PlannerService(
          * trip flow, not here.
          */
         val REMINDER_LEAD: Duration = Duration.ofHours(1)
+    }
+}
+
+/**
+ * The outbox events a planner change produces, and the push target each becomes.
+ *
+ * Identifiers only, like every outbox payload: the circle, the gathering (or the circle again, for
+ * an announcement) and who should hear it. Never a title, a venue or an announcement's words.
+ */
+object PlannerPushEvents {
+    const val AGGREGATE = "Planner"
+    const val GATHERING_CREATED = "GatheringCreated"
+    const val GATHERING_INVITED = "GatheringInvited"
+    const val GATHERING_CHANGED = "GatheringChanged"
+    const val GATHERING_CANCELLED = "GatheringCancelled"
+    const val GATHERING_STARTING_SOON = "GatheringStartingSoon"
+    const val ANNOUNCEMENT_POSTED = "AnnouncementPosted"
+
+    /** ~40 characters each: a hundred keeps a payload well inside the outbox's 8 KiB bound. */
+    const val RECIPIENTS_PER_EVENT = 100
+
+    /** The wake-up target for an event type; null for a type this version does not push. */
+    fun targetFor(eventType: String): String? = when (eventType) {
+        GATHERING_CREATED, GATHERING_INVITED -> com.cirava.contract.v1.PushKeys.TARGET_GATHERING_INVITED
+        GATHERING_CHANGED -> com.cirava.contract.v1.PushKeys.TARGET_GATHERING_CHANGED
+        GATHERING_CANCELLED -> com.cirava.contract.v1.PushKeys.TARGET_GATHERING_CANCELLED
+        GATHERING_STARTING_SOON -> com.cirava.contract.v1.PushKeys.TARGET_GATHERING_SOON
+        ANNOUNCEMENT_POSTED -> com.cirava.contract.v1.PushKeys.TARGET_ANNOUNCEMENT
+        else -> null
     }
 }

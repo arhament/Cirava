@@ -59,6 +59,8 @@ class GatheringCreationTest {
     // and be hours out for the person who planned it.
     private val zone: ZoneId = ZoneId.of("Asia/Karachi")
     private val today: LocalDate = LocalDate.of(2026, 10, 3)
+    /** Ten in the morning on [today], so this evening is still ahead and is the default. */
+    private val now: Instant = today.atTime(10, 0).atZone(zone).toInstant()
     private val point = Coordinate(31.5204, 74.3587)
 
     private val venue = Venue("Dera Restaurant", point, "12 Gulberg Main Boulevard, Lahore", VenueSource.ProviderPlace)
@@ -121,6 +123,7 @@ class GatheringCreationTest {
         busy: Boolean = false,
         onPickVenue: () -> Unit = {},
         onClearVenue: () -> Unit = {},
+        is24Hour: Boolean = false,
         onCreate: (Created) -> Unit = {}
     ) {
         composeTestRule.setContent {
@@ -137,7 +140,8 @@ class GatheringCreationTest {
                     },
                     onCancel = {},
                     zone = zone,
-                    today = today
+                    now = now,
+                    is24Hour = is24Hour
                 )
             }
         }
@@ -177,16 +181,40 @@ class GatheringCreationTest {
     }
 
     @Test
-    fun steppingTheDateAndTime_movesTheWindowThatIsHandedBack() {
+    fun steppingTheDate_andChoosingAMInThePicker_movesTheWindowThatIsHandedBack() {
         var created: Created? = null
         create(onCreate = { created = it })
         composeTestRule.onNodeWithTag("gatheringCreate.title").performTextInput("Dinner")
         composeTestRule.onNodeWithTag("gatheringCreate.dateForward").performClick()
-        composeTestRule.onNodeWithTag("gatheringCreate.timeForward").performClick()
+        // The time is a real clock with an explicit AM/PM on a 12-hour phone: 7:00 PM becomes 7:00 AM.
+        composeTestRule.onNodeWithText("7:00 PM").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gatheringCreate.time").performClick()
+        composeTestRule.onNodeWithTag("gatheringCreate.timePicker").assertIsDisplayed()
+        composeTestRule.onNodeWithText("AM").performClick()
+        composeTestRule.onNodeWithTag("gatheringCreate.timeConfirm").performClick()
+        composeTestRule.onNodeWithText("7:00 AM").assertIsDisplayed()
         composeTestRule.onNodeWithTag("gatheringCreate.save").performClick()
 
-        // 19:30 on 4 October in Karachi.
-        assertEquals(Instant.parse("2026-10-04T14:30:00Z"), requireNotNull(created).startsAt)
+        // 07:00 on 4 October in Karachi.
+        assertEquals(Instant.parse("2026-10-04T02:00:00Z"), requireNotNull(created).startsAt)
+    }
+
+    @Test
+    fun aPhoneOnA24HourClock_showsTheTimeThatWay() {
+        create(is24Hour = true)
+        composeTestRule.onNodeWithText("19:00").assertIsDisplayed()
+    }
+
+    @Test
+    fun aTimeThatHasAlreadyPassed_isRefusedBeforeSaving_withTheReason() {
+        create()
+        composeTestRule.onNodeWithTag("gatheringCreate.title").performTextInput("Breakfast")
+        // 7:00 AM today, when it is already ten.
+        composeTestRule.onNodeWithTag("gatheringCreate.time").performClick()
+        composeTestRule.onNodeWithText("AM").performClick()
+        composeTestRule.onNodeWithTag("gatheringCreate.timeConfirm").performClick()
+        composeTestRule.onNodeWithText("That time has already passed. Pick a later one.").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gatheringCreate.save").assertIsNotEnabled()
     }
 
     @Test
@@ -202,8 +230,8 @@ class GatheringCreationTest {
     @Test
     fun everyStepperSaysWhatItDoes_ratherThanOnlyShowingAGlyph() {
         create()
-        listOf("Earlier day", "Later day", "Half an hour earlier", "Half an hour later").forEach {
-            composeTestRule.onNodeWithContentDescription(it).assertIsDisplayed()
+        listOf("Earlier day", "Later day", "Date Oct 3, 2026", "Time 7:00 PM").forEach {
+            composeTestRule.onNodeWithContentDescription(it, substring = true).assertIsDisplayed()
         }
     }
 

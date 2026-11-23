@@ -35,9 +35,12 @@ object PlannerVenueCopy {
     val ALL_DAY: UiText = res(R.string.planner_venue_all_day_all_day)
 
     /** What stops a gathering being created, as the one next thing rather than a list. */
-    fun blocker(hasTitle: Boolean, hasCircle: Boolean): UiText? = when {
+    fun blocker(hasTitle: Boolean, hasCircle: Boolean, inPast: Boolean = false): UiText? = when {
         !hasCircle -> res(R.string.planner_venue_blocker_has_circle)
         !hasTitle -> res(R.string.planner_venue_blocker_has_title)
+        // Said before saving rather than discovered afterwards: nobody means to invite their family
+        // to something that already started.
+        inPast -> res(R.string.planner_venue_blocker_in_past)
         else -> null
     }
 

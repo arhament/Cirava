@@ -28,6 +28,7 @@ class CiravaApplication : Application() {
     @Inject lateinit var appScope: kotlinx.coroutines.CoroutineScope
     @Inject lateinit var safetySync: com.cirava.app.data.safety.SafetySync
     @Inject lateinit var contactAlerts: com.cirava.app.data.safety.ContactAlertSync
+    @Inject lateinit var plannerNotifications: com.cirava.app.data.planner.PlannerNotificationSync
     @Inject lateinit var calls: com.cirava.app.domain.calls.CallController
     @Inject lateinit var callPresence: com.cirava.app.data.calls.CallPresence
 
@@ -51,6 +52,8 @@ class CiravaApplication : Application() {
         safetySync.start()
         // Alerts that reach this person as somebody's emergency contact (R9); they are not in that circle.
         contactAlerts.start()
+        // Gatherings, reminders and announcements: on push, on foreground and on the realtime socket (docs/adr/0044).
+        plannerNotifications.start()
         // Calls (docs/adr/0050): listen for "call X" on the socket and push; keep Android told while one exists.
         calls.start()
         callPresence.start()

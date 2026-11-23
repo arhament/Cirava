@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import com.cirava.app.core.text.resolve
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -32,10 +34,65 @@ fun PlannerFrame(
     ui: PlannerUi,
     onBack: () -> Unit,
     onSelectCircle: (CircleId) -> Unit,
+    /** Puts away the line saying what went wrong. Without it the line stays until the next change. */
+    onDismissMessage: () -> Unit = {},
+    /** Reads the planner again after [PlannerUi.loadProblem]. Null offers no retry. */
+    onRetry: (() -> Unit)? = null,
     content: @Composable (Modifier) -> Unit
 ) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         ScreenHeader(title = title, onBack = onBack)
+        // The states every planner screen shares, said here once (2026-11-23). Until now only Today
+        // showed a refusal, a failure or a load in progress: a task, a list item or an announcement
+        // that the server refused simply did not appear on its own screen, with no reason given.
+        if (!ui.available) {
+            com.cirava.app.core.design.component.EmptyState(
+                title = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.today_planner_isn_t_available),
+                description = PlannerCopy.NO_BACKEND.resolve(),
+                modifier = Modifier.testTag("planner.unavailable")
+            )
+            return@Column
+        }
+        if (ui.circles.isEmpty()) {
+            com.cirava.app.core.design.component.EmptyState(
+                title = PlannerCopy.NO_CIRCLE_TITLE.resolve(),
+                description = PlannerCopy.NO_CIRCLE_BODY.resolve(),
+                modifier = Modifier.testTag("planner.nocircle")
+            )
+            return@Column
+        }
+        if (ui.loading) {
+            androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("planner.loading"))
+        }
+        ui.loadProblem?.let { problem ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.md).testTag("planner.loadProblem"),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(problem.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                if (onRetry != null && !ui.loading) {
+                    androidx.compose.material3.TextButton(onClick = onRetry, modifier = Modifier.testTag("planner.retry")) {
+                        Text(androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_try_again))
+                    }
+                }
+            }
+        }
+        ui.message?.let { message ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.md).testTag("planner.message"),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(
+                    message.resolve(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f)
+                )
+                androidx.compose.material3.TextButton(onClick = onDismissMessage, modifier = Modifier.testTag("planner.message.dismiss")) {
+                    Text(androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_dismiss))
+                }
+            }
+        }
         if (ui.circles.size > 1) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = CiravaSpacing.md).testTag("planner.circles"),

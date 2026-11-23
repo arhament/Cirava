@@ -241,7 +241,18 @@ fun PlaceDetailScreen(
                 Button(enabled = Place.isValidName(name) && name.trim() != place.name, onClick = { onRename(name.trim()) }) { Text(stringResource(R.string.place_screens_rename)) }
                 OutlinedButton(onClick = onMove) { Text(stringResource(R.string.place_screens_move_on_map)) }
             }
-            OutlinedButton(onClick = onDelete) { Text(stringResource(R.string.place_screens_delete_place)) }
+            var confirmingDelete by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+            OutlinedButton(onClick = { confirmingDelete = true }, modifier = Modifier.testTag("place.delete")) { Text(stringResource(R.string.place_screens_delete_place)) }
+            if (confirmingDelete) {
+                com.cirava.app.core.design.component.ConfirmDialog(
+                    title = stringResource(R.string.place_delete_confirm_title),
+                    body = stringResource(R.string.place_delete_confirm_body),
+                    confirmLabel = stringResource(R.string.confirm_delete),
+                    onConfirm = onDelete,
+                    onDismiss = { confirmingDelete = false },
+                    tag = "place.delete"
+                )
+            }
             Text(
                 stringResource(R.string.place_screens_deleting_removes_it_from_this_phone_it_w),
                 style = MaterialTheme.typography.bodySmall,

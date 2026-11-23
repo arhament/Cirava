@@ -1,5 +1,7 @@
 package com.cirava.app.features.automation
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
@@ -152,8 +154,19 @@ private fun AutomationRowView(
         Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
             TextButton(onClick = { onOpen(row.id) }, modifier = Modifier.testTag("automation.open.${row.id}")) { Text(stringResource(R.string.automations_what_it_did)) }
             if (canChange) {
-                TextButton(onClick = { onDelete(row.id) }, enabled = !busy) {
+                var confirmingDelete by androidx.compose.runtime.saveable.rememberSaveable(row.id) { androidx.compose.runtime.mutableStateOf(false) }
+                TextButton(onClick = { confirmingDelete = true }, enabled = !busy, modifier = Modifier.testTag("automation.delete.${row.id}")) {
                     Text(stringResource(R.string.automations_delete), color = MaterialTheme.colorScheme.error)
+                }
+                if (confirmingDelete) {
+                    com.cirava.app.core.design.component.ConfirmDialog(
+                        title = stringResource(R.string.automation_delete_confirm_title),
+                        body = stringResource(R.string.automation_delete_confirm_body),
+                        confirmLabel = stringResource(R.string.confirm_delete),
+                        onConfirm = { onDelete(row.id) },
+                        onDismiss = { confirmingDelete = false },
+                        tag = "automation.delete"
+                    )
                 }
             }
         }

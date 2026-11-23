@@ -607,8 +607,6 @@
     <string name="announcements_short_notices_for_the_circle_dinner_is_a">Short notices for the circle — \"dinner is at 7\", \"school is closed tomorrow\".</string>
     <string name="birthdays_add_the_ones_your_circle_wants_reminding">Add the ones your circle wants reminding about. Cirava never reads your contacts.</string>
     <string name="create_gathering_not_ready_yet">Not ready yet</string>
-    <string name="create_gathering_half_an_hour_later">Half an hour later</string>
-    <string name="create_gathering_half_an_hour_earlier">Half an hour earlier</string>
     <string name="create_gathering_later_day">Later day</string>
     <string name="create_gathering_earlier_day">Earlier day</string>
     <string name="gathering_detail_back">Back</string>
@@ -1695,8 +1693,8 @@
     <string name="today_later_today">Later today</string>
     <string name="today_tomorrow">Tomorrow</string>
     <string name="planner_pair">%1$s · %2$s</string>
-    <string name="announcements_lifetime_today">Today</string>
-    <string name="announcements_lifetime_this_week">This week</string>
+    <string name="announcements_lifetime_today">For 24 hours</string>
+    <string name="announcements_lifetime_this_week">For a week</string>
     <string name="announcements_lifetime_until_removed">Until removed</string>
     <string name="create_gathering_date_described">Date %1$s</string>
     <string name="create_gathering_time_described">Time %1$s</string>
@@ -2088,4 +2086,45 @@
         <item quantity="one">%1$s, %2$d other member</item>
         <item quantity="other">%1$s, %2$d other members</item>
     </plurals>
+
+    <!-- Gathering time and date pickers (2026-11-23) -->
+    <string name="planner_venue_blocker_in_past">That time has already passed. Pick a later one.</string>
+    <string name="create_gathering_choose_time">Choose a time</string>
+    <string name="create_gathering_use_clock">Use the clock</string>
+    <string name="create_gathering_type_time">Type the time</string>
+    <string name="create_gathering_set">Set</string>
+
+    <!-- Announcements completed (2026-11-23) -->
+    <string name="planner_dismiss">Dismiss</string>
+    <string name="announcements_take_down_title">Take this notice down?</string>
+    <string name="announcements_take_down_body">It goes for everyone in the circle, not only for you.</string>
+    <string name="announcements_length">%1$d of %2$d</string>
+    <string name="announcements_posting">Posting…</string>
+    <string name="announcements_everyone_told">Everyone in the circle is told.</string>
+    <string name="announcements_by_you">you</string>
+    <string name="announcements_posted_by">Posted by %1$s · %2$s</string>
+    <string name="announcements_until">Shown until %1$s</string>
+    <string name="announcements_until_taken_down">Shown until somebody takes it down</string>
+
+    <!-- Planner notifications switch (2026-11-23) -->
+    <string name="notification_settings_plans">Plans</string>
+    <string name="notification_settings_plans_detail">A gathering you can see, a reminder before one you are going to, and new announcements in your circles.</string>
+
+    <!-- Birthday form checks (2026-11-23) -->
+    <string name="birthday_input_day">That day isn\'t in that month.</string>
+    <string name="birthday_input_month">A month is 1 to 12.</string>
+    <string name="birthday_input_year">That year isn\'t possible for a birthday. Leave it empty if you\'re not sure.</string>
+
+    <!-- Confirmations for one-tap destructive actions (2026-11-23) -->
+    <string name="gathering_cancel_confirm_title">Call this off?</string>
+    <string name="gathering_cancel_confirm_body">Everyone who can see it is told it is no longer happening. This can\'t be undone.</string>
+    <string name="gathering_cancel_confirm">Call it off</string>
+    <string name="place_delete_confirm_title">Delete this place?</string>
+    <string name="place_delete_confirm_body">It is removed from this phone. This can\'t be undone.</string>
+    <string name="automation_delete_confirm_title">Delete this automation?</string>
+    <string name="automation_delete_confirm_body">It stops running. This can\'t be undone.</string>
+    <string name="confirm_delete">Delete</string>
+
+    <!-- Planner load retry (2026-11-23) -->
+    <string name="planner_try_again">Try again</string>
 </resources>

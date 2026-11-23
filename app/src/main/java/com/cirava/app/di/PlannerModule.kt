@@ -41,4 +41,11 @@ object PlannerModule {
         @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context
     ): PlannerOutbox =
         if (BackendAddress.configured() != null) KeystorePlannerOutbox(context) else NoPlannerOutbox
+
+    /** Which planner items this phone has already announced, so push, foreground and realtime never repeat one. */
+    @Provides
+    @Singleton
+    fun provideAnnouncedPlannerItems(
+        @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context
+    ): com.cirava.app.data.planner.AnnouncedPlannerItems = com.cirava.app.data.planner.SharedPreferencesAnnouncedPlannerItems(context)
 }

@@ -145,6 +145,8 @@ object NotificationTemplates {
             is EventKind.GatheringChanged -> NotificationTarget.OpenGathering(kind.gatheringId)
             is EventKind.GatheringCancelled -> NotificationTarget.OpenGathering(kind.gatheringId)
             is EventKind.GatheringStartingSoon -> NotificationTarget.OpenGathering(kind.gatheringId)
+            // The notice itself, in its own circle's list, rather than Today's summary of everything.
+            EventKind.AnnouncementPosted -> event.circleId?.let { NotificationTarget.OpenAnnouncements(it) } ?: NotificationTarget.OpenPlanner
             else -> NotificationTarget.OpenPlanner
         }
         EventCategory.Safety -> when (val kind = event.kind) {

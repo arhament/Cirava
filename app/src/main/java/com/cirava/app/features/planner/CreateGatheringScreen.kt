@@ -67,17 +67,47 @@ fun CreateGatheringScreen(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
-    today: LocalDate = LocalDate.now(zone)
+    /** The moment the screen treats as now: what "today" and "already passed" are measured against. */
+    now: Instant = Instant.now(),
+    /** Whether the clock reads 24-hour. Null follows the phone's own setting, which is what people expect. */
+    is24Hour: Boolean? = null
 ) {
+    val twentyFour = is24Hour ?: com.cirava.app.core.design.component.rememberIs24HourClock()
+    val today = remember(now, zone) { now.atZone(zone).toLocalDate() }
     var title by remember { mutableStateOf("") }
     var allDay by remember { mutableStateOf(false) }
-    var date by remember { mutableStateOf(today) }
-    var time by remember { mutableStateOf(LocalTime.of(19, 0)) }
+    var date by remember { mutableStateOf(GatheringSchedule.initialDate(now, zone)) }
+    var time by remember { mutableStateOf(GatheringSchedule.EVENING) }
     var invited by remember { mutableStateOf(setOf<String>()) }
+    var pickingTime by remember { mutableStateOf(false) }
+    var pickingDate by remember { mutableStateOf(false) }
 
     val dateText = remember(date) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(date) }
-    val timeText = remember(time) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(time) }
-    val blocker = PlannerVenueCopy.blocker(hasTitle = title.isNotBlank(), hasCircle = circleName != null)?.resolve()
+    val timeText = remember(time, twentyFour) { GatheringSchedule.formatTime(time, twentyFour, java.util.Locale.getDefault()) }
+    val blocker = PlannerVenueCopy.blocker(
+        hasTitle = title.isNotBlank(),
+        hasCircle = circleName != null,
+        inPast = GatheringSchedule.isPast(date, time, allDay, zone, now)
+    )?.resolve()
+
+    if (pickingTime) {
+        com.cirava.app.core.design.component.CiravaTimePickerDialog(
+            title = stringResource(R.string.create_gathering_choose_time),
+            initial = time,
+            is24Hour = twentyFour,
+            onConfirm = { time = it; pickingTime = false },
+            onDismiss = { pickingTime = false },
+            tag = "gatheringCreate"
+        )
+    }
+    if (pickingDate) {
+        GatheringDateDialog(
+            initial = date,
+            earliest = today,
+            onConfirm = { date = it; pickingDate = false },
+            onDismiss = { pickingDate = false }
+        )
+    }
 
     Scaffold(modifier = modifier.fillMaxSize()) { inner ->
         Column(
@@ -103,30 +133,27 @@ fun CreateGatheringScreen(
 
             Text(PlannerVenueCopy.CREATE_WHEN.resolve(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                // Stepper buttons rather than a picker dialog: this screen has to work with TalkBack
-                // and at a phone's width, and a date is read back in the content description so the
-                // choice is never only visual.
+                // A day either side stays one tap away; the date itself opens a calendar for anything
+                // further. Each control says what it does, so the row works with TalkBack.
                 val dateDescription = stringResource(R.string.create_gathering_date_described, dateText)
                 StepperButton("−", stringResource(R.string.create_gathering_earlier_day), "gatheringCreate.dateBack", enabled = date.isAfter(today)) { date = date.minusDays(1) }
-                Text(
-                    dateText,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { pickingDate = true },
                     modifier = Modifier.weight(1f).semantics { contentDescription = dateDescription }.testTag("gatheringCreate.date")
-                )
+                ) {
+                    Text(dateText, style = MaterialTheme.typography.bodyLarge)
+                }
                 StepperButton("+", stringResource(R.string.create_gathering_later_day), "gatheringCreate.dateForward") { date = date.plusDays(1) }
             }
             if (!allDay) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-                    val timeDescription = stringResource(R.string.create_gathering_time_described, timeText)
-                    StepperButton("−", stringResource(R.string.create_gathering_half_an_hour_earlier), "gatheringCreate.timeBack") { time = time.minusMinutes(30) }
-                    Text(
-                        timeText,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f).semantics { contentDescription = timeDescription }.testTag("gatheringCreate.time")
-                    )
-                    StepperButton("+", stringResource(R.string.create_gathering_half_an_hour_later), "gatheringCreate.timeForward") { time = time.plusMinutes(30) }
+                // The time opens a real clock: 12-hour with an explicit AM/PM where the phone reads
+                // 12-hour, 24-hour where it reads 24-hour. "7:00" alone could be either.
+                val timeDescription = stringResource(R.string.create_gathering_time_described, timeText)
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { pickingTime = true },
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = timeDescription }.testTag("gatheringCreate.time")
+                ) {
+                    Text(timeText, style = MaterialTheme.typography.bodyLarge)
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -176,8 +203,7 @@ fun CreateGatheringScreen(
                     // end; a timed one lasts an hour unless somebody changes it later. The zone
                     // travels with the window, which is what ADR 0044 established so a gathering
                     // planned in Lahore does not drift on a server in UTC.
-                    val start = if (allDay) date.atStartOfDay(zone).toInstant() else date.atTime(time).atZone(zone).toInstant()
-                    val end = if (allDay) null else start.plus(DEFAULT_LENGTH)
+                    val (start, end) = GatheringSchedule.window(date, time, allDay, zone)
                     onCreate(title.trim(), start, end, allDay, invited.toList())
                 },
                 enabled = blocker == null && !busy,
@@ -206,5 +232,28 @@ private fun StepperButton(glyph: String, description: String, tag: String, enabl
     }
 }
 
-/** An hour, unless the host says otherwise. Long enough to be useful, short enough to be wrong safely. */
-private val DEFAULT_LENGTH: Duration = Duration.ofHours(1)
+/** A calendar for dates further off than a tap or two. Days before today cannot be chosen. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun GatheringDateDialog(initial: LocalDate, earliest: LocalDate, onConfirm: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+    val first = GatheringSchedule.toPickerMillis(earliest)
+    val state = androidx.compose.material3.rememberDatePickerState(
+        initialSelectedDateMillis = GatheringSchedule.toPickerMillis(initial),
+        selectableDates = object : androidx.compose.material3.SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= first
+            override fun isSelectableYear(year: Int) = year >= earliest.year
+        }
+    )
+    androidx.compose.material3.DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = { state.selectedDateMillis?.let { onConfirm(GatheringSchedule.fromPickerMillis(it)) } ?: onDismiss() },
+                modifier = Modifier.testTag("gatheringCreate.dateConfirm")
+            ) { Text(stringResource(R.string.create_gathering_set)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.create_gathering_cancel)) } }
+    ) {
+        androidx.compose.material3.DatePicker(state = state)
+    }
+}

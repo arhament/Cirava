@@ -247,7 +247,7 @@ class PlannerSurfacesTest {
     fun anAnnouncementIsGivenALifetimeUpFront() {
         composeTestRule.setContent {
             CiravaTheme {
-                AnnouncementsScreen(ui = ui(), now = now, readerZone = zone, onPost = { _, _ -> })
+                AnnouncementsScreen(ui = ui(), now = now, readerZone = zone, onPost = { _, _, _ -> })
             }
         }
 

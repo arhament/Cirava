@@ -249,6 +249,138 @@ class PushFlowTest {
         assertEquals("tok-same-install", backend.pushTokens.forSession(UUID.fromString(second.sessionId))!!.token)
     }
 
+    /** Ana's circle with Ben and Cy as active members; every phone registered and the outbox drained. */
+    private suspend fun io.ktor.server.testing.ApplicationTestBuilder.plannerFamily(): Pair<String, List<SessionGrant>> {
+        val ana = signIn(client, "push-ana@example.com", "device-ana-00001")
+        val ben = signIn(client, "push-ben@example.com", "device-ben-00001")
+        val cy = signIn(client, "push-cy@example.com", "device-cy-000001")
+        for ((grant, token) in listOf(ana to "tok-ana", ben to "tok-ben", cy to "tok-cy")) client.register(grant, token)
+        val circleId = client.createCircle(ana)
+        for (other in listOf(ben, cy)) {
+            val inv = client.mutate("/v1/circles/$circleId/invitations", ana, CreateInvitationRequest.serializer(), CreateInvitationRequest(other.accountId))
+                .parse(com.cirava.contract.v1.CreateInvitationResponse.serializer())
+            assertEquals(HttpStatusCode.OK, client.mutate("/v1/invitations/accept", other, com.cirava.contract.v1.InvitationTokenRequest.serializer(), com.cirava.contract.v1.InvitationTokenRequest(inv.token)).status)
+        }
+        drain(); sender.clear()
+        return circleId to listOf(ana, ben, cy)
+    }
+
+    private fun gathering(id: String, visibility: String = com.cirava.contract.v1.GatheringVisibilities.CIRCLE, invite: List<String> = emptyList()) =
+        com.cirava.contract.v1.CreateGatheringRequest(
+            gatheringId = id, title = "Dinner", startsAt = clock.instant().plusSeconds(3 * 3_600),
+            endsAt = clock.instant().plusSeconds(5 * 3_600), zone = "Europe/London", visibility = visibility, invite = invite
+        )
+
+    @Test
+    fun `a new gathering wakes everyone it is visible to except its host, once`() = TestInfra.app(backend) {
+        val (circleId, people) = plannerFamily()
+        val (ana, ben, _) = people
+        val id = UUID.randomUUID().toString()
+
+        // Before this, creating a gathering appended nothing to the outbox: only phones with the app
+        // open (a live realtime socket) ever heard that something had been planned.
+        val created = client.mutate("/v1/circles/$circleId/gatherings", ana, com.cirava.contract.v1.CreateGatheringRequest.serializer(), gathering(id, invite = listOf(ben.accountId)))
+        assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+        assertEquals(1, drain())
+        assertEquals(setOf("tok-ben", "tok-cy"), sender.tokens().toSet(), "the whole circle can see it; its host is not told about her own plan")
+        val wakeUp = sender.sent.first().wakeUp
+        assertEquals(PushKeys.TARGET_GATHERING_INVITED, wakeUp.targetType)
+        assertEquals(id, wakeUp.targetId)
+        assertEquals(setOf(PushKeys.EVENT_ID, PushKeys.TARGET_TYPE, PushKeys.TARGET_ID), wakeUp.toData().keys, "identifiers only: no title, no venue")
+        sender.clear()
+
+        // A retried create (the same device id) is the same gathering, and rings nobody again.
+        client.mutate("/v1/circles/$circleId/gatherings", ana, com.cirava.contract.v1.CreateGatheringRequest.serializer(), gathering(id, invite = listOf(ben.accountId)))
+        assertEquals(0, drain())
+        assertTrue(sender.sent.isEmpty())
+    }
+
+    @Test
+    fun `an invite-only gathering wakes only the people invited, and a later invitation wakes only the newcomer`() = TestInfra.app(backend) {
+        val (circleId, people) = plannerFamily()
+        val (ana, ben, cy) = people
+        val id = UUID.randomUUID().toString()
+        val surprise = gathering(id, visibility = com.cirava.contract.v1.GatheringVisibilities.INVITED_ONLY, invite = listOf(ben.accountId))
+        assertEquals(HttpStatusCode.Created, client.mutate("/v1/circles/$circleId/gatherings", ana, com.cirava.contract.v1.CreateGatheringRequest.serializer(), surprise).status)
+        assertEquals(1, drain())
+        assertEquals(listOf("tok-ben"), sender.tokens(), "a surprise is not announced to its guest of honour")
+        sender.clear()
+
+        val invited = client.mutate("/v1/gatherings/$id/invite", ana, com.cirava.contract.v1.InviteRequest.serializer(), com.cirava.contract.v1.InviteRequest(listOf(ben.accountId, cy.accountId)))
+        assertEquals(HttpStatusCode.OK, invited.status, invited.bodyAsText())
+        assertEquals(1, drain())
+        assertEquals(listOf("tok-cy"), sender.tokens(), "Ben was already invited; only Cy is new")
+        assertEquals(PushKeys.TARGET_GATHERING_INVITED, sender.sent.single().wakeUp.targetType)
+    }
+
+    @Test
+    fun `an edit and a cancellation wake the others, and a second cancellation wakes nobody`() = TestInfra.app(backend) {
+        val (circleId, people) = plannerFamily()
+        val (ana, _, _) = people
+        val id = UUID.randomUUID().toString()
+        client.mutate("/v1/circles/$circleId/gatherings", ana, com.cirava.contract.v1.CreateGatheringRequest.serializer(), gathering(id))
+        drain(); sender.clear()
+
+        val edited = client.mutate("/v1/gatherings/$id", ana, com.cirava.contract.v1.UpdateGatheringRequest.serializer(), com.cirava.contract.v1.UpdateGatheringRequest(title = "Dinner at eight"))
+        assertEquals(HttpStatusCode.OK, edited.status, edited.bodyAsText())
+        assertEquals(1, drain())
+        assertEquals(setOf("tok-ben", "tok-cy"), sender.tokens().toSet())
+        assertEquals(PushKeys.TARGET_GATHERING_CHANGED, sender.sent.first().wakeUp.targetType)
+        sender.clear()
+
+        assertEquals(HttpStatusCode.OK, client.delete("/v1/gatherings/$id") { auth(ana) }.status)
+        assertEquals(1, drain())
+        assertEquals(setOf("tok-ben", "tok-cy"), sender.tokens().toSet())
+        assertEquals(PushKeys.TARGET_GATHERING_CANCELLED, sender.sent.first().wakeUp.targetType)
+        sender.clear()
+
+        client.delete("/v1/gatherings/$id") { auth(ana) }
+        assertEquals(0, drain(), "called off once is told once")
+    }
+
+    @Test
+    fun `an announcement wakes the rest of the circle with the circle's id, once`() = TestInfra.app(backend) {
+        val (circleId, people) = plannerFamily()
+        val (_, ben, _) = people
+        val request = com.cirava.contract.v1.CreateAnnouncementRequest(UUID.randomUUID().toString(), "Bins go out tonight")
+        val posted = client.mutate("/v1/circles/$circleId/announcements", ben, com.cirava.contract.v1.CreateAnnouncementRequest.serializer(), request)
+        assertEquals(HttpStatusCode.Created, posted.status, posted.bodyAsText())
+        assertEquals(1, drain())
+        assertEquals(setOf("tok-ana", "tok-cy"), sender.tokens().toSet(), "everyone but the author")
+        val wakeUp = sender.sent.first().wakeUp
+        assertEquals(PushKeys.TARGET_ANNOUNCEMENT, wakeUp.targetType)
+        assertEquals(circleId, wakeUp.targetId)
+        sender.clear()
+
+        // The phone's offline queue replaying the same post is the same announcement.
+        client.mutate("/v1/circles/$circleId/announcements", ben, com.cirava.contract.v1.CreateAnnouncementRequest.serializer(), request)
+        assertEquals(0, drain())
+    }
+
+    @Test
+    fun `a reminder is pushed to the people coming and the host, and nobody else`() = TestInfra.app(backend) {
+        val (circleId, people) = plannerFamily()
+        val (ana, ben, cy) = people
+        val id = UUID.randomUUID().toString()
+        val soon = gathering(id, invite = listOf(ben.accountId, cy.accountId)).copy(
+            startsAt = clock.instant().plusSeconds(30 * 60), endsAt = clock.instant().plusSeconds(90 * 60)
+        )
+        client.mutate("/v1/circles/$circleId/gatherings", ana, com.cirava.contract.v1.CreateGatheringRequest.serializer(), soon)
+        client.mutate("/v1/gatherings/$id/rsvp", ben, com.cirava.contract.v1.RespondToGatheringRequest.serializer(), com.cirava.contract.v1.RespondToGatheringRequest("Going"))
+        client.mutate("/v1/gatherings/$id/rsvp", cy, com.cirava.contract.v1.RespondToGatheringRequest.serializer(), com.cirava.contract.v1.RespondToGatheringRequest("Declined"))
+        drain(); sender.clear()
+
+        assertEquals(1, backend.planner.sendDueReminders().size)
+        assertEquals(1, drain())
+        assertEquals(setOf("tok-ana", "tok-ben"), sender.tokens().toSet(), "Cy declined; reminding her would only teach her to mute Cirava")
+        assertEquals(PushKeys.TARGET_GATHERING_SOON, sender.sent.first().wakeUp.targetType)
+        assertEquals(id, sender.sent.first().wakeUp.targetId)
+        sender.clear()
+
+        assertTrue(backend.planner.sendDueReminders().isEmpty())
+        assertEquals(0, drain(), "a reminder goes out once")
+    }
+
     @Test
     fun `an account event wakes nobody and a rejected registration names its reason`() = TestInfra.app(backend) {
         val ana = signIn(client, "push-ana@example.com", "device-ana-00001")

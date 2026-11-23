@@ -189,8 +189,20 @@ fun GatheringDetailScreen(
         }
 
         if (canEdit && !gathering.isCancelled) {
-            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().testTag("gathering.cancel")) {
+            // Calling it off tells everybody it was planned with; one stray tap should not do that.
+            var confirming by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+            OutlinedButton(onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().testTag("gathering.cancel")) {
                 Text(stringResource(R.string.gathering_detail_call_this_off))
+            }
+            if (confirming) {
+                com.cirava.app.core.design.component.ConfirmDialog(
+                    title = stringResource(R.string.gathering_cancel_confirm_title),
+                    body = stringResource(R.string.gathering_cancel_confirm_body),
+                    confirmLabel = stringResource(R.string.gathering_cancel_confirm),
+                    onConfirm = onCancel,
+                    onDismiss = { confirming = false },
+                    tag = "gathering.cancel"
+                )
             }
         }
     }

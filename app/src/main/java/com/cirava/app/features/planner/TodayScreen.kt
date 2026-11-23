@@ -50,7 +50,11 @@ fun TodayScreen(
     onOpenGathering: (String) -> Unit,
     onToggleTask: (Task) -> Unit,
     onOpenCalendar: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Where the "N things to buy" chip leads. It was a chip that did nothing when tapped. */
+    onOpenShopping: () -> Unit = {},
+    /** Where an announcement leads: the circle's notices, where it can be read in full or taken down. */
+    onOpenAnnouncements: () -> Unit = {}
 ) {
     if (!ui.available) {
         EmptyState(
@@ -71,9 +75,9 @@ fun TodayScreen(
 
     val today = ui.today
     Column(modifier = modifier.fillMaxSize()) {
-        if (ui.loading) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("planner.loading"))
-        }
+        // Loading, a refusal and the circle chooser are the frame's (PlannerFrame), shared by every
+        // planner screen. Today used to draw its own copies: a second progress bar, a second message,
+        // and a second row of circle chips whose taps did nothing at all.
         PlannerCopy.sync(ui.sync)?.resolve()?.let {
             // Said out loud, never implied: a change still in the app's hands does not look saved.
             Text(
@@ -83,31 +87,11 @@ fun TodayScreen(
                 modifier = Modifier.padding(horizontal = CiravaSpacing.md).testTag("planner.sync")
             )
         }
-        ui.message?.let {
-            Text(
-                it.resolve(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = CiravaSpacing.md, vertical = CiravaSpacing.xs).testTag("planner.message")
-            )
-        }
-
-        if (ui.circles.size > 1) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.md, vertical = CiravaSpacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
-            ) {
-                ui.circles.forEach { circle ->
-                    FilterChip(
-                        selected = circle.circleId == ui.selected,
-                        onClick = { },
-                        label = { Text(circle.name) },
-                        modifier = Modifier.testTag("planner.circle.${circle.circleId.value}")
-                    )
-                }
-            }
-        }
-
+        // Not read yet is not the same as nothing happening: while the first read is in flight the
+        // frame shows progress, and "Nothing on today" would be a guess presented as an answer.
+        if (today == null && ui.loading) return@Column
+        // A read that failed is said by the frame; an empty-day message under it would be a guess.
+        if ((today == null || today.isEmpty) && ui.loadProblem != null) return@Column
         if (today == null || today.isEmpty) {
             EmptyState(
                 title = PlannerCopy.EMPTY_TODAY_TITLE.resolve(),
@@ -151,12 +135,12 @@ fun TodayScreen(
             }
             if (today.announcements.isNotEmpty()) {
                 item { SectionHeading(stringResource(R.string.today_announcements), "planner.announcements") }
-                items(today.announcements, key = { it.id.value }) { AnnouncementRow(it) }
+                items(today.announcements, key = { it.id.value }) { AnnouncementRow(it, onOpenAnnouncements) }
             }
             if (today.unfinishedShopping > 0) {
                 item {
                     AssistChip(
-                        onClick = { },
+                        onClick = onOpenShopping,
                         label = { Text(PlannerCopy.shopping(today.unfinishedShopping).resolve()) },
                         modifier = Modifier.testTag("planner.shopping")
                     )
@@ -264,8 +248,9 @@ private fun BirthdayRow(birthday: Birthday) {
 }
 
 @Composable
-private fun AnnouncementRow(announcement: Announcement) {
+private fun AnnouncementRow(announcement: Announcement, onOpen: () -> Unit) {
     Surface(
+        onClick = onOpen,
         tonalElevation = CiravaElevation.raised,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth().testTag("planner.announcement.${announcement.id.value}")

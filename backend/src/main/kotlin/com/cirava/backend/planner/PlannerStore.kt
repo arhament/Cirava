@@ -176,8 +176,12 @@ object PlannerStore {
     fun attendee(tx: Tx, gatheringId: UUID, accountId: UUID): Attendee? =
         tx.queryOne("SELECT * FROM gathering_attendees WHERE gathering_id = ? AND account_id = ?", gatheringId, accountId) { it.toAttendee() }
 
-    /** Inviting someone already invited is a no-op, not a second invitation or an error. */
-    fun invite(tx: Tx, a: Attendee) {
+    /**
+     * Inviting someone already invited is a no-op, not a second invitation or an error. Returns 1
+     * when the person was newly invited and 0 when they already were, so only a real invitation
+     * is announced to them.
+     */
+    fun invite(tx: Tx, a: Attendee): Int =
         tx.execute(
             """
             INSERT INTO gathering_attendees (gathering_id, account_id, invited_at, rsvp, responded_at)
@@ -185,7 +189,6 @@ object PlannerStore {
             """.trimIndent(),
             UUID.fromString(a.gatheringId.value), UUID.fromString(a.accountId.value), a.invitedAt, a.rsvp.name, a.respondedAt
         )
-    }
 
     fun uninvite(tx: Tx, gatheringId: UUID, accountId: UUID): Int =
         tx.execute("DELETE FROM gathering_attendees WHERE gathering_id = ? AND account_id = ?", gatheringId, accountId)
@@ -425,13 +428,13 @@ object PlannerStore {
             circleId, now, limit
         ) { it.toAnnouncement() }
 
-    fun insertAnnouncement(tx: Tx, a: Announcement) {
+    /** Returns 1 for a new announcement and 0 for a retried post of the same id. */
+    fun insertAnnouncement(tx: Tx, a: Announcement): Int =
         tx.execute(
             "INSERT INTO announcements (id, circle_id, author, body, posted_at, expires_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
             UUID.fromString(a.id.value), UUID.fromString(a.circleId.value), UUID.fromString(a.author.value),
             a.body, a.postedAt, a.expiresAt
         )
-    }
 
     fun deleteAnnouncement(tx: Tx, id: UUID): Int = tx.execute("DELETE FROM announcements WHERE id = ?", id)
 

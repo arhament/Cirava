@@ -49,6 +49,8 @@ fun BirthdaysScreen(
     var day by remember { mutableStateOf("") }
     var month by remember { mutableStateOf("") }
     var year by remember { mutableStateOf("") }
+    val checked = BirthdayInput.check(name, day, month, year, today)
+    val numbers = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
 
     Column(modifier.fillMaxSize().testTag("planner.birthdays")) {
         Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
@@ -62,35 +64,37 @@ fun BirthdaysScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                 OutlinedTextField(
                     value = day, onValueChange = { day = it.filter(Char::isDigit).take(2) },
-                    label = { Text(stringResource(R.string.birthdays_day)) }, singleLine = true,
+                    label = { Text(stringResource(R.string.birthdays_day)) }, singleLine = true, keyboardOptions = numbers,
                     modifier = Modifier.weight(1f).testTag("birthday.day")
                 )
                 OutlinedTextField(
                     value = month, onValueChange = { month = it.filter(Char::isDigit).take(2) },
-                    label = { Text(stringResource(R.string.birthdays_month)) }, singleLine = true,
+                    label = { Text(stringResource(R.string.birthdays_month)) }, singleLine = true, keyboardOptions = numbers,
                     modifier = Modifier.weight(1f).testTag("birthday.month")
                 )
                 OutlinedTextField(
                     // Optional, because knowing someone's birthday does not require knowing their age.
                     value = year, onValueChange = { year = it.filter(Char::isDigit).take(4) },
-                    label = { Text(stringResource(R.string.birthdays_year_optional)) }, singleLine = true,
+                    label = { Text(stringResource(R.string.birthdays_year_optional)) }, singleLine = true, keyboardOptions = numbers,
                     modifier = Modifier.weight(1.2f).testTag("birthday.year")
                 )
             }
+            (checked as? BirthdayInput.Result.Invalid)?.let {
+                Text(it.reason.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("birthday.invalid"))
+            }
             Button(
                 onClick = {
-                    val d = day.toIntOrNull()
-                    val m = month.toIntOrNull()
-                    if (name.isNotBlank() && d != null && m != null) {
-                        onAdd(name, m, d, year.toIntOrNull())
-                        name = ""; day = ""; month = ""; year = ""
-                    }
+                    val ok = (checked as? BirthdayInput.Result.Ok)?.value ?: return@Button
+                    onAdd(ok.name, ok.month, ok.day, ok.year)
+                    name = ""; day = ""; month = ""; year = ""
                 },
+                enabled = checked is BirthdayInput.Result.Ok && ui.selected != null,
                 modifier = Modifier.testTag("birthday.add")
             ) { Text(stringResource(R.string.birthdays_add_birthday)) }
         }
 
         if (ui.birthdays.isEmpty()) {
+            if (ui.loading) return@Column
             EmptyState(
                 title = stringResource(R.string.birthdays_no_birthdays_yet),
                 description = stringResource(R.string.birthdays_add_the_ones_your_circle_wants_reminding),

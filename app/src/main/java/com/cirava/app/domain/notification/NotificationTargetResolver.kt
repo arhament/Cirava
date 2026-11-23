@@ -30,6 +30,11 @@ class NotificationTargetResolver @Inject constructor(
                 val decision = authorization.authorize(session.accountId, Action.ViewCircle, Resource.CircleResource(target.circleId))
                 if (decision.isOk) TargetResolution.Navigate(target) else TargetResolution.Unavailable
             }
+            // A circle's notices are its members': somebody who has since left is told it is unavailable.
+            is NotificationTarget.OpenAnnouncements -> {
+                val decision = authorization.authorize(session.accountId, Action.ViewCircle, Resource.CircleResource(target.circleId))
+                if (decision.isOk) TargetResolution.Navigate(target) else TargetResolution.Unavailable
+            }
             is NotificationTarget.OpenSafetyAlert -> {
                 val alert = safety.getAlert(target.alertId) ?: return TargetResolution.Unavailable
                 val decision = authorization.authorize(session.accountId, Action.ViewSafety, Resource.SafetyResource(alert.audience, alert.subject))

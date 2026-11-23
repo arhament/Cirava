@@ -44,6 +44,7 @@ class NotificationsViewModel @Inject constructor(
     override fun setSafetyEnabled(enabled: Boolean) = store.update { it.copy(safetyEnabled = enabled) }
     override fun setDrivingEnabled(enabled: Boolean) = store.update { it.copy(drivingEnabled = enabled) }
     override fun setMessagingEnabled(enabled: Boolean) = store.update { it.copy(messagingEnabled = enabled) }
+    override fun setPlannerEnabled(enabled: Boolean) = store.update { it.copy(plannerEnabled = enabled) }
     override fun setQuietEnabled(enabled: Boolean) = store.update { it.copy(quiet = it.quiet.copy(enabled = enabled)) }
     override fun setQuietWindow(start: LocalTime, end: LocalTime) {
         if (start == end) return

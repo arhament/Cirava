@@ -1,5 +1,6 @@
 package com.cirava.app.features.notifications
 
+import androidx.compose.runtime.setValue
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import android.Manifest
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,6 +80,7 @@ fun NotificationSettingsScreen(
         onSafety = host::setSafetyEnabled,
         onDriving = host::setDrivingEnabled,
         onMessaging = host::setMessagingEnabled,
+        onPlanner = host::setPlannerEnabled,
         onQuietEnabled = host::setQuietEnabled,
         onQuietWindow = host::setQuietWindow,
         onRequestPermission = {
@@ -112,9 +115,14 @@ fun NotificationSettingsContent(
     onQuietWindow: (LocalTime, LocalTime) -> Unit,
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Gatherings, reminders and announcements. Optional only so older call sites keep compiling. */
+    onPlanner: (Boolean) -> Unit = {},
+    /** Whether quiet hours read 24-hour. Null follows the phone's own clock setting. */
+    is24Hour: Boolean? = null
 ) {
     val p = state.preferences
+    val twentyFour = is24Hour ?: com.cirava.app.core.design.component.rememberIs24HourClock()
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(
             modifier = Modifier
@@ -152,6 +160,9 @@ fun NotificationSettingsContent(
             SwitchRow(stringResource(R.string.notification_settings_safety_activity), stringResource(R.string.notification_settings_someone_in_your_circles_starting_or_fini), p.safetyEnabled, onSafety)
             SwitchRow(stringResource(R.string.notification_settings_driving_activity), stringResource(R.string.notification_settings_someone_who_chose_to_share_it_with_you_s), p.drivingEnabled, onDriving)
             SwitchRow(stringResource(R.string.notification_settings_messages), stringResource(R.string.notification_settings_new_messages_in_your_conversations_a_mut), p.messagingEnabled, onMessaging)
+            // The planner had a preference and no switch: once gatherings and notices started reaching
+            // people, there was no way to turn them off short of the system's per-app switch.
+            SwitchRow(stringResource(R.string.notification_settings_plans), stringResource(R.string.notification_settings_plans_detail), p.plannerEnabled, onPlanner)
             Text(
                 stringResource(R.string.notification_settings_safety_alerts_someone_asking_for_help_or),
                 style = MaterialTheme.typography.bodySmall,
@@ -162,8 +173,8 @@ fun NotificationSettingsContent(
 
             SwitchRow(stringResource(R.string.notification_settings_quiet_hours), stringResource(R.string.notification_settings_routine_updates_wait_until_quiet_hours_e), p.quiet.enabled, onQuietEnabled)
             if (p.quiet.enabled) {
-                TimeStepper(stringResource(R.string.notification_settings_from), p.quiet.start) { onQuietWindow(it, p.quiet.end) }
-                TimeStepper(stringResource(R.string.notification_settings_until), p.quiet.end) { onQuietWindow(p.quiet.start, it) }
+                TimeField(stringResource(R.string.notification_settings_from), p.quiet.start, twentyFour, "quiet.start") { onQuietWindow(it, p.quiet.end) }
+                TimeField(stringResource(R.string.notification_settings_until), p.quiet.end, twentyFour, "quiet.end") { onQuietWindow(p.quiet.start, it) }
                 Text(stringResource(R.string.notification_settings_every_day_in_this_phone_s_time_zone), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -188,12 +199,27 @@ private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange:
     }
 }
 
+/**
+ * One end of quiet hours: the time as the phone's clock writes it, and a real picker behind it. It was
+ * "22:00" with −1h / +1h buttons — 24-hour only, an hour at a time, and no AM/PM on a 12-hour phone.
+ */
 @Composable
-private fun TimeStepper(label: String, time: LocalTime, onChange: (LocalTime) -> Unit) {
+private fun TimeField(label: String, time: LocalTime, is24Hour: Boolean, tag: String, onChange: (LocalTime) -> Unit) {
+    var picking by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val shown = com.cirava.app.core.design.component.ClockFormat.format(time, is24Hour, java.util.Locale.getDefault())
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
-        Text("$label ${time.toString().take(5)}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-        OutlinedButton(onClick = { onChange(time.minusHours(1)) }) { Text("−1h") }
-        OutlinedButton(onClick = { onChange(time.plusHours(1)) }) { Text("+1h") }
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        OutlinedButton(onClick = { picking = true }, modifier = Modifier.semantics { contentDescription = "$label $shown" }.testTag(tag)) { Text(shown) }
+    }
+    if (picking) {
+        com.cirava.app.core.design.component.CiravaTimePickerDialog(
+            title = label,
+            initial = time,
+            is24Hour = is24Hour,
+            onConfirm = { onChange(it); picking = false },
+            onDismiss = { picking = false },
+            tag = tag
+        )
     }
 }
 
@@ -203,7 +229,7 @@ private fun SettingsPreview() {
     CiravaTheme {
         NotificationSettingsContent(
             state = NotificationSettingsState(NotificationPreferences.Default, NotificationPermissionStatus.Denied, false),
-            onBack = {}, onCircle = {}, onLocation = {}, onSafety = {}, onDriving = {}, onMessaging = {}, onQuietEnabled = {}, onQuietWindow = { _, _ -> },
+            onBack = {}, onCircle = {}, onLocation = {}, onSafety = {}, onDriving = {}, onMessaging = {}, onPlanner = {}, onQuietEnabled = {}, onQuietWindow = { _, _ -> },
             onRequestPermission = {}, onOpenSettings = {}
         )
     }

@@ -65,6 +65,11 @@ data class PlannerUi(
     val openAttendees: List<AttendeeArrival> = emptyList(),
     /** Whether the reader is an owner or admin of the selected circle, who may take down anybody's announcement. */
     val canManage: Boolean = false,
+    /**
+     * Why the last read of the planner did not complete, if it did not. Separate from [message], which
+     * is about a change the person made: this one says what is on screen may be out of date.
+     */
+    val loadProblem: UiText? = null,
     /** The selected circle's other active members, so a gathering can invite them by name. */
     val members: List<com.cirava.app.domain.identity.AccountId> = emptyList()
 )
@@ -112,6 +117,9 @@ interface PlannerHost {
     /** The map is about to be used for a venue: its next long press is a venue, not a new place. */
     fun beginPickingVenueOnMap()
 
+    /** The map stops answering the venue picker, whether or not it picked a point. */
+    fun stopPickingOnMap()
+
     /** A point came back from the map. The label is asked for on the picker, not invented here. */
     fun venuePointPicked(coordinate: com.cirava.app.domain.location.Coordinate)
 
@@ -133,7 +141,8 @@ interface PlannerHost {
     fun removeAnnouncement(announcementId: com.cirava.app.domain.planner.AnnouncementId)
 
     fun addBirthday(name: String, month: Int, day: Int, year: Int?)
-    fun postAnnouncement(body: String, expiresAt: Instant?)
+    /** [onSettled] answers true once the notice is sent or safely queued, false if it was refused or invalid. */
+    fun postAnnouncement(body: String, expiresAt: Instant?, onSettled: (Boolean) -> Unit = {})
 
     /** Opens one gathering, with its attendees, for the detail screen. */
     fun openGathering(gatheringId: GatheringId)

@@ -156,7 +156,7 @@ class Backend(
      * The family planner (docs/adr/0044): gatherings and who was invited, tasks, shopping,
      * birthdays and announcements, all circle-owned and all read through bounded windows.
      */
-    val planner = com.cirava.backend.planner.PlannerService(db, clock, facts = facts)
+    val planner = com.cirava.backend.planner.PlannerService(db, clock, facts = facts, outbox = outboxWriter)
 
     /**
      * Messaging (docs/adr/0045): the authority for what was said, in what order, and who may read

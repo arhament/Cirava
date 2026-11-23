@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.cirava.app.features.auth.AccountUiState
@@ -187,6 +188,17 @@ fun CiravaNavHost(
         }
     }
 
+    // An invitation link the app was opened with goes to the join screen wherever the app opened.
+    // It used to be acted on only by the Circles tab, and the app opens on the Map: somebody who
+    // tapped "join my circle" landed on a map and nothing happened until they found the right tab.
+    LaunchedEffect(pendingJoinLink, sessionState) {
+        if (pendingJoinLink == null || sessionState !is SessionState.Authenticated) return@LaunchedEffect
+        navController.currentBackStackEntryFlow.first { it.destination.parent?.route == CiravaDestinations.Main.GRAPH }
+        if (navController.currentDestination?.route != CiravaDestinations.Main.JOIN_CIRCLE) {
+            navController.navigate(CiravaDestinations.Main.JOIN_CIRCLE) { launchSingleTop = true }
+        }
+    }
+
     val snackbar = remember { SnackbarHostState() }
     val context = androidx.compose.ui.platform.LocalContext.current
     val message by circles.message.collectAsStateWithLifecycle()
@@ -243,7 +255,15 @@ fun CiravaNavHost(
         val t = target ?: return@LaunchedEffect
         navController.awaitGraph()
         when (val resolution = notifications.resolve(t)) {
-            is TargetResolution.Navigate -> navController.navigate(routeFor(resolution.target)) { launchSingleTop = true }
+            is TargetResolution.Navigate -> {
+                // Announcements belong to one circle: show that circle's, not whichever was last chosen.
+                (resolution.target as? NotificationTarget.OpenAnnouncements)?.let { planner?.selectCircle(it.circleId) }
+                // A target whose screen this build does not have (no planner, no backend) is
+                // unavailable rather than a crash: navigate() throws for a route the graph lacks.
+                val route = routeFor(resolution.target)
+                val routed = runCatching { navController.navigate(route) { launchSingleTop = true } }.isSuccess
+                if (!routed) navController.navigate(CiravaDestinations.Main.UNAVAILABLE) { launchSingleTop = true }
+            }
             TargetResolution.Unavailable -> navController.navigate(CiravaDestinations.Main.UNAVAILABLE) { launchSingleTop = true }
             TargetResolution.RequiresSignIn -> Unit
         }
@@ -282,6 +302,21 @@ fun CiravaNavHost(
             popUpTo(CiravaDestinations.Main.MAP) { saveState = true }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    /**
+     * Back to a tab's home from a screen that may have been opened from somewhere else (2026-11-23).
+     *
+     * Pops back to [tab]'s route when it is underneath; otherwise leaves the current screen and switches
+     * to the tab. The old pattern — pop, and navigate to the tab's route if that failed — put the tab's
+     * home *on top of* the screen it came from, so its back arrow led round in a circle, and a check-in
+     * started from the map popped to nothing and stayed on the finished form.
+     */
+    val backToTab: (CiravaTab) -> Unit = { tab ->
+        if (!navController.popBackStack(tab.route, inclusive = false)) {
+            navController.popBackStack()
+            selectTab(tab)
         }
     }
 
@@ -349,9 +384,6 @@ fun CiravaNavHost(
                 composable(CiravaDestinations.Main.CIRCLES) {
                     val overview by circles.overview.collectAsStateWithLifecycle()
                     val sync by circles.syncState.collectAsStateWithLifecycle()
-                    LaunchedEffect(pendingJoinLink) {
-                        if (pendingJoinLink != null && sessionState is SessionState.Authenticated) navController.navigate(CiravaDestinations.Main.JOIN_CIRCLE)
-                    }
                     CirclesOverviewScreen(
                         state = overview,
                         now = circles.now(),
@@ -468,7 +500,12 @@ fun CiravaNavHost(
                                 // reason to know the planner exists, and because the two outcomes are
                                 // genuinely different things to do with the same gesture (docs/adr/0046).
                                 val draft = planner?.gatheringDraft?.value
-                                if (planner != null && draft?.pickingOnMap == true) {
+                                // Both must hold: the draft is waiting for a point, and this map was
+                                // opened by the venue picker. A draft left waiting (the person backed
+                                // out of the map) used to turn a later, unrelated long press into a
+                                // venue and pop the Map tab's own root off the stack.
+                                val openedForVenue = navController.previousBackStackEntry?.destination?.route == CiravaDestinations.Main.GATHERING_VENUE
+                                if (planner != null && draft?.pickingOnMap == true && openedForVenue) {
                                     planner.venuePointPicked(e.coordinate)
                                     navController.popBackStack()
                                 } else {
@@ -502,7 +539,7 @@ fun CiravaNavHost(
                         state = list,
                         onBack = { navController.popBackStack() },
                         onOpen = { id -> navController.navigate(CiravaDestinations.Main.placeDetail(id.value)) },
-                        onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) },
+                        onOpenMap = { selectTab(CiravaTab.Map) },
                         onSearch = openSearch,
                         onReset = places::resetStore
                     )
@@ -525,7 +562,9 @@ fun CiravaNavHost(
                             title = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_title_today),
                             ui = ui,
                             onBack = { navController.popBackStack() },
-                            onSelectCircle = planner::selectCircle
+                            onSelectCircle = planner::selectCircle,
+                            onDismissMessage = planner::clearMessage,
+                            onRetry = planner::refresh
                         ) { frame ->
                             com.cirava.app.features.planner.TodayScreen(
                                 modifier = frame,
@@ -533,17 +572,21 @@ fun CiravaNavHost(
                                 readerZone = java.time.ZoneId.systemDefault(),
                                 onOpenGathering = { navController.navigate(CiravaDestinations.Main.gathering(it)) },
                                 onToggleTask = { planner.setTaskCompleted(it.id, it.state != com.cirava.app.domain.planner.TaskState.Completed) },
-                                onOpenCalendar = { navController.navigate(CiravaDestinations.Main.PLANNER_CALENDAR) }
+                                onOpenCalendar = { navController.navigate(CiravaDestinations.Main.PLANNER_CALENDAR) },
+                                onOpenShopping = { navController.navigate(CiravaDestinations.Main.PLANNER_SHOPPING) },
+                                onOpenAnnouncements = { navController.navigate(CiravaDestinations.Main.PLANNER_ANNOUNCEMENTS) }
                             )
                         }
                     }
                     composable(CiravaDestinations.Main.PLANNER_CALENDAR) {
                         val ui = planner.state.collectAsStateWithLifecycle().value
+                        LaunchedEffect(Unit) { planner.refresh() }
                         com.cirava.app.features.planner.PlannerFrame(
                             title = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_title_calendar),
                             ui = ui,
                             onBack = { navController.popBackStack() },
-                            onSelectCircle = planner::selectCircle
+                            onSelectCircle = planner::selectCircle,
+                            onDismissMessage = planner::clearMessage
                         ) { frame ->
                             com.cirava.app.features.planner.CalendarScreen(
                                 modifier = frame,
@@ -582,6 +625,8 @@ fun CiravaNavHost(
 
                     composable(CiravaDestinations.Main.GATHERING_VENUE) {
                         val draft = planner.gatheringDraft.collectAsStateWithLifecycle().value
+                        // Back on the picker means the map is no longer answering it, point or not.
+                        LaunchedEffect(Unit) { planner.stopPickingOnMap() }
                         val saved = places.list.collectAsStateWithLifecycle().value.places
                         com.cirava.app.features.planner.VenuePickerScreen(
                             search = placeSearch,
@@ -598,11 +643,13 @@ fun CiravaNavHost(
 
                     composable(CiravaDestinations.Main.PLANNER_TASKS) {
                         val ui = planner.state.collectAsStateWithLifecycle().value
+                        LaunchedEffect(Unit) { planner.refresh() }
                         com.cirava.app.features.planner.PlannerFrame(
                             title = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_title_tasks),
                             ui = ui,
                             onBack = { navController.popBackStack() },
-                            onSelectCircle = planner::selectCircle
+                            onSelectCircle = planner::selectCircle,
+                            onDismissMessage = planner::clearMessage
                         ) { frame ->
                             com.cirava.app.features.planner.TasksScreen(
                                 modifier = frame,
@@ -617,11 +664,13 @@ fun CiravaNavHost(
                     }
                     composable(CiravaDestinations.Main.PLANNER_SHOPPING) {
                         val ui = planner.state.collectAsStateWithLifecycle().value
+                        LaunchedEffect(Unit) { planner.refresh() }
                         com.cirava.app.features.planner.PlannerFrame(
                             title = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_title_shopping),
                             ui = ui,
                             onBack = { navController.popBackStack() },
-                            onSelectCircle = planner::selectCircle
+                            onSelectCircle = planner::selectCircle,
+                            onDismissMessage = planner::clearMessage
                         ) { frame ->
                             com.cirava.app.features.planner.ShoppingScreen(
                                 modifier = frame,
@@ -635,11 +684,13 @@ fun CiravaNavHost(
                     }
                     composable(CiravaDestinations.Main.PLANNER_BIRTHDAYS) {
                         val ui = planner.state.collectAsStateWithLifecycle().value
+                        LaunchedEffect(Unit) { planner.refresh() }
                         com.cirava.app.features.planner.PlannerFrame(
                             title = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_title_birthdays),
                             ui = ui,
                             onBack = { navController.popBackStack() },
-                            onSelectCircle = planner::selectCircle
+                            onSelectCircle = planner::selectCircle,
+                            onDismissMessage = planner::clearMessage
                         ) { frame ->
                             com.cirava.app.features.planner.BirthdaysScreen(
                                 modifier = frame,
@@ -652,18 +703,20 @@ fun CiravaNavHost(
                     }
                     composable(CiravaDestinations.Main.PLANNER_ANNOUNCEMENTS) {
                         val ui = planner.state.collectAsStateWithLifecycle().value
+                        LaunchedEffect(Unit) { planner.refresh() }
                         com.cirava.app.features.planner.PlannerFrame(
                             title = androidx.compose.ui.res.stringResource(com.cirava.app.R.string.planner_title_announcements),
                             ui = ui,
                             onBack = { navController.popBackStack() },
-                            onSelectCircle = planner::selectCircle
+                            onSelectCircle = planner::selectCircle,
+                            onDismissMessage = planner::clearMessage
                         ) { frame ->
                             com.cirava.app.features.planner.AnnouncementsScreen(
                                 modifier = frame,
                                 ui = ui,
                                 now = java.time.Instant.now(),
                                 readerZone = java.time.ZoneId.systemDefault(),
-                                onPost = { body, expiresAt -> planner.postAnnouncement(body, expiresAt) },
+                                onPost = { body, expiresAt, settled -> planner.postAnnouncement(body, expiresAt, settled) },
                                 onRemove = planner::removeAnnouncement
                             )
                         }
@@ -682,7 +735,8 @@ fun CiravaNavHost(
                             attendees = ui.openAttendees,
                             readerZone = java.time.ZoneId.systemDefault(),
                             now = java.time.Instant.now(),
-                            canEdit = ui.open != null && ui.me != null && ui.open.gathering.host == ui.me,
+                            canEdit = ui.open != null && ui.me != null &&
+                                (ui.open.gathering.host == ui.me || (ui.canManage && ui.open.gathering.circleId == ui.selected)),
                             onRespond = { answer, share ->
                                 ui.open?.let { planner.respond(it.gathering.id, answer, share) }
                             },
@@ -696,7 +750,7 @@ fun CiravaNavHost(
                             // sharing switch off, this is an ordinary trip to a place, and
                             // nobody at the gathering is told anything about it.
                             onNavigate = plannerNavigation(trip, ui.open, ui.open?.sharingArrival == true) {
-                                navController.navigate(CiravaDestinations.Main.MAP)
+                                selectTab(CiravaTab.Map)
                             },
                             onCancel = { ui.open?.let { planner.cancelGathering(it.gathering.id) } },
                             onBack = { planner.closeGathering(); navController.popBackStack() }
@@ -717,7 +771,7 @@ fun CiravaNavHost(
                         com.cirava.app.features.place.search.PlaceSearchScreen(
                             host = placeSearch,
                             onBack = { navController.popBackStack() },
-                            onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) }
+                            onOpenMap = { selectTab(CiravaTab.Map) }
                         )
                     }
                 }
@@ -887,7 +941,7 @@ fun CiravaNavHost(
                 composable(CiravaDestinations.Main.SAFETY_NEW) {
                     StartCheckInScreen(
                         host = safety,
-                        onStarted = { navController.popBackStack(CiravaDestinations.Main.SAFETY, inclusive = false) },
+                        onStarted = { backToTab(CiravaTab.Safety) },
                         onCancel = { navController.popBackStack() }
                     )
                 }
@@ -900,8 +954,8 @@ fun CiravaNavHost(
                     SafetyAlertScreen(
                         host = safety,
                         alertId = id,
-                        onBack = { navController.popBackStack(CiravaDestinations.Main.SAFETY, inclusive = false).also { popped -> if (!popped) navController.navigate(CiravaDestinations.Main.SAFETY) } },
-                        onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) }
+                        onBack = { backToTab(CiravaTab.Safety) },
+                        onOpenMap = { selectTab(CiravaTab.Map) }
                     )
                 }
 
@@ -911,7 +965,7 @@ fun CiravaNavHost(
                         location = location,
                         onBack = { navController.popBackStack() },
                         onOpenSettings = { navController.navigate(CiravaDestinations.Main.DRIVING_SETTINGS) },
-                        onOpenSafety = { navController.navigate(CiravaDestinations.Main.SAFETY) }
+                        onOpenSafety = { selectTab(CiravaTab.Safety) }
                     )
                 }
 
@@ -1006,11 +1060,16 @@ fun CiravaNavHost(
                     arguments = listOf(navArgument(CiravaDestinations.Main.CONVERSATION_ID_ARG) { type = NavType.StringType })
                 ) { entry ->
                     val id = ConversationId(entry.arguments!!.getString(CiravaDestinations.Main.CONVERSATION_ID_ARG)!!)
-                    val placeCall = com.cirava.app.features.calls.rememberCallPlacer(calls, onPlaced = {}, onDenied = {})
+                    // A refused microphone used to end here in silence: the call simply did not start.
+                    val callScope = androidx.compose.runtime.rememberCoroutineScope()
+                    val placeCall = com.cirava.app.features.calls.rememberCallPlacer(
+                        calls, onPlaced = {},
+                        onDenied = { why -> callScope.launch { snackbar.showSnackbar(why) } }
+                    )
                     ConversationDetailScreen(
                         host = messaging,
                         conversationId = id,
-                        onBack = { navController.popBackStack(CiravaDestinations.Main.CONVERSATIONS, inclusive = false).also { popped -> if (!popped) navController.navigate(CiravaDestinations.Main.CONVERSATIONS) } },
+                        onBack = { backToTab(CiravaTab.Messages) },
                         onOpenSettings = { navController.navigate(CiravaDestinations.Main.conversationSettings(id.value)) },
                         onCall = placeCall?.let { place -> { video -> place(id.value, video) } }
                     )
@@ -1050,7 +1109,13 @@ fun CiravaNavHost(
                         host = messaging,
                         conversationId = id,
                         onBack = { navController.popBackStack() },
-                        onLeft = { navController.popBackStack(CiravaDestinations.Main.CONVERSATIONS, inclusive = false) }
+                        // Left: neither this screen nor the conversation behind it is theirs any more.
+                        onLeft = {
+                            if (!navController.popBackStack(CiravaDestinations.Main.CONVERSATIONS, inclusive = false)) {
+                                navController.popBackStack(CiravaDestinations.Main.CONVERSATION_DETAIL, inclusive = true)
+                                selectTab(CiravaTab.Messages)
+                            }
+                        }
                     )
                 }
 
@@ -1076,7 +1141,7 @@ fun CiravaNavHost(
                             onAsk = vm::ask,
                             onConfirm = vm::confirm,
                             onRetry = vm::retry,
-                            onOpenMap = { navController.navigate(CiravaDestinations.Main.MAP) }
+                            onOpenMap = { selectTab(CiravaTab.Map) }
                         )
                     }
                 }
@@ -1139,6 +1204,7 @@ private fun routeFor(target: NotificationTarget): String = when (target) {
     NotificationTarget.OpenDriving -> CiravaDestinations.Main.DRIVING
     is NotificationTarget.OpenConversation -> CiravaDestinations.Main.conversation(target.conversationId.value)
     NotificationTarget.OpenPlanner -> CiravaDestinations.Main.PLANNER
+    is NotificationTarget.OpenAnnouncements -> CiravaDestinations.Main.PLANNER_ANNOUNCEMENTS
     is NotificationTarget.OpenGathering -> CiravaDestinations.Main.gathering(target.gatheringId.value)
 }
 

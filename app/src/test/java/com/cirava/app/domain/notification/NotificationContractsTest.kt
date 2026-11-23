@@ -44,13 +44,16 @@ class NotificationContractsTest {
             NotificationTarget.OpenCircle(CircleId("abc")), NotificationTarget.OpenLocationSharing,
             NotificationTarget.OpenSession, NotificationTarget.OpenNotificationSettings,
             NotificationTarget.OpenSafety, NotificationTarget.OpenSafetyAlert(SafetyAlertId("alert-1")), NotificationTarget.OpenDriving,
-            NotificationTarget.OpenConversation(ConversationId("conv-1"))
+            NotificationTarget.OpenConversation(ConversationId("conv-1")), NotificationTarget.OpenPlanner,
+            NotificationTarget.OpenGathering(com.cirava.app.domain.planner.GatheringId("g-1")),
+            NotificationTarget.OpenAnnouncements(CircleId("abc")), NotificationTarget.OpenEmergencyContacts
         )
         targets.forEach { t ->
             val (type, id) = NotificationTargetCodec.encode(t)
             assertEquals(t, NotificationTargetCodec.decode(type, id))
         }
         assertNull(NotificationTargetCodec.decode("bogus", "x"))
+        assertNull(NotificationTargetCodec.decode("announcements", " "))
         assertNull(NotificationTargetCodec.decode("circle", null))
         assertNull(NotificationTargetCodec.decode("circle", " "))
         assertNull(NotificationTargetCodec.decode("safety-alert", null))
