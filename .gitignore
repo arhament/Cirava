@@ -22,4 +22,5 @@ replay_pid*.log
 infra/selfhost/.env
 infra/selfhost/backups/
 infra/selfhost/.env.localtest
+infra/selfhost/.env.host
 infra/selfhost/secrets/

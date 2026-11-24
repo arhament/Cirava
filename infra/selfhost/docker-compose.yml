@@ -11,11 +11,17 @@
 # Nothing secret is in this file: every value comes from .env (git-ignored).
 name: cirava
 
+# Docker's default log never rotates; every service keeps at most 50 MB (2026-11-24).
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
 services:
   db:
     build: ./postgis
     image: cirava-postgis:17
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: cirava
       POSTGRES_USER: cirava_migrator
@@ -34,6 +40,7 @@ services:
   redis:
     image: redis:8.4-alpine
     restart: unless-stopped
+    logging: *logging
     command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --save '' --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru"]
     environment:
       REDIS_PASSWORD: ${CIRAVA_REDIS_PASSWORD:?set in .env}
@@ -48,6 +55,7 @@ services:
     build: { context: ../.., dockerfile: infra/cloud/Dockerfile }
     image: cirava-backend:selfhost
     command: ["migrate"]
+    logging: *logging
     env_file: .env
     volumes: &backend-secrets
       - ./secrets:/run/secrets:ro   # fcm.json and other provider keys; git-ignored
@@ -70,9 +78,13 @@ services:
   backend:
     image: cirava-backend:selfhost
     restart: unless-stopped
+    logging: *logging
     env_file: .env
     volumes: *backend-secrets
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      # The serving process never migrates, so it is not given the schema owner's password (2026-11-24).
+      CIRAVA_DB_MIGRATION_PASSWORD: ""
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -81,6 +93,7 @@ services:
   caddy:
     image: caddy:2.10-alpine
     restart: unless-stopped
+    logging: *logging
     ports:
       - "80:80"      # Let's Encrypt's HTTP challenge, then a redirect to HTTPS
       - "443:443"
@@ -102,6 +115,7 @@ services:
   turn:
     image: coturn/coturn:4.7
     restart: unless-stopped
+    logging: *logging
     network_mode: host
     command:
       - --listening-port=3478
@@ -117,25 +131,38 @@ services:
       - --denied-peer-ip=172.16.0.0-172.31.255.255
       - --denied-peer-ip=192.168.0.0-192.168.255.255
       - --denied-peer-ip=127.0.0.0-127.255.255.255
+      # Also the cloud metadata address, carrier NAT / Tailscale, and everything else that is not the
+      # public internet: a relay must never be a way into the machine or its network (2026-11-24).
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=192.0.0.0-192.0.0.255
+      - --denied-peer-ip=198.18.0.0-198.19.255.255
+      - --denied-peer-ip=224.0.0.0-255.255.255.255
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      # Calls are UDP; relaying TCP to arbitrary hosts is not offered. The quotas keep one leaked
+      # credential from taking every relay port.
+      - --no-tcp-relay
+      - --user-quota=12
+      - --total-quota=40
+      - --max-bps=500000
+      - --stale-nonce=600
       - --log-file=stdout
 
-  # One database dump a night, the last 14 kept. Copy ./backups somewhere else as well.
+  # One validated database dump a day, the last 14 kept (scripts/backup.sh). scripts/upload-backups.sh copies
+  # them off the machine.
   backup:
     image: cirava-postgis:17
     restart: unless-stopped
+    logging: *logging
     environment:
       PGPASSWORD: ${CIRAVA_DB_MIGRATION_PASSWORD}
     volumes:
       - ./backups:/backups
-    entrypoint: ["sh", "-c"]
-    command:
-      - |
-        while true; do
-          f=/backups/cirava-$$(date -u +%Y%m%dT%H%M%SZ).dump
-          pg_dump -h db -U cirava_migrator -d cirava -Fc -f "$$f" && echo "backup $$f"
-          ls -1t /backups/cirava-*.dump | tail -n +15 | xargs -r rm -f
-          sleep 86400
-        done
+      - ./scripts/backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "/backup.sh"]
+    command: ["loop"]
     depends_on:
       db: { condition: service_healthy }
 

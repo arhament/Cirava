@@ -183,8 +183,10 @@ waits.
 ## Whole-app pass on the phone (release 5a597e3), 2026-11-23 night
 
 Tested by driving the app over adb. Nothing was sent to anybody: the owner is the only member of the one
-circle, and every test object was removed afterwards. That covers an invitation link (created, then
-revoked), a check-in (started, then cancelled), two tasks, a birthday and an announcement.
+circle. **Corrected 2026-11-24:** this said every test object was removed afterwards, which is not true. The
+invitation link was revoked, the check-in cancelled, and the birthday and announcement removed; but the task
+"Test task - ignore" was only ticked, not deleted, and the called-off test gatherings ("Cirava test dinner",
+"Zone check", "Clock check") and ended check-ins stay on the server until their retention passes.
 
 **Worked:**
 - **Map:** switching scope between Everyone and Family, place markers, "Show my location" (live, precise)
@@ -242,8 +244,10 @@ revoked), a check-in (started, then cancelled), two tasks, a birthday and an ann
 10. Account and location times were 24-hour with seconds ("21:14:15"); they now follow the phone's clock.
 
 **For the owner, not changed by me:**
-- Android's notification permission for Cirava is **off** on this phone ("Notifications are off for this
-  phone"). Until it is turned on, no gathering, announcement or safety notification can appear.
+- Android's notification permission for Cirava read **off** that night ("Notifications are off for this
+  phone"). **Corrected 2026-11-24:** the system now reports it granted (`POST_NOTIFICATIONS: granted=true`),
+  so it is no longer what stands between the phone and a notification; HyperOS Autostart is denied and the app
+  sits in the RARE standby bucket, which can delay or stop one while Cirava is closed.
 - Two older sessions for this same phone (22 Nov) are still signed in. The owner may want to sign them
   out from Account & security.
 

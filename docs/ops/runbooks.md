@@ -49,6 +49,33 @@ is the corrected one, also printed by `infra/cloud/scripts/backup.sh`:
 6. Point the service at the restored database. Anything written after the backup is gone — say so to
    people; do not imply otherwise.
 
+**The hosted server (Oracle):** on the PC, `node infra/oracle/fetch-backup.mjs` lists the off-machine dumps and
+`… latest <file>` downloads the newest good one. Rehearse or check any dump with
+`infra/selfhost/scripts/restore-drill.sh` on the standby (last passed 2026-11-24, `docs/ops/drills.md`). To move
+service to the standby after a real loss: restore into its database, start the stack with
+`-f docker-compose.micro.yml` as well, rename the dead machine in Tailscale, then `tailscale set
+--hostname=cirava` and `tailscale funnel --bg http://127.0.0.1:8081` there. At most a day of writes is lost.
+
+## An email from "Cirava monitor"
+
+`infra/selfhost/scripts/monitor.sh` runs every 5 minutes on the live machine (35 checks) and, from outside, on the
+standby (6 checks: name, health, pages, certificate). A check must fail twice running; a problem is repeated once
+a day; recovery is announced. State: `/var/lib/cirava-monitor`, log: `/var/log/cirava-monitor.log`.
+`sudo scripts/monitor.sh server --dry-run` shows everything now; `… test` sends a test email.
+
+| Alert | First look |
+|---|---|
+| From cirava-micro: health not answering | The machine, Docker or Funnel is down: `ssh`, `docker ps`, `tailscale funnel status` |
+| backup / backup-upload is N hours old | `docker logs cirava-backup-1`; `/var/log/cirava-backup-upload.log`; then `docker exec cirava-backup-1 sh /backup.sh once` |
+| unreadable dump set aside | Look at why, then move the `.invalid` file out of `backups/` |
+| events are stuck | **Outbox backlog** below |
+| sign-in emails refused by Brevo | Usually a new sending address: Brevo → Security → Authorised IPs |
+| disk | `docker system df`; old images (`docker image prune`), never volumes |
+| certificate days | Tailscale renews by itself; `tailscale cert` problems show in `journalctl -u tailscaled` |
+
+What it cannot see: both Oracle machines lost at once, Brevo itself down (no email can leave), or the daily limit
+of 12 alert emails reached. It watches the server, not whether a particular phone shows a notification.
+
 ## Elevated `5xx`
 
 1. Find the `requestId` of a failing request (the client's error envelope carries it) and read the

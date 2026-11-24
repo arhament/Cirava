@@ -30,6 +30,9 @@ services:
       - --use-auth-secret
       - --static-auth-secret=${CIRAVA_TURN_SECRET}
       - --realm=${CIRAVA_DOMAIN}
+      # Only the instance's own network card: not the tailnet, not Docker's bridges, not IPv6 (2026-11-24).
+      - --listening-ip=${TURN_PRIVATE_IP}
+      - --relay-ip=${TURN_PRIVATE_IP}
       - --external-ip=${TURN_PUBLIC_IP}/${TURN_PRIVATE_IP:?set in .env}
       - --min-port=49160
       - --max-port=49200
@@ -39,4 +42,21 @@ services:
       - --denied-peer-ip=172.16.0.0-172.31.255.255
       - --denied-peer-ip=192.168.0.0-192.168.255.255
       - --denied-peer-ip=127.0.0.0-127.255.255.255
+      # Also the cloud metadata address, carrier NAT / Tailscale, and everything else that is not the
+      # public internet: a relay must never be a way into the machine or its network (2026-11-24).
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=192.0.0.0-192.0.0.255
+      - --denied-peer-ip=198.18.0.0-198.19.255.255
+      - --denied-peer-ip=224.0.0.0-255.255.255.255
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      # Calls are UDP; relaying TCP to arbitrary hosts is not offered. The quotas keep one leaked
+      # credential from taking every relay port.
+      - --no-tcp-relay
+      - --user-quota=12
+      - --total-quota=40
+      - --max-bps=500000
+      - --stale-nonce=600
       - --log-file=stdout

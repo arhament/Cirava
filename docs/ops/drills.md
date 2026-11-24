@@ -46,6 +46,34 @@ procedure — database owned by `cirava_migrator`, `grant-app-role.sql` first, `
 --role=cirava_migrator` — is now in the drill, in `backup.sh`'s printed instructions, and in the
 runbooks.
 
+## Production restore drill, from the Oracle bucket (2026-11-24)
+
+`infra/oracle/fetch-backup.mjs latest` on the PC, then `infra/selfhost/scripts/restore-drill.sh` on the standby
+(x86, 1 GB; production is ARM). Own database, Redis and backend on a Docker network with no route out, so
+nothing could reach production or send anything. The dump was taken by the new backup job and uploaded by the
+new uploader minutes before; production kept serving throughout.
+
+| Check | Result |
+|---|---|
+| Download from the bucket | 194,761 bytes, stored checksum matches, sha256 `fe5330dd…5efe77` |
+| Restore into an empty database (`--exit-on-error`) | no error, 4 s |
+| Tables / rows | 52 / 95, identical to production table by table |
+| Migrations | 25 of 25 recorded as applied, V025 |
+| Foreign keys | all 93 re-validated against the restored rows |
+| `cirava_app` | not superuser, cannot create anything |
+| The backend build running in production, on the restored data | ready in 25 s on 1/8 CPU |
+| A restored account | signed in with an email code; its circle readable |
+| A made-up token / a new account asking for that circle | 401 / refused |
+| Total | 131 s |
+
+The first run reported 1 foreign key instead of 93: the loop's own input was being eaten by `docker exec -i`.
+Fixed and rerun before the result was accepted. The downloaded dump and both copies were deleted afterwards.
+
+**Found on the way:** the dump of 22 November 07:50 in the bucket is zero bytes. The server had just rebooted,
+PostgreSQL was not accepting connections, and the old job left its empty output as that day's backup, which was
+then uploaded and counted. `scripts/backup.sh` validates before naming a dump, retries, and never counts or
+uploads an unreadable one; `scripts/test-backup.sh` (15 checks, including this case) pins it.
+
 ## Load — `./gradlew :backend:loadBaseline` (2026-10-30)
 
 50 virtual users for 60 s: **9,315 requests, 0 failed** (the gate). Throughput 155 req/s and p50 around
