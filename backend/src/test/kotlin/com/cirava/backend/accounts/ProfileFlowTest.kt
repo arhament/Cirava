@@ -144,4 +144,39 @@ class ProfileFlowTest {
         assertThrows(IllegalArgumentException::class.java) { DisplayNames.normalize("A⁦B") }
         assertEquals("عائشہ", DisplayNames.normalize("عائشہ"), "names in other scripts are welcome")
     }
+
+    @Test
+    fun whoeverConfirmsAJoinerSeesWhoTheyAre_andNobodyElseDoes() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cai = signIn(client, "cai")
+        client.name(ana, "Ana"); client.name(ben, "Ben"); client.name(cai, "Cai")
+        val family = client.circle(ana, ben)
+        // A link, not a targeted invitation: whoever uses it waits to be confirmed.
+        val link = client.send("/v1/circles/$family/invitations", ana, CreateInvitationRequest.serializer(), CreateInvitationRequest(null))
+            .parse(CreateInvitationResponse.serializer())
+        assertEquals(HttpStatusCode.OK, client.send("/v1/invitations/accept", cai, InvitationTokenRequest.serializer(), InvitationTokenRequest(link.token)).status)
+
+        assertEquals("Cai", client.people(ana)[cai.accountId], "the owner is asked to confirm a person, not a code")
+        assertNull(client.people(ben)[cai.accountId], "a member who cannot confirm sees nothing yet")
+        assertEquals(mapOf(cai.accountId to "Cai"), client.people(cai), "and the person waiting sees nobody")
+    }
+
+    @Test
+    fun anEmergencyContactSeesWhoAskedThem_untilTheySayNo() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        client.name(ana, "Ana"); client.name(ben, "Ben")
+        val contact = UUID.randomUUID()
+        fun io.ktor.client.request.HttpRequestBuilder.body(grant: SessionGrant, text: String) { auth(grant); contentType(ContentType.Application.Json); setBody(text) }
+        val added = client.post("/v1/safety/contacts") { body(ana, """{"contactId":"$contact","displayName":"Brother","accountId":"${ben.accountId}"}""") }
+        assertEquals(HttpStatusCode.Created, added.status, added.bodyAsText())
+        assertNull(client.people(ben)[ana.accountId], "being written down tells nobody anything")
+
+        assertEquals(HttpStatusCode.OK, client.post("/v1/safety/contacts/$contact/verify") { body(ana, "{}") }.status)
+        assertEquals("Ana", client.people(ben)[ana.accountId], "they are asked by somebody, so they see by whom")
+        assertNull(client.people(ana)[ben.accountId], "it says nothing about the person asked")
+
+        client.post("/v1/safety/contacts/$contact/answer") { body(ben, """{"ownerId":"${ana.accountId}","accept":true}""") }
+        assertEquals("Ana", client.people(ben)[ana.accountId])
+        client.post("/v1/safety/contacts/$contact/answer") { body(ben, """{"ownerId":"${ana.accountId}","accept":false}""") }
+        assertNull(client.people(ben)[ana.accountId], "declined")
+    }
 }
