@@ -75,7 +75,7 @@ try {
             # A copy of the settings kept beside the backup keystore must open it too.
             Get-ChildItem $BackupFolder -Filter *.properties | ForEach-Object {
                 $kept = [IO.File]::ReadAllLines($_.FullName)
-                $fixed = $kept | ForEach-Object { if ($_ -match "^s*(CIRAVA_RELEASE_STORE_PASSWORD|CIRAVA_RELEASE_KEY_PASSWORD)s*=") { "$($Matches[1])=$new" } else { $_ } }
+                $fixed = $kept | ForEach-Object { if ($_ -match "^\s*(CIRAVA_RELEASE_STORE_PASSWORD|CIRAVA_RELEASE_KEY_PASSWORD)\s*=") { "$($Matches[1])=$new" } else { $_ } }
                 [IO.File]::WriteAllLines($_.FullName, [string[]]$fixed, (New-Object Text.UTF8Encoding($false)))
             }
         }
