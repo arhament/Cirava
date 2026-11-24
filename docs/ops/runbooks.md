@@ -52,7 +52,8 @@ is the corrected one, also printed by `infra/cloud/scripts/backup.sh`:
 **The hosted server (Oracle):** on the PC, `node infra/oracle/fetch-backup.mjs` lists the off-machine dumps and
 `… latest <file>` downloads the newest good one. Rehearse or check any dump with
 `infra/selfhost/scripts/restore-drill.sh` on the standby (last passed 2026-11-24, `docs/ops/drills.md`). To move
-service to the standby after a real loss: restore into its database, start the stack with
+service to the standby after a real loss: it has the programs and secrets but **no data** (cleared 2026-11-24);
+start its `db` alone, restore the newest dump into it, start the stack with
 `-f docker-compose.micro.yml` as well, rename the dead machine in Tailscale, then `tailscale set
 --hostname=cirava` and `tailscale funnel --bg http://127.0.0.1:8081` there. At most a day of writes is lost.
 
