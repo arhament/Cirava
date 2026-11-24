@@ -1,6 +1,7 @@
 // Deletes off-machine dumps after 30 days (2026-11-24), so a person who deletes their account is gone from the
-// backups too, as the privacy policy says. NOT YET RUN: it grants Object Storage the right to delete objects in
-// this one bucket and starts deleting old dumps, which is the owner's decision. Free.
+// backups too, as the privacy policy says. Applied on the owner's yes, 2026-11-24: it grants Object Storage the right to delete
+// objects in this one bucket and deletes old dumps. Free. If backups ever stopped, the last copies would age out
+// after 30 days; monitor.sh emails when the newest is 33 hours old.
 //
 //   node backup-retention.mjs            # says what is set now and what it would do
 //   node backup-retention.mjs --apply    # sets it

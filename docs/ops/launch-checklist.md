@@ -33,7 +33,8 @@ and a legal reading of the privacy policy.
 | 15 | Logs rotate; backend holds no schema password; rpcbind off; secrets folder closed | Done | Read back on the server |
 | 16 | TURN: private ranges refused, quotas, no TCP relay | Done | Relay to relay 80/80 on UDP and TCP; metadata and tailnet refused. The relay's own address stays reachable over UDP, which relayed calls need; only Tailscale listens there |
 | 17a | A dissolved circle and everything in it deleted 30 days later | Done: live since 24 Nov 11:46 UTC. First deletion due 23 Dec 2026 10:24 UTC | Backend 417/0/0 with it; removing either guard makes the tests fail. `scripts/dissolved-circles-preview.sql` on production, 24 Nov: two circles (one from 22 Nov with a gathering, task, list, message and check-in; today's test circle with a gathering), nobody in either, nothing due. After deploying and two maintenance passes: every one of 52 tables unchanged, 0 errors. Expired ("for an occasion") circles are **not** covered |
-| 17 | Backups deleted after 30 days | **Owner decision** | `infra/oracle/backup-retention.mjs --apply`; then deploy the privacy pages that say so |
+| 17 | Off-machine backups deleted after 30 days | Done 24 Nov, on the owner's yes | Rule read back: delete `cirava-*` after 30 days; permission for Object Storage on that one bucket only; a new backup still made and uploaded after it. First deletion 22 Dec. The privacy and account-deletion pages that promise it are live |
+| 17b | Older copies the rule does not reach: the standby (stopped database of 22 Nov and three dumps) and the PC's old Docker volume | **Owner decision, before 22 Dec**: after that the 30-day promise is not true of them | Listed, not touched. Two copies made today by the work itself were removed |
 | 18 | Backend of this candidate live | Done | 24 Nov 08:31 UTC, no migration, rollback `prebuilt/app.prev-dad406b` |
 
 ## C. Security and privacy
@@ -63,7 +64,7 @@ Costs: **US$25 once** for the Play account. Everything else here is free. Nothin
 | # | Do | Where | Detail | Cost | Then |
 |---|---|---|---|---|---|
 | E1 | Confirm two emails "[Cirava] Test alert" (one from `cirava`, one from `cirava-micro`) | Your inbox, spam | If not there, say so: alerts do not work until they do | 0 | Monitoring is on |
-| E2 | Decide: delete off-machine backups after 30 days | Reply yes or no | Grants Oracle's own storage service permission on that one bucket | 0 | I run it and publish the two pages |
+| E2 | Decide: clear the standby's and this PC's old copies of the database, before 22 December | Reply yes or no | The standby keeps its programs and can still be restored into from a backup | 0 | I do it and check it |
 | E3 | Change the signing password | PowerShell on this PC, below | The key itself does not change | 0 | Put the new password in `local.properties`; copy the keystore to the backup folder again |
 | E4 | Check Google billing | [console.cloud.google.com/billing](https://console.cloud.google.com/billing) → your account → Overview | Read: *Free trial credits expire on …*. Believed about 23 December 2026. **If nothing is done the map and place search stop then.** The button is *Activate full account*: it starts billing above the free monthly amounts. Do E5 first | 0 to look | Tell me the date |
 | E5 | Cap the map's daily use first | [Quotas](https://console.cloud.google.com/google/maps-apis/quotas) | Set *requests per day* for Maps SDK, Places (New) and Navigation SDK to small numbers (for example 300, 100, 30). **A budget alert only emails you; it does not stop spending.** A quota does | 0 | Then E4 if you accept it |
