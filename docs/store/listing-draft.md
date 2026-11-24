@@ -17,15 +17,17 @@ trip.
 and can stop at any moment. Every location shows how old it is. Cirava keeps a record of who viewed yours, which you can download.
 
 *Check in.* Start a check-in for a walk home or a journey. If you don't confirm in time, the people in
-your circle are told in Cirava. You can also ask for help with one tap. Cirava does not contact
+your circle are told in Cirava. You can also ask them for help in two taps. Cirava does not contact
 emergency services — it tells the people you chose, and says so.
 
-*Plan together.* A shared calendar, tasks, shopping lists, birthdays and announcements for each circle.
+*Plan together.* A shared calendar, tasks you can give to each other, shopping lists, birthdays and
+announcements for each circle.
 
-*Talk.* Messages, and voice and video calls between two people that go directly from phone to phone.
+*Talk.* Messages, and voice and video calls between two people. Call sound and picture are encrypted between
+the two phones, and go directly between them when the networks allow it.
 
-*Automations.* Simple rules you write about yourself — for example, start a check-in when you begin
-driving.
+*Automations.* Simple rules you write — for example, start a check-in when you begin driving, or remind you
+every day at a time you choose.
 
 *Your data is yours.* See what Cirava keeps and for how long, download all of it, delete your location
 trail, or delete your account, from inside the app.
@@ -33,7 +35,13 @@ trail, or delete your account, from inside the app.
 *Cirava Plus.* Optional. Adds the circle assistant and more automations. Every safety feature is free
 for everyone, with or without Plus. **Add this paragraph only once Plus is on sale in Play Console.**
 
-**Not in the listing until true:** the assistant (off until a provider is configured), calls between
-different networks (needs a relay), SMS to contacts who don't use Cirava (needs an SMS provider).
+*Good to know.* Sharing, check-ins and notifications need a network connection and depend on your phone
+letting Cirava run; delivery cannot be guaranteed. Location continues to be shared when the app is closed or
+not in use only if you turn that on, with a notification shown the whole time.
+
+**Not in the listing until true:** the assistant (off), texts to contacts who don't use Cirava (no SMS provider),
+Cirava trips (the server has no routes key; directions open in the phone's maps app). Calls between different
+networks have a working relay but have not been tried on two phones; say nothing more about them until G1-G4 of
+`docs/ops/two-phone-test-plan.md` pass.
 
 **Category:** Lifestyle (or Social). **Contact:** [owner email]. **Privacy policy:** [public URL].

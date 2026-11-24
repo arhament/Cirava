@@ -1,7 +1,12 @@
 # External integrations: what the owner sets up
 
-Every integration below is built and tested against a stand-in; none is live. Each needs an account,
-terms accepted, often billing, and a secret that only the owner may create and hold. Secrets go in the
+**State on 2026-11-24.** Live: hosting (Oracle Always Free + Tailscale Funnel, not the GCP plan in row 1), release
+signing, passkeys, Firebase (accepted by Google for the owner's phone; not yet seen on a phone), Brevo, Maps SDK and
+Places, the TURN relay (relay to relay over UDP and TCP measured on the server, 0% loss; not yet between two
+phones). Off: SMS, the assistant, Routes (no server key, so Cirava trips say they are unavailable and directions open
+in the phone's maps app), Play Billing. Not done: penetration test, legal review.
+
+Each row needs an account, terms accepted, often billing, and a secret that only the owner may create and hold. Secrets go in the
 hosting platform's secret manager — never in the repository, never in an APK. The backend refuses to
 start in staging/production with a missing or development value (`BackendConfig.validate`).
 
