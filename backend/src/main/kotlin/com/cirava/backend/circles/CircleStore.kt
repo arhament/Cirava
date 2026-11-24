@@ -73,6 +73,23 @@ object CircleStore {
     fun circlesDueToExpire(tx: Tx, now: Instant, limit: Int): List<Circle> =
         tx.query("SELECT * FROM circles WHERE kind = 'temporary' AND lifecycle = 'active' AND expires_at <= ? ORDER BY expires_at LIMIT ?", now, limit) { it.toCircle() }
 
+    /**
+     * Dissolved circles old enough to delete, locked. `updated_at` is when it was dissolved: nothing may
+     * change a circle after that. A circle with anybody still in it is never returned, whatever it says
+     * about itself — deleting one is not something to get wrong on a single column.
+     */
+    fun dissolvedBefore(tx: Tx, cutoff: Instant, limit: Int): List<UUID> =
+        tx.query(
+            """SELECT c.id FROM circles c
+               WHERE c.lifecycle = 'dissolved' AND c.updated_at <= ?
+                 AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.circle_id = c.id AND m.state IN ('Invited', 'Pending', 'Active', 'Suspended'))
+               ORDER BY c.updated_at LIMIT ? FOR UPDATE OF c SKIP LOCKED""",
+            cutoff, limit
+        ) { it.getObject("id", UUID::class.java) }
+
+    /** The circle and, by its foreign keys, everything that belonged to it. */
+    fun deleteDissolved(tx: Tx, id: UUID): Int = tx.execute("DELETE FROM circles WHERE id = ? AND lifecycle = 'dissolved'", id)
+
     // ---- memberships ------------------------------------------------------------------------------------------
 
     fun getMembership(tx: Tx, circleId: UUID, accountId: UUID): Membership? =

@@ -98,6 +98,7 @@ private fun kept(key: String, historyDays: Long): String = when (key) {
     "drivingSummaries" -> "${DrivingLimits.RETENTION_DAYS} days"
     "automations" -> "Until you delete them; their run record ${AutomationLimits.EXECUTION_RETENTION_DAYS} days"
     "assistantToolCalls" -> "${AssistantLimits.AUDIT_RETENTION_DAYS} days"
+    "circles" -> "Until ${com.cirava.contract.v1.CircleLimits.DISSOLVED_RETENTION_DAYS} days after a circle is dissolved, or until you delete your account"
     else -> "Until you delete your account"
 }
 

@@ -102,7 +102,7 @@
     <string name="circle_detail_choosing_to_share_and_seeing_who_looked">You choose who sees your location under You → Your location, and whether a circle sees your driving mode under Driving → Settings.</string>
     <string name="circle_detail_rename">Rename</string>
     <string name="circle_detail_dissolve_confirm_title">Dissolve this circle?</string>
-    <string name="circle_detail_dissolve_confirm_body">It ends for everyone in it, and all sharing in it stops. This can\'t be undone.</string>
+    <string name="circle_detail_dissolve_confirm_body">It ends for everyone in it, and all sharing in it stops. Its plans and messages are deleted from the server after 30 days. This can\'t be undone.</string>
     <string name="circle_detail_dissolve_confirm">Dissolve</string>
     <string name="circle_detail_leave_confirm_title">Leave this circle?</string>
     <string name="circle_detail_leave_confirm_body">You stop seeing it and sharing in it. Someone in it would have to invite you back.</string>

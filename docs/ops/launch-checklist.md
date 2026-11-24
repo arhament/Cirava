@@ -32,7 +32,7 @@ and a legal reading of the privacy policy.
 | 14 | Monitoring and alerts | Done | 35 checks + 6 from outside, every 5 min; both test emails accepted by Brevo. **Owner: confirm they arrived (check spam)** |
 | 15 | Logs rotate; backend holds no schema password; rpcbind off; secrets folder closed | Done | Read back on the server |
 | 16 | TURN: private ranges refused, quotas, no TCP relay | Done | Relay to relay 80/80 on UDP and TCP; metadata and tailnet refused. The relay's own address stays reachable over UDP, which relayed calls need; only Tailscale listens there |
-| 17a | A dissolved circle's content is kept for ever on the server, seen by nobody, though the data inventory says "until dissolved" | **Owner decision**: purge it, for example after 30 days; then I build it with tests | Found 24 Nov: two dissolved circles |
+| 17a | A dissolved circle and everything in it deleted 30 days later | Built and tested, **not deployed: owner decision**. Deploying deletes nothing until 23 Dec 2026 | Backend 417/0/0 with it; removing either guard makes the tests fail. `scripts/dissolved-circles-preview.sql` on production, 24 Nov: two circles (one from 22 Nov with a gathering, task, list, message and check-in; today's test circle with a gathering), nobody in either, nothing due. Expired ("for an occasion") circles are **not** covered |
 | 17 | Backups deleted after 30 days | **Owner decision** | `infra/oracle/backup-retention.mjs --apply`; then deploy the privacy pages that say so |
 | 18 | Backend of this candidate live | Done | 24 Nov 08:31 UTC, no migration, rollback `prebuilt/app.prev-dad406b` |
 

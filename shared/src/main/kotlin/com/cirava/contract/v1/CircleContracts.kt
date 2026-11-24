@@ -97,6 +97,11 @@ data class ChangeRoleRequest(val role: String)
 data class CircleMutationResponse(val view: CircleView)
 
 /** Invitation rejection and denial reasons travel in the envelope's `reason`, prefixed so the client can map them exactly. */
+object CircleLimits {
+    /** How long a dissolved circle and everything in it stays on the server, unseen by anybody, before it is deleted. */
+    const val DISSOLVED_RETENTION_DAYS = 30L
+}
+
 object CircleReasons {
     const val DENIED_PREFIX = "Denied:"
     const val INVITATION_PREFIX = "Invitation:"

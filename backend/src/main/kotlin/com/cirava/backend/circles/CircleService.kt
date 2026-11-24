@@ -36,6 +36,7 @@ import java.util.UUID
  * server's.
  */
 class CircleService(private val db: Db, private val outbox: OutboxWriter, private val clock: Clock) {
+    private val log = org.slf4j.LoggerFactory.getLogger(CircleService::class.java)
 
     /** What a caller may see of one circle, decided by the evaluator over the same rows. */
     data class View(
@@ -132,6 +133,20 @@ class CircleService(private val db: Db, private val outbox: OutboxWriter, privat
             outbox.append(tx, "Circle", circleId.toString(), "CircleDissolved", """{"circleId":"$circleId","actor":"$actor"}""")
             CircleOutcome.Ok(Unit)
         }
+
+    /**
+     * Deletes circles dissolved longer than [retention] ago, with their plans, messages, invitations and
+     * history (2026-11-24). Nobody could see any of it, and it was kept for ever although the data
+     * inventory said "until dissolved". Who viewed whose location stays: that record is the viewed
+     * person's own (docs/adr/0051), and keeps only the gone circle's id.
+     */
+    suspend fun purgeDissolved(retention: java.time.Duration, limit: Int = 20): Int {
+        val purged = db.transaction { tx ->
+            CircleStore.dissolvedBefore(tx, clock.instant().minus(retention), limit).filter { CircleStore.deleteDissolved(tx, it) == 1 }
+        }
+        purged.forEach { log.info("circle.purged id={}", it) }
+        return purged.size
+    }
 
     /** Marks temporary circles whose end has passed. Expiry is effective at read time regardless; this records it and tells everyone. */
     suspend fun expireDue(limit: Int = 100): Int = db.transaction { tx ->

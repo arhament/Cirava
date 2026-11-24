@@ -337,6 +337,7 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
     // second thing to get wrong. Nothing in the block touches the dispatcher.
     backend.accounts.startMaintenance(workers, Duration.ofMinutes(5)) {
         backend.emailCodes.purgeExpired(); backend.passkeys.purgeExpiredChallenges(); backend.idempotency.purgeExpired(); backend.circles.expireDue()
+        backend.circles.purgeDissolved(Duration.ofDays(com.cirava.contract.v1.CircleLimits.DISSOLVED_RETENTION_DAYS))
         backend.locations.expireDue(); backend.locations.applyRetention()
         // The planner's own upkeep and its reminders ride the same five-minute pass (docs/adr/0044).
         // A reminder an hour ahead does not need a tighter cadence than that, and an extra timer

@@ -21,10 +21,10 @@ What the phone keeps (encrypted with a Keystore key, wiped at sign-out) is liste
 | `push_tokens` | Push delivery token per session | The person | Until the session ends | Cascade | `pushRegistrations` (platform and dates; the token is a delivery address only the push service can use) |
 | `idempotency_keys` | Replayable responses to writes, keyed by account | The person | 24 hours | Deleted at purge where keyed by the account or mentioning it | Not exported (copies of responses already exported elsewhere) |
 | `outbox_events` | Pending events: ids only, never content | Shared | 7 days after delivery; dead letters 30 days | Events naming the account deleted at purge | Not exported (delivery machinery) |
-| `circles` | Circle name, kind, lifecycle, creator | The circle | Until dissolved | Kept for the other members; the creator column set to the former-account marker (the nil UUID) | Via `circles` |
+| `circles` | Circle name, kind, lifecycle, creator | The circle | Until 30 days after it is dissolved, then deleted with everything in it (memberships, invitations, history, planner, conversation, location permissions, automations) | Kept for the other members; the creator column set to the former-account marker (the nil UUID) | Via `circles` |
 | `memberships` | Who is in a circle, role, state | The person and the circle | Until removed | Cascade | `circles` |
 | `invitations` | Invitations: inviter, recipient, **hash** of the token | Inviter and circle | Until used, revoked or expired | Cascade (inviter or recipient) | `invitationsSent` (no hash) |
-| `circle_events` | A circle's history: who joined, left, changed role | The circle | Until the circle is dissolved | The person's id cleared (NULL) from events they took part in; the events stay as the circle's history | `circleEventsAboutYou` |
+| `circle_events` | A circle's history: who joined, left, changed role | The circle | Until 30 days after the circle is dissolved | The person's id cleared (NULL) from events they took part in; the events stay as the circle's history | `circleEventsAboutYou` |
 | `location_grants` | Location consent: granter, recipient, times, revocation | Both people | Until revoked or expired | Cascade | `locationSharing` |
 | `latest_locations` | The person's latest point, accuracy, activity | The person | Until they stop sharing, sign out or delete it | Cascade | `latestLocation` |
 | `location_history` | The person's trail | The person | 1 day (configurable), 400 points max | Cascade | `locationHistory` |
