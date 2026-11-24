@@ -29,7 +29,7 @@ and a legal reading of the privacy policy.
 | 11 | Production on Oracle Always Free + Tailscale Funnel, free | Done | Health ok through the public name; survived a reboot on 22 Nov |
 | 12 | Backups validated, retried, private, copied off | Done | `test-backup.sh` 15/15; new dump uploaded |
 | 13 | Restore from the real bucket | Done | `docs/ops/drills.md`: 52 tables, 95 rows, 93 foreign keys, sign-in |
-| 14 | Monitoring and alerts | Done | 35 checks + 6 from outside, every 5 min; both test emails accepted by Brevo. **Owner: confirm they arrived (check spam)** |
+| 14 | Monitoring and alerts | Done | 35 checks + 6 from outside, every 5 min; both test emails arrived (owner, 24 Nov) |
 | 15 | Logs rotate; backend holds no schema password; rpcbind off; secrets folder closed | Done | Read back on the server |
 | 16 | TURN: private ranges refused, quotas, no TCP relay | Done | Relay to relay 80/80 on UDP and TCP; metadata and tailnet refused. The relay's own address stays reachable over UDP, which relayed calls need; only Tailscale listens there |
 | 17a | A dissolved circle and everything in it deleted 30 days later | Done: live since 24 Nov 11:46 UTC. First deletion due 23 Dec 2026 10:24 UTC | Backend 417/0/0 with it; removing either guard makes the tests fail. `scripts/dissolved-circles-preview.sql` on production, 24 Nov: two circles (one from 22 Nov with a gathering, task, list, message and check-in; today's test circle with a gathering), nobody in either, nothing due. After deploying and two maintenance passes: every one of 52 tables unchanged, 0 errors. Expired ("for an occasion") circles are **not** covered |
@@ -64,7 +64,6 @@ Costs: **US$25 once** for the Play account. Everything else here is free. Nothin
 
 | # | Do | Where | Detail | Cost | Then |
 |---|---|---|---|---|---|
-| E1 | Confirm two emails "[Cirava] Test alert" (one from `cirava`, one from `cirava-micro`) | Your inbox, spam | If not there, say so: alerts do not work until they do | 0 | Monitoring is on |
 | E3 | Change the signing password | PowerShell on this PC, below | The key itself does not change | 0 | Put the new password in `local.properties`; copy the keystore to the backup folder again |
 | E4 | Check Google billing | [console.cloud.google.com/billing](https://console.cloud.google.com/billing) → your account → Overview | Read: *Free trial credits expire on …*. Believed about 23 December 2026. **If nothing is done the map and place search stop then.** The button is *Activate full account*: it starts billing above the free monthly amounts. Do E5 first | 0 to look | Tell me the date |
 | E5 | Cap the map's daily use first | [Quotas](https://console.cloud.google.com/google/maps-apis/quotas) | Set *requests per day* for Maps SDK, Places (New) and Navigation SDK to small numbers (for example 300, 100, 30). **A budget alert only emails you; it does not stop spending.** A quota does | 0 | Then E4 if you accept it |
