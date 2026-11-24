@@ -68,4 +68,10 @@ interface RemotePushDelivery {
      * heard by nobody. A missed check-in lost that way is a notification that never appears.
      */
     fun onWakeUp(handler: suspend (PushWakeUp) -> Unit)
+
+    /**
+     * A wake-up that came another way — over the open connection — handled exactly as a pushed one. Hearing
+     * the same one twice is harmless: each handler re-reads what the server says now.
+     */
+    suspend fun deliver(wakeUp: PushWakeUp): Boolean = false
 }

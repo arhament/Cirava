@@ -30,4 +30,21 @@ class SafetyCopyTest {
         val line = SafetyCopy.sessionSummary(session.copy(state = SafetySessionState.Missed, endedAt = start.plusSeconds(4000), missedObservedAt = start.plusSeconds(4000))).en()
         assertEquals("Check-in · Not confirmed in time · ${SafetyCopy.time(session.expectedUntil)}", line)
     }
+
+    @Test
+    fun anAlertNamesThePersonWhenTheirNameIsKnown_andNeverShowsACode() {
+        val sara = AccountId("b1db57aa-0000-4000-8000-000000000000")
+        val alert = com.cirava.app.domain.safety.SafetyAlert(
+            com.cirava.app.domain.safety.SafetyAlertId("a1"), sara, CircleId("c1"), com.cirava.app.domain.safety.SafetyAlertCause.HelpRequested, start
+        )
+        fun title(mine: Boolean = false) = SafetyCopy.alertTitle(AlertRow(alert, com.cirava.app.core.text.UiText.Raw("Family"), isMine = mine, acknowledgedByMe = false)).en()
+        val names = com.cirava.app.domain.identity.PersonNames
+        try {
+            names.directory = emptyMap()
+            assertEquals("Someone in Family asked for help", title())
+            names.directory = mapOf(sara to "Sara")
+            assertEquals("Sara in Family asked for help", title())
+            assertEquals("You asked Family for help", title(mine = true))
+        } finally { names.directory = emptyMap() }
+    }
 }

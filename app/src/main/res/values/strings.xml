@@ -2205,4 +2205,10 @@
     <!-- On-phone fixes, 24 November -->
     <string name="planner_title_gathering">Gathering</string>
     <string name="shopping_list_delete_confirm_empty">It goes for everyone in the circle. This can\'t be undone.</string>
+
+    <!-- Named in the app (2026-11-24) -->
+    <string name="safety_copy_title_person_missed">%1$s in %2$s didn\'t confirm they\'re okay</string>
+    <string name="safety_copy_title_person_asked_help">%1$s in %2$s asked for help</string>
+    <string name="safety_copy_title_person_off_route">%1$s in %2$s went well off their route</string>
+    <string name="emergency_contacts_vm_person_in">%1$s in %2$s</string>
 </resources>

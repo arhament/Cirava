@@ -15,7 +15,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.cirava.app.core.design.CiravaSpacing
 import com.cirava.app.domain.notification.InAppMessage
@@ -36,25 +38,31 @@ fun InAppNotificationBanners(
     if (messages.isEmpty()) return
     val colors = LocalCiravaExtendedColors.current
     Column(modifier = modifier.fillMaxWidth()) {
-        messages.take(MAX_VISIBLE).forEach { m ->
+        InAppMessage.shown(messages, MAX_VISIBLE).forEach { m ->
+            val fill = if (m.urgent) colors.danger else colors.info
+            val ink = if (m.urgent) colors.onDanger else colors.onInfo
             val title = m.title.resolve()
             val text = m.text.resolve()
             val bannerDescription = stringResource(R.string.in_app_notification_banner_description, title, text)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.info)
+                    .background(fill)
                     .padding(horizontal = CiravaSpacing.md, vertical = CiravaSpacing.sm)
-                    .semantics { contentDescription = bannerDescription },
+                    .semantics {
+                        contentDescription = bannerDescription
+                        // Somebody needing help interrupts what TalkBack is saying; a routine line does not.
+                        if (m.urgent) liveRegion = LiveRegionMode.Assertive
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.bodyMedium, color = colors.onInfo)
-                    Text(text, style = MaterialTheme.typography.bodySmall, color = colors.onInfo)
+                    Text(title, style = MaterialTheme.typography.bodyMedium, color = ink)
+                    Text(text, style = MaterialTheme.typography.bodySmall, color = ink)
                 }
-                TextButton(onClick = { onOpen(m); onDismiss(m) }) { Text(stringResource(R.string.in_app_notification_banner_open), color = colors.onInfo) }
-                TextButton(onClick = { onDismiss(m) }) { Text(stringResource(R.string.in_app_notification_banner_dismiss), color = colors.onInfo) }
+                TextButton(onClick = { onOpen(m); onDismiss(m) }) { Text(stringResource(R.string.in_app_notification_banner_open), color = ink) }
+                TextButton(onClick = { onDismiss(m) }) { Text(stringResource(R.string.in_app_notification_banner_dismiss), color = ink) }
             }
         }
     }

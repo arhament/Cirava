@@ -1,5 +1,6 @@
 package com.cirava.app.features.safety
 
+import com.cirava.app.domain.identity.PersonNames
 import com.cirava.app.R
 import com.cirava.app.core.text.UiText
 import com.cirava.app.core.text.plural
@@ -131,7 +132,19 @@ object SafetyCopy {
         else res(R.string.safety_copy_session_summary_in_circle, kind(session.kind), circleName, sessionState(session.state), time(at))
     }
 
-    fun alertTitle(row: AlertRow): UiText = when (row.alert.cause) {
+    /**
+     * Inside the app, where only its owner is looking, who it is comes first: "Someone in Family asked for
+     * help" left a family of five to work out which one. Notifications stay nameless.
+     */
+    private fun subjectName(row: AlertRow): String? = PersonNames.of(row.alert.subject).takeUnless { PersonNames.isUnnamed(it) }
+
+    fun alertTitle(row: AlertRow): UiText = subjectName(row).takeUnless { row.isMine }?.let { name ->
+        when (row.alert.cause) {
+            is SafetyAlertCause.MissedCheckIn -> res(R.string.safety_copy_title_person_missed, name, row.circleName)
+            SafetyAlertCause.HelpRequested -> res(R.string.safety_copy_title_person_asked_help, name, row.circleName)
+            is SafetyAlertCause.RouteDeviation -> res(R.string.safety_copy_title_person_off_route, name, row.circleName)
+        }
+    } ?: when (row.alert.cause) {
         is SafetyAlertCause.MissedCheckIn ->
             if (row.isMine) res(R.string.safety_copy_title_you_missed) else res(R.string.safety_copy_title_someone_missed, row.circleName)
         SafetyAlertCause.HelpRequested ->

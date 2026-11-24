@@ -94,7 +94,9 @@ class LocationCloudService(
     private val powerPolicy: LocationPowerPolicy = LocationPowerPolicy.InitialDefaults,
     private val realtimeFactory: (String) -> RealtimeLocationDataSource = { RealtimeLocationDataSource(it) },
     /** Push wake-ups about a circle (docs/adr/0036): a grant given, ended or expired refreshes what this phone knows. */
-    private val wakeUps: kotlinx.coroutines.flow.Flow<com.cirava.app.domain.notification.PushWakeUp> = kotlinx.coroutines.flow.emptyFlow()
+    private val wakeUps: kotlinx.coroutines.flow.Flow<com.cirava.app.domain.notification.PushWakeUp> = kotlinx.coroutines.flow.emptyFlow(),
+    /** What to do with a wake-up that came over the open connection instead of as a push (2026-11-24). */
+    private val onLiveWakeUp: suspend (com.cirava.app.domain.notification.PushWakeUp) -> Unit = {}
 ) {
     /** Hilt does not read Kotlin defaults: the production graph gets the initial policies, the real WebSocket and the real wake-ups. */
     @Inject
@@ -102,7 +104,7 @@ class LocationCloudService(
         identity: IdentityRepository, session: SessionAccess, api: Optional<RemoteLocationApi>, engine: DeviceLocationRepository, circles: CircleRepository,
         settings: LocationSharingSettings, situationSource: DeviceSituationSource, foreground: AppForegroundState, remote: RemoteLocationRepository,
         continuous: ContinuousSharingController, endpoint: BackendEndpoint, clock: Clock, scope: CoroutineScope, push: com.cirava.app.domain.notification.RemotePushDelivery
-    ) : this(identity, session, api, engine, circles, settings, situationSource, foreground, remote, continuous, endpoint, clock, scope, RemoteLocationUploadPolicy.InitialDefaults, LocationPowerPolicy.InitialDefaults, { RealtimeLocationDataSource(it) }, push.wakeUps)
+    ) : this(identity, session, api, engine, circles, settings, situationSource, foreground, remote, continuous, endpoint, clock, scope, RemoteLocationUploadPolicy.InitialDefaults, LocationPowerPolicy.InitialDefaults, { RealtimeLocationDataSource(it) }, push.wakeUps, { push.deliver(it) })
 
     private val api: RemoteLocationApi? = api.orElse(null)
 
@@ -385,6 +387,8 @@ class LocationCloudService(
                         is RealtimeServerFrame.Messaging -> messagingChangeFlow.tryEmit(
                             com.cirava.app.domain.messaging.MessagingChange(com.cirava.app.domain.messaging.ConversationId(f.conversationId), f.kind, f.sequence, f.id)
                         )
+                        // Its own coroutine: the reads it starts must not hold up the next frame.
+                        is RealtimeServerFrame.WakeUp -> scope.launch { onLiveWakeUp(com.cirava.app.domain.notification.PushWakeUp(f.eventId, f.targetType, f.targetId)) }
                         is RealtimeServerFrame.Call -> callSignalFlow.tryEmit(com.cirava.app.domain.calls.CallSignal(f.callId, f.event))
                         else -> Unit
                     }

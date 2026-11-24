@@ -57,8 +57,18 @@ data class InAppMessage(
      * that alert is resolved the line is no longer true, and it goes (found on the phone 2026-10-31:
      * "Your check-in time passed… confirm you're okay" stayed up after she had).
      */
-    val actOnAlert: com.cirava.app.domain.safety.SafetyAlertId? = null
-)
+    val actOnAlert: com.cirava.app.domain.safety.SafetyAlertId? = null,
+    /** Somebody needs help now. Shown first and in its own colour. */
+    val urgent: Boolean = false
+) {
+    companion object {
+        /**
+         * What the banner shows of [held], which is oldest first: urgent lines before any other, then the
+         * newest. It used to show the three oldest, so three routine updates hid a request for help.
+         */
+        fun shown(held: List<InAppMessage>, limit: Int): List<InAppMessage> = held.asReversed().sortedByDescending { it.urgent }.take(limit)
+    }
+}
 
 /** One decision, kept for diagnostics: reason codes and identifiers only. */
 data class DecisionRecord(val event: CiravaEvent, val decision: NotificationDecision, val at: Instant)
@@ -116,6 +126,12 @@ class NotificationService @Inject constructor(
         scope.launch { identity.sessionState.collect { state -> onSessionState(state) } }
         // Coming back to the app re-evaluates what quiet hours held: it is shown in-app then.
         scope.launch { foreground.isForeground.collect { if (it) flushDeferred() } }
+        // A conversation being read needs no line saying it has something new in it.
+        scope.launch {
+            messagingService.openConversation.collect { open ->
+                if (open != null) inAppMutable.update { list -> list.filterNot { it.target == NotificationTarget.OpenConversation(open) } }
+            }
+        }
         scope.launch {
             safety.observeAlerts().collect { alerts ->
                 val settled = alerts.filter { it.state.isTerminal }.map { it.id }.toSet()
@@ -251,7 +267,7 @@ class NotificationService @Inject constructor(
             is EventKind.RouteDeviation -> k.alertId
             else -> null
         }
-        inAppMutable.update { it + InAppMessage(event.id.value, n.title, n.text, n.target, actOn) }
+        inAppMutable.update { it + InAppMessage(event.id.value, n.title, n.text, n.target, actOn, urgent = event.priority == EventPriority.Urgent) }
     }
 
     private suspend fun circleName(event: CiravaEvent): String? =

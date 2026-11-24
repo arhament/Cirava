@@ -306,4 +306,13 @@ class MapPresenterTest {
             assertFalse(text, Regex("""-?\d{1,3}\.\d{3,}""").containsMatchIn(text))
         }
     }
+
+    @Test
+    fun `what TalkBack says of a pin never ages, because the library never updates it`() {
+        val early = MapPresenter.ownMarker(presentation(age = "8s ago"))!!
+        val later = MapPresenter.ownMarker(presentation(age = "8 min ago"))!!
+        assertEquals(early.pinDescription.en(), later.pinDescription.en())
+        assertEquals("Your location, live, precise.", early.pinDescription.en())
+        assertTrue("the sheet still says it", later.accessibleDescription.en().contains("8 min ago"))
+    }
 }

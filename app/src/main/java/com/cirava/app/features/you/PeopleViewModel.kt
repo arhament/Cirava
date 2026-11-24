@@ -6,12 +6,16 @@ import com.cirava.app.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.data.people.PeopleDirectory
+import com.cirava.app.domain.circle.CircleRepository
 import com.cirava.app.domain.identity.IdentityRepository
 import com.cirava.app.domain.identity.SessionState
+import com.cirava.app.domain.notification.AppForegroundState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -24,7 +28,9 @@ import javax.inject.Inject
 @HiltViewModel
 class PeopleViewModel @Inject constructor(
     private val directory: PeopleDirectory,
-    identity: IdentityRepository
+    identity: IdentityRepository,
+    circles: CircleRepository,
+    foreground: AppForegroundState
 ) : ViewModel() {
     val ownName: StateFlow<String?> = directory.ownName
     val editable: Boolean get() = directory.available
@@ -34,14 +40,17 @@ class PeopleViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            identity.sessionState.map { it is SessionState.Authenticated }.distinctUntilChanged().collect { signedIn ->
-                if (signedIn) directory.refresh() else directory.clear()
+            identity.sessionState.map { (it as? SessionState.Authenticated)?.session?.accountId }.distinctUntilChanged().collectLatest { me ->
+                if (me == null) { directory.clear(); return@collectLatest }
+                // Read again whenever anybody's standing changes, and on coming back to the app, where a name
+                // may have been chosen meanwhile. Until 2026-11-24 this followed the list of circles only: the
+                // person just confirmed stayed "Member b1db57" until Cirava was restarted.
+                combine(PeopleDirectory.standings(circles, me), foreground.isForeground) { s, f -> s to f }.distinctUntilChanged().collectLatest { (_, inForeground) ->
+                    if (inForeground) directory.refresh()
+                }
             }
         }
     }
-
-    /** Circles changed: who may be seen may have changed too. */
-    fun refresh() { viewModelScope.launch { directory.refresh() } }
 
     fun setOwnName(name: String?) {
         viewModelScope.launch {

@@ -64,7 +64,13 @@ data class MapMarker(
      * simply a build without the classifier. It is never rendered as "stationary": inventing a claim
      * about somebody's body from the absence of data is the one thing this model exists to prevent.
      */
-    val activity: com.cirava.app.domain.activity.ActivityReading? = null
+    val activity: com.cirava.app.domain.activity.ActivityReading? = null,
+    /**
+     * What TalkBack says for the pin itself: [accessibleDescription] without anything that ages. The maps library
+     * reads a pin's description once, when it is drawn, so "updated 8 min ago" was still said of a live person
+     * (found 2026-11-24). The age is in the sheet, which is always current.
+     */
+    val pinDescription: UiText = accessibleDescription
 )
 
 /** Where the camera looks. Owned by the ViewModel; the renderer follows it and reports gestures back. */

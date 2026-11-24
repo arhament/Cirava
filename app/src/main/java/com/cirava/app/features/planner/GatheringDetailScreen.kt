@@ -67,6 +67,8 @@ fun GatheringDetailScreen(
     modifier: Modifier = Modifier,
     /** The reader planned it. A host is never "not invited" to their own gathering (found on the phone). */
     isHost: Boolean = false,
+    /** The reader, whose own line reads "You" and not their name or a code. */
+    me: com.cirava.app.domain.identity.AccountId? = null,
     /** Opens the form on this gathering. Null where editing is not offered. */
     onEdit: (() -> Unit)? = null,
     /** A change is on its way to the server, and why the last one did not get there. */
@@ -195,7 +197,8 @@ fun GatheringDetailScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 // Who, then their answer: an RSVP without a name says nothing.
-                Text(stringResource(R.string.planner_pair, com.cirava.app.domain.identity.PersonNames.of(line.accountId), PlannerCopy.rsvp(line.rsvp).resolve()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                val who = if (line.accountId == me) stringResource(R.string.circle_detail_you) else com.cirava.app.domain.identity.PersonNames.of(line.accountId)
+                Text(stringResource(R.string.planner_pair, who, PlannerCopy.rsvp(line.rsvp).resolve()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     PlannerCopy.arrivalLine(line, readerZone).resolve(),
                     style = MaterialTheme.typography.bodySmall,

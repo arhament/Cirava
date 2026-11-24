@@ -671,7 +671,8 @@ internal fun MapScreenState.withNames(names: Map<AccountId, String>): MapScreenS
             val name = named.nameOf(account)
             m.copy(
                 label = m.label.withLead(account.value, name),
-                accessibleDescription = m.accessibleDescription.withLead(account.value, name)
+                accessibleDescription = m.accessibleDescription.withLead(account.value, name),
+                pinDescription = m.pinDescription.withLead(account.value, name)
             )
         }
     )

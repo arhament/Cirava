@@ -8,6 +8,7 @@ import com.cirava.app.core.security.Secret
 import com.cirava.app.data.identity.ApiResult
 import com.cirava.app.data.identity.KtorIdentityApi
 import com.cirava.app.data.identity.SessionAccess
+import com.cirava.app.domain.circle.CircleRepository
 import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.AccountOutcome
 import com.cirava.app.domain.identity.PersonNames
@@ -27,9 +28,16 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -115,5 +123,15 @@ class PeopleDirectory(private val gateway: PeopleGateway?) {
     fun clear() {
         PersonNames.directory = emptyMap()
         mutableOwnName.value = null
+    }
+
+    companion object {
+        /** Who stands where in [me]'s circles. The names this person may see change exactly when this does. */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        fun standings(circles: CircleRepository, me: AccountId): Flow<Set<String>> =
+            circles.observeCirclesFor(me).map { list -> list.map { it.id } }.distinctUntilChanged().flatMapLatest { ids ->
+                if (ids.isEmpty()) flowOf(emptySet())
+                else combine(ids.map { id -> circles.observeMemberships(id).map { all -> all.map { m -> listOf(id.value, m.accountId.value, m.state.name, m.role.name).joinToString(":") } } }) { it.toList().flatten().toSet() }
+            }.distinctUntilChanged()
     }
 }

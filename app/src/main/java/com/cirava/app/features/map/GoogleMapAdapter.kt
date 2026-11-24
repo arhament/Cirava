@@ -161,7 +161,9 @@ fun CiravaGoogleMap(
             Polyline(points = line, color = scheme.primary, width = 12f, zIndex = 0f)
         }
         markers.forEach { marker ->
-            key(marker.id) {
+            val pinDescription = marker.pinDescription.resolve()
+            // Also keyed on what TalkBack says, because the library never updates it on a pin already drawn.
+            key(marker.id, pinDescription) {
                 val position = marker.coordinate.toLatLng()
                 val translucent = marker.isLastKnown || marker.freshness == LocationFreshness.Stale
                 val fill = when (marker.kind) {
@@ -181,7 +183,7 @@ fun CiravaGoogleMap(
                     marker.kind, glyph, fill, ink,
                     state = rememberUpdatedMarkerState(position),
                     title = markerLabel,
-                    contentDescription = marker.accessibleDescription.resolve(),
+                    contentDescription = pinDescription,
                     alpha = if (translucent) 0.55f else 1f,
                     anchor = Offset(0.5f, 0.5f),
                     zIndex = if (marker.kind == MarkerKind.OwnLocation) 2f else 1f,

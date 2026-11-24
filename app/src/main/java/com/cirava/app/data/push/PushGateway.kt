@@ -118,7 +118,7 @@ class PushGateway @Inject constructor(
      *     the whole allowance here before an emergency contact would have heard anything.
      *  3. Every handler runs and is waited for. One failing never stops another.
      */
-    suspend fun deliver(wakeUp: PushWakeUp): Boolean {
+    override suspend fun deliver(wakeUp: PushWakeUp): Boolean {
         if (identity.awaitSessionState() !is SessionState.Authenticated) { received.tryEmit(wakeUp); return false }
         val refreshed = wakeUp.targetType in NO_CIRCLE_NEEDED || withTimeoutOrNull(CIRCLE_REFRESH_MILLIS) { quietly { sync.refresh() } } ?: false
         coroutineScope { handlers.map { handler -> launch { quietly { handler(wakeUp); true } } }.joinAll() }

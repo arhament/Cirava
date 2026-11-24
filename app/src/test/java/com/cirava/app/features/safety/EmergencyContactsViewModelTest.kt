@@ -258,4 +258,17 @@ class EmergencyContactsViewModelTest {
         assertFalse("never names a circle the contact cannot open", shown.text.en().contains("a circle"))
         assertFalse("never claims emergency services", shown.text.en().contains("emergency services were"))
     }
+
+    @Test
+    fun `somebody whose name is known is named, in a shared circle or not`() = runTest(dispatcher) {
+        val server = Server().apply {
+            requests = listOf(IncomingContactRequest(EmergencyContactId("r1"), sara, now), IncomingContactRequest(EmergencyContactId("r2"), stranger, now))
+        }
+        com.cirava.app.domain.identity.PersonNames.directory = mapOf(sara to "Sara", stranger to "Hamid")
+        try {
+            val vm = EmergencyContactsViewModel(SignedIn(me, now), circles(), Optional.of(server), NoPush())
+            advanceUntilIdle()
+            assertEquals(listOf("Sara in Family", "Hamid"), (vm.state.value as EmergencyContactsState.Content).requests.map { it.askedBy.en() })
+        } finally { com.cirava.app.domain.identity.PersonNames.directory = emptyMap() }
+    }
 }

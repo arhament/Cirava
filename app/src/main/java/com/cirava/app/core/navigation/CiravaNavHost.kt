@@ -289,10 +289,7 @@ fun CiravaNavHost(
     val drivingOverview by driving.overview.collectAsStateWithLifecycle()
     val conversationsOverview by messaging.conversations.collectAsStateWithLifecycle()
     // The names this person gave others; the map shows people by them (Cirava has no global names).
-    // Who may be seen changes with circles: refresh the names whenever the circle list does.
     if (people != null) {
-        val circleList by circles.overview.collectAsStateWithLifecycle()
-        LaunchedEffect(circleList) { people.refresh() }
         val peopleMessage by people.message.collectAsStateWithLifecycle()
         LaunchedEffect(peopleMessage) {
             val m = peopleMessage ?: return@LaunchedEffect
@@ -811,6 +808,7 @@ fun CiravaNavHost(
                             onCancel = { ui.open?.let { planner.cancelGathering(it.gathering.id) } },
                             onBack = leave,
                             isHost = ui.open != null && ui.me != null && ui.open.gathering.host == ui.me,
+                            me = ui.me,
                             onEdit = ui.open?.let { view ->
                                 { planner.editGathering(view); navController.navigate(CiravaDestinations.Main.GATHERING_NEW) }
                             },

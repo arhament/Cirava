@@ -174,14 +174,21 @@ class EmergencyContactsViewModel @Inject constructor(
 
     private suspend fun rows(requests: List<IncomingContactRequest>): List<RequestRow> = requests.map { r ->
         val shared = sharedCircleNames(r.owner)
-        RequestRow(r, someoneFrom(shared))
+        RequestRow(r, personFrom(r.owner, shared))
     }
 
     private suspend fun alertRows(alerts: List<ContactAlert>): List<ContactAlertRow> =
         alerts.sortedWith(compareBy<ContactAlert> { it.resolved }.thenByDescending { it.createdAt }).map { a ->
             val shared = sharedCircleNames(a.subject)
-            ContactAlertRow(a, someoneFrom(shared))
+            ContactAlertRow(a, personFrom(a.subject, shared))
         }
+
+    /** Who it is, when the server says this person may know it; else where they are known from. */
+    private fun personFrom(account: AccountId, sharedCircles: List<String>): UiText {
+        val name = com.cirava.app.domain.identity.PersonNames.of(account).takeUnless { com.cirava.app.domain.identity.PersonNames.isUnnamed(it) } ?: return someoneFrom(sharedCircles)
+        return if (sharedCircles.isEmpty()) name.raw()
+        else res(R.string.emergency_contacts_vm_person_in, name, UiText.Join(sharedCircles.map { it.raw() }, R.string.list_separator_comma))
+    }
 
     private fun someoneFrom(sharedCircles: List<String>): UiText =
         if (sharedCircles.isEmpty()) res(R.string.emergency_contacts_vm_someone_no_shared_circle)

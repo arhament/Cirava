@@ -775,4 +775,33 @@ class NotificationServiceTest {
         assertTrue(w.delivery.shown.none { it.event.category == EventCategory.Messaging })
         assertTrue(w.messaging.appended.none { it is MessagingEvent.MessageReceived })
     }
+
+    // ---- the banner ----------------------------------------------------------------------
+
+    @Test
+    fun `a request for help is never hidden behind routine lines, and the newest come first`() {
+        fun line(id: String, urgent: Boolean = false) = InAppMessage(id, UiText.Raw(id), UiText.Raw(id), NotificationTarget.OpenSafety, urgent = urgent)
+        val held = listOf(line("help", urgent = true), line("a"), line("b"), line("c"), line("d"))
+        assertEquals(listOf("help", "d", "c"), InAppMessage.shown(held, 3).map { it.id })
+        val later = listOf(line("a"), line("b"), line("c"), line("help", urgent = true))
+        assertEquals(listOf("help", "c", "b"), InAppMessage.shown(later, 3).map { it.id })
+        assertEquals(listOf("a"), InAppMessage.shown(listOf(line("a")), 3).map { it.id })
+    }
+
+    @Test
+    fun `opening a conversation takes its lines away and leaves the others`() = world { w ->
+        w.foreground.set(true)
+        val c = w.familyOwnedBy(sara, listOf(me, ali))
+        val one = w.messagingService.openCircleConversation(me, c.id)
+        advanceUntilIdle()
+        val id = one.getOrNull()!!.id
+        w.receive(id, sara, "hello")
+        advanceUntilIdle()
+        assertTrue(w.service.inApp.value.any { it.target == NotificationTarget.OpenConversation(id) })
+        val others = w.service.inApp.value.filterNot { it.target == NotificationTarget.OpenConversation(id) }
+
+        w.messagingService.setOpenConversation(id)
+        advanceUntilIdle()
+        assertEquals(others, w.service.inApp.value)
+    }
 }

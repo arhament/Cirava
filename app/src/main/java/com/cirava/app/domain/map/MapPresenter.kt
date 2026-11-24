@@ -85,7 +85,18 @@ object MapPresenter {
             isLastKnown = own.isLastKnown,
             accessibleDescription = description,
             ageLabel = own.ageLabel,
-            capturedAt = own.capturedAt
+            capturedAt = own.capturedAt,
+            pinDescription = res(
+                R.string.map_marker_sentence,
+                UiText.Join(
+                    listOfNotNull(
+                        res(if (own.isLastKnown) R.string.map_marker_your_last_known_location else R.string.map_marker_your_location),
+                        freshness?.let(::freshnessInline),
+                        mode?.let(::modeLabel)
+                    ),
+                    R.string.list_separator_comma
+                )
+            )
         )
     }
 
@@ -155,7 +166,11 @@ object MapPresenter {
             account = member.account,
             ageLabel = p.ageLabel,
             capturedAt = p.capturedAt,
-            activity = member.activity
+            activity = member.activity,
+            pinDescription = UiText.Join(
+                listOfNotNull(member.account.value.raw(), freshnessInline(freshness), p.accuracyMode?.let(::modeLabel), res(R.string.map_marker_shared_by_choice)),
+                R.string.list_separator_comma
+            )
         )
     }
 
