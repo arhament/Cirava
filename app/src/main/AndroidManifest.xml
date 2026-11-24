@@ -31,6 +31,16 @@
     <!-- A persisted job (SafetyDeliveryJob) needs it: the system keeps the job across a reboot so an
          unsent safety act is still delivered. Nothing else listens for boot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Taken back out of the merged manifest (2026-11-24). The Navigation SDK declares these on its own, so every
+         release until then asked Google Play for background location and storage although the comments above
+         and every document said otherwise. Cirava has never requested them at run time, so nothing changes on a
+         phone; infra/local/release-manifest-audit.mjs fails if any library brings one back. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+    <!-- The Navigation SDK's Bluetooth permission is for guidance through a car; no phone is refused for lacking it. -->
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
