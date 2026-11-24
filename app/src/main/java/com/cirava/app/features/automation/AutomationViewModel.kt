@@ -330,7 +330,9 @@ class AutomationViewModel @Inject constructor(
             // Place names are device-local, so the server's rule carries an id this phone may not
             // recognise. The summary says "a place" rather than showing the id (docs/adr/0046).
             places = emptyMap(),
-            circle = rule.circleId?.let { id -> knownCircles.firstOrNull { it.id == id }?.displayName }
+            circle = rule.circleId?.let { id -> knownCircles.firstOrNull { it.id == id }?.displayName },
+            // Found on the phone: the builder said "3:40 pm" and the sentence under it "15:40".
+            clock = { com.cirava.app.core.design.component.PhoneClock.shortTime().format(it) }
         )
     )
 

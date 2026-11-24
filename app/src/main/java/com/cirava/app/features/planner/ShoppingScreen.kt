@@ -65,6 +65,12 @@ fun ShoppingScreen(
 ) {
     // The list stays chosen when the lists change around it (a rename, somebody else's new list).
     var chosen by remember(ui.selected) { mutableStateOf<ShoppingListId?>(null) }
+    // A list just made here is the one to show once it arrives (found on the phone: it stayed on the old one).
+    var awaiting by remember(ui.selected) { mutableStateOf<Set<ShoppingListId>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(ui.lists, awaiting) {
+        val before = awaiting ?: return@LaunchedEffect
+        ui.lists.firstOrNull { it.id !in before }?.let { chosen = it.id; awaiting = null }
+    }
     val selected = chosen?.takeIf { id -> ui.lists.any { it.id == id } } ?: ui.lists.firstOrNull()?.id
     var naming by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) } // "new" or "rename"
     var deleting by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -148,7 +154,7 @@ fun ShoppingScreen(
             ListNameDialog(
                 title = stringResource(if (what == "new") R.string.shopping_list_new else R.string.shopping_list_rename),
                 initial = if (what == "new") "" else current.title,
-                onConfirm = { name -> if (what == "new") onCreateList(name) else onRenameList?.invoke(listId, name); naming = null },
+                onConfirm = { name -> if (what == "new") { awaiting = ui.lists.map { it.id }.toSet(); onCreateList(name) } else onRenameList?.invoke(listId, name); naming = null },
                 onDismiss = { naming = null }
             )
         }
@@ -156,7 +162,8 @@ fun ShoppingScreen(
             com.cirava.app.core.design.component.ConfirmDialog(
                 title = stringResource(R.string.shopping_list_delete_confirm_title, current.title),
                 // What goes with it, so the size of the act is clear before it happens.
-                body = androidx.compose.ui.res.pluralStringResource(R.plurals.shopping_list_delete_confirm_body, items.size, items.size),
+                body = if (items.isEmpty()) stringResource(R.string.shopping_list_delete_confirm_empty)
+                else androidx.compose.ui.res.pluralStringResource(R.plurals.shopping_list_delete_confirm_body, items.size, items.size),
                 confirmLabel = stringResource(R.string.shopping_list_delete),
                 onConfirm = { onDeleteList?.invoke(listId) },
                 onDismiss = { deleting = false },

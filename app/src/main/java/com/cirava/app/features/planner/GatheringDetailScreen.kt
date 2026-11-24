@@ -107,7 +107,7 @@ fun GatheringDetailScreen(
         )
 
         Text(
-            stringResource(R.string.planner_pair, PlannerCopy.dateAndTimeOf(gathering.window.startsAt, gathering.window.zone), PlannerCopy.whenIs(gathering.window).resolve()),
+            stringResource(R.string.planner_pair, PlannerCopy.dayOf(gathering.window.startsAt.atZone(gathering.window.zone).toLocalDate()), PlannerCopy.whenIs(gathering.window).resolve()),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.testTag("gathering.when")

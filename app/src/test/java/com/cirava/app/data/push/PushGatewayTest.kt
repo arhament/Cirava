@@ -242,6 +242,10 @@ class PushGatewayTest {
         gateway.deliver(PushWakeUp("e1", "call", "k1"))
         assertEquals(0, sync.asked)
         assertEquals(listOf(0L), at)
+        // Nor does anything that names no circle: an emergency contact above all.
+        for (target in listOf("contact-alert", "contact-request", "automation")) gateway.deliver(PushWakeUp("e-$target", target, "x"))
+        assertEquals(0, sync.asked)
+        assertEquals(listOf(0L, 0L, 0L, 0L), at)
         gateway.deliver(PushWakeUp("e2", "safety", "c1"))
         assertEquals(1, sync.asked)
         assertEquals(PushGateway.CIRCLE_REFRESH_MILLIS, at.last())

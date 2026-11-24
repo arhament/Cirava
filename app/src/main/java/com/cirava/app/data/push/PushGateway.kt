@@ -114,12 +114,13 @@ class PushGateway @Inject constructor(
      *  1. The saved session is read. A wake-up that starts the process runs before anything else has
      *     read it, and every handler would have concluded that nobody is signed in and done nothing.
      *  2. The circles are refreshed, briefly: a notification names a circle and is authorized against
-     *     it. Not for a call — a phone should not ring a round trip later than it has to.
+     *     it. Not for a call, nor for what names no circle: measured on the phone, a sleeping network spent
+     *     the whole allowance here before an emergency contact would have heard anything.
      *  3. Every handler runs and is waited for. One failing never stops another.
      */
     suspend fun deliver(wakeUp: PushWakeUp): Boolean {
         if (identity.awaitSessionState() !is SessionState.Authenticated) { received.tryEmit(wakeUp); return false }
-        val refreshed = wakeUp.targetType == PushKeys.TARGET_CALL || withTimeoutOrNull(CIRCLE_REFRESH_MILLIS) { quietly { sync.refresh() } } ?: false
+        val refreshed = wakeUp.targetType in NO_CIRCLE_NEEDED || withTimeoutOrNull(CIRCLE_REFRESH_MILLIS) { quietly { sync.refresh() } } ?: false
         coroutineScope { handlers.map { handler -> launch { quietly { handler(wakeUp); true } } }.joinAll() }
         received.tryEmit(wakeUp)
         return refreshed
@@ -133,6 +134,7 @@ class PushGateway @Inject constructor(
         val REFUSED: UiText = res(R.string.push_refused)
         /** The circle refresh may use this much of the platform's window; the fact itself gets the rest. */
         const val CIRCLE_REFRESH_MILLIS = 3_000L
+        val NO_CIRCLE_NEEDED: Set<String> = setOf(PushKeys.TARGET_CALL, PushKeys.TARGET_CONTACT_ALERT, PushKeys.TARGET_CONTACT_REQUEST, PushKeys.TARGET_AUTOMATION)
         /** 5 s, 10 s, 20 s … capped at five minutes. */
         fun backoffMillis(attempt: Int): Long = minOf(300_000L, 5_000L shl attempt.coerceIn(0, 6))
     }

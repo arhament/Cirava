@@ -2201,4 +2201,8 @@
     <string name="cloud_sharing_disclosure_title">Share even when Cirava is closed?</string>
     <string name="cloud_sharing_disclosure_body">Cirava collects your location and shows it to the people you choose, even when the app is closed or not in use, until you turn this off. That is how they can see you are on your way or have arrived. A notification with a Stop button is shown the whole time.</string>
     <string name="cloud_sharing_disclosure_confirm">Turn on</string>
+
+    <!-- On-phone fixes, 24 November -->
+    <string name="planner_title_gathering">Gathering</string>
+    <string name="shopping_list_delete_confirm_empty">It goes for everyone in the circle. This can\'t be undone.</string>
 </resources>

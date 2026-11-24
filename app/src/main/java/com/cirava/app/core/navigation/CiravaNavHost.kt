@@ -778,7 +778,12 @@ fun CiravaNavHost(
                             planner.clearMessage()
                             if (id.isNotBlank()) planner.openGathering(com.cirava.app.domain.planner.GatheringId(id))
                         }
+                        // Found on the phone (2026-11-24): the title sat under the clock, with no arrow back.
+                        val leave = { planner.closeGathering(); navController.popBackStack(); Unit }
+                        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                        com.cirava.app.core.design.component.ScreenHeader(title = stringResource(R.string.planner_title_gathering), onBack = leave)
                         com.cirava.app.features.planner.GatheringDetailScreen(
+                            modifier = Modifier.weight(1f),
                             view = ui.open,
                             attendees = ui.openAttendees,
                             readerZone = java.time.ZoneId.systemDefault(),
@@ -804,7 +809,7 @@ fun CiravaNavHost(
                                 { openDirections(venue.coordinate, venue.label) }
                             },
                             onCancel = { ui.open?.let { planner.cancelGathering(it.gathering.id) } },
-                            onBack = { planner.closeGathering(); navController.popBackStack() },
+                            onBack = leave,
                             isHost = ui.open != null && ui.me != null && ui.open.gathering.host == ui.me,
                             onEdit = ui.open?.let { view ->
                                 { planner.editGathering(view); navController.navigate(CiravaDestinations.Main.GATHERING_NEW) }
@@ -812,6 +817,7 @@ fun CiravaNavHost(
                             saving = ui.sync == com.cirava.app.features.planner.SyncState.Saving,
                             problem = ui.message?.resolve()
                         )
+                        }
                     }
                 }
 

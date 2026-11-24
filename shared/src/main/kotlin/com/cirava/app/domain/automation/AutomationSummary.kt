@@ -33,7 +33,9 @@ object AutomationSummary {
     data class Names(
         val members: Map<String, String> = emptyMap(),
         val places: Map<String, String> = emptyMap(),
-        val circle: String? = null
+        val circle: String? = null,
+        /** How the reader's clock writes a time. Null leaves it to the locale, which cannot know a phone's 12/24-hour choice. */
+        val clock: ((LocalTime) -> String)? = null
     ) {
         fun member(id: String): String = members[id] ?: "someone"
         fun place(id: String): String = places[id] ?: "a place"
@@ -84,14 +86,14 @@ object AutomationSummary {
                 if (trigger.lead.isZero) "a plan starts" else "a plan starts in ${duration(trigger.lead)}"
             AutomationTrigger.GatheringCancelled -> "a plan is cancelled"
             AutomationTrigger.GatheringBegins -> "a plan begins"
-            is AutomationTrigger.AtTime -> "it is ${time(trigger.time, locale)} on ${days(trigger.days, locale)}"
+            is AutomationTrigger.AtTime -> "it is ${time(trigger.time, names, locale)} on ${days(trigger.days, locale)}"
         }
     }
 
     private fun condition(condition: AutomationCondition, names: Names, locale: Locale): String? = when (condition) {
         is AutomationCondition.TimeWindow ->
-            if (condition.to == LocalTime.MIDNIGHT) "after ${time(condition.from, locale)}"
-            else "between ${time(condition.from, locale)} and ${time(condition.to, locale)}"
+            if (condition.to == LocalTime.MIDNIGHT) "after ${time(condition.from, names, locale)}"
+            else "between ${time(condition.from, names, locale)} and ${time(condition.to, names, locale)}"
         is AutomationCondition.OnDays -> "on ${days(condition.days, locale)}"
         is AutomationCondition.AboutMember -> "and it is ${names.member(condition.member.value)}"
         is AutomationCondition.AtPlace -> "and they are at ${names.place(condition.placeId)}"
@@ -141,8 +143,8 @@ object AutomationSummary {
      * default, so a summary rendered on a server in one locale and previewed on a phone in another
      * would disagree about the very thing this one generator exists to keep identical.
      */
-    private fun time(t: LocalTime, locale: Locale): String =
-        java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT).withLocale(locale).format(t)
+    private fun time(t: LocalTime, names: Names, locale: Locale): String =
+        names.clock?.invoke(t) ?: java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT).withLocale(locale).format(t)
 
     /**
      * "weekdays", "weekends", "every day", or a list. Named sets first, because "Monday, Tuesday,

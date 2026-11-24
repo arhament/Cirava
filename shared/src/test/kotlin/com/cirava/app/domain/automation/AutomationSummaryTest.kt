@@ -46,6 +46,17 @@ class AutomationSummaryTest {
 
     private fun summary(r: Automation) = AutomationSummary.of(r, names, uk)
 
+    @Test
+    fun `a time is written the way the reader's clock writes it, where that is known`() {
+        val r = rule(
+            AutomationTrigger.AtTime(LocalTime.of(15, 40), DayOfWeek.entries.toSet(), "Asia/Karachi"),
+            listOf(AutomationCondition.TimeWindow(LocalTime.of(18, 5), LocalTime.MIDNIGHT, "Asia/Karachi"))
+        )
+        val twelve = names.copy(clock = { java.time.format.DateTimeFormatter.ofPattern("h:mm a", Locale.US).format(it) })
+        assertTrue(AutomationSummary.of(r, twelve, uk).contains("3:40 PM") && AutomationSummary.of(r, twelve, uk).contains("6:05 PM"))
+        assertTrue(summary(r).contains("15:40"))
+    }
+
     // ---- the brief's own examples ----------------------------------------------------------------
 
     @Test
