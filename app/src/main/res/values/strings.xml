@@ -2211,4 +2211,8 @@
     <string name="safety_copy_title_person_asked_help">%1$s in %2$s asked for help</string>
     <string name="safety_copy_title_person_off_route">%1$s in %2$s went well off their route</string>
     <string name="emergency_contacts_vm_person_in">%1$s in %2$s</string>
+
+    <!-- Told when it is over (2026-11-24) -->
+    <string name="notification_kind_contact_alert_resolved">Someone who listed you is okay</string>
+    <string name="notification_kind_contact_alert_resolved_text">They resolved the alert you were told about as their emergency contact.</string>
 </resources>

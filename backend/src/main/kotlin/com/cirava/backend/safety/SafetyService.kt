@@ -338,6 +338,14 @@ class SafetyService(
             tx, AGGREGATE_ALERT, alertId.toString(), "SafetyAlertResolved",
             """{"alertId":"$alertId","circleId":"$circleId","subjectId":"${alert.subject.value}","resolution":"$resolution"}"""
         )
+        // Whoever was told as an emergency contact is told it is over too: the circle's event does not reach
+        // somebody outside the circle, and "asked for help" with nothing after it is a frightening thing to leave.
+        EmergencyContactStore.accountsReached(tx, alertId).forEach { account ->
+            outbox.append(
+                tx, EmergencyContactService.ALERT_AGGREGATE, alertId.toString(), "EmergencyContactAlertResolved",
+                """{"alertId":"$alertId","accountId":"$account"}"""
+            )
+        }
         SafetyOutcome.Ok(SafetyFanOut(SafetyStore.getAlert(tx, alertId)!!, circleId, audience(tx, circleId, actor)))
     }
 

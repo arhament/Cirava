@@ -221,13 +221,22 @@ class RealtimeFlowTest {
         assertEquals(HttpStatusCode.OK, client.json("/v1/safety/contacts/$contact/verify", ana, "{}").status)
         assertEquals(HttpStatusCode.OK, client.json("/v1/circles/$shared/leave", ben, "{}").status)
         val alone = client.family(ana)
+        val alertId = UUID.randomUUID()
         dispatchAll()
         val benWs = wsClient(this).open(ben)
 
-        assertEquals(HttpStatusCode.Created, client.json("/v1/circles/$alone/safety/alerts", ana, """{"alertId":"${UUID.randomUUID()}","cause":"HelpRequested","createdAt":"${clock.instant()}"}""").status)
+        assertEquals(HttpStatusCode.Created, client.json("/v1/circles/$alone/safety/alerts", ana, """{"alertId":"$alertId","cause":"HelpRequested","createdAt":"${clock.instant()}"}""").status)
         dispatchAll()
-
         assertEquals(listOf(com.cirava.contract.v1.PushKeys.TARGET_CONTACT_ALERT), benWs.heard<RealtimeServerFrame.WakeUp>().map { it.targetType })
+
+        // And told when it is over: the circle's own event never reaches somebody outside the circle.
+        assertEquals(HttpStatusCode.OK, client.json("/v1/safety/alerts/$alertId/resolve", ana, """{"resolution":"ConfirmedOkay"}""").status)
+        dispatchAll()
+        assertEquals(listOf(com.cirava.contract.v1.PushKeys.TARGET_CONTACT_ALERT to alertId.toString()), benWs.heard<RealtimeServerFrame.WakeUp>().map { it.targetType to it.targetId })
+        // Said again, it tells nobody again.
+        assertEquals(HttpStatusCode.OK, client.json("/v1/safety/alerts/$alertId/resolve", ana, """{"resolution":"ConfirmedOkay"}""").status)
+        dispatchAll()
+        assertTrue(benWs.heard<RealtimeServerFrame.WakeUp>().isEmpty())
         benWs.close()
     }
 

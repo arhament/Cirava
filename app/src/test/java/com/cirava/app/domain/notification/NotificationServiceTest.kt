@@ -804,4 +804,19 @@ class NotificationServiceTest {
         advanceUntilIdle()
         assertEquals(others, w.service.inApp.value)
     }
+
+    @Test
+    fun `an emergency contact's line goes when the alert is over, and only that one`() = world { w ->
+        w.foreground.set(true)
+        fun told(id: String, actor: AccountId) = com.cirava.app.data.safety.ContactAlertSync.eventFor(
+            com.cirava.app.domain.safety.ContactAlert(com.cirava.app.domain.safety.SafetyAlertId(id), actor, com.cirava.app.domain.safety.SafetyAlertReason.HelpRequested, now, false), me
+        )
+        w.service.evaluate(told("a1", sara))
+        now = now.plusSeconds(3600)
+        w.service.evaluate(told("a2", ali))
+        assertEquals(2, w.service.inApp.value.size)
+        assertTrue(w.service.inApp.value.all { it.urgent })
+        w.service.settle(com.cirava.app.domain.safety.SafetyAlertId("a1"))
+        assertEquals(listOf("a2"), w.service.inApp.value.map { it.actOnAlert?.value })
+    }
 }

@@ -230,6 +230,9 @@ class NotificationService @Inject constructor(
         record(event, decision, now)
     }
 
+    /** The alert is over, as the server told somebody's emergency contact: no line still asks to act on it. */
+    fun settle(alert: com.cirava.app.domain.safety.SafetyAlertId) = inAppMutable.update { list -> list.filterNot { it.actOnAlert == alert } }
+
     fun dismissInApp(id: String) = inAppMutable.update { list -> list.filterNot { it.id == id } }
 
     private suspend fun deliver(event: CiravaEvent, groupKey: String?, now: Instant) {
@@ -265,6 +268,7 @@ class NotificationService @Inject constructor(
             is EventKind.CheckInMissed -> k.alertId
             is EventKind.HelpRequested -> k.alertId
             is EventKind.RouteDeviation -> k.alertId
+            is EventKind.EmergencyContactAlert -> k.alertId
             else -> null
         }
         inAppMutable.update { it + InAppMessage(event.id.value, n.title, n.text, n.target, actOn, urgent = event.priority == EventPriority.Urgent) }

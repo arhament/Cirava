@@ -69,6 +69,15 @@ object EmergencyContactStore {
             account, limit
         ) { it.getObject("alert_id", UUID::class.java) }
 
+    /** The accounts an alert reached as somebody's emergency contact: the same path as [alertIdsReaching], the other way. */
+    fun accountsReached(tx: Tx, alertId: UUID): Set<UUID> =
+        tx.query(
+            """SELECT DISTINCT c.account_id FROM emergency_contact_deliveries d
+               JOIN emergency_contacts c ON c.id = d.contact_id
+               WHERE d.alert_id = ? AND c.account_id IS NOT NULL""",
+            alertId
+        ) { it.getObject("account_id", UUID::class.java) }.toSet()
+
     fun countFor(tx: Tx, owner: UUID): Int =
         tx.queryOne("SELECT count(*) FROM emergency_contacts WHERE owner_id = ?", owner) { it.getInt(1) } ?: 0
 

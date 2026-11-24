@@ -87,6 +87,7 @@ object NotificationTemplates {
                 SafetyAlertReason.HelpRequested -> res(R.string.notification_kind_help_requested_2) to res(R.string.notification_kind_you_re_one_of_their_2)
                 SafetyAlertReason.RouteDeviation -> res(R.string.notification_kind_route_deviation) to res(R.string.notification_kind_you_re_one_of_their_3)
             }
+            is EventKind.EmergencyContactAlertResolved -> res(R.string.notification_kind_contact_alert_resolved) to res(R.string.notification_kind_contact_alert_resolved_text)
             is EventKind.EmergencyContactRequested -> res(R.string.notification_kind_contact_requested) to res(R.string.notification_kind_contact_requested_text)
             // Route deviation (docs/adr/0047). To the subject (no actor): what happened and that the
             // circle was asked to look, with the way to say they're fine. To the circle: information,
@@ -160,6 +161,7 @@ object NotificationTemplates {
             is EventKind.SafetyAlertAcknowledged -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             is EventKind.SafetyAlertResolved -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             is EventKind.EmergencyContactAlert -> NotificationTarget.OpenEmergencyContacts
+            is EventKind.EmergencyContactAlertResolved -> NotificationTarget.OpenEmergencyContacts
             is EventKind.EmergencyContactRequested -> NotificationTarget.OpenEmergencyContacts
             is EventKind.RouteDeviation -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             else -> NotificationTarget.OpenSafety

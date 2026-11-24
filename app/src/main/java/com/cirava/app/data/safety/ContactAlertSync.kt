@@ -16,6 +16,7 @@ import com.cirava.app.domain.notification.RemotePushDelivery
 import com.cirava.app.domain.safety.ContactAlert
 import com.cirava.app.domain.safety.ContactsResult
 import com.cirava.app.domain.safety.EmergencyContactsGateway
+import com.cirava.app.domain.safety.SafetyRepository
 import com.cirava.contract.v1.PushKeys
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +46,7 @@ class ContactAlertSync @Inject constructor(
     private val foreground: AppForegroundState,
     private val notifications: NotificationService,
     private val announced: AnnouncedContactAlerts,
+    private val safety: SafetyRepository,
     private val scope: CoroutineScope
 ) {
     private val gateway: EmergencyContactsGateway? = gateway.orElse(null)
@@ -78,6 +80,12 @@ class ContactAlertSync @Inject constructor(
             notifications.evaluate(eventFor(alert, me))
             announced.add(alert.alertId.value)
         }
+        over(alerts, announced).forEach { alert ->
+            notifications.settle(alert.alertId)
+            // Somebody who is also in the circle hears it from the circle; once is enough for good news.
+            if (safety.getAlert(alert.alertId) == null) notifications.evaluate(resolvedEventFor(alert, me))
+            announced.add(resolvedKey(alert))
+        }
         fresh
     }
 
@@ -99,6 +107,23 @@ class ContactAlertSync @Inject constructor(
     }
 
     companion object {
+        /** Alerts this phone announced, now resolved, whose end it has not told yet. */
+        fun over(alerts: List<ContactAlert>, announced: AnnouncedContactAlerts): List<ContactAlert> =
+            alerts.filter { it.resolved && announced.contains(it.alertId.value) && !announced.contains(resolvedKey(it)) }
+
+        fun resolvedKey(alert: ContactAlert) = "resolved:" + alert.alertId.value
+
+        fun resolvedEventFor(alert: ContactAlert, me: AccountId) = CiravaEvent(
+            id = EventId(UUID.randomUUID().toString()),
+            occurredAt = alert.createdAt,
+            category = EventCategory.Safety,
+            priority = EventPriority.Important,
+            recipient = me,
+            actor = alert.subject,
+            circleId = null,
+            kind = EventKind.EmergencyContactAlertResolved(alert.alertId)
+        )
+
         /** Asked again later is a new question. */
         fun requestKey(r: com.cirava.app.domain.safety.IncomingContactRequest) = listOf("request", r.contactId.value, r.askedAt.epochSecond).joinToString(":")
 

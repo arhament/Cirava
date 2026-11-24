@@ -271,4 +271,26 @@ class EmergencyContactsViewModelTest {
             assertEquals(listOf("Sara in Family", "Hamid"), (vm.state.value as EmergencyContactsState.Content).requests.map { it.askedBy.en() })
         } finally { com.cirava.app.domain.identity.PersonNames.directory = emptyMap() }
     }
+
+    @Test
+    fun `an alert this phone announced is announced as over, once, and one it never announced is not`() {
+        val told = HashSet<String>()
+        val announced = object : com.cirava.app.data.safety.AnnouncedContactAlerts {
+            override fun contains(alertId: String) = alertId in told
+            override fun add(alertId: String) { told += alertId }
+            override fun clear() = told.clear()
+        }
+        val sync = com.cirava.app.data.safety.ContactAlertSync
+        fun alert(id: String, resolved: Boolean) = ContactAlert(SafetyAlertId(id), sara, reason = com.cirava.app.domain.safety.SafetyAlertReason.HelpRequested, createdAt = now, resolved = resolved)
+        announced.add("told"); announced.add("open")
+        val all = listOf(alert("told", true), alert("open", false), alert("unseen", true))
+        assertEquals(listOf("told"), sync.over(all, announced).map { it.alertId.value })
+        announced.add(sync.resolvedKey(all[0]))
+        assertTrue(sync.over(all, announced).isEmpty())
+        // The event's own rules accept it: no circle, not urgent.
+        val event = sync.resolvedEventFor(all[0], me)
+        val shown = com.cirava.app.domain.notification.NotificationTemplates.render(event, circleName = null, groupKey = null)
+        assertEquals("Someone who listed you is okay", shown.title.en())
+        assertEquals(com.cirava.app.domain.notification.NotificationTarget.OpenEmergencyContacts, shown.target)
+    }
 }
