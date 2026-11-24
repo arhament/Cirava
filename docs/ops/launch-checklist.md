@@ -15,11 +15,11 @@ and a legal reading of the privacy policy.
 | 2 | Circles, invitations, roles | Built; invite link on one phone | Two-phone plan A |
 | 3 | Location sharing | Built; live position on one phone | Plan B |
 | 4 | Messages | Built; one phone | Plan C |
-| 5 | Planner: gatherings (now editable), tasks (now assignable), lists (now renamed and deleted), birthdays, announcements | Built; new screens **not yet seen on a phone** | Plan D |
+| 5 | Planner: gatherings (now editable), tasks (now assignable), lists (now renamed and deleted), birthdays, announcements | Editing and lists done on one phone (section H); **assigning needs a second person to be seen** | Plan D |
 | 6 | Check-ins, help, emergency contacts | Built; check-in on one phone | Plan E |
-| 7 | Automations: any time; reminders now reach people | Built; new | Plan F |
+| 7 | Automations: any time; reminders now reach people | Done on one phone (section H) | Plan F |
 | 8 | Calls | Built; relay measured on the server only | Plan G |
-| 9 | Notifications with the app closed | **Two defects fixed today**; accepted by Google; never seen on a phone | Plan H |
+| 9 | Notifications with the app closed | **Seen on a phone for the first time**: in the background, and with the process dead (section H). Not yet: locked, long idle, other kinds, between people | Plan H |
 | 10 | No false "saved" | Fixed in planner and automations; "will sync" only where something is queued; refused later is said | Unit tests |
 
 ## B. Servers
@@ -32,6 +32,7 @@ and a legal reading of the privacy policy.
 | 14 | Monitoring and alerts | Done | 35 checks + 6 from outside, every 5 min; both test emails accepted by Brevo. **Owner: confirm they arrived (check spam)** |
 | 15 | Logs rotate; backend holds no schema password; rpcbind off; secrets folder closed | Done | Read back on the server |
 | 16 | TURN: private ranges refused, quotas, no TCP relay | Done | Relay to relay 80/80 on UDP and TCP; metadata and tailnet refused. The relay's own address stays reachable over UDP, which relayed calls need; only Tailscale listens there |
+| 17a | A dissolved circle's content is kept for ever on the server, seen by nobody, though the data inventory says "until dissolved" | **Owner decision**: purge it, for example after 30 days; then I build it with tests | Found 24 Nov: two dissolved circles |
 | 17 | Backups deleted after 30 days | **Owner decision** | `infra/oracle/backup-retention.mjs --apply`; then deploy the privacy pages that say so |
 | 18 | Backend of this candidate live | Done | 24 Nov 08:31 UTC, no migration, rollback `prebuilt/app.prev-dad406b` |
 
@@ -100,27 +101,55 @@ text), the assistant, paid plans.
 
 | | |
 |---|---|
-| Version | 1.0, versionCode **2**, `com.cirava.app`, release variant (R8 on) |
-| Commit | `fbfab6e`; the app's code is the same as in that commit, only documents follow it |
-| AAB | `D:\CiravaBackups\release-v2-fbfab6e\cirava-1.0-2.aab`, 62,628,561 bytes, SHA-256 `732520dfd0c8cd9e057a30a1599e9f2149e63106b4a62076b40c4ed1f9e27423` |
-| APK (same commit) | `cirava-1.0-2.apk`, SHA-256 `f6e0ab01696d77939a38d1e6b861d730126018c15535e26dfbc8d96278752b9a` |
-| Mapping | `mapping.txt.gz` beside it, SHA-256 `78e0e79b…cea4cc4`; also inside the AAB |
+| Version | 1.0, versionCode **3**, `com.cirava.app`, release variant (R8 on). v2 (`fbfab6e`) was tested on the phone and replaced by this |
+| Commit | `3da247b`; only documents follow it |
+| AAB | `D:\CiravaBackups\release-v3-3da247b\cirava-1.0-3.aab`, 62,633,138 bytes, SHA-256 `19a9025c71cbfc8d0d3473bd4334ad7913d7a194331e5372c8c8ea62deb85227` |
+| APK (same build) | `cirava-1.0-3.apk`, SHA-256 `6f9edbde7c6070a30f609226a19a3db32c68784aab42d5e80b84ee98b5e93a68`; installed on the Xiaomi 24 Nov 16:16 |
+| Mapping | `mapping.txt.gz` beside it, SHA-256 `d5beb018…9d7de`; also inside the AAB |
 | Signed with | The upload key, SHA-256 `86:AB:C2:57:…:D2:79`; keystore and its backup have equal checksums |
 | Built with | AGP 9.4.0, Gradle 9.6.0, Kotlin 2.2.10, JDK 25 |
-| Audits | `release-manifest-audit.mjs` 18/18, `release-apk-audit.mjs` all pass. Four Google keys are in the app: Cirava's Maps key (manifest) and Firebase key, and one constant each inside Google's Navigation and Places libraries |
-| Backend, schema | Built from 5c587e2 (same backend and shared code), live since 24 Nov 08:31 UTC; V025, 25 of 25 |
+| Audits | `release-manifest-audit.mjs` 18/18, `release-apk-audit.mjs` 11 pass, 0 fail. Four Google keys are in the app: Cirava's Maps key (manifest) and Firebase key, and one constant each inside Google's Navigation and Places libraries |
+| Backend, schema | Built from 5c587e2, live since 24 Nov 08:31 UTC; V025, 25 of 25. Shared code has since gained one optional argument the server does not use |
 | Not established | Byte-for-byte reproducibility: the same commit was not built twice |
 
 Tests, 24 November 2026, read from the JUnit files:
 
 | Suite | Passed | Failed | Skipped | When |
 |---|---|---|---|---|
-| App unit (`:app:testDebugUnitTest`) | 541 | 0 | 0 | 5c587e2 at 13:44; Gradle found the inputs unchanged at fbfab6e, which changed only the manifest and a script |
-| Shared (`:shared:test`) | 444 | 0 | 0 | Sources unchanged since the run at 97d14ad |
-| Backend (`:backend:test`, PostgreSQL and Redis) | 413 | 0 | 0 | Sources unchanged since the run at 97d14ad. An earlier run had one failure: the PC slept four hours in the middle of it |
+| App unit (`:app:testDebugUnitTest`) | 541 | 0 | 0 | 3da247b |
+| Shared (`:shared:test`) | 445 | 0 | 0 | 3da247b |
+| Backend (`:backend:test`, PostgreSQL and Redis) | 413 | 0 | 0 | 97d14ad; no backend source has changed since. An earlier run had one failure: the PC slept four hours in the middle of it |
 | Backup script (`test-backup.sh`) | 15 | 0 | 0 | On the server |
-| Release lint | 0 errors, 7 warnings | | | fbfab6e. The first run found 4 errors, all from 23 November; fixed |
+| Release lint | 0 errors, 7 warnings | | | 3da247b |
 | Text audit | 0 outside the allow-list | | | |
-| Dependencies (OSV) | 413 packages, 0 known | | | |
-| **Instrumented, on the phone** | **Not run** | | | Compiles. No phone was connected. Last run 31 October, before most of this |
+| Dependencies (OSV) | 413 packages, 0 known | | | 2d9742a; no dependency has changed since |
+| **Instrumented, on the phone** | **Not run** | | | It installs a debug-signed `com.cirava.app`, which cannot replace the release without uninstalling it and losing the owner's data on the phone. Needs another phone, or a test build under its own name |
 | **HawkScan, penetration test** | **Not run** | | | No key; no tester |
+
+The first release build of 3da247b ran out of memory (tests, lint and R8 in one Gradle run on 8 GB); the build that counts
+ran alone.
+
+## H. On the Xiaomi, 24 November (HyperOS, release candidate, USB, charging, unlocked)
+
+| Checked | Result |
+|---|---|
+| Update in place, v1 → v2 → v3 | Data and sign-in kept; background location and storage no longer declared; cold start 1.7 s; no crash |
+| Push, Cirava in the background | Rule due 3:40 pm; server fired 3:41:38.8; Google accepted 3:41:39.0; phone received 3:41:39.2; shown **3:41:43.2**. Autostart denied |
+| Push, process dead (`am kill`) | Fired 3:51:38.9; process started by it 3:51:39.2; shown **3:51:42.8**. Autostart denied |
+| Lock-screen version | "Cirava", no circle, rule or place |
+| Opening it | The Automations screen (its own intent, sent by adb) |
+| Lists: make, second list, rename, delete, cancel, count in the question | Worked; server rows agreed |
+| Task: add, remove. Assigning | Worked; not offered in a circle of one, as designed, so not seen |
+| Gathering: make, edit name, day and time, call off | Worked: stored 27 Nov 9:00 pm, one hour, Asia/Karachi |
+| A gathering stored in UTC by mistake | Reads 8:30 pm, no "times shown in Z" |
+| Automation: any time, save, delete | Worked; closes only once saved |
+| Continuous-sharing disclosure | Shown before turning on; Cancel leaves it off |
+| Server during the session | 0 responses of 400 or more in the first hour, 0 of 500 or more after |
+
+Found and fixed in v3, then seen fixed: the gathering title under the status bar, no back arrow, its time twice; a new list
+not shown; "the 0 items"; 24-hour times in an automation's sentence. Wake-ups that name no circle no longer wait for a
+circle refresh (unit-tested; not re-timed on the phone).
+
+Not shown by this: a locked or long-idle phone, mobile data, Autostart on, any other kind of notification, anything between
+two people. Location is switched off on the phone, so sharing was not tried. Left behind: two notifications in the tray, and
+on the server the dissolved circle "Cirava test" with one called-off gathering.
