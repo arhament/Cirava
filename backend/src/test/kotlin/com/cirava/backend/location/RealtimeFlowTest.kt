@@ -178,4 +178,109 @@ class RealtimeFlowTest {
         assertTrue(closing is RealtimeServerFrame.Closing && closing.reason == "SessionEnded", "got $closing")
         assertEquals(0, backend.realtime.connectionCount)
     }
+
+    /** Everything the stream says until it is quiet, of the one kind asked about. */
+    private suspend inline fun <reified F : RealtimeServerFrame> DefaultClientWebSocketSession.heard(): List<F> {
+        val all = ArrayList<F>()
+        while (true) { val f = next(700) ?: return all; if (f is F) all += f }
+    }
+
+    private suspend fun HttpClient.json(path: String, grant: SessionGrant, body: String): HttpResponse =
+        post(path) { auth(grant); header("Idempotency-Key", UUID.randomUUID().toString()); contentType(ContentType.Application.Json); setBody(body) }
+
+    private suspend fun dispatchAll() {
+        val dispatcher = com.cirava.backend.events.OutboxDispatcher(backend.db, backend.pushFanOut, batchSize = 50, maxAttempts = 3, clock = clock)
+        while (dispatcher.dispatchOnce() > 0) Unit
+    }
+
+    @Test
+    fun `an open app hears of a request for help at once, with no push at all, and a stranger never does`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val dee = signIn(client, "dee")
+        val circle = client.family(ana, ben)
+        dispatchAll()
+        val ws = wsClient(this)
+        // Nobody registered a push token: this is the connection alone. Ben follows no circle on it either.
+        val benWs = ws.open(ben); val deeWs = ws.open(dee)
+
+        val alert = client.json("/v1/circles/$circle/safety/alerts", ana, """{"alertId":"${UUID.randomUUID()}","cause":"HelpRequested","createdAt":"${clock.instant()}"}""")
+        assertEquals(HttpStatusCode.Created, alert.status, alert.bodyAsText())
+        dispatchAll()
+
+        val heard = benWs.heard<RealtimeServerFrame.WakeUp>()
+        assertEquals(listOf(com.cirava.contract.v1.PushKeys.TARGET_SAFETY to circle), heard.map { it.targetType to it.targetId })
+        assertTrue(deeWs.heard<RealtimeServerFrame.WakeUp>().isEmpty(), "a stranger hears nothing")
+        benWs.close(); deeWs.close()
+    }
+
+    @Test
+    fun `an emergency contact outside the circle hears of it on their open connection`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val shared = client.family(ana, ben)
+        val contact = UUID.randomUUID()
+        assertEquals(HttpStatusCode.Created, client.json("/v1/safety/contacts", ana, """{"contactId":"$contact","displayName":"Ben","accountId":"${ben.accountId}"}""").status)
+        assertEquals(HttpStatusCode.OK, client.json("/v1/safety/contacts/$contact/verify", ana, "{}").status)
+        assertEquals(HttpStatusCode.OK, client.json("/v1/circles/$shared/leave", ben, "{}").status)
+        val alone = client.family(ana)
+        dispatchAll()
+        val benWs = wsClient(this).open(ben)
+
+        assertEquals(HttpStatusCode.Created, client.json("/v1/circles/$alone/safety/alerts", ana, """{"alertId":"${UUID.randomUUID()}","cause":"HelpRequested","createdAt":"${clock.instant()}"}""").status)
+        dispatchAll()
+
+        assertEquals(listOf(com.cirava.contract.v1.PushKeys.TARGET_CONTACT_ALERT), benWs.heard<RealtimeServerFrame.WakeUp>().map { it.targetType })
+        benWs.close()
+    }
+
+    @Test
+    fun `a wake-up that has its own frame, or is announced once, is not repeated over the connection`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        client.family(ana, ben); dispatchAll()
+        val benWs = wsClient(this).open(ben)
+        val keys = com.cirava.contract.v1.PushKeys
+        for (type in listOf(keys.TARGET_CONVERSATION, keys.TARGET_CALL, keys.TARGET_AUTOMATION, keys.TARGET_ANNOUNCEMENT, keys.TARGET_TASK_ASSIGNED)) {
+            backend.realtime.publishWakeUp(setOf(UUID.fromString(ben.accountId)), UUID.randomUUID().toString(), type, UUID.randomUUID().toString())
+        }
+        assertTrue(benWs.heard<RealtimeServerFrame.WakeUp>().isEmpty())
+        benWs.close()
+    }
+
+    @Test
+    fun `whoever wrote a task sees it ticked, and the person ticking it is not told`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val circle = client.family(ana, ben)
+        val task = UUID.randomUUID()
+        assertEquals(HttpStatusCode.Created, client.json("/v1/circles/$circle/tasks", ana, """{"taskId":"$task","title":"Cake","assignKind":"WholeCircle"}""").status)
+        val ws = wsClient(this)
+        val anaWs = ws.open(ana); val benWs = ws.open(ben)
+        for (w in listOf(anaWs, benWs)) { w.sendFrame(RealtimeClientFrame.Subscribe(circle)); w.expectSubscribed(circle) }
+
+        assertEquals(HttpStatusCode.OK, client.json("/v1/tasks/$task/complete", ben, "{}").status)
+
+        assertEquals(listOf(task.toString()), anaWs.heard<RealtimeServerFrame.Planner>().map { it.id })
+        assertTrue(benWs.heard<RealtimeServerFrame.Planner>().isEmpty(), "their own act")
+        anaWs.close(); benWs.close()
+    }
+
+    @Test
+    fun `a host sees an answer arrive, to a circle gathering and to an invite-only one`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val circle = client.family(ana, ben)
+        val ws = wsClient(this)
+        val anaWs = ws.open(ana)
+        anaWs.sendFrame(RealtimeClientFrame.Subscribe(circle)); anaWs.expectSubscribed(circle)
+        for (visibility in listOf("Circle", "InvitedOnly")) {
+            val id = UUID.randomUUID()
+            val made = client.json(
+                "/v1/circles/$circle/gatherings", ana,
+                """{"gatheringId":"$id","title":"Lunch","startsAt":"${clock.instant().plusSeconds(7200)}","endsAt":"${clock.instant().plusSeconds(9000)}","zone":"Asia/Karachi","visibility":"$visibility","invite":["${ben.accountId}"]}"""
+            )
+            assertEquals(HttpStatusCode.Created, made.status, made.bodyAsText())
+            anaWs.heard<RealtimeServerFrame.Planner>()
+
+            val answered = client.json("/v1/gatherings/$id/rsvp", ben, """{"rsvp":"Going","shareArrival":false}""")
+            assertEquals(HttpStatusCode.OK, answered.status, answered.bodyAsText())
+            assertEquals(listOf(id.toString()), anaWs.heard<RealtimeServerFrame.Planner>().map { it.id }, visibility)
+        }
+        anaWs.close()
+    }
 }

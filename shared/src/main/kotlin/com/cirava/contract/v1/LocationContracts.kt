@@ -204,6 +204,14 @@ sealed class RealtimeServerFrame {
      */
     @Serializable @SerialName("call") data class Call(val callId: String, val event: String) : RealtimeServerFrame()
 
+    /**
+     * What a push would have said (docs/adr/0036), for a phone whose connection is open now: the same three
+     * identifiers, for the targets in [PushKeys.LIVE_TARGETS]. Until 2026-11-24 an open app learned that
+     * somebody asked for help only when a push arrived; where push cannot arrive, not until it was reopened.
+     * The phone then reads the fact through the authorized route. A phone that predates this frame ignores it.
+     */
+    @Serializable @SerialName("wakeUp") data class WakeUp(val eventId: String, val targetType: String, val targetId: String) : RealtimeServerFrame()
+
     @Serializable @SerialName("pong") data object Pong : RealtimeServerFrame()
     /** The server is closing this connection and says why: "Unauthorized", "SessionEnded", "TooManyConnections", "Replaced". */
     @Serializable @SerialName("closing") data class Closing(val reason: String) : RealtimeServerFrame()

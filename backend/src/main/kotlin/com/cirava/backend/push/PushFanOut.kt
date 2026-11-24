@@ -40,6 +40,9 @@ class PushFanOut(
     private val sent: LongCounter = meter.counterBuilder("cirava.push.sent").build()
     private val dead: LongCounter = meter.counterBuilder("cirava.push.dead_tokens").build()
     private val unavailable: LongCounter = meter.counterBuilder("cirava.push.unavailable").build()
+    /** Where a planned wake-up also goes at once: the open connections of the people it concerns. Bound by the backend. */
+    var live: (Plan) -> Unit = {}
+
     private val dropped: LongCounter = meter.counterBuilder("cirava.push.dropped").build()
 
     /** Who an event wakes, and what it is about. Public so the recipient rule is testable without a sender. */
@@ -148,6 +151,8 @@ class PushFanOut(
 
     override suspend fun dispatch(event: OutboxEvent) {
         val plan = plan(event) ?: return
+        // Before any push, and whatever push does: an open app hears now, and a platform that is down cannot delay it.
+        runCatching { live(plan) }.onFailure { log.warn("push.live_failed event={} reason={}", event.id, it::class.simpleName) }
         val targets = db.read { tx -> tokens.tokensFor(tx, plan.accountIds, clock.instant()) }
         val quietTokens = if (plan.quietFor.isEmpty()) emptySet() else
             db.read { tx -> tokens.tokensFor(tx, plan.quietFor, clock.instant()) }.map { it.token }.toSet()

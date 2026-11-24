@@ -189,6 +189,17 @@ class RealtimeHub(
     }
 
     /**
+     * What a push would have said, to the same people's open connections (see [RealtimeServerFrame.WakeUp]).
+     * By account: an emergency contact or a person just removed follows no circle the event is about.
+     */
+    fun publishWakeUp(recipients: Set<UUID>, eventId: String, targetType: String, targetId: String) {
+        if (recipients.isEmpty() || targetType !in com.cirava.contract.v1.PushKeys.LIVE_TARGETS) return
+        val event = runCatching { UUID.fromString(eventId) }.getOrNull() ?: return
+        deliverToAccounts(recipients, RealtimeServerFrame.WakeUp(eventId, targetType, targetId))
+        bridge("wakeUp", mapOf(event to recipients), bodyJson = null, subject = targetId, state = targetType)
+    }
+
+    /**
      * Every connection of every listed account, with no subscription to satisfy. Local instance only.
      *
      * Used where the *server* decided the recipients from durable membership rather than from what a
@@ -279,6 +290,11 @@ class RealtimeHub(
             "call" -> {
                 val event = o["state"]?.jsonPrimitive?.content ?: return
                 recipientsByCircle.forEach { (callId, rs) -> deliverToAccounts(rs, RealtimeServerFrame.Call(callId.toString(), event)) }
+            }
+            "wakeUp" -> {
+                val target = o["subject"]?.jsonPrimitive?.content ?: return
+                val type = o["state"]?.jsonPrimitive?.content ?: return
+                recipientsByCircle.forEach { (eventId, rs) -> deliverToAccounts(rs, RealtimeServerFrame.WakeUp(eventId.toString(), type, target)) }
             }
             "drop" -> recipientsByCircle.forEach { (circleId, rs) -> rs.forEach { a -> byAccount[a]?.mapNotNull { connections[it] }?.forEach { it.subscriptions -= circleId } } }
         }

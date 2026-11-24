@@ -108,6 +108,12 @@ object PushKeys {
      */
     const val TARGET_AUTOMATION = "automation"
 
+    /**
+     * Wake-ups that also go over an open connection. Messages, calls and the planner have frames of their own;
+     * an automation is announced once, by the push. These are re-read rather than announced, so hearing twice is harmless.
+     */
+    val LIVE_TARGETS: Set<String> = setOf(TARGET_CIRCLE, TARGET_SAFETY, TARGET_CONTACT_REQUEST, TARGET_CONTACT_ALERT)
+
     /** Every planner target, so a phone can tell a planner wake-up from anything else at a glance. */
     val PLANNER_TARGETS: Set<String> = setOf(
         TARGET_GATHERING_INVITED, TARGET_GATHERING_CHANGED, TARGET_GATHERING_CANCELLED,

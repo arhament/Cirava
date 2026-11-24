@@ -124,7 +124,10 @@ class Backend(
     val circles = com.cirava.backend.circles.CircleService(db, outboxWriter, clock)
     /** The location cloud (docs/adr/0038) and its realtime hub (docs/adr/0039); the hub bridges instances through Redis. */
     val locations = com.cirava.backend.location.LocationService(db, outboxWriter, clock, config.location.history)
-    val realtime = com.cirava.backend.location.RealtimeHub(if (config.location.realtime == com.cirava.contract.v1.RealtimeModes.WEBSOCKET) redis else null, telemetry = telemetry).also { onClose(it) }
+    val realtime = com.cirava.backend.location.RealtimeHub(if (config.location.realtime == com.cirava.contract.v1.RealtimeModes.WEBSOCKET) redis else null, telemetry = telemetry).also { hub ->
+        onClose(hub)
+        pushFanOut.live = { plan -> hub.publishWakeUp(plan.accountIds, plan.wakeUp.eventId, plan.wakeUp.targetType, plan.wakeUp.targetId) }
+    }
     /**
      * Route planning (docs/adr/0043). The provider exists only where a key does; the client
      * never holds one, because a Routes key cannot be restricted to an Android app.

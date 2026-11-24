@@ -262,7 +262,7 @@ class PlannerService(
             if (existing.host.value != actor.toString()) {
                 return@transaction PlannerOutcome.Err(PlannerFailure.Denied(PlannerReasons.NOT_THE_HOST))
             }
-            return@transaction PlannerOutcome.Ok(fanOut(tx, existing, circleId))
+            return@transaction PlannerOutcome.Ok(fanOut(tx, existing, circleId, actor))
         }
         PlannerStore.insertGathering(tx, draft)
         for (account in invite.distinct()) {
@@ -273,7 +273,7 @@ class PlannerService(
             if (account == actor) continue // hosting is not an RSVP
             PlannerStore.invite(tx, Attendee(draft.id, AccountId(account.toString()), invitedAt = now))
         }
-        val created = fanOut(tx, PlannerStore.getGathering(tx, id)!!, circleId)
+        val created = fanOut(tx, PlannerStore.getGathering(tx, id)!!, circleId, actor)
         // Everybody the new gathering is visible to, except its host, hears about it — on the same
         // transaction, so a gathering that rolled back is never announced. Only here and not on the
         // retry above: a replayed create is the same gathering and must not ring everyone again.
@@ -304,7 +304,7 @@ class PlannerService(
         if (!PlannerStore.updateGathering(tx, updated, ifUnchangedSince)) {
             return@transaction PlannerOutcome.Err(PlannerFailure.Stale)
         }
-        val changed = fanOut(tx, PlannerStore.getGathering(tx, gatheringId)!!, circleId)
+        val changed = fanOut(tx, PlannerStore.getGathering(tx, gatheringId)!!, circleId, actor)
         notify(tx, PlannerPushEvents.GATHERING_CHANGED, circleId, g.id.value, changed.recipients + UUID.fromString(g.host.value) - actor)
         PlannerOutcome.Ok(changed)
     }
@@ -329,7 +329,7 @@ class PlannerService(
         PlannerStore.attendees(tx, gatheringId).forEach {
             PlannerStore.revokeShare(tx, gatheringId, UUID.fromString(it.accountId.value), now)
         }
-        val result = fanOut(tx, PlannerStore.getGathering(tx, gatheringId)!!, circleId)
+        val result = fanOut(tx, PlannerStore.getGathering(tx, gatheringId)!!, circleId, actor)
         // Called off once: a second cancel (a retry, or two people tapping it) tells nobody again.
         // The host too, when it was an owner or admin who called it off.
         if (!alreadyCancelled) notify(tx, PlannerPushEvents.GATHERING_CANCELLED, circleId, g.id.value, result.recipients + UUID.fromString(g.host.value) - actor)
@@ -376,7 +376,7 @@ class PlannerService(
         } else {
             PlannerStore.revokeShare(tx, gatheringId, actor, now)
         }
-        PlannerOutcome.Ok(fanOut(tx, g, circleId))
+        PlannerOutcome.Ok(fanOut(tx, g, circleId, actor))
     }
 
     suspend fun invite(actor: UUID, gatheringId: UUID, accounts: List<UUID>): PlannerOutcome<PlannerFanOut<GatheringView>> = db.transaction { tx ->
@@ -398,7 +398,7 @@ class PlannerService(
         }
         // Only the people this call actually invited: somebody invited twice is not told twice.
         notify(tx, PlannerPushEvents.GATHERING_INVITED, circleId, g.id.value, newlyInvited)
-        PlannerOutcome.Ok(fanOut(tx, g, circleId))
+        PlannerOutcome.Ok(fanOut(tx, g, circleId, actor))
     }
 
     // ---- tasks ------------------------------------------------------------------------------------
@@ -417,12 +417,12 @@ class PlannerService(
             // A retry answers with the task it made. An id from another circle answers nothing about it:
             // this used to return that circle's task to whoever posted its id here (2026-11-24).
             if (existing.circleId.value != circleId.toString()) return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.TASK_NOT_FOUND))
-            return@transaction PlannerOutcome.Ok(taskFanOut(tx, existing, circleId))
+            return@transaction PlannerOutcome.Ok(taskFanOut(tx, existing, circleId, actor))
         }
         assigneeProblem(tx, circleId, draft.assignment)?.let { return@transaction PlannerOutcome.Err(it) }
         PlannerStore.insertTask(tx, draft)
         notifyAssigned(tx, circleId, actor, before = Assignment.Unassigned, after = draft.assignment)
-        PlannerOutcome.Ok(taskFanOut(tx, PlannerStore.getTask(tx, id)!!, circleId))
+        PlannerOutcome.Ok(taskFanOut(tx, PlannerStore.getTask(tx, id)!!, circleId, actor))
     }
 
     /**
@@ -439,7 +439,7 @@ class PlannerService(
 
         val next = if (completed) task.complete(AccountId(actor.toString()), now) else task.reopen(now)
         if (next !== task) PlannerStore.updateTask(tx, next, expectedUpdatedAt = null)
-        PlannerOutcome.Ok(taskFanOut(tx, PlannerStore.getTask(tx, taskId)!!, circleId))
+        PlannerOutcome.Ok(taskFanOut(tx, PlannerStore.getTask(tx, taskId)!!, circleId, actor))
     }
 
     suspend fun updateTask(
@@ -463,7 +463,7 @@ class PlannerService(
             return@transaction PlannerOutcome.Err(PlannerFailure.Stale)
         }
         notifyAssigned(tx, circleId, actor, before = task.assignment, after = updated.assignment)
-        PlannerOutcome.Ok(taskFanOut(tx, PlannerStore.getTask(tx, taskId)!!, circleId))
+        PlannerOutcome.Ok(taskFanOut(tx, PlannerStore.getTask(tx, taskId)!!, circleId, actor))
     }
 
     /** Something can only be given to somebody who is in the circle to do it. */
@@ -902,16 +902,20 @@ class PlannerService(
                 .toSet() + UUID.fromString(g.host.value)
         }
 
-    private fun fanOut(tx: Tx, g: Gathering, circleId: UUID): PlannerFanOut<GatheringView> {
+    /**
+     * Who hears about a change live: everybody it concerns except the person who made it. Until
+     * 2026-11-24 it left out the *host* instead, so nobody who hosted saw an answer arrive.
+     */
+    private fun fanOut(tx: Tx, g: Gathering, circleId: UUID, actor: UUID): PlannerFanOut<GatheringView> {
         val all = PlannerStore.attendees(tx, UUID.fromString(g.id.value))
         return PlannerFanOut(
             GatheringView(g, null, RsvpSummary.of(all)),
             circleId,
             // An invite-only gathering is told only to the people it concerns.
             if (g.visibility == com.cirava.app.domain.planner.GatheringVisibility.Circle) {
-                recipients(tx, circleId, UUID.fromString(g.host.value))
+                recipients(tx, circleId, actor)
             } else {
-                all.map { UUID.fromString(it.accountId.value) }.toSet()
+                all.map { UUID.fromString(it.accountId.value) }.toSet() + UUID.fromString(g.host.value) - actor
             }
         )
     }
@@ -937,8 +941,9 @@ class PlannerService(
         }
     }
 
-    private fun taskFanOut(tx: Tx, t: Task, circleId: UUID) =
-        PlannerFanOut(t, circleId, recipients(tx, circleId, UUID.fromString(t.creator.value)))
+    /** Everybody but the person who did it: whoever wrote a task is who most wants to see it ticked. */
+    private fun taskFanOut(tx: Tx, t: Task, circleId: UUID, actor: UUID) =
+        PlannerFanOut(t, circleId, recipients(tx, circleId, actor))
 
     private fun <T> invalid(reason: String, message: String): PlannerOutcome<T> =
         PlannerOutcome.Err(PlannerFailure.Invalid(reason, message))

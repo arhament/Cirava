@@ -56,3 +56,14 @@ the free allowance (180 000 vCPU-seconds a month) is about fifty connection-hour
 - Phase 12's "live" is defined: an event delivered over an open WebSocket, or a poll
   answered within its interval, presented with freshness measured from capture.
 - Phase 15 (messaging sync) reuses `/v1/realtime`'s session, frames and hub.
+
+## Wake-ups over the connection (2026-11-24)
+
+A push wake-up about a circle, safety or emergency contacts (`PushKeys.LIVE_TARGETS`) is also sent as a `wakeUp`
+frame, with the same three identifiers, to the open connections of exactly the people the push planner chose. Before
+this, an app that was open heard that somebody asked for help only through a push; where no push could reach the
+phone it heard nothing until it was reopened. The frame goes out before any push is tried, so a push platform that
+is down does not delay it. It is delivered by account, not by subscription: an emergency contact follows no circle
+the alert belongs to. The phone handles it with the same handlers as a push, which re-read and never trust it, so
+hearing both is one notification. Messages, calls and the planner keep their own frames; an automation is announced
+by its push alone. A phone that predates the frame ignores it.
