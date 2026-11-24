@@ -344,7 +344,6 @@
     <string name="birthdays_whose_birthday">Whose birthday?</string>
     <string name="birthdays_day">Day</string>
     <string name="birthdays_month">Month</string>
-    <string name="birthdays_year_optional">Year (optional)</string>
     <string name="birthdays_add_birthday">Add birthday</string>
     <string name="birthdays_today">Today</string>
     <string name="birthdays_no_birthdays_yet">No birthdays yet</string>
@@ -525,12 +524,10 @@
     <string name="automation_builder_battery_under_20" formatted="false">Battery under 20%</string>
     <string name="automation_builder_while_on_a_trip">While on a trip</string>
     <string name="automation_builder_while_driving">While driving</string>
-    <string name="automation_builder_after_18_00">After 18:00</string>
     <string name="automation_builder_on_weekdays">On weekdays</string>
     <string name="automation_builder_i_start_walking">I start walking</string>
     <string name="automation_builder_i_stop_driving">I stop driving</string>
     <string name="automation_builder_i_start_driving">I start driving</string>
-    <string name="automation_builder_every_day_at_8_00">Every day at 8:00</string>
     <string name="automation_builder_a_plan_is_cancelled">A plan is cancelled</string>
     <string name="automation_builder_a_plan_begins">A plan begins</string>
     <string name="automation_builder_a_plan_starts_in_30_minutes">A plan starts in 30 minutes</string>
@@ -756,7 +753,6 @@
     <string name="calendar_selected">, selected</string>
     <string name="calendar_today">, today</string>
     <string name="tasks_anyone">Anyone</string>
-    <string name="tasks_assigned">Assigned</string>
     <string name="tasks_overdue">Overdue</string>
     <string name="today_someone_in_your_circle">Someone in your circle</string>
     <string name="emergency_contacts_add_an_emergency_contact">Add an emergency contact</string>

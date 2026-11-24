@@ -68,6 +68,7 @@ fun AutomationBuilderScreen(
     zone: String = java.time.ZoneId.systemDefault().id
 ) {
     val twentyFour = com.cirava.app.core.design.component.rememberIs24HourClock()
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     var picking by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
     picking?.let { what ->
         com.cirava.app.core.design.component.CiravaTimePickerDialog(
@@ -143,7 +144,7 @@ fun AutomationBuilderScreen(
                     val chosen = state.trigger as? AutomationTrigger.AtTime
                     val at = chosen?.time ?: AutomationTimes.MORNING
                     Chip(
-                        stringResource(R.string.automation_builder_every_day_at, com.cirava.app.core.design.component.ClockFormat.format(at, twentyFour, java.util.Locale.getDefault())),
+                        stringResource(R.string.automation_builder_every_day_at, com.cirava.app.core.design.component.ClockFormat.format(at, twentyFour, locale)),
                         chosen != null, Modifier.testTag("builder.atTime")
                     ) { picking = "trigger" }
 
@@ -184,7 +185,7 @@ fun AutomationBuilderScreen(
                     Toggle(stringResource(R.string.automation_builder_on_weekdays), weekdays, state, onAddCondition, onRemoveCondition)
                     // Tapping it when off asks for the time; when on, takes it off.
                     Chip(
-                        stringResource(R.string.automation_builder_after, com.cirava.app.core.design.component.ClockFormat.format(after?.from ?: AutomationTimes.EVENING, twentyFour, java.util.Locale.getDefault())),
+                        stringResource(R.string.automation_builder_after, com.cirava.app.core.design.component.ClockFormat.format(after?.from ?: AutomationTimes.EVENING, twentyFour, locale)),
                         after != null, Modifier.testTag("builder.after")
                     ) { if (after != null) onRemoveCondition(after) else picking = "after" }
                     Toggle(stringResource(R.string.automation_builder_while_driving), driving, state, onAddCondition, onRemoveCondition)

@@ -71,10 +71,11 @@ object ExternalDirections {
 @Composable
 fun rememberOpenDirections(): (Coordinate, String?) -> Unit {
     val context = LocalContext.current
-    return remember(context) {
+    val noApp = androidx.compose.ui.res.stringResource(R.string.directions_no_app)
+    return remember(context, noApp) {
         { destination, label ->
             if (!ExternalDirections.open(context, destination, label)) {
-                Toast.makeText(context, context.getString(R.string.directions_no_app), Toast.LENGTH_LONG).show()
+                Toast.makeText(context, noApp, Toast.LENGTH_LONG).show()
             }
         }
     }

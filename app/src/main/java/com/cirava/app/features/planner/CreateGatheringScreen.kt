@@ -100,7 +100,8 @@ fun CreateGatheringScreen(
     var pickingDate by remember { mutableStateOf(false) }
 
     val dateText = remember(date) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(date) }
-    val timeText = remember(time, twentyFour) { GatheringSchedule.formatTime(time, twentyFour, java.util.Locale.getDefault()) }
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val timeText = remember(time, twentyFour, locale) { GatheringSchedule.formatTime(time, twentyFour, locale) }
     val blocker = PlannerVenueCopy.blocker(
         hasTitle = title.isNotBlank(),
         hasCircle = circleName != null,

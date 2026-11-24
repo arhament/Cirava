@@ -206,7 +206,7 @@ private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange:
 @Composable
 private fun TimeField(label: String, time: LocalTime, is24Hour: Boolean, tag: String, onChange: (LocalTime) -> Unit) {
     var picking by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-    val shown = com.cirava.app.core.design.component.ClockFormat.format(time, is24Hour, java.util.Locale.getDefault())
+    val shown = com.cirava.app.core.design.component.ClockFormat.format(time, is24Hour, androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
         Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
         OutlinedButton(onClick = { picking = true }, modifier = Modifier.semantics { contentDescription = "$label $shown" }.testTag(tag)) { Text(shown) }
