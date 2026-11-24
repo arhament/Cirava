@@ -4,7 +4,7 @@ The one list. **Done** means seen to work, with the evidence named; **Built** me
 only; **Owner** needs a person, an account or a decision. Nothing here is marked done for the owner.
 
 **Verdict: release candidate for closed testing. Not ready for production.** What stands between: the two-phone tests
-(nothing has been tried between two people), notifications seen on a closed phone, Google's 12-tester / 14-day test,
+(a scripted second person has been tried, section I; two people on two phones have not), notifications seen on a closed phone, Google's 12-tester / 14-day test,
 and a legal reading of the privacy policy.
 
 ## A. Product
@@ -12,11 +12,11 @@ and a legal reading of the privacy policy.
 | # | Item | State | Evidence |
 |---|---|---|---|
 | 1 | Accounts, email codes, passkeys | Done on one phone | Sign-in on the release, 22-23 Nov |
-| 2 | Circles, invitations, roles | Built; invite link on one phone | Two-phone plan A |
-| 3 | Location sharing | Built; live position on one phone | Plan B |
-| 4 | Messages | Built; one phone | Plan C |
-| 5 | Planner: gatherings (now editable), tasks (now assignable), lists (now renamed and deleted), birthdays, announcements | Editing and lists done on one phone (section H); **assigning needs a second person to be seen** | Plan D |
-| 6 | Check-ins, help, emergency contacts | Built; check-in on one phone | Plan E |
+| 2 | Circles, invitations, roles | Built; invite link on one phone; joining and confirming seen from the owner's side (section I) | Two-phone plan A |
+| 3 | Location sharing | Built; live position on one phone; seeing somebody else's, and losing it, section I | Plan B |
+| 4 | Messages | Built; one phone; both directions with a scripted second person (section I) | Plan C |
+| 5 | Planner: gatherings (now editable), tasks (now assignable), lists (now renamed and deleted), birthdays, announcements | Editing and lists done on one phone (section H); assigning, answers and live changes seen with a scripted second person (section I) | Plan D |
+| 6 | Check-ins, help, emergency contacts | Built; check-in on one phone; hearing somebody else's, section I | Plan E |
 | 7 | Automations: any time; reminders now reach people | Done on one phone (section H) | Plan F |
 | 8 | Calls | Built; relay measured on the server only | Plan G |
 | 9 | Notifications with the app closed | **Seen on a phone for the first time**: in the background, and with the process dead (section H). Not yet: locked, long idle, other kinds, between people | Plan H |
@@ -64,9 +64,9 @@ Costs: **US$25 once** for the Play account. Everything else here is free. Nothin
 
 | # | Do | Where | Detail | Cost | Then |
 |---|---|---|---|---|---|
-| E3 | Change the signing password | PowerShell on this PC, below | The key itself does not change | 0 | Put the new password in `local.properties`; copy the keystore to the backup folder again |
-| E4 | Check Google billing | [console.cloud.google.com/billing](https://console.cloud.google.com/billing) → your account → Overview | Read: *Free trial credits expire on …*. Believed about 23 December 2026. **If nothing is done the map and place search stop then.** The button is *Activate full account*: it starts billing above the free monthly amounts. Do E5 first | 0 to look | Tell me the date |
-| E5 | Cap the map's daily use first | [Quotas](https://console.cloud.google.com/google/maps-apis/quotas) | Set *requests per day* for Maps SDK, Places (New) and Navigation SDK to small numbers (for example 300, 100, 30). **A budget alert only emails you; it does not stop spending.** A quota does | 0 | Then E4 if you accept it |
+| E3 | Change the signing password | PowerShell on this PC, below | One script does all of it: checks the certificate and that it can sign, then changes the keystore, its backup and the settings, or nothing | 0 | Delete `*.previous` after the next release build works |
+| E4 | Decide about Google billing **before 24 December 2026** | [console.cloud.google.com/billing](https://console.cloud.google.com/billing) → My Billing Account | Read there 24 Nov: free trial, **ends 24 December 2026**, $300 of $300 left, $0 spent. **If nothing is done the map and place search stop that day and nothing is charged.** *Upgrade* keeps them: use inside the free monthly amounts stays free, above them the card is charged | 0 to look; 0 within the free amounts | Say if and when you upgrade; E5 the same hour |
+| E5 | Cap the daily use, straight after upgrading | [Quotas](https://console.cloud.google.com/iam-admin/quotas?project=cirava-509311&service=places.googleapis.com) | **Cannot be done first**: read 24 Nov, all 30 Places limits say *Adjustable: No* on a free trial (175,000 autocompletes a day). The figures, under the free amounts, are in `free-setup-guide.md`. **A budget alert only emails; a quota stops.** I can set them once you have upgraded | 0 | — |
 | E6 | Replace the two Google keys | [Credentials](https://console.cloud.google.com/apis/credentials) | They are in every APK and restricted to the app, so this is tidiness, not an emergency. Keep the restrictions: package `com.cirava.app` and both SHA-1s | 0 | Put the new ones in `local.properties`; I rebuild |
 | E7 | Plug in the Xiaomi | USB | So I can install the candidate and look at the new screens | 0 | I install and test what one phone can show |
 | E8 | Second phone and a second person | `docs/ops/two-phone-test-plan.md` | About three hours | 0 | Results decide production |
@@ -78,10 +78,10 @@ Costs: **US$25 once** for the Play account. Everything else here is free. Nothin
 | E14 | Someone who knows privacy law reads `/privacy` | — | Optional to publish, wise for an app about location | varies | I change what they say |
 | E15 | Approve the production release | Reply, after I show the final details | Staged, 20% first | 0 | I do not submit without it |
 
-E3, privately (it asks for the old password, then the new one twice; nothing is shown):
+E3, privately (it asks for the new password twice; nothing is shown):
 
 ```powershell
-keytool -storepasswd -keystore D:\CiravaSecrets\cirava-upload.jks
+powershell -ExecutionPolicy Bypass -File D:\AndroidProjects\Cirava\infra\local\change-signing-password.ps1
 ```
 
 Left off on purpose: Routes API (Cirava trips say they are unavailable and directions open in the maps app; it is billed
@@ -153,3 +153,43 @@ circle refresh (unit-tested; not re-timed on the phone).
 Not shown by this: a locked or long-idle phone, mobile data, Autostart on, any other kind of notification, anything between
 two people. Location is switched off on the phone, so sharing was not tried. Left behind: two notifications in the tray, and
 on the server the dissolved circle "Cirava test" with one called-off gathering.
+
+## I. A scripted second person, 24 November
+
+The owner's Xiaomi, the side-by-side test app (`com.cirava.app.releasecheck`), and a private server on the PC with its
+own database; no push. The other person, "Sara", and a stranger were scripts calling the real API with their own
+accounts. **This is not two phones or two people**: no second screen, no push, no mobile network, no calls, nobody
+deciding anything. Production was not touched.
+
+| Seen on the phone | Result |
+|---|---|
+| Sara joins by link; the owner confirms her | Worked; she is named while waiting (after the fix) |
+| Messages both ways, a private conversation, unread counts | Worked |
+| Task given to the phone; given to Sara; given back to anyone; the phone's own task ticked by Sara | Worked, live within 3 s (the last after the fix) |
+| Gathering: invited, answered ("You · Going"), moved, venue removed, called off | Worked, live |
+| Sara asks for help while Cirava is open | Red line within 4 s; "Sara in Two people asked for help"; "I've seen this" reached her; "Someone is okay" followed (after the fixes) |
+| Sara misses a check-in, and asks for help from outside the circle; the phone is her emergency contact | Told, as her contact |
+| Asked to be an emergency contact; agreed | Worked |
+| Location: shared, aging, stopped | Pin and sheet agreed; the pin went at once and the sheet says "Not sharing with you" |
+| Sara leaves | Told; nothing of hers left in the circle |
+| The stranger, on seven routes | 403 or 404 on each |
+| Crashes | 0 |
+
+Found and fixed, with tests:
+
+1. An open Cirava heard of a request for help, a check-in, or somebody joining only through a push. The server now also
+   sends the wake-up over the open connection, to the same people (ADR 0039).
+2. Whoever wrote a task, and whoever hosted a gathering, did not see the others' changes live.
+3. A person just confirmed stayed a code ("Member b1db57") until Cirava was restarted; the owner was asked to confirm a
+   code; an alert and a contact request did not say who. Names now, inside the app only (ADR 0053).
+4. In-app lines showed the three oldest, so a request for help could be hidden, in the same colour. Urgent first, red.
+5. A conversation's line stayed up after the conversation was opened.
+6. An emergency contact outside the circle was never told the person is okay.
+7. Attendees showed the reader as a code; now "You".
+8. TalkBack's description of a map pin kept an old age. It no longer says one; the sheet does.
+
+Known and left: somebody who is both in the circle and an emergency contact is told twice of one request for help.
+
+Suites after the fixes: app 549, shared 445, backend 424; 0 failed, 0 skipped. One backend test failed once on the way: it
+read four rows with the same time in an order nothing promised. Its steps now happen at their own times; what it
+checks is unchanged.

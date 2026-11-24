@@ -1,7 +1,8 @@
 # Two-phone test plan (2026-11-24)
 
-Nothing between two people on two phones has ever been tested. This is the plan; results go in the last column
-from what was seen, never from what should have happened.
+Nothing between two people on two phones has ever been tested. A scripted second person has (launch checklist,
+section I), and it does not fill in a single row below. This is the plan; results go in the last column from what was
+seen, never from what should have happened.
 
 ## What is needed
 
