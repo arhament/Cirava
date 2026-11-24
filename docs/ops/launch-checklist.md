@@ -101,33 +101,30 @@ text), the assistant, paid plans.
 
 | | |
 |---|---|
-| Version | 1.0, versionCode **3**, `com.cirava.app`, release variant (R8 on). v2 (`fbfab6e`) was tested on the phone and replaced by this |
-| Commit | `3da247b`; only documents follow it |
-| AAB | `D:\CiravaBackups\release-v3-3da247b\cirava-1.0-3.aab`, 62,633,138 bytes, SHA-256 `19a9025c71cbfc8d0d3473bd4334ad7913d7a194331e5372c8c8ea62deb85227` |
-| APK (same build) | `cirava-1.0-3.apk`, SHA-256 `6f9edbde7c6070a30f609226a19a3db32c68784aab42d5e80b84ee98b5e93a68`; installed on the Xiaomi 24 Nov 16:16 |
-| Mapping | `mapping.txt.gz` beside it, SHA-256 `d5beb018…9d7de`; also inside the AAB |
+| Version | 1.0, versionCode **4**, `com.cirava.app`, release variant (R8 on). **Built and audited, not installed**; v3 (`3da247b`) is on the Xiaomi |
+| Commit | `32d7598`; only documents follow it |
+| AAB | `D:CiravaBackupselease-v4-32d7598cirava-1.0-4.aab`, 62,647,561 bytes, SHA-256 `cb6bb34c87ae0698c8cd2aae570b80636da929e02e4a4d67492a945b0952aaaf` |
+| APK (same build) | `cirava-1.0-4.apk`, SHA-256 `2e0027f8c8bbae0d2a74c9e5e2555582ef014df9ab13a2f3a74371cbd2d531c3`; its code was run on the Xiaomi as the side-by-side test build, not as this file |
+| Mapping | `mapping.txt.gz` beside it, SHA-256 `7df78ea1…f7f34`; also inside the AAB |
 | Signed with | The upload key, SHA-256 `86:AB:C2:57:…:D2:79`; keystore and its backup have equal checksums |
 | Built with | AGP 9.4.0, Gradle 9.6.0, Kotlin 2.2.10, JDK 25 |
-| Audits | `release-manifest-audit.mjs` 18/18, `release-apk-audit.mjs` 11 pass, 0 fail. Four Google keys are in the app: Cirava's Maps key (manifest) and Firebase key, and one constant each inside Google's Navigation and Places libraries |
-| Backend, schema | Built from 9964f5f, live since 24 Nov 11:46 UTC (5c587e2 before it, rollback `prebuilt/app.prev-5c587e2`); V025, 25 of 25. Shared code has since gained one optional argument the server does not use |
+| Audits | `release-manifest-audit.mjs` 18/18, `release-apk-audit.mjs` 10 pass, 0 fail (line for line what v3 gives). Four Google keys are in the app: Cirava's Maps key (manifest) and Firebase key, and one constant each inside Google's Navigation and Places libraries |
+| Backend, schema | Live: 9964f5f since 24 Nov 11:46 UTC; V025, 25 of 25. **This candidate's server changes (section I) are not deployed**; no migration. Old phones work with the new server and the new phone with the old server; live safety needs both |
 | Not established | Byte-for-byte reproducibility: the same commit was not built twice |
 
 Tests, 24 November 2026, read from the JUnit files:
 
 | Suite | Passed | Failed | Skipped | When |
 |---|---|---|---|---|
-| App unit (`:app:testDebugUnitTest`) | 541 | 0 | 0 | 3da247b |
-| Shared (`:shared:test`) | 445 | 0 | 0 | 3da247b |
-| Backend (`:backend:test`, PostgreSQL and Redis) | 413 | 0 | 0 | 97d14ad; no backend source has changed since. An earlier run had one failure: the PC slept four hours in the middle of it |
+| App unit (`:app:testDebugUnitTest`) | 549 | 0 | 0 | 748c64f |
+| Shared (`:shared:test`) | 445 | 0 | 0 | 748c64f |
+| Backend (`:backend:test`, PostgreSQL and Redis) | 424 | 0 | 0 | 748c64f. Two runs before it stopped because the PC ran out of memory and the containers with it |
 | Backup script (`test-backup.sh`) | 15 | 0 | 0 | On the server |
-| Release lint | 0 errors, 7 warnings | | | 3da247b |
+| Release lint | 0 errors, 7 warnings | | | 32d7598 |
 | Text audit | 0 outside the allow-list | | | |
 | Dependencies (OSV) | 413 packages, 0 known | | | 2d9742a; no dependency has changed since |
 | **Instrumented, on the phone** | **Not run** | | | It installs a debug-signed `com.cirava.app`, which cannot replace the release without uninstalling it and losing the owner's data on the phone. Needs another phone, or a test build under its own name |
 | **HawkScan, penetration test** | **Not run** | | | No key; no tester |
-
-The first release build of 3da247b ran out of memory (tests, lint and R8 in one Gradle run on 8 GB); the build that counts
-ran alone.
 
 ## H. On the Xiaomi, 24 November (HyperOS, release candidate, USB, charging, unlocked)
 
