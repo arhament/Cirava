@@ -64,6 +64,8 @@ import com.cirava.contract.v1.TaskResponse
 import com.cirava.contract.v1.TasksResponse
 import com.cirava.contract.v1.UpdateGatheringRequest
 import com.cirava.contract.v1.UpdateShoppingItemRequest
+import com.cirava.contract.v1.UpdateShoppingListRequest
+import com.cirava.contract.v1.UpdateTaskRequest
 import com.cirava.contract.v1.VenueDto
 import com.cirava.contract.v1.WireHeaders
 import io.ktor.client.HttpClient
@@ -158,12 +160,13 @@ class BackendPlannerGateway(
         notes: String?,
         window: TimeWindow?,
         venue: Venue?,
-        ifUnchangedSince: Instant?
+        ifUnchangedSince: Instant?,
+        clearVenue: Boolean
     ): PlannerOutcome<GatheringView> {
         val body = UpdateGatheringRequest(
             title = title, notes = notes,
             startsAt = window?.startsAt, endsAt = window?.endsAt, zone = window?.zone?.id, allDay = window?.allDay,
-            venue = venue?.toDto(), ifUnchangedSince = ifUnchangedSince
+            venue = venue?.toDto(), clearVenue = clearVenue, ifUnchangedSince = ifUnchangedSince
         )
         return write("/v1/gatherings/${gatheringId.value}", UpdateGatheringRequest.serializer(), body)
     }
@@ -204,6 +207,12 @@ class BackendPlannerGateway(
             else client.delete(url("/v1/tasks/${taskId.value}/complete")) { bearer(access) }
         }) { it.task.toTask() }
 
+    override suspend fun assignTask(taskId: TaskId, assignment: Assignment): PlannerOutcome<Task> =
+        post(
+            TaskResponse.serializer(), "/v1/tasks/${taskId.value}", UpdateTaskRequest.serializer(),
+            UpdateTaskRequest(assignKind = assignment.kindName(), assignee = (assignment as? Assignment.Member)?.accountId?.value)
+        ) { it.task.toTask() }
+
     override suspend fun deleteTask(taskId: TaskId): PlannerOutcome<Unit> =
         unit { access -> client.delete(url("/v1/tasks/${taskId.value}")) { bearer(access) } }
 
@@ -219,6 +228,12 @@ class BackendPlannerGateway(
             ShoppingListDto.serializer(), "/v1/circles/${circleId.value}/shopping",
             CreateShoppingListRequest.serializer(), CreateShoppingListRequest(list.id.value, list.title)
         ) { it.toList(circleId) }
+
+    override suspend fun renameShoppingList(listId: ShoppingListId, title: String): PlannerOutcome<Unit> =
+        post(ShoppingListDto.serializer(), "/v1/shopping/${listId.value}", UpdateShoppingListRequest.serializer(), UpdateShoppingListRequest(title)) { }
+
+    override suspend fun deleteShoppingList(listId: ShoppingListId): PlannerOutcome<Unit> =
+        unit { access -> client.delete(url("/v1/shopping/${listId.value}")) { bearer(access) } }
 
     override suspend fun shoppingItems(listId: ShoppingListId): PlannerOutcome<List<ShoppingItem>> =
         read(ShoppingItemsResponse.serializer(), "/v1/shopping/${listId.value}/items") { body ->
@@ -392,7 +407,7 @@ class BackendPlannerGateway(
             gathering = Gathering(
                 id = GatheringId(gatheringId), circleId = CircleId(circleId), host = AccountId(host),
                 title = title, notes = notes,
-                window = TimeWindow(startsAt, endsAt, ZoneId.of(zone), allDay),
+                window = TimeWindow(startsAt, endsAt, GatheringZones.read(zone, ZoneId.systemDefault()), allDay),
                 venue = venue?.let {
                     Venue(it.label, Coordinate(it.latitude, it.longitude), it.address, VenueSource.valueOf(it.source))
                 },

@@ -46,7 +46,8 @@ class NotificationContractsTest {
             NotificationTarget.OpenSafety, NotificationTarget.OpenSafetyAlert(SafetyAlertId("alert-1")), NotificationTarget.OpenDriving,
             NotificationTarget.OpenConversation(ConversationId("conv-1")), NotificationTarget.OpenPlanner,
             NotificationTarget.OpenGathering(com.cirava.app.domain.planner.GatheringId("g-1")),
-            NotificationTarget.OpenAnnouncements(CircleId("abc")), NotificationTarget.OpenEmergencyContacts
+            NotificationTarget.OpenAnnouncements(CircleId("abc")), NotificationTarget.OpenEmergencyContacts,
+            NotificationTarget.OpenAutomations
         )
         targets.forEach { t ->
             val (type, id) = NotificationTargetCodec.encode(t)

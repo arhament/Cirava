@@ -80,7 +80,24 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
                 Text(stringResource(R.string.cloud_sharing_keep_sharing_when_the_app_is_closed), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 Text(stringResource(R.string.cloud_sharing_shows_a_notification_the_whole_time_with), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(checked = ui.continuous, onCheckedChange = host::setContinuous, modifier = Modifier.testTag("location.cloud.continuous").semantics { contentDescription = continuousDescription })
+            // Said before it is turned on, in Google's required terms (Play's background-location disclosure,
+            // read 2026-11-24): what is collected, that it continues when the app is closed, and what for.
+            var disclosing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            Switch(
+                checked = ui.continuous,
+                onCheckedChange = { on -> if (on) disclosing = true else host.setContinuous(false) },
+                modifier = Modifier.testTag("location.cloud.continuous").semantics { contentDescription = continuousDescription }
+            )
+            if (disclosing) {
+                com.cirava.app.core.design.component.ConfirmDialog(
+                    title = stringResource(R.string.cloud_sharing_disclosure_title),
+                    body = stringResource(R.string.cloud_sharing_disclosure_body),
+                    confirmLabel = stringResource(R.string.cloud_sharing_disclosure_confirm),
+                    onConfirm = { host.setContinuous(true) },
+                    onDismiss = { disclosing = false },
+                    tag = "location.cloud.disclosure"
+                )
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.cloud_sharing_share_approximately_about_a_neighbourhoo), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))

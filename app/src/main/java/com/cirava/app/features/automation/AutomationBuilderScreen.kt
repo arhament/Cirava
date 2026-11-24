@@ -20,6 +20,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -65,6 +67,22 @@ fun AutomationBuilderScreen(
     places: List<com.cirava.app.domain.place.Place> = emptyList(),
     zone: String = java.time.ZoneId.systemDefault().id
 ) {
+    val twentyFour = com.cirava.app.core.design.component.rememberIs24HourClock()
+    var picking by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    picking?.let { what ->
+        com.cirava.app.core.design.component.CiravaTimePickerDialog(
+            title = stringResource(if (what == "trigger") R.string.automation_builder_choose_time else R.string.automation_builder_choose_after),
+            initial = if (what == "trigger") (state.trigger as? AutomationTrigger.AtTime)?.time ?: AutomationTimes.MORNING else AutomationTimes.EVENING,
+            is24Hour = twentyFour,
+            onConfirm = { time ->
+                if (what == "trigger") onChooseTrigger(AutomationTimes.trigger(state.trigger, time, zone))
+                else AutomationTimes.after(time, zone)?.let(onAddCondition)
+                picking = null
+            },
+            onDismiss = { picking = null },
+            tag = "builder.$what"
+        )
+    }
     Scaffold(modifier = modifier.fillMaxSize()) { inner ->
         Column(
             modifier = Modifier.padding(inner).fillMaxSize().verticalScroll(rememberScrollState())
@@ -121,9 +139,13 @@ fun AutomationBuilderScreen(
                     Chip(stringResource(R.string.automation_builder_a_plan_is_cancelled), state.trigger == AutomationTrigger.GatheringCancelled) { onChooseTrigger(AutomationTrigger.GatheringCancelled) }
                     // The zone is this phone's, carried with the rule so it cannot fire an hour early
                     // on a server in another one.
-                    val everyDay = DayOfWeek.entries.toSet()
-                    val eightAm = AutomationTrigger.AtTime(LocalTime.of(8, 0), everyDay, zone)
-                    Chip(stringResource(R.string.automation_builder_every_day_at, com.cirava.app.core.design.component.ClockFormat.format(java.time.LocalTime.of(8, 0), com.cirava.app.core.design.component.rememberIs24HourClock(), java.util.Locale.getDefault())), state.trigger == eightAm) { onChooseTrigger(eightAm) }
+                    // Tapping it asks for the time (2026-11-24): it was 8:00 or nothing.
+                    val chosen = state.trigger as? AutomationTrigger.AtTime
+                    val at = chosen?.time ?: AutomationTimes.MORNING
+                    Chip(
+                        stringResource(R.string.automation_builder_every_day_at, com.cirava.app.core.design.component.ClockFormat.format(at, twentyFour, java.util.Locale.getDefault())),
+                        chosen != null, Modifier.testTag("builder.atTime")
+                    ) { picking = "trigger" }
 
                     // Observed on this phone and published to the server (docs/adr/0046, "Gap C
                     // closed"). `BecomesActivity(Walking)` rather than every kind: Cycling is offered
@@ -147,15 +169,24 @@ fun AutomationBuilderScreen(
                 }
             }
 
+            if (state.trigger is AutomationTrigger.AtTime) {
+                // The server looks every five minutes; a reminder for 7:00 may come at 7:04, and says so.
+                Text(stringResource(R.string.automation_builder_time_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
             Section(AutomationCopy.BUILDER_IF.resolve()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                     val weekdays = AutomationCondition.OnDays(setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY))
-                    val evening = AutomationCondition.TimeWindow(LocalTime.of(18, 0), LocalTime.MIDNIGHT, zone)
+                    val after = state.conditions.filterIsInstance<AutomationCondition.TimeWindow>().firstOrNull()
                     val driving = AutomationCondition.IsActivity(ActivityKind.Driving)
                     val onTrip = AutomationCondition.OnATrip
                     val lowBattery = AutomationCondition.BatteryBelow(20)
                     Toggle(stringResource(R.string.automation_builder_on_weekdays), weekdays, state, onAddCondition, onRemoveCondition)
-                    Toggle(stringResource(R.string.automation_builder_after, com.cirava.app.core.design.component.ClockFormat.format(java.time.LocalTime.of(18, 0), com.cirava.app.core.design.component.rememberIs24HourClock(), java.util.Locale.getDefault())), evening, state, onAddCondition, onRemoveCondition)
+                    // Tapping it when off asks for the time; when on, takes it off.
+                    Chip(
+                        stringResource(R.string.automation_builder_after, com.cirava.app.core.design.component.ClockFormat.format(after?.from ?: AutomationTimes.EVENING, twentyFour, java.util.Locale.getDefault())),
+                        after != null, Modifier.testTag("builder.after")
+                    ) { if (after != null) onRemoveCondition(after) else picking = "after" }
                     Toggle(stringResource(R.string.automation_builder_while_driving), driving, state, onAddCondition, onRemoveCondition)
                     Toggle(stringResource(R.string.automation_builder_while_on_a_trip), onTrip, state, onAddCondition, onRemoveCondition)
                     Toggle(stringResource(R.string.automation_builder_battery_under_20), lowBattery, state, onAddCondition, onRemoveCondition)
@@ -205,7 +236,7 @@ fun AutomationBuilderScreen(
                 enabled = state.isComplete && !busy && !state.saving,
                 modifier = Modifier.fillMaxWidth().testTag("builder.save")
             ) {
-                Text(AutomationCopy.BUILDER_SAVE.resolve())
+                Text(if (state.saving) stringResource(R.string.planner_copy_sync_saving) else AutomationCopy.BUILDER_SAVE.resolve())
             }
         }
     }
@@ -218,7 +249,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun Chip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val chipDescription = if (selected) stringResource(R.string.automation_builder_chip_chosen, label) else label
     FilterChip(
         selected = selected,
@@ -226,7 +257,7 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
         label = { Text(label) },
         // Selection is in the description as well as the visual state: this screen has to be usable
         // with TalkBack and without colour.
-        modifier = Modifier.semantics { contentDescription = chipDescription }
+        modifier = modifier.semantics { contentDescription = chipDescription }
     )
 }
 

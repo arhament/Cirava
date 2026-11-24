@@ -210,7 +210,7 @@ class PlannerViewModel @Inject constructor(
                 birthdays = birthdays,
                 announcements = announcements,
                 loading = false,
-                loadProblem = problems.firstOrNull()?.let(::wording)
+                loadProblem = problems.firstOrNull()?.let { if (it == PlannerError.NoNetwork) PlannerCopy.OFFLINE_READING else wording(it) }
             )
             loadMonth(circleId, content.value.month)
             // A gathering open on screen is re-read too. The writes that trigger a refresh are
@@ -237,7 +237,7 @@ class PlannerViewModel @Inject constructor(
         val last = month.withDayOfMonth(1).plusMonths(1).atStartOfDay(zone).toInstant()
         when (val outcome = gateway.calendar(circleId, first, last)) {
             is PlannerOutcome.Ok -> content.value = content.value.copy(calendar = outcome.value, sync = SyncState.Saved)
-            is PlannerOutcome.Err -> content.value = content.value.copy(message = wording(outcome.error))
+            is PlannerOutcome.Err -> content.value = content.value.copy(message = readWording(outcome.error))
         }
     }
 
@@ -267,6 +267,27 @@ class PlannerViewModel @Inject constructor(
             return onSettled(false)
         }
         mutate(onSettled = onSettled) { gateway.createGathering(circleId, draft, invite.map { AccountId(it) }) }
+    }
+
+    override fun editGathering(view: GatheringView) { draft.value = GatheringDraft.of(view) }
+
+    override fun updateGathering(
+        title: String, startsAt: Instant, endsAt: Instant?, allDay: Boolean, venue: Venue?, invite: List<String>,
+        onSettled: (Boolean) -> Unit
+    ) {
+        val editing = draft.value
+        val id = editing.editing ?: return onSettled(false)
+        val window = runCatching { TimeWindow(startsAt, endsAt, editing.zone ?: zone, allDay) }.getOrNull() ?: run {
+            content.value = content.value.copy(message = PlannerCopy.INVALID_GATHERING)
+            return onSettled(false)
+        }
+        mutate(onSettled = onSettled) {
+            val saved = gateway.updateGathering(
+                id, title = title.trim(), window = window, venue = venue, ifUnchangedSince = editing.seen,
+                clearVenue = venue == null && editing.hadVenue
+            )
+            if (saved is PlannerOutcome.Ok && invite.isNotEmpty()) gateway.invite(id, invite.map { AccountId(it) }) else saved
+        }
     }
 
     // ---- the gathering draft (docs/adr/0046) ----------------------------------------------------
@@ -311,14 +332,14 @@ class PlannerViewModel @Inject constructor(
 
     override fun cancelGathering(gatheringId: GatheringId) = mutate { gateway.cancelGathering(gatheringId) }
 
-    override fun createTask(title: String, dueAt: Instant?) {
+    override fun createTask(title: String, dueAt: Instant?, assignment: com.cirava.app.domain.planner.Assignment) {
         val circleId = state.value.selected ?: return
         val me = subject.value ?: return
         val now = clock.instant()
         val draft = runCatching {
             Task(
                 id = TaskId(UUID.randomUUID().toString()), circleId = circleId, creator = me,
-                title = title.trim(), dueAt = dueAt, createdAt = now, updatedAt = now
+                title = title.trim(), assignment = assignment, dueAt = dueAt, createdAt = now, updatedAt = now
             )
         }.getOrNull() ?: run {
             content.value = content.value.copy(message = PlannerCopy.INVALID_TASK)
@@ -335,6 +356,8 @@ class PlannerViewModel @Inject constructor(
             gateway.setTaskCompleted(taskId, completed)
         }
     }
+
+    override fun assignTask(taskId: TaskId, assignment: com.cirava.app.domain.planner.Assignment) = mutate { gateway.assignTask(taskId, assignment) }
 
     override fun deleteTask(taskId: TaskId) {
         content.value = content.value.copy(recentlyDone = content.value.recentlyDone.filterNot { it.id == taskId })
@@ -360,6 +383,16 @@ class PlannerViewModel @Inject constructor(
         }
         mutate { gateway.createShoppingList(circleId, draft) }
     }
+
+    override fun renameShoppingList(listId: ShoppingListId, title: String) {
+        if (title.isBlank() || title.trim().length > ShoppingList.MAX_TITLE_LENGTH) {
+            content.value = content.value.copy(message = PlannerCopy.INVALID_LIST)
+            return
+        }
+        mutate { gateway.renameShoppingList(listId, title.trim()) }
+    }
+
+    override fun deleteShoppingList(listId: ShoppingListId) = mutate { gateway.deleteShoppingList(listId) }
 
     override fun addShoppingItem(listId: ShoppingListId, name: String, quantity: String?) {
         val me = subject.value ?: return
@@ -434,7 +467,7 @@ class PlannerViewModel @Inject constructor(
                     content.value = content.value.copy(open = outcome.value, openAttendees = attendees)
                 }
                 is PlannerOutcome.Err ->
-                    content.value = content.value.copy(open = null, openAttendees = emptyList(), message = wording(outcome.error))
+                    content.value = content.value.copy(open = null, openAttendees = emptyList(), message = readWording(outcome.error))
             }
         }
     }
@@ -482,7 +515,8 @@ class PlannerViewModel @Inject constructor(
                     content.value = content.value.copy(
                         sync = if (waiting) SyncState.WaitingToSync else SyncState.Failed,
                         pending = outbox.pending().size,
-                        message = wording(outcome.error)
+                        // "Saved on your phone" only where it is: a change that is not kept says so.
+                        message = if (outcome.error == PlannerError.NoNetwork && !waiting) PlannerCopy.OFFLINE_NOT_SAVED else wording(outcome.error)
                     )
                     onSettled(waiting)
                 }
@@ -504,6 +538,7 @@ class PlannerViewModel @Inject constructor(
         val waiting = outbox.pending()
         if (waiting.isEmpty()) return
         content.value = content.value.copy(sync = SyncState.Saving, pending = waiting.size)
+        var refused = false
         for (operation in waiting) {
             val outcome = replay(operation)
             when {
@@ -513,10 +548,19 @@ class PlannerViewModel @Inject constructor(
                     content.value = content.value.copy(sync = SyncState.WaitingToSync, pending = outbox.pending().size)
                     return
                 }
-                else -> outbox.remove(operation.key)
+                // Refused for good, or the service answered with a fault. A fault is not a refusal: keep it.
+                outcome is PlannerOutcome.Err && outcome.error == PlannerError.Unavailable -> {
+                    content.value = content.value.copy(sync = SyncState.WaitingToSync, pending = outbox.pending().size)
+                    return
+                }
+                else -> { outbox.remove(operation.key); refused = true }
             }
         }
-        content.value = content.value.copy(sync = SyncState.Saved, pending = outbox.pending().size)
+        // Dropped silently until 2026-11-24: the person had been told it would sync.
+        content.value = content.value.copy(
+            sync = if (refused) SyncState.Failed else SyncState.Saved, pending = outbox.pending().size,
+            message = if (refused) PlannerCopy.REFUSED_LATER else content.value.message
+        )
     }
 
     private suspend fun replay(operation: PendingOperation): PlannerOutcome<*> = when (operation) {
@@ -533,6 +577,8 @@ class PlannerViewModel @Inject constructor(
         is PlannerOutcome.Ok -> value
         is PlannerOutcome.Err -> fallback
     }
+
+    private fun readWording(error: PlannerError): UiText = if (error == PlannerError.NoNetwork) PlannerCopy.OFFLINE_READING else wording(error)
 
     private fun wording(error: PlannerError): UiText = when (error) {
         PlannerError.NoNetwork -> PlannerCopy.OFFLINE

@@ -130,7 +130,10 @@ object NotificationPolicy {
     fun groupKey(event: CiravaEvent): String? = when (event.category) {
         EventCategory.Circle, EventCategory.Location, EventCategory.Driving -> "circle:${event.circleId!!.value}"
         // Safety stands apart from circle chatter, per circle, so a folded "3 updates" never hides an alert.
-        EventCategory.Safety -> "safety:${event.circleId!!.value}"
+        // An alert or a request to an emergency contact has no circle, and stands alone. It was
+        // `circleId!!` (found 2026-11-24): the first contact alert to reach a phone with Cirava in the
+        // background would have thrown here instead of being shown.
+        EventCategory.Safety -> event.circleId?.let { "safety:${it.value}" }
         EventCategory.Security -> null
         EventCategory.Messaging -> conversationOf(event)?.let { "conversation:${it.value}" }
         // Planner updates fold together per circle, so a busy evening of RSVPs is one line, not six.

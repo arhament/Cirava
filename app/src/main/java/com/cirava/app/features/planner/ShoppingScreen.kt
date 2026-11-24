@@ -3,6 +3,7 @@ package com.cirava.app.features.planner
 import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,9 +58,16 @@ fun ShoppingScreen(
     onToggleItem: (ShoppingItemId, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     /** Takes an item off the list. Null where removing is not offered. */
-    onRemoveItem: ((ShoppingItemId) -> Unit)? = null
+    onRemoveItem: ((ShoppingItemId) -> Unit)? = null,
+    /** Renames or deletes a list. Null where that is not offered. */
+    onRenameList: ((ShoppingListId, String) -> Unit)? = null,
+    onDeleteList: ((ShoppingListId) -> Unit)? = null
 ) {
-    var selected by remember(ui.lists) { mutableStateOf(ui.lists.firstOrNull()?.id) }
+    // The list stays chosen when the lists change around it (a rename, somebody else's new list).
+    var chosen by remember(ui.selected) { mutableStateOf<ShoppingListId?>(null) }
+    val selected = chosen?.takeIf { id -> ui.lists.any { it.id == id } } ?: ui.lists.firstOrNull()?.id
+    var naming by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) } // "new" or "rename"
+    var deleting by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var draft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
 
     Column(modifier.fillMaxSize().testTag("planner.shopping")) {
@@ -99,15 +108,17 @@ fun ShoppingScreen(
             return@Column
         }
 
-        if (ui.lists.size > 1) {
+        // Shown for one list too: its name was nowhere on the screen otherwise.
+        run {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.md, vertical = CiravaSpacing.xs),
+                Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState())
+                    .padding(horizontal = CiravaSpacing.md, vertical = CiravaSpacing.xs),
                 horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
             ) {
                 ui.lists.forEach { list ->
                     FilterChip(
                         selected = list.id == selected,
-                        onClick = { selected = list.id },
+                        onClick = { chosen = list.id },
                         label = { Text(list.title) },
                         modifier = Modifier.testTag("shopping.list.${list.id.value}")
                     )
@@ -116,7 +127,42 @@ fun ShoppingScreen(
         }
 
         val listId = selected ?: return@Column
+        val current = ui.lists.first { it.id == listId }
         val items = ui.items[listId.value].orEmpty()
+
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = CiravaSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
+        ) {
+            TextButton(onClick = { naming = "new" }, modifier = Modifier.testTag("shopping.list.new")) { Text(stringResource(R.string.shopping_list_new)) }
+            if (onRenameList != null) {
+                val described = stringResource(R.string.shopping_list_rename_described, current.title)
+                TextButton(onClick = { naming = "rename" }, modifier = Modifier.semantics { contentDescription = described }.testTag("shopping.list.rename")) { Text(stringResource(R.string.shopping_list_rename)) }
+            }
+            if (onDeleteList != null) {
+                val described = stringResource(R.string.shopping_list_delete_described, current.title)
+                TextButton(onClick = { deleting = true }, modifier = Modifier.semantics { contentDescription = described }.testTag("shopping.list.delete")) { Text(stringResource(R.string.shopping_list_delete)) }
+            }
+        }
+        naming?.let { what ->
+            ListNameDialog(
+                title = stringResource(if (what == "new") R.string.shopping_list_new else R.string.shopping_list_rename),
+                initial = if (what == "new") "" else current.title,
+                onConfirm = { name -> if (what == "new") onCreateList(name) else onRenameList?.invoke(listId, name); naming = null },
+                onDismiss = { naming = null }
+            )
+        }
+        if (deleting) {
+            com.cirava.app.core.design.component.ConfirmDialog(
+                title = stringResource(R.string.shopping_list_delete_confirm_title, current.title),
+                // What goes with it, so the size of the act is clear before it happens.
+                body = androidx.compose.ui.res.pluralStringResource(R.plurals.shopping_list_delete_confirm_body, items.size, items.size),
+                confirmLabel = stringResource(R.string.shopping_list_delete),
+                onConfirm = { onDeleteList?.invoke(listId) },
+                onDismiss = { deleting = false },
+                tag = "shopping.list.delete"
+            )
+        }
 
         OutlinedTextField(
             value = draft,
@@ -156,6 +202,29 @@ fun ShoppingScreen(
             }
         }
     }
+}
+
+@Composable
+private fun ListNameDialog(title: String, initial: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initial) }
+    val usable = name.isNotBlank() && name.trim() != initial
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(com.cirava.app.domain.planner.ShoppingList.MAX_TITLE_LENGTH) },
+                label = { Text(stringResource(R.string.shopping_name_a_list)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (usable) onConfirm(name.trim()) }),
+                modifier = Modifier.fillMaxWidth().testTag("shopping.list.name")
+            )
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(name.trim()) }, enabled = usable, modifier = Modifier.testTag("shopping.list.name.confirm")) { Text(stringResource(R.string.action_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
+    )
 }
 
 @Composable

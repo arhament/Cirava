@@ -101,13 +101,32 @@ class FcmPushSenderTest {
         assertEquals("tok-1", message["token"]!!.jsonPrimitive.content)
         assertEquals(mapOf("eventId" to wakeUp.eventId, "targetType" to "circle", "targetId" to wakeUp.targetId), message["data"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content })
         assertEquals("high", message["android"]!!.jsonObject["priority"]!!.jsonPrimitive.content)
-        assertEquals("3600s", message["android"]!!.jsonObject["ttl"]!!.jsonPrimitive.content)
+        assertEquals("86400s", message["android"]!!.jsonObject["ttl"]!!.jsonPrimitive.content)
 
         // Near expiry the token is refreshed before use.
         now = now.plusSeconds(3600 - 30)
         assertEquals(PushSendResult.Sent, s.send("tok-3", wakeUp))
         assertEquals(2, google.tokenRequests.size)
         assertEquals("Bearer ya29.token-2", google.fcmRequests.last().first["Authorization"])
+    }
+
+    @Test
+    fun `a phone that was off overnight still hears about safety, never about a call that stopped ringing`() = runBlocking {
+        val google = Google()
+        val s = sender(google)
+        suspend fun android(target: String, urgent: Boolean = true): Pair<String, String> {
+            s.send("tok", com.cirava.backend.push.PushWakeUp("e", target, "t", urgent))
+            val a = Json.parseToJsonElement(google.fcmRequests.last().second).jsonObject["message"]!!.jsonObject["android"]!!.jsonObject
+            return a["priority"]!!.jsonPrimitive.content to a["ttl"]!!.jsonPrimitive.content
+        }
+        assertEquals("high" to "86400s", android(com.cirava.contract.v1.PushKeys.TARGET_SAFETY))
+        assertEquals("high" to "86400s", android(com.cirava.contract.v1.PushKeys.TARGET_CONTACT_ALERT))
+        assertEquals("high" to "86400s", android(com.cirava.contract.v1.PushKeys.TARGET_CONVERSATION))
+        assertEquals("high" to "60s", android(com.cirava.contract.v1.PushKeys.TARGET_CALL))
+        assertEquals("high" to "3600s", android(com.cirava.contract.v1.PushKeys.TARGET_GATHERING_SOON))
+        // Somebody's own act echoed to their own phone must not spend the priority a help request needs.
+        assertEquals("normal" to "86400s", android(com.cirava.contract.v1.PushKeys.TARGET_CIRCLE, urgent = false))
+        assertTrue(google.fcmRequests.none { "urgent" in it.second }, "how urgent it is stays on the server")
     }
 
     @Test

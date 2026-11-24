@@ -86,6 +86,12 @@ sealed interface EventKind {
      */
     data class EmergencyContactAlert(val alertId: SafetyAlertId, val reason: com.cirava.app.domain.safety.SafetyAlertReason) : EventKind
 
+    /**
+     * Somebody asked this person to be their emergency contact (recovery audit R10). Not an alert and
+     * never urgent: a question waiting for an answer. Like the alert above, it has no circle.
+     */
+    data class EmergencyContactRequested(val contactId: com.cirava.app.domain.safety.EmergencyContactId) : EventKind
+
     /** A watched journey left its route (docs/adr/0047). Important, never Urgent: information, not a verdict. */
     data class RouteDeviation(val alertId: SafetyAlertId) : EventKind
 
@@ -96,7 +102,7 @@ sealed interface EventKind {
     val isSafety: Boolean
         get() = this is SafetySessionStarted || this is SafetySessionCompleted || this is SafetySessionCancelled ||
             this is CheckInMissed || this is HelpRequested || this is SafetyAlertAcknowledged || this is SafetyAlertResolved ||
-            this is EmergencyContactAlert || this is RouteDeviation
+            this is EmergencyContactAlert || this is EmergencyContactRequested || this is RouteDeviation
 
     // Messaging (docs/adr/0030): identifiers only — never a body, never a name.
     data class MessageReceived(val conversationId: ConversationId, val messageId: MessageId) : EventKind
@@ -119,9 +125,12 @@ sealed interface EventKind {
     data class TaskAssigned(val taskId: com.cirava.app.domain.planner.TaskId) : EventKind
     data object AnnouncementPosted : EventKind
 
+    /** An automation ran: a reminder the person asked for, or something a circle's rule tells them. A personal rule has no circle. */
+    data class AutomationFired(val automationId: String) : EventKind
+
     val isPlanner: Boolean
         get() = this is GatheringInvited || this is GatheringChanged || this is GatheringCancelled ||
-            this is GatheringStartingSoon || this is TaskAssigned || this is AnnouncementPosted
+            this is GatheringStartingSoon || this is TaskAssigned || this is AnnouncementPosted || this is AutomationFired
 }
 
 enum class SessionEndReason {
@@ -156,7 +165,7 @@ data class CiravaEvent(
             "Urgent is reserved for a missed check-in or a request for help, to the circle or to a contact"
         }
         // A direct conversation has no circle; every other non-security event names its circle.
-        require(category == EventCategory.Security || category == EventCategory.Messaging || kind is EventKind.EmergencyContactAlert || circleId != null) {
+        require(category == EventCategory.Security || category == EventCategory.Messaging || kind is EventKind.EmergencyContactAlert || kind is EventKind.EmergencyContactRequested || kind is EventKind.AutomationFired || circleId != null) {
             "circle, location, safety and driving events name their circle"
         }
     }

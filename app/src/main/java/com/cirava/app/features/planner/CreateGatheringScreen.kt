@@ -84,9 +84,12 @@ fun CreateGatheringScreen(
     problem: String? = null
 ) {
     val twentyFour = is24Hour ?: com.cirava.app.core.design.component.rememberIs24HourClock()
-    val today = remember(now, zone) { now.atZone(zone).toLocalDate() }
     var held by remember { mutableStateOf(GatheringDraft()) }
     val current = draft ?: held
+    // A gathering being edited keeps the zone it was planned in; its times are written in that one.
+    @Suppress("NAME_SHADOWING") val zone = current.zone ?: zone
+    val editing = current.editing != null
+    val today = remember(now, zone) { now.atZone(zone).toLocalDate() }
     val update: (GatheringDraft) -> Unit = { next -> if (draft != null) onDraftChange(next) else held = next }
     val title = current.title
     val allDay = current.allDay
@@ -101,7 +104,8 @@ fun CreateGatheringScreen(
     val blocker = PlannerVenueCopy.blocker(
         hasTitle = title.isNotBlank(),
         hasCircle = circleName != null,
-        inPast = GatheringSchedule.isPast(date, time, allDay, zone, now)
+        // One that has already begun may still have its name or place corrected.
+        inPast = GatheringSchedule.isPast(date, time, allDay, zone, now) && GatheringSchedule.window(date, time, allDay, zone).first != current.originalStart
     )?.resolve()
 
     if (pickingTime) {
@@ -131,7 +135,7 @@ fun CreateGatheringScreen(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onCancel) { Text(stringResource(R.string.create_gathering_cancel)) }
-                Text(PlannerVenueCopy.CREATE_TITLE.resolve(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text((if (editing) PlannerVenueCopy.EDIT_TITLE else PlannerVenueCopy.CREATE_TITLE).resolve(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             }
             circleName?.let {
                 Text(stringResource(R.string.create_gathering_in_circle, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -218,13 +222,13 @@ fun CreateGatheringScreen(
                     // end; a timed one lasts an hour unless somebody changes it later. The zone
                     // travels with the window, which is what ADR 0044 established so a gathering
                     // planned in Lahore does not drift on a server in UTC.
-                    val (start, end) = GatheringSchedule.window(date, time, allDay, zone)
+                    val (start, end) = GatheringSchedule.window(date, time, allDay, zone, current.length ?: GatheringSchedule.DEFAULT_LENGTH)
                     onCreate(title.trim(), start, end, allDay, invited.toList())
                 },
                 enabled = blocker == null && !busy,
                 modifier = Modifier.fillMaxWidth().testTag("gatheringCreate.save")
             ) {
-                Text(PlannerVenueCopy.CREATE_SAVE.resolve())
+                Text(if (busy) stringResource(R.string.planner_copy_sync_saving) else (if (editing) PlannerVenueCopy.EDIT_SAVE else PlannerVenueCopy.CREATE_SAVE).resolve())
             }
         }
     }

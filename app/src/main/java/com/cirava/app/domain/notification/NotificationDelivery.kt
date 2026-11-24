@@ -55,7 +55,17 @@ sealed interface PushState {
  * [PushState.Unavailable] and the circle list says updates arrive on open.
  */
 interface RemotePushDelivery {
-    /** Every wake-up received, after the fetch it triggered has been attempted. */
+    /** Every wake-up received, after the work it triggered has been attempted. For screens; not for work. */
     val wakeUps: Flow<PushWakeUp>
     val state: kotlinx.coroutines.flow.StateFlow<PushState>
+
+    /**
+     * Work a wake-up must do before the platform may put the process back to sleep (2026-11-24). Every
+     * handler is called for every wake-up, with the session already read, and is waited for.
+     *
+     * Not a collector of [wakeUps]: when a wake-up starts the process, collectors launched by the
+     * application may not be subscribed yet and the saved session not read yet, and the wake-up is then
+     * heard by nobody. A missed check-in lost that way is a notification that never appears.
+     */
+    fun onWakeUp(handler: suspend (PushWakeUp) -> Unit)
 }

@@ -40,6 +40,9 @@ sealed interface NotificationTarget {
      * target because "someone posted a notice" opened Today, where the notice is one line among many.
      */
     data class OpenAnnouncements(val circleId: CircleId) : NotificationTarget
+
+    /** The person's automations; what each did is read there, through the authorised routes. */
+    data object OpenAutomations : NotificationTarget
 }
 
 /**
@@ -63,6 +66,7 @@ object NotificationTargetCodec {
         NotificationTarget.OpenPlanner -> "planner" to null
         is NotificationTarget.OpenGathering -> "gathering" to target.gatheringId.value
         is NotificationTarget.OpenAnnouncements -> "announcements" to target.circleId.value
+        NotificationTarget.OpenAutomations -> "automations" to null
     }
 
     fun decode(type: String?, id: String?): NotificationTarget? = when (type) {
@@ -80,6 +84,7 @@ object NotificationTargetCodec {
             NotificationTarget.OpenGathering(com.cirava.app.domain.planner.GatheringId(it))
         }
         "announcements" -> id?.takeIf { it.isNotBlank() }?.let { NotificationTarget.OpenAnnouncements(CircleId(it)) }
+        "automations" -> NotificationTarget.OpenAutomations
         else -> null
     }
 }

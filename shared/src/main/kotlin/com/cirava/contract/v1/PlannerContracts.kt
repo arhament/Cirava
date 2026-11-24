@@ -113,6 +113,8 @@ data class UpdateGatheringRequest(
     val zone: String? = null,
     val allDay: Boolean? = null,
     val venue: VenueDto? = null,
+    /** Takes the venue off. Absent venue alone means "unchanged", so removing one needs saying. */
+    val clearVenue: Boolean = false,
     val visibility: String? = null,
     /**
      * The row version the editor last saw. The server refuses a write built on a stale read
@@ -247,6 +249,9 @@ data class ShoppingItemDto(
 
 @Serializable
 data class CreateShoppingListRequest(val listId: String, val title: String)
+
+@Serializable
+data class UpdateShoppingListRequest(val title: String)
 
 @Serializable
 data class CreateShoppingItemRequest(

@@ -11,9 +11,11 @@ import com.cirava.app.domain.identity.SessionState
 import com.cirava.app.domain.notification.PushState
 import com.cirava.app.domain.notification.PushWakeUp
 import com.cirava.app.domain.notification.RemotePushDelivery
+import com.cirava.contract.v1.PushKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,9 +26,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.util.Optional
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -64,7 +69,10 @@ class PushGateway @Inject constructor(
     override val wakeUps: Flow<PushWakeUp> = received.asSharedFlow()
     private val mutableState = MutableStateFlow<PushState>(PushState.Unavailable(NO_BACKEND))
     override val state: StateFlow<PushState> = mutableState.asStateFlow()
+    private val handlers = CopyOnWriteArrayList<suspend (PushWakeUp) -> Unit>()
     private var job: Job? = null
+
+    override fun onWakeUp(handler: suspend (PushWakeUp) -> Unit) { handlers += handler }
 
     fun start() {
         if (job != null) return
@@ -98,19 +106,33 @@ class PushGateway @Inject constructor(
     }
 
     /**
-     * A wake-up arrived: fetch the fact now, then announce the wake-up. Called by the
-     * messaging service on its own thread with a bounded wait; the refresh's outcome is
-     * the cache's business (offline is marked there), never a crash here.
+     * A wake-up arrived: do the work it asks for now, then announce it. Called by the messaging service
+     * on its own thread with a bounded wait, and returns only when the work is finished — the platform
+     * may stop the process as soon as it does.
+     *
+     * In this order, each for a reason found by reading this path on 2026-11-24:
+     *  1. The saved session is read. A wake-up that starts the process runs before anything else has
+     *     read it, and every handler would have concluded that nobody is signed in and done nothing.
+     *  2. The circles are refreshed, briefly: a notification names a circle and is authorized against
+     *     it. Not for a call — a phone should not ring a round trip later than it has to.
+     *  3. Every handler runs and is waited for. One failing never stops another.
      */
     suspend fun deliver(wakeUp: PushWakeUp): Boolean {
-        val refreshed = try { sync.refresh() } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+        if (identity.awaitSessionState() !is SessionState.Authenticated) { received.tryEmit(wakeUp); return false }
+        val refreshed = wakeUp.targetType == PushKeys.TARGET_CALL || withTimeoutOrNull(CIRCLE_REFRESH_MILLIS) { quietly { sync.refresh() } } ?: false
+        coroutineScope { handlers.map { handler -> launch { quietly { handler(wakeUp); true } } }.joinAll() }
         received.tryEmit(wakeUp)
         return refreshed
     }
 
+    private suspend fun quietly(work: suspend () -> Boolean): Boolean =
+        try { work() } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+
     companion object {
         val NO_BACKEND: UiText = res(R.string.push_no_backend)
         val REFUSED: UiText = res(R.string.push_refused)
+        /** The circle refresh may use this much of the platform's window; the fact itself gets the rest. */
+        const val CIRCLE_REFRESH_MILLIS = 3_000L
         /** 5 s, 10 s, 20 s … capped at five minutes. */
         fun backoffMillis(attempt: Int): Long = minOf(300_000L, 5_000L shl attempt.coerceIn(0, 6))
     }

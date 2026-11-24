@@ -157,26 +157,11 @@ class LocationCloudService(
         // and re-read that circle's picture so a viewer sees a new share without waiting for the poll.
         scope.launch {
             wakeUps.collect { w ->
+                if (w.targetType != com.cirava.contract.v1.PushKeys.TARGET_CIRCLE) return@collect
                 refreshVisibility(api)
-                val signedIn = identity.sessionState.value is SessionState.Authenticated
-                if (w.targetType == com.cirava.contract.v1.PushKeys.TARGET_CIRCLE && signedIn) snapshot(api, CircleId(w.targetId))
-                // A conversation wake-up becomes the same nudge a realtime frame produces, so the
-                // phone has one path in whether it was connected or asleep (docs/adr/0045). The
-                // sequence is unknown here — a push carries no content — and 0 simply means "read
-                // from wherever you had reached", which is what the stored cursor answers.
-                if (w.targetType == com.cirava.contract.v1.PushKeys.TARGET_CALL && signedIn) {
-                    callSignalFlow.tryEmit(com.cirava.app.domain.calls.CallSignal(w.targetId, null))
-                }
-                if (w.targetType == com.cirava.contract.v1.PushKeys.TARGET_CONVERSATION && signedIn) {
-                    messagingChangeFlow.tryEmit(
-                        com.cirava.app.domain.messaging.MessagingChange(
-                            com.cirava.app.domain.messaging.ConversationId(w.targetId),
-                            com.cirava.contract.v1.MessagingChangeKinds.MESSAGE,
-                            sequence = 0,
-                            id = w.targetId
-                        )
-                    )
-                }
+                if (identity.sessionState.value is SessionState.Authenticated) snapshot(api, CircleId(w.targetId))
+                // Messages and calls are read by their own wake-up handlers (PushHandlers), inside the
+                // window the platform grants and whether or not anything is collecting here yet.
             }
         }
     }

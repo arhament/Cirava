@@ -99,9 +99,18 @@ object PushKeys {
     /** Somebody posted an announcement in a circle. Id: the circle. */
     const val TARGET_ANNOUNCEMENT = "announcement"
 
+    /** Somebody gave this person a task in a circle. Id: the circle; which task is read, not carried. */
+    const val TARGET_TASK_ASSIGNED = "task-assigned"
+
+    /**
+     * One of this person's automations, or one in a circle of theirs, did what it was told to. Id: the
+     * automation. Which one, and whether this person may know, is read through the authorised routes.
+     */
+    const val TARGET_AUTOMATION = "automation"
+
     /** Every planner target, so a phone can tell a planner wake-up from anything else at a glance. */
     val PLANNER_TARGETS: Set<String> = setOf(
         TARGET_GATHERING_INVITED, TARGET_GATHERING_CHANGED, TARGET_GATHERING_CANCELLED,
-        TARGET_GATHERING_SOON, TARGET_ANNOUNCEMENT
+        TARGET_GATHERING_SOON, TARGET_ANNOUNCEMENT, TARGET_TASK_ASSIGNED
     )
 }

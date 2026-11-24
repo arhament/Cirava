@@ -21,6 +21,7 @@ class CiravaApplication : Application() {
     @Inject lateinit var messaging: MessagingService
     @Inject lateinit var circleSync: CircleSync
     @Inject lateinit var push: PushGateway
+    @Inject lateinit var pushHandlers: com.cirava.app.data.push.PushHandlers
     @Inject lateinit var locationCloud: com.cirava.app.data.location.cloud.LocationCloudService
     @Inject lateinit var engine: com.cirava.app.data.location.DeviceLocationRepository
     @Inject lateinit var geofences: com.cirava.app.data.automation.PlaceGeofenceWatcher
@@ -29,6 +30,7 @@ class CiravaApplication : Application() {
     @Inject lateinit var safetySync: com.cirava.app.data.safety.SafetySync
     @Inject lateinit var contactAlerts: com.cirava.app.data.safety.ContactAlertSync
     @Inject lateinit var plannerNotifications: com.cirava.app.data.planner.PlannerNotificationSync
+    @Inject lateinit var automationNotifications: com.cirava.app.data.automation.AutomationNotificationSync
     @Inject lateinit var calls: com.cirava.app.domain.calls.CallController
     @Inject lateinit var callPresence: com.cirava.app.data.calls.CallPresence
 
@@ -44,6 +46,8 @@ class CiravaApplication : Application() {
         circleSync.start()
         // Register this phone's push address for the session so the server can wake it; honest state otherwise (docs/adr/0036).
         push.start()
+        // Registered here, synchronously, so a wake-up that started this process finds them.
+        pushHandlers.start()
         // The location cloud: publishes only when the person's switch and the server's grants say so; views while in front (docs/adr/0038).
         locationCloud.start()
         // The server's safety state, on foreground and on every safety wake-up. Before the recovery
@@ -54,6 +58,7 @@ class CiravaApplication : Application() {
         contactAlerts.start()
         // Gatherings, reminders and announcements: on push, on foreground and on the realtime socket (docs/adr/0044).
         plannerNotifications.start()
+        automationNotifications.start()
         // Calls (docs/adr/0050): listen for "call X" on the socket and push; keep Android told while one exists.
         calls.start()
         callPresence.start()

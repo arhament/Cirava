@@ -43,7 +43,12 @@ class PushFanOut(
     private val dropped: LongCounter = meter.counterBuilder("cirava.push.dropped").build()
 
     /** Who an event wakes, and what it is about. Public so the recipient rule is testable without a sender. */
-    data class Plan(val wakeUp: PushWakeUp, val accountIds: Set<UUID>)
+    data class Plan(
+        val wakeUp: PushWakeUp,
+        val accountIds: Set<UUID>,
+        /** Of those, the people for whom this changes nothing they need telling: their own act. Their phones still refresh. */
+        val quietFor: Set<UUID> = emptySet()
+    )
 
     suspend fun plan(event: OutboxEvent): Plan? {
         val payload = runCatching { json.parseToJsonElement(event.payload).jsonObject }.getOrNull() ?: return null
@@ -71,7 +76,10 @@ class PushFanOut(
                 tx.query("SELECT account_id FROM memberships WHERE circle_id = ? AND state = 'Active'", circleId) { rs -> rs.getObject("account_id", UUID::class.java) }
             }.toMutableSet().apply { addAll(listOfNotNull(id("subjectId"))) }
             if (accounts.isEmpty()) return null
-            return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_SAFETY, circleId.toString()), accounts)
+            // Starting or ending your own check-in tells your own phone nothing. An alert about you does:
+            // "your check-in time passed" is how you find out in time to say you are fine.
+            val quiet = if (event.aggregateType == "SafetySession") setOfNotNull(id("subjectId")) else emptySet()
+            return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_SAFETY, circleId.toString()), accounts, quiet)
         }
         // A request to be somebody's emergency contact wakes exactly the person asked (R10).
         // An alert reaching a contact who uses Cirava wakes exactly that contact (R9). The circle's own
@@ -105,6 +113,19 @@ class PushFanOut(
             if (accounts.isEmpty()) return null
             return Plan(PushWakeUp(event.id.toString(), target, subject), accounts)
         }
+        // An automation that tells somebody (docs/adr/0046). "Remind me", "notify" and "tell my circle" were
+        // appended to the outbox and planned for nobody until 2026-11-24: the rule's history said Executed
+        // and no phone ever showed a thing.
+        if (event.aggregateType == "Automation" && event.eventType == "AutomationFired") {
+            val named = (payload["recipients"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                .mapNotNull { runCatching { UUID.fromString(it.jsonPrimitive.content) }.getOrNull() }.toSet()
+            val circle = id("circleId")?.let { c ->
+                db.read { tx -> tx.query("SELECT account_id FROM memberships WHERE circle_id = ? AND state = 'Active'", c) { rs -> rs.getObject("account_id", UUID::class.java) } }.toSet()
+            }.orEmpty()
+            val accounts = named + circle
+            if (accounts.isEmpty()) return null
+            return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_AUTOMATION, event.aggregateId), accounts)
+        }
         if (event.aggregateType == "EmergencyContact") {
             val asked = id("accountId") ?: return null
             return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_CONTACT_REQUEST, event.aggregateId), setOf(asked))
@@ -120,19 +141,23 @@ class PushFanOut(
         val accounts = db.read { tx ->
             tx.query("SELECT account_id FROM memberships WHERE circle_id = ? AND state IN ('Invited', 'Pending', 'Active', 'Suspended')", circleId) { rs -> rs.getObject("account_id", UUID::class.java) }
         }.toMutableSet().apply { addAll(named) }
-        return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_CIRCLE, circleId.toString()), accounts)
+        // Who did it is named as `actor`, or — where a person can only act on themselves — as the member.
+        val self = id("actor") ?: id("from") ?: id("member").takeIf { event.eventType in ACTED_BY_MEMBER }
+        return Plan(PushWakeUp(event.id.toString(), PushKeys.TARGET_CIRCLE, circleId.toString()), accounts, setOfNotNull(self))
     }
 
     override suspend fun dispatch(event: OutboxEvent) {
         val plan = plan(event) ?: return
         val targets = db.read { tx -> tokens.tokensFor(tx, plan.accountIds, clock.instant()) }
+        val quietTokens = if (plan.quietFor.isEmpty()) emptySet() else
+            db.read { tx -> tokens.tokensFor(tx, plan.quietFor, clock.instant()) }.map { it.token }.toSet()
         if (targets.isEmpty()) return
         val sender = sender
         if (sender == null) { dropped.add(targets.size.toLong()); return }
         var failed: String? = null
         val deadTokens = ArrayList<String>()
         for (t in targets) {
-            when (val r = sender.send(t.token, plan.wakeUp)) {
+            when (val r = sender.send(t.token, plan.wakeUp.copy(urgent = t.token !in quietTokens))) {
                 PushSendResult.Sent -> sent.add(1)
                 is PushSendResult.DeadToken -> { dead.add(1); deadTokens += t.token }
                 is PushSendResult.Unavailable -> { unavailable.add(1); failed = r.reason }
@@ -141,6 +166,14 @@ class PushFanOut(
         if (deadTokens.isNotEmpty()) db.transaction { tx -> deadTokens.forEach { tokens.deleteToken(tx, it) } }
         log.info("push.fanout event={} type={} recipients={} tokens={} dead={} failed={}", event.id, event.eventType, plan.accountIds.size, targets.size, deadTokens.size, failed != null)
         if (failed != null) throw PushUnavailableException(failed)
+    }
+
+    private companion object {
+        /** Circle events whose `member` is the person who did it. */
+        val ACTED_BY_MEMBER = setOf(
+            "MemberLeft", "DrivingPresenceChanged", "LocationShareGranted", "LocationShareRevoked",
+            "InvitationAccepted", "InvitationDeclined"
+        )
     }
 }
 

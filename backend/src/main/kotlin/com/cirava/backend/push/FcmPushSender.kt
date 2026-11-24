@@ -62,7 +62,7 @@ class GoogleServiceAccount(val projectId: String, val clientEmail: String, val t
  * Firebase Cloud Messaging over the HTTP v1 API (docs/adr/0036), with the OAuth 2.0
  * service-account grant done here on the JDK's own crypto: a signed JWT is exchanged for
  * a bearer token that is cached until shortly before it expires. Every message is
- * data-only and high priority; its data is exactly [PushWakeUp.toData]. Nothing about a
+ * data-only; its data is exactly [PushWakeUp.toData]. Nothing about a
  * person is in the request, and nothing from the response is logged beyond the status
  * and Google's error code.
  */
@@ -70,9 +70,7 @@ class FcmPushSender(
     private val account: GoogleServiceAccount,
     private val http: HttpClient,
     private val clock: Clock = Clock.systemUTC(),
-    private val fcmEndpoint: String = "https://fcm.googleapis.com/v1/projects/${account.projectId}/messages:send",
-    /** How long the platform may hold a wake-up: an old one is worthless, the phone syncs on open anyway. */
-    private val ttl: Duration = Duration.ofHours(1)
+    private val fcmEndpoint: String = "https://fcm.googleapis.com/v1/projects/${account.projectId}/messages:send"
 ) : PushSender {
     private val log = LoggerFactory.getLogger(FcmPushSender::class.java)
     private val json = Json { ignoreUnknownKeys = true }
@@ -89,7 +87,7 @@ class FcmPushSender(
             putJsonObject("message") {
                 put("token", token)
                 putJsonObject("data") { wakeUp.toData().forEach { (k, v) -> put(k, v) } }
-                putJsonObject("android") { put("priority", "high"); put("ttl", "${ttl.seconds}s") }
+                putJsonObject("android") { put("priority", if (wakeUp.urgent) "high" else "normal"); put("ttl", "${PushLifetimes.of(wakeUp.targetType).seconds}s") }
             }
         }
         val response: HttpResponse = try {

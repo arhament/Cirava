@@ -53,9 +53,19 @@ fun TasksScreen(
     onCreate: (String) -> Unit,
     onToggle: (Task) -> Unit,
     onDelete: (TaskId) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Creates a task for somebody. Null where choosing is not offered; then [onCreate] is used. */
+    onCreateFor: ((String, Assignment) -> Unit)? = null,
+    /** Gives a task to somebody, or to nobody in particular. Null where that is not offered. */
+    onAssign: ((TaskId, Assignment) -> Unit)? = null
 ) {
     var draft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    // Who the next task is for; back to nobody once it is added, so it never carries over unnoticed.
+    var draftFor by remember(ui.selected) { mutableStateOf<Assignment>(Assignment.Unassigned) }
+    val add = {
+        if (onCreateFor != null) onCreateFor(draft, draftFor) else onCreate(draft)
+        draft = ""; draftFor = Assignment.Unassigned
+    }
 
     Column(modifier.fillMaxSize().testTag("planner.tasks")) {
         PlannerCopy.sync(ui.sync)?.resolve()?.let {
@@ -74,15 +84,24 @@ fun TasksScreen(
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = {
-                if (draft.isNotBlank()) { onCreate(draft); draft = "" }
+                if (draft.isNotBlank()) add()
             }),
             trailingIcon = {
                 PlannerAddButton(enabled = draft.isNotBlank(), description = stringResource(R.string.tasks_add_button), tag = "tasks.add") {
-                    onCreate(draft); draft = ""
+                    add()
                 }
             },
             modifier = Modifier.fillMaxWidth().padding(CiravaSpacing.md).testTag("tasks.input")
         )
+
+        if (onCreateFor != null && ui.members.isNotEmpty()) {
+            val who = assigneeName(draftFor, ui.me)
+            val described = stringResource(R.string.tasks_new_for_described, who)
+            AssigneePicker(
+                label = stringResource(R.string.tasks_new_for, who), described = described, ui = ui,
+                onPick = { draftFor = it }, tag = "tasks.for", modifier = Modifier.padding(horizontal = CiravaSpacing.sm)
+            )
+        }
 
         val doneHere = RecentlyDone.shown(ui)
         if (ui.tasks.isEmpty() && doneHere.isEmpty()) {
@@ -100,7 +119,7 @@ fun TasksScreen(
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
         ) {
             items(ui.tasks, key = { it.id.value }) { task ->
-                TaskLine(task, now, readerZone, onToggle, onDelete)
+                TaskLine(task, now, readerZone, onToggle, onDelete, ui, onAssign)
             }
             if (doneHere.isNotEmpty()) {
                 item {
@@ -112,7 +131,7 @@ fun TasksScreen(
                     )
                 }
                 items(doneHere, key = { "done-" + it.id.value }) { task ->
-                    TaskLine(task, now, readerZone, onToggle, onDelete)
+                    TaskLine(task, now, readerZone, onToggle, onDelete, ui, null)
                 }
             }
         }
@@ -125,7 +144,9 @@ private fun TaskLine(
     now: Instant,
     readerZone: ZoneId,
     onToggle: (Task) -> Unit,
-    onDelete: (TaskId) -> Unit
+    onDelete: (TaskId) -> Unit,
+    ui: PlannerUi,
+    onAssign: ((TaskId, Assignment) -> Unit)?
 ) {
     val done = task.state == TaskState.Completed
     val overdue = task.isOverdueAt(now)
@@ -149,7 +170,8 @@ private fun TaskLine(
                 if (overdue) add(stringResource(R.string.tasks_overdue))
                 task.dueAt?.let { add(PlannerCopy.dateAndTimeOf(it, readerZone)) }
                 when (val a = task.assignment) {
-                    is Assignment.Member -> add(stringResource(R.string.tasks_assigned))
+                    // By name: "assigned" without saying to whom told nobody anything.
+                    is Assignment.Member -> add(if (a.accountId == ui.me) stringResource(R.string.tasks_for_you) else stringResource(R.string.tasks_for_person, com.cirava.app.domain.identity.PersonNames.of(a.accountId)))
                     Assignment.WholeCircle -> add(stringResource(R.string.tasks_anyone))
                     Assignment.Unassigned -> Unit
                 }
@@ -162,8 +184,47 @@ private fun TaskLine(
                 )
             }
         }
+        // The person who made it, or whoever runs the circle — the same people the server lets change it.
+        if (onAssign != null && ui.members.isNotEmpty() && (task.creator == ui.me || ui.canManage)) {
+            AssigneePicker(
+                label = stringResource(R.string.tasks_assign), described = stringResource(R.string.tasks_assign_described, task.title), ui = ui,
+                onPick = { if (it != task.assignment) onAssign(task.id, it) }, tag = "task.assign.${task.id.value}"
+            )
+        }
         TextButton(onClick = { onDelete(task.id) }, modifier = Modifier.testTag("task.delete.${task.id.value}")) {
             Text(stringResource(R.string.tasks_remove))
+        }
+    }
+}
+
+/** Who a task is for, as the reader would say it. */
+@Composable
+private fun assigneeName(a: Assignment, me: com.cirava.app.domain.identity.AccountId?): String = when (a) {
+    is Assignment.Member -> if (a.accountId == me) stringResource(R.string.tasks_assign_me) else com.cirava.app.domain.identity.PersonNames.of(a.accountId)
+    Assignment.WholeCircle -> stringResource(R.string.tasks_assign_anyone)
+    Assignment.Unassigned -> stringResource(R.string.tasks_assign_nobody)
+}
+
+/** A button that opens the people a task can be given to: yourself, the circle's other members, anyone, nobody. */
+@Composable
+private fun AssigneePicker(label: String, described: String, ui: PlannerUi, onPick: (Assignment) -> Unit, tag: String, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box(modifier) {
+        TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = described }.testTag(tag)) { Text(label) }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val choices = buildList {
+                ui.me?.let { add(Assignment.Member(it)) }
+                ui.members.forEach { add(Assignment.Member(it)) }
+                add(Assignment.WholeCircle)
+                add(Assignment.Unassigned)
+            }
+            choices.forEach { choice ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(assigneeName(choice, ui.me)) },
+                    onClick = { open = false; onPick(choice) },
+                    modifier = Modifier.testTag("$tag.${(choice as? Assignment.Member)?.accountId?.value ?: choice.toString()}")
+                )
+            }
         }
     }
 }

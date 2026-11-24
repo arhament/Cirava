@@ -160,23 +160,24 @@ class AutomationViewModel @Inject constructor(
 
     override fun cancelBuilding() { builderState.value = AutomationBuilderState() }
 
-    override fun save() {
+    override fun save(onSettled: (Boolean) -> Unit) {
         val draft = builderState.value
-        val trigger = draft.trigger ?: return
-        val action = draft.action ?: return
-        if (draft.blocker != null || draft.saving) return
+        val trigger = draft.trigger ?: return onSettled(false)
+        val action = draft.action ?: return onSettled(false)
+        if (draft.blocker != null || draft.saving) return onSettled(false)
         val api = gateway.orElse(null) ?: run {
             messages.value = AutomationMessage.Problem(AutomationCopy.UNAVAILABLE_DETAIL)
-            return
+            return onSettled(false)
         }
-        // The id is minted here, before the request, so a retry after a lost response is the same
-        // rule rather than a second one. The server answers 200 from what it already has.
-        val id = draft.editing ?: UUID.randomUUID().toString()
+        // The form's own id, minted when it opened: a retry after a lost response is the same rule
+        // rather than a second one. The server answers 200 from what it already has.
+        val id = draft.editing ?: draft.newId
         val me = (identityRepository.sessionState.value as? SessionState.Authenticated)?.session?.accountId
 
         builderState.update { copy(saving = true) }
         // "Waiting to sync" rather than "Saved": nobody has confirmed anything yet (§52).
         messages.value = AutomationMessage.Pending(AutomationCopy.PENDING)
+        var saved = false
         viewModelScope.launch {
             serial.withLock {
                 working.value = true
@@ -193,10 +194,10 @@ class AutomationViewModel @Inject constructor(
                         if (draft.editing != null && draft.editingVersion != null) api.update(id, draft.editingVersion, payload)
                         else api.create(id, payload)
                     messages.value = when (outcome) {
-                        is AutomationSync.Ok -> { builderState.value = AutomationBuilderState(); AutomationMessage.Info(AutomationCopy.SAVED) }
-                        // The write may yet land, so this stays Pending rather than becoming an
-                        // error: telling somebody it failed when it is queued is worse than either.
-                        AutomationSync.Offline -> AutomationMessage.Pending(AutomationCopy.PENDING)
+                        is AutomationSync.Ok -> { saved = true; builderState.value = AutomationBuilderState(); AutomationMessage.Info(AutomationCopy.SAVED) }
+                        // Nothing is queued: rules live only on the server. This said "waiting to sync",
+                        // and nothing ever synced it (2026-11-24). The form is kept, so it can be sent again.
+                        AutomationSync.Offline -> AutomationMessage.Problem(AutomationCopy.OFFLINE_NOT_SAVED)
                         AutomationSync.Unavailable -> AutomationMessage.Problem(AutomationCopy.UNAVAILABLE_DETAIL)
                         AutomationSync.SignedOut -> null
                         is AutomationSync.Refused -> AutomationMessage.Problem(AutomationCopy.refusal(outcome.reason))
@@ -205,6 +206,7 @@ class AutomationViewModel @Inject constructor(
                 } finally {
                     working.value = false
                     builderState.update { copy(saving = false) }
+                    onSettled(saved)
                 }
             }
         }
@@ -272,7 +274,7 @@ class AutomationViewModel @Inject constructor(
 
     private fun AutomationSync<*>.problem(): AutomationMessage? = when (this) {
         is AutomationSync.Ok -> null
-        AutomationSync.Offline -> AutomationMessage.Problem(AutomationCopy.OFFLINE_DETAIL)
+        AutomationSync.Offline -> AutomationMessage.Problem(AutomationCopy.OFFLINE_NOT_SAVED)
         AutomationSync.Unavailable -> AutomationMessage.Problem(AutomationCopy.UNAVAILABLE_DETAIL)
         AutomationSync.SignedOut -> null
         is AutomationSync.Refused -> AutomationMessage.Problem(AutomationCopy.refusal(reason))

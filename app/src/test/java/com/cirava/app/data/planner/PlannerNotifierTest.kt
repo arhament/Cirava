@@ -48,6 +48,7 @@ class PlannerNotifierTest {
     private val family = CircleId("circle_family")
 
     private class Memory : AnnouncedPlannerItems {
+        override fun clear() = Unit
         val keys = mutableSetOf<String>()
         override fun contains(key: String) = key in keys
         override fun add(key: String) { keys += key }
@@ -57,6 +58,9 @@ class PlannerNotifierTest {
         val gatherings = mutableMapOf<String, GatheringView>()
         var announcementList: List<Announcement> = emptyList()
         var offline = false
+        var taskList: List<com.cirava.app.domain.planner.Task> = emptyList()
+        override suspend fun tasks(circleId: CircleId): PlannerOutcome<List<com.cirava.app.domain.planner.Task>> =
+            if (offline) PlannerOutcome.Err(PlannerError.NoNetwork) else PlannerOutcome.Ok(taskList)
         override suspend fun gathering(gatheringId: GatheringId): PlannerOutcome<GatheringView> =
             if (offline) PlannerOutcome.Err(PlannerError.NoNetwork)
             else gatherings[gatheringId.value]?.let { PlannerOutcome.Ok(it) } ?: PlannerOutcome.Err(PlannerError.NotFound)
@@ -115,6 +119,21 @@ class PlannerNotifierTest {
         notifier.onRealtime(PlannerChange(family, PlannerChangeKinds.GATHERING, "g1"))
         notifier.onWakeUp(PushKeys.TARGET_GATHERING_INVITED, "g1")
         assertEquals(1, emitted.size)
+    }
+
+    @Test
+    fun `a task somebody gives me is one notification, however it is heard about`() = runTest {
+        fun task(id: String, creator: AccountId, to: AccountId?) = com.cirava.app.domain.planner.Task(
+            id = com.cirava.app.domain.planner.TaskId(id), circleId = family, creator = creator, title = "Collect the cake",
+            assignment = to?.let { com.cirava.app.domain.planner.Assignment.Member(it) } ?: com.cirava.app.domain.planner.Assignment.Unassigned,
+            createdAt = now.minusSeconds(60), updatedAt = now.minusSeconds(60)
+        )
+        gateway.taskList = listOf(task("t1", host, me), task("t2", me, me), task("t3", host, null), task("t4", host, host))
+        notifier.onWakeUp(PushKeys.TARGET_TASK_ASSIGNED, family.value)
+        notifier.catchUp(listOf(family))
+        notifier.onRealtime(PlannerChange(family, PlannerChangeKinds.TASK, "t1"))
+        assertEquals(listOf(EventKind.TaskAssigned(com.cirava.app.domain.planner.TaskId("t1"))), emitted.map { it.kind })
+        assertEquals(host, emitted.single().actor)
     }
 
     @Test

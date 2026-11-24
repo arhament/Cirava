@@ -170,7 +170,7 @@ class PushGatewayTest {
     @Test
     fun `a wake-up is one refresh, then announced, and a failed refresh is reported not thrown`() = runTest(StandardTestDispatcher()) {
         val sync = Sync()
-        val gateway = PushGateway(Identity(SessionState.Unauthenticated), Access(), Optional.of(Api()), Tokens(), sync, clock, backgroundScope)
+        val gateway = PushGateway(Identity(SessionState.Authenticated(session())), Access(), Optional.of(Api()), Tokens(), sync, clock, backgroundScope)
         val heard = mutableListOf<PushWakeUp>()
         backgroundScope.launch { gateway.wakeUps.toList(heard) }
         testScheduler.runCurrent()
@@ -181,6 +181,70 @@ class PushGatewayTest {
         testScheduler.runCurrent()
         assertEquals(2, sync.refreshes)
         assertEquals(listOf(wakeUp, wakeUp), heard)
+    }
+
+    /**
+     * The process was started by the wake-up: the saved session has not been read yet, so the flow still
+     * says nobody is signed in. Until 2026-11-24 the refresh and every listener took that at its word,
+     * did nothing, and the notification never appeared.
+     */
+    private class ColdIdentity(private val stored: SessionState) : IdentityRepository by Identity(SessionState.Unauthenticated) {
+        val state = MutableStateFlow<SessionState>(SessionState.Unauthenticated)
+        override val sessionState: StateFlow<SessionState> = state.asStateFlow()
+        override suspend fun awaitSessionState(): SessionState { kotlinx.coroutines.delay(150); state.value = stored; return stored }
+    }
+
+    @Test
+    fun `a wake-up that starts the process waits for the saved session, then does its work before returning`() = runTest(StandardTestDispatcher()) {
+        val identity = ColdIdentity(SessionState.Authenticated(session()))
+        val sync = Sync()
+        val gateway = PushGateway(identity, Access(), Optional.of(Api()), Tokens(), sync, clock, backgroundScope)
+        val done = mutableListOf<String>()
+        gateway.onWakeUp { w ->
+            if (w.targetType == "safety") {
+                assertTrue("the handler sees who is signed in", identity.sessionState.value is SessionState.Authenticated)
+                kotlinx.coroutines.delay(2_000) // reading the alert over a slow network
+                done += "safety:${w.targetId}"
+            }
+        }
+        assertTrue(gateway.deliver(PushWakeUp("e1", "safety", "c1")))
+        assertEquals("finished by the time the platform may stop the process", listOf("safety:c1"), done)
+        assertEquals(1, sync.refreshes)
+    }
+
+    @Test
+    fun `one piece of work failing never stops another, and a signed-out phone does nothing`() = runTest(StandardTestDispatcher()) {
+        val identity = Identity(SessionState.Authenticated(session()))
+        val sync = Sync()
+        val gateway = PushGateway(identity, Access(), Optional.of(Api()), Tokens(), sync, clock, backgroundScope)
+        val done = mutableListOf<String>()
+        gateway.onWakeUp { throw IllegalStateException("broken") }
+        gateway.onWakeUp { done += "worked" }
+        gateway.deliver(PushWakeUp("e1", "circle", "c1"))
+        assertEquals(listOf("worked"), done)
+
+        identity.state.value = SessionState.Unauthenticated
+        assertTrue(!gateway.deliver(PushWakeUp("e2", "circle", "c1")))
+        assertEquals(listOf("worked"), done)
+        assertEquals(1, sync.refreshes)
+    }
+
+    @Test
+    fun `a call rings without waiting for a circle refresh, and a slow refresh never eats the alert's time`() = runTest(StandardTestDispatcher()) {
+        val sync = object : CircleSyncSource {
+            var asked = 0
+            override val state: StateFlow<CircleSyncState> = MutableStateFlow(CircleSyncState.NeverSynced)
+            override suspend fun refresh(): Boolean { asked++; kotlinx.coroutines.delay(60_000); return true }
+        }
+        val gateway = PushGateway(Identity(SessionState.Authenticated(session())), Access(), Optional.of(Api()), Tokens(), sync, clock, backgroundScope)
+        val at = mutableListOf<Long>()
+        gateway.onWakeUp { at += testScheduler.currentTime }
+        gateway.deliver(PushWakeUp("e1", "call", "k1"))
+        assertEquals(0, sync.asked)
+        assertEquals(listOf(0L), at)
+        gateway.deliver(PushWakeUp("e2", "safety", "c1"))
+        assertEquals(1, sync.asked)
+        assertEquals(PushGateway.CIRCLE_REFRESH_MILLIS, at.last())
     }
 
     @Test

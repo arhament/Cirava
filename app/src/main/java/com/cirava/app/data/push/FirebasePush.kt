@@ -73,7 +73,8 @@ class FirebaseTokenSource @Inject constructor(@dagger.hilt.android.qualifiers.Ap
 /**
  * Firebase's entry into the app. A wake-up is fetched right here, on the platform's
  * thread and within the time it grants, so the fact is in the cache — and any
- * notification posted — before the process may be put to sleep again.
+ * notification posted — before the process may be put to sleep again. The last step to a
+ * notification is an event stream, so a moment is left for it after the work returns.
  */
 @AndroidEntryPoint
 class CiravaMessagingService : FirebaseMessagingService() {
@@ -86,12 +87,15 @@ class CiravaMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val wakeUp = parse(message.data) ?: return
-        runBlocking { withTimeoutOrNull(FETCH_BUDGET_MILLIS) { gateway.deliver(wakeUp) } }
+        runBlocking { withTimeoutOrNull(FETCH_BUDGET_MILLIS) { gateway.deliver(wakeUp); kotlinx.coroutines.delay(SETTLE_MILLIS) } }
     }
 
     companion object {
         /** Firebase grants a background handler about ten seconds; the fetch keeps well inside it. */
         const val FETCH_BUDGET_MILLIS = 8_000L
+
+        /** Local event delivery, policy and posting, after the fact is in the cache. */
+        const val SETTLE_MILLIS = 400L
 
         /** Only a well-formed identifiers-only wake-up is acted on; anything else is ignored, not guessed at. */
         fun parse(data: Map<String, String>): PushWakeUp? {

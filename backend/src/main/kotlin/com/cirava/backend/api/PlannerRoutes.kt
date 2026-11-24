@@ -64,6 +64,7 @@ import com.cirava.contract.v1.TaskResponse
 import com.cirava.contract.v1.TasksResponse
 import com.cirava.contract.v1.UpdateGatheringRequest
 import com.cirava.contract.v1.UpdateShoppingItemRequest
+import com.cirava.contract.v1.UpdateShoppingListRequest
 import com.cirava.contract.v1.UpdateTaskRequest
 import com.cirava.contract.v1.VenueDto
 import io.ktor.http.HttpStatusCode
@@ -321,6 +322,22 @@ fun Route.plannerRoutes(backend: Backend) {
                     hub.publishPlanner(result.circleId, result.recipients, PlannerChangeKinds.SHOPPING_ITEM, result.value.id.value)
                     call.respond(HttpStatusCode.Created, result.value.toDto())
                 }
+                post {
+                    val actor = call.actor
+                    val id = listParam(call)
+                    val request = decode(UpdateShoppingListRequest.serializer(), call.receiveText())
+                    val result = planner.renameList(actor.accountId, id, request.title).unwrap()
+                    hub.publishPlanner(result.circleId, result.recipients, PlannerChangeKinds.SHOPPING_LIST, id.toString())
+                    call.respond(result.value.toDto())
+                }
+                delete {
+                    val actor = call.actor
+                    val id = listParam(call)
+                    planner.deleteList(actor.accountId, id).unwrap()?.let { result ->
+                        hub.publishPlanner(result.circleId, result.recipients, PlannerChangeKinds.SHOPPING_LIST, id.toString())
+                    }
+                    call.respond(HttpStatusCode.NoContent)
+                }
             }
         }
 
@@ -510,11 +527,12 @@ private fun Gathering.applying(r: UpdateGatheringRequest): Gathering = copy(
     notes = r.notes ?: notes,
     window = TimeWindow(
         startsAt = r.startsAt ?: window.startsAt,
-        endsAt = r.endsAt ?: window.endsAt,
+        // A start sent is the whole "when": no end with it means it has none, as an all-day gathering has not.
+        endsAt = if (r.startsAt != null) r.endsAt else r.endsAt ?: window.endsAt,
         zone = r.zone?.let { z -> runCatching { ZoneId.of(z) }.getOrNull() } ?: window.zone,
         allDay = r.allDay ?: window.allDay
     ),
-    venue = r.venue?.toVenue() ?: venue,
+    venue = if (r.clearVenue) null else r.venue?.toVenue() ?: venue,
     visibility = r.visibility?.let { v -> runCatching { GatheringVisibility.valueOf(v) }.getOrNull() } ?: visibility
 )
 

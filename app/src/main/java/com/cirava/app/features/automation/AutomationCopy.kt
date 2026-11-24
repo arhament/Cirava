@@ -24,6 +24,7 @@ object AutomationCopy {
     val EMPTY_DETAIL: UiText = res(R.string.automation_copy_empty_detail_an_automation_watches_for_something)
 
     val OFFLINE_HEADLINE: UiText = res(R.string.automation_copy_offline_headline_couldn_t_reach_cirava)
+    val OFFLINE_NOT_SAVED: UiText = res(R.string.automation_copy_offline_not_saved)
     val OFFLINE_DETAIL: UiText = res(R.string.automation_copy_offline_detail_your_automations_can_t_be)
 
     /**

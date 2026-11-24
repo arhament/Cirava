@@ -59,6 +59,8 @@ data class AutomationBuilderState(
     /** The rule being edited, if this is an edit rather than a new rule. */
     val editing: String? = null,
     val editingVersion: Int? = null,
+    /** A new rule's id, minted once per form: saving again after a lost answer is the same rule, not a second one. */
+    val newId: String = java.util.UUID.randomUUID().toString(),
     /** The sentence as it stands. Empty while the rule is incomplete. */
     val preview: String = "",
     /** Why it cannot be saved yet, as one sentence. Null when it can. */
@@ -110,7 +112,8 @@ interface AutomationHost {
     fun addCondition(condition: AutomationCondition)
     fun removeCondition(condition: AutomationCondition)
     fun chooseAction(action: AutomationAction)
-    fun save()
+    /** [onSettled] answers true once the server has the rule, false if it was refused or could not be sent; the form is kept. */
+    fun save(onSettled: (Boolean) -> Unit = {})
     fun cancelBuilding()
 
     // ---- the list --------------------------------------------------------------------------------

@@ -238,7 +238,8 @@ class CallController(
         else -> null
     }
 
-    private suspend fun onSignal(signal: CallSignal) {
+    /** Also called, and awaited, for a push: the process may stop as soon as the caller returns. */
+    suspend fun onSignal(signal: CallSignal) {
         val gateway = gateway ?: return
         lock.withLock {
             if (signal.callId == currentCallId()) return@withLock refreshLocked(signal.callId)

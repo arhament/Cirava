@@ -137,6 +137,7 @@ class PushFlowTest {
         assertEquals(1, drain())
         assertEquals(setOf("tok-ana", "tok-ana-tablet", "tok-ben"), sender.tokens().toSet())
         assertEquals(circleId, sender.sent.first().wakeUp.targetId)
+        assertEquals(mapOf("tok-ana" to false, "tok-ana-tablet" to false, "tok-ben" to true), sender.sent.associate { it.token to it.wakeUp.urgent }, "Ana did it; Ben is the one being told")
         sender.clear()
 
         // Ben declines: the Invited record goes, yet the decline still wakes him (he is named) and Ana.
@@ -169,10 +170,39 @@ class PushFlowTest {
         assertEquals(1, drain())
 
         assertEquals(setOf("tok-ana", "tok-ben"), sender.tokens().toSet(), "her circle, and her own phone; never Cy")
+        assertTrue(sender.sent.all { it.wakeUp.urgent }, "an alert is urgent for everybody it reaches")
         val wakeUp = sender.sent.first().wakeUp
         assertEquals(PushKeys.TARGET_SAFETY, wakeUp.targetType)
         assertEquals(circleId, wakeUp.targetId)
         assertEquals(setOf(PushKeys.EVENT_ID, PushKeys.TARGET_TYPE, PushKeys.TARGET_ID), wakeUp.toData().keys, "identifiers only")
+    }
+
+    @Test
+    fun `an automation that tells somebody wakes exactly them, and a circle's rule its members`() = TestInfra.app(backend) {
+        val ana = signIn(client, "push-ana@example.com", "device-ana-00001")
+        val ben = signIn(client, "push-ben@example.com", "device-ben-00001")
+        val cy = signIn(client, "push-cy@example.com", "device-cy-000001")
+        for ((grant, token) in listOf(ana to "tok-ana", ben to "tok-ben", cy to "tok-cy")) client.register(grant, token)
+        val circleId = client.createCircle(ana)
+        val inv = client.mutate("/v1/circles/$circleId/invitations", ana, CreateInvitationRequest.serializer(), CreateInvitationRequest(ben.accountId))
+            .parse(com.cirava.contract.v1.CreateInvitationResponse.serializer())
+        client.mutate("/v1/invitations/accept", ben, com.cirava.contract.v1.InvitationTokenRequest.serializer(), com.cirava.contract.v1.InvitationTokenRequest(inv.token))
+        drain(); sender.clear()
+
+        // As BackendAutomationActions writes them. Until 2026-11-24 both were planned for nobody.
+        suspend fun fired(rule: UUID, payload: String) = backend.db.transaction { tx -> backend.outboxWriter.append(tx, "Automation", rule.toString(), "AutomationFired", payload) }
+        val mine = UUID.randomUUID()
+        fired(mine, """{"automationId":"$mine","version":1,"recipients":["${ana.accountId}"]}""")
+        assertEquals(1, drain())
+        assertEquals(listOf("tok-ana"), sender.tokens())
+        assertEquals(PushKeys.TARGET_AUTOMATION, sender.sent.single().wakeUp.targetType)
+        assertEquals(mine.toString(), sender.sent.single().wakeUp.targetId)
+        sender.clear()
+
+        val shared = UUID.randomUUID()
+        fired(shared, """{"automationId":"$shared","version":1,"circleId":"$circleId"}""")
+        assertEquals(1, drain())
+        assertEquals(setOf("tok-ana", "tok-ben"), sender.tokens().toSet(), "its members; never Cy")
     }
 
     @Test

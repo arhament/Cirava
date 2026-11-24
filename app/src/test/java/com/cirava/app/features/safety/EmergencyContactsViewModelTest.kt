@@ -80,6 +80,7 @@ class EmergencyContactsViewModelTest {
     private class NoPush : RemotePushDelivery {
         override val wakeUps = MutableSharedFlow<PushWakeUp>()
         override val state: StateFlow<PushState> = MutableStateFlow(PushState.Unavailable(com.cirava.app.core.text.UiText.Raw("test")))
+        override fun onWakeUp(handler: suspend (PushWakeUp) -> Unit) = Unit
     }
 
     /** The server: holds the list, can be made unreachable, and records every write. */

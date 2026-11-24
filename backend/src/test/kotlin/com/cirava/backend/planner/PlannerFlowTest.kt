@@ -8,6 +8,10 @@ import com.cirava.backend.testing.IdentityClient.parse
 import com.cirava.backend.testing.MutableClock
 import com.cirava.backend.testing.TestInfra
 import com.cirava.contract.v1.AnnouncementsResponse
+import com.cirava.contract.v1.Assignments
+import com.cirava.contract.v1.ShoppingListsResponse
+import com.cirava.contract.v1.UpdateShoppingListRequest
+import com.cirava.contract.v1.UpdateTaskRequest
 import com.cirava.contract.v1.AttendeesResponse
 import com.cirava.contract.v1.BirthdaysResponse
 import com.cirava.contract.v1.CreateBirthdayRequest
@@ -414,6 +418,103 @@ class PlannerFlowTest {
     }
 
     @Test
+    fun `a shopping list is renamed and deleted by anyone who keeps it, with its items, and never by a stranger`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cai = signIn(client, "cai")
+        val family = client.family(ana, ben)
+        val listId = UUID.randomUUID().toString(); val itemId = UUID.randomUUID().toString()
+        client.post("/v1/circles/$family/shopping") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(CreateShoppingListRequest.serializer(), CreateShoppingListRequest(listId, "Groceries")))
+        }
+        client.post("/v1/shopping/$listId/items") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(CreateShoppingItemRequest.serializer(), CreateShoppingItemRequest(itemId, "Milk")))
+        }
+        suspend fun rename(grant: SessionGrant, title: String) = client.post("/v1/shopping/$listId") {
+            auth(grant); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(UpdateShoppingListRequest.serializer(), UpdateShoppingListRequest(title)))
+        }
+        suspend fun titles() = client.get("/v1/circles/$family/shopping") { auth(ana) }.parse(ShoppingListsResponse.serializer()).lists.map { it.title }
+
+        assertTrue(rename(cai, "Mine now").status in setOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound))
+        assertEquals(HttpStatusCode.BadRequest, rename(ben, "   ").status, "a list has a name")
+        assertEquals(listOf("Groceries"), titles())
+        assertEquals("Weekend", rename(ben, " Weekend ").parse(ShoppingListDto.serializer()).title)
+        assertEquals(listOf("Weekend"), titles())
+
+        val refused = client.delete("/v1/shopping/$listId") { auth(cai) }.status
+        assertTrue(refused == HttpStatusCode.Forbidden || refused == HttpStatusCode.NotFound, "a stranger is refused: $refused")
+        assertEquals(listOf("Weekend"), titles())
+        assertEquals(HttpStatusCode.NoContent, client.delete("/v1/shopping/$listId") { auth(ben) }.status)
+        assertEquals(emptyList<String>(), titles())
+        assertEquals(HttpStatusCode.NotFound, client.get("/v1/shopping/$listId/items") { auth(ana) }.status)
+        // A deletion queued offline and replayed is not an error.
+        assertEquals(HttpStatusCode.NoContent, client.delete("/v1/shopping/$listId") { auth(ben) }.status)
+    }
+
+    @Test
+    fun `a task is given only to somebody in the circle, and they are told once`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cai = signIn(client, "cai")
+        val family = client.family(ana, ben)
+        suspend fun create(id: String, assignee: String?) = client.post("/v1/circles/$family/tasks") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(CreateTaskRequest.serializer(), CreateTaskRequest(id, "Collect the cake", assignKind = if (assignee == null) Assignments.UNASSIGNED else Assignments.MEMBER, assignee = assignee)))
+        }
+        suspend fun assign(id: String, kind: String, assignee: String?) = client.post("/v1/tasks/$id") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(UpdateTaskRequest.serializer(), UpdateTaskRequest(assignKind = kind, assignee = assignee)))
+        }
+        suspend fun told(): List<String> = backend.db.read { tx ->
+            tx.query("SELECT payload::text FROM outbox_events WHERE event_type = 'TaskAssigned' ORDER BY created_at") { it.getString(1) }
+        }
+
+        assertEquals(HttpStatusCode.Forbidden, create(UUID.randomUUID().toString(), cai.accountId).status, "Cai is not in the circle")
+        assertEquals(HttpStatusCode.Forbidden, create(UUID.randomUUID().toString(), "not-an-account").status)
+        assertTrue(told().isEmpty())
+
+        val given = UUID.randomUUID().toString()
+        assertEquals(HttpStatusCode.Created, create(given, ben.accountId).status)
+        assertEquals(1, told().size)
+        assertTrue(told().single().contains(ben.accountId) && !told().single().contains("cake"), "who, never what: ${told()}")
+        // The offline queue replaying the same create tells nobody again.
+        assertEquals(HttpStatusCode.Created, create(given, ben.accountId).status)
+        assertEquals(HttpStatusCode.OK, assign(given, Assignments.MEMBER, ben.accountId).status)
+        assertEquals(1, told().size)
+
+        // Giving it to yourself, or to nobody, is not news to anybody.
+        assertEquals(ana.accountId, assign(given, Assignments.MEMBER, ana.accountId).parse(TaskResponse.serializer()).task.assignee)
+        assertEquals(Assignments.UNASSIGNED, assign(given, Assignments.UNASSIGNED, null).parse(TaskResponse.serializer()).task.assignKind)
+        assertEquals(1, told().size)
+        assertEquals(HttpStatusCode.Forbidden, assign(given, Assignments.MEMBER, cai.accountId).status)
+        assertEquals(HttpStatusCode.OK, assign(given, Assignments.MEMBER, ben.accountId).status)
+        assertEquals(2, told().size, "given back to Ben is news again")
+    }
+
+    @Test
+    fun `posting another circle's id back answers nothing about what it is`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val cai = signIn(client, "cai")
+        val family = client.family(ana); val others = client.family(cai)
+        val taskId = UUID.randomUUID().toString(); val listId = UUID.randomUUID().toString(); val itemId = UUID.randomUUID().toString()
+        suspend fun <T> send(grant: SessionGrant, path: String, s: KSerializer<T>, body: T) =
+            client.post(path) { auth(grant); contentType(ContentType.Application.Json); setBody(json.encodeToString(s, body)) }
+        send(ana, "/v1/circles/$family/tasks", CreateTaskRequest.serializer(), CreateTaskRequest(taskId, "Private to Ana's family"))
+        send(ana, "/v1/circles/$family/shopping", CreateShoppingListRequest.serializer(), CreateShoppingListRequest(listId, "Private list"))
+        send(ana, "/v1/shopping/$listId/items", CreateShoppingItemRequest.serializer(), CreateShoppingItemRequest(itemId, "Private item"))
+        val theirList = UUID.randomUUID().toString()
+        send(cai, "/v1/circles/$others/shopping", CreateShoppingListRequest.serializer(), CreateShoppingListRequest(theirList, "Cai's"))
+
+        val answers = listOf(
+            send(cai, "/v1/circles/$others/tasks", CreateTaskRequest.serializer(), CreateTaskRequest(taskId, "x")),
+            send(cai, "/v1/circles/$others/shopping", CreateShoppingListRequest.serializer(), CreateShoppingListRequest(listId, "x")),
+            send(cai, "/v1/shopping/$theirList/items", CreateShoppingItemRequest.serializer(), CreateShoppingItemRequest(itemId, "x"))
+        )
+        answers.forEach { r ->
+            assertEquals(HttpStatusCode.NotFound, r.status)
+            assertTrue(!r.bodyAsText().contains("Private"), r.bodyAsText())
+        }
+    }
+
+    @Test
     fun `a birthday can be taken off by any member, once, and never by a stranger`() = TestInfra.app(backend) {
         val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cai = signIn(client, "cai")
         val family = client.family(ana, ben)
@@ -518,6 +619,34 @@ class PlannerFlowTest {
 
         // The claim is the lock: a second sweep finds nothing, so nobody is reminded twice.
         assertTrue(runBlocking { backend.planner.sendDueReminders() }.isEmpty())
+    }
+
+    @Test
+    fun `an edit replaces the time and the venue whole, and a moved gathering is reminded again`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.family(ana, ben)
+        val id = UUID.randomUUID().toString()
+        client.createGathering(ana, family, draft(id, startsIn = 1_800, venue = VenueDto("The park", 51.5, -0.1, null, "MapPoint")))
+        assertEquals(1, backend.planner.sendDueReminders().size)
+        suspend fun edit(body: UpdateGatheringRequest) = client.post("/v1/gatherings/$id") {
+            auth(ana); contentType(ContentType.Application.Json); setBody(json.encodeToString(UpdateGatheringRequest.serializer(), body))
+        }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }.parse(GatheringResponse.serializer()).gathering
+
+        // A new name alone moves nothing, and reminds nobody twice.
+        val renamed = edit(UpdateGatheringRequest(title = "Picnic"))
+        assertEquals("The park", renamed.venue?.label)
+        assertTrue(renamed.endsAt != null)
+        assertTrue(backend.planner.sendDueReminders().isEmpty())
+
+        val later = clock.instant().plusSeconds(3_000)
+        val moved = edit(UpdateGatheringRequest(startsAt = later, endsAt = later.plusSeconds(600), zone = "Asia/Karachi", clearVenue = true))
+        assertNull(moved.venue)
+        assertEquals("Asia/Karachi", moved.zone)
+        assertEquals(1, backend.planner.sendDueReminders().size, "the new time has its own reminder")
+
+        val allDay = edit(UpdateGatheringRequest(startsAt = later, allDay = true))
+        assertNull(allDay.endsAt)
+        assertTrue(allDay.allDay)
     }
 
     @Test

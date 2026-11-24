@@ -108,7 +108,8 @@ object PlannerStore {
         val sql = """
             UPDATE gatherings SET title = ?, notes = ?, starts_at = ?, ends_at = ?, zone = ?, all_day = ?,
                    venue_label = ?, venue_lat = ?, venue_lon = ?, venue_address = ?, venue_source = ?,
-                   lifecycle = ?, visibility = ?, updated_at = ?, cancelled_at = ?
+                   lifecycle = ?, visibility = ?, updated_at = ?, cancelled_at = ?,
+                   reminder_sent_at = CASE WHEN starts_at = ? THEN reminder_sent_at END
             WHERE id = ?
         """.trimIndent() + if (expectedUpdatedAt != null) " AND updated_at = ?" else ""
         // Bound explicitly, nulls included: a null venue column is a real value here, and anything
@@ -118,6 +119,7 @@ object PlannerStore {
             addAll(listOf(g.venue?.label, g.venue?.coordinate?.latitude, g.venue?.coordinate?.longitude))
             addAll(listOf(g.venue?.address, g.venue?.source?.name))
             addAll(listOf(g.lifecycle.name, g.visibility.name, g.updatedAt, g.cancelledAt))
+            add(g.window.startsAt) // moved to another time: its reminder is owed again
             add(UUID.fromString(g.id.value))
             expectedUpdatedAt?.let { add(it) }
         }
@@ -354,8 +356,14 @@ object PlannerStore {
     fun lists(tx: Tx, circleId: UUID): List<ShoppingList> =
         tx.query("SELECT * FROM shopping_lists WHERE circle_id = ? AND NOT archived ORDER BY created_at", circleId) { it.toList() }
 
-    fun getList(tx: Tx, id: UUID): ShoppingList? =
-        tx.queryOne("SELECT * FROM shopping_lists WHERE id = ?", id) { it.toList() }
+    fun getList(tx: Tx, id: UUID, forUpdate: Boolean = false): ShoppingList? =
+        tx.queryOne("SELECT * FROM shopping_lists WHERE id = ?" + if (forUpdate) " FOR UPDATE" else "", id) { it.toList() }
+
+    fun renameList(tx: Tx, l: ShoppingList): Int =
+        tx.execute("UPDATE shopping_lists SET title = ?, updated_at = ? WHERE id = ?", l.title, l.updatedAt, UUID.fromString(l.id.value))
+
+    /** Its items go with it (ON DELETE CASCADE). */
+    fun deleteList(tx: Tx, id: UUID): Int = tx.execute("DELETE FROM shopping_lists WHERE id = ?", id)
 
     fun insertList(tx: Tx, l: ShoppingList) {
         tx.execute(

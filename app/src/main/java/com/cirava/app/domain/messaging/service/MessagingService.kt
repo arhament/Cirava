@@ -246,6 +246,22 @@ class MessagingService @Inject constructor(
             this is DeliveryState.AwaitingRemote ||
             (this is DeliveryState.Failed && retryable)
 
+    /**
+     * A push said a conversation moved: read what changed, store it, and only then return (2026-11-24).
+     *
+     * The same pull a realtime frame causes, from the same stored cursor, but awaited — the process may
+     * have been started by this push and may be stopped the moment the caller returns, so the job that
+     * normally collects frames can be neither assumed to exist yet nor left to finish alone.
+     */
+    suspend fun syncOnWakeUp(): Int {
+        val state = identity.awaitSessionState() as? SessionState.Authenticated ?: return 0
+        mutex.withLock { onSessionLocked(state) }
+        val gateway = gateway.orElse(null) ?: return 0
+        val cursor = runCatching { repository.getIndex().cursor }.getOrNull()
+        val batch = try { gateway.pull(cursor) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } ?: return 0
+        return if (batch.changes.isEmpty() && batch.conversations.isEmpty()) 0 else ingest(batch)
+    }
+
     private fun attachRemoteLocked() {
         if (remoteJob != null || !remote.isPresent) return
         remoteJob = scope.launch { remote.get().batches().collect { batch -> ingest(batch) } }

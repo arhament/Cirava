@@ -87,6 +87,7 @@ object NotificationTemplates {
                 SafetyAlertReason.HelpRequested -> res(R.string.notification_kind_help_requested_2) to res(R.string.notification_kind_you_re_one_of_their_2)
                 SafetyAlertReason.RouteDeviation -> res(R.string.notification_kind_route_deviation) to res(R.string.notification_kind_you_re_one_of_their_3)
             }
+            is EventKind.EmergencyContactRequested -> res(R.string.notification_kind_contact_requested) to res(R.string.notification_kind_contact_requested_text)
             // Route deviation (docs/adr/0047). To the subject (no actor): what happened and that the
             // circle was asked to look, with the way to say they're fine. To the circle: information,
             // explicitly not a verdict -- a detour is not an emergency.
@@ -107,6 +108,9 @@ object NotificationTemplates {
             is EventKind.GatheringCancelled -> res(R.string.notification_kind_gathering_cancelled) to res(R.string.notification_kind_something_in_is_no_longer, circle)
             is EventKind.GatheringStartingSoon -> res(R.string.notification_kind_gathering_starting_soon) to res(R.string.notification_kind_a_gathering_in_is_about, circle)
             is EventKind.TaskAssigned -> res(R.string.notification_kind_task_assigned) to res(R.string.notification_kind_someone_in_asked_you_to, circle)
+            // Which rule, and what it watches, stay in the app: "Mum left the hospital" is not for a lock screen.
+            is EventKind.AutomationFired -> res(R.string.notification_kind_automation_fired) to
+                (if (event.circleId == null) res(R.string.notification_kind_automation_fired_text) else res(R.string.notification_kind_automation_fired_in, circle))
             EventKind.AnnouncementPosted -> res(R.string.notification_kind_announcement_posted, circle) to res(R.string.notification_kind_someone_posted_an_announcement)
         }
         return Notification(
@@ -147,6 +151,7 @@ object NotificationTemplates {
             is EventKind.GatheringStartingSoon -> NotificationTarget.OpenGathering(kind.gatheringId)
             // The notice itself, in its own circle's list, rather than Today's summary of everything.
             EventKind.AnnouncementPosted -> event.circleId?.let { NotificationTarget.OpenAnnouncements(it) } ?: NotificationTarget.OpenPlanner
+            is EventKind.AutomationFired -> NotificationTarget.OpenAutomations
             else -> NotificationTarget.OpenPlanner
         }
         EventCategory.Safety -> when (val kind = event.kind) {
@@ -155,6 +160,7 @@ object NotificationTemplates {
             is EventKind.SafetyAlertAcknowledged -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             is EventKind.SafetyAlertResolved -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             is EventKind.EmergencyContactAlert -> NotificationTarget.OpenEmergencyContacts
+            is EventKind.EmergencyContactRequested -> NotificationTarget.OpenEmergencyContacts
             is EventKind.RouteDeviation -> NotificationTarget.OpenSafetyAlert(kind.alertId)
             else -> NotificationTarget.OpenSafety
         }

@@ -38,9 +38,9 @@ object GatheringSchedule {
     }
 
     /** The window handed to the planner. An all-day gathering starts at midnight in [zone] and has no end. */
-    fun window(date: LocalDate, time: LocalTime, allDay: Boolean, zone: ZoneId): Pair<Instant, Instant?> {
+    fun window(date: LocalDate, time: LocalTime, allDay: Boolean, zone: ZoneId, length: Duration = DEFAULT_LENGTH): Pair<Instant, Instant?> {
         val start = if (allDay) date.atStartOfDay(zone).toInstant() else date.atTime(time).atZone(zone).toInstant()
-        return start to (if (allDay) null else start.plus(DEFAULT_LENGTH))
+        return start to (if (allDay) null else start.plus(length))
     }
 
     /** Whether the chosen start has already gone. An all-day gathering today has not: today is still on. */

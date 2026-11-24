@@ -68,7 +68,9 @@ interface PlannerGateway {
         window: TimeWindow? = null,
         venue: Venue? = null,
         /** The version the editor last saw; the server refuses a write built on a stale read. */
-        ifUnchangedSince: Instant? = null
+        ifUnchangedSince: Instant? = null,
+        /** Takes the venue off; a null [venue] alone leaves it as it was. */
+        clearVenue: Boolean = false
     ): PlannerOutcome<GatheringView>
 
     suspend fun cancelGathering(gatheringId: GatheringId): PlannerOutcome<GatheringView>
@@ -84,10 +86,13 @@ interface PlannerGateway {
     suspend fun tasks(circleId: CircleId): PlannerOutcome<List<Task>>
     suspend fun createTask(circleId: CircleId, task: Task): PlannerOutcome<Task>
     suspend fun setTaskCompleted(taskId: TaskId, completed: Boolean): PlannerOutcome<Task>
+    suspend fun assignTask(taskId: TaskId, assignment: Assignment): PlannerOutcome<Task>
     suspend fun deleteTask(taskId: TaskId): PlannerOutcome<Unit>
 
     suspend fun shoppingLists(circleId: CircleId): PlannerOutcome<List<ShoppingList>>
     suspend fun createShoppingList(circleId: CircleId, list: ShoppingList): PlannerOutcome<ShoppingList>
+    suspend fun renameShoppingList(listId: ShoppingListId, title: String): PlannerOutcome<Unit>
+    suspend fun deleteShoppingList(listId: ShoppingListId): PlannerOutcome<Unit>
     suspend fun shoppingItems(listId: ShoppingListId): PlannerOutcome<List<ShoppingItem>>
     suspend fun addShoppingItem(listId: ShoppingListId, item: ShoppingItem): PlannerOutcome<ShoppingItem>
     suspend fun setItemCompleted(itemId: ShoppingItemId, completed: Boolean): PlannerOutcome<ShoppingItem>
@@ -114,16 +119,19 @@ object UnavailablePlannerGateway : PlannerGateway {
     override suspend fun gathering(gatheringId: GatheringId) = no<GatheringView>()
     override suspend fun attendees(gatheringId: GatheringId) = no<List<AttendeeArrival>>()
     override suspend fun createGathering(circleId: CircleId, gathering: Gathering, invite: List<AccountId>) = no<GatheringView>()
-    override suspend fun updateGathering(gatheringId: GatheringId, title: String?, notes: String?, window: TimeWindow?, venue: Venue?, ifUnchangedSince: Instant?) = no<GatheringView>()
+    override suspend fun updateGathering(gatheringId: GatheringId, title: String?, notes: String?, window: TimeWindow?, venue: Venue?, ifUnchangedSince: Instant?, clearVenue: Boolean) = no<GatheringView>()
     override suspend fun cancelGathering(gatheringId: GatheringId) = no<GatheringView>()
     override suspend fun respond(gatheringId: GatheringId, answer: Rsvp, shareArrival: Boolean) = no<GatheringView>()
     override suspend fun invite(gatheringId: GatheringId, accounts: List<AccountId>) = no<GatheringView>()
     override suspend fun tasks(circleId: CircleId) = no<List<Task>>()
     override suspend fun createTask(circleId: CircleId, task: Task) = no<Task>()
     override suspend fun setTaskCompleted(taskId: TaskId, completed: Boolean) = no<Task>()
+    override suspend fun assignTask(taskId: TaskId, assignment: Assignment) = no<Task>()
     override suspend fun deleteTask(taskId: TaskId) = no<Unit>()
     override suspend fun shoppingLists(circleId: CircleId) = no<List<ShoppingList>>()
     override suspend fun createShoppingList(circleId: CircleId, list: ShoppingList) = no<ShoppingList>()
+    override suspend fun renameShoppingList(listId: ShoppingListId, title: String) = no<Unit>()
+    override suspend fun deleteShoppingList(listId: ShoppingListId) = no<Unit>()
     override suspend fun shoppingItems(listId: ShoppingListId) = no<List<ShoppingItem>>()
     override suspend fun addShoppingItem(listId: ShoppingListId, item: ShoppingItem) = no<ShoppingItem>()
     override suspend fun setItemCompleted(itemId: ShoppingItemId, completed: Boolean) = no<ShoppingItem>()

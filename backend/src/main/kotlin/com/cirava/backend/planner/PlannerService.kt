@@ -13,6 +13,7 @@ import com.cirava.app.domain.permission.Resource
 import com.cirava.app.domain.planner.Announcement
 import com.cirava.app.domain.planner.AnnouncementId
 import com.cirava.app.domain.planner.ArrivalState
+import com.cirava.app.domain.planner.Assignment
 import com.cirava.app.domain.planner.Attendee
 import com.cirava.app.domain.planner.Gathering
 import com.cirava.app.domain.planner.GatheringGrantId
@@ -304,7 +305,7 @@ class PlannerService(
             return@transaction PlannerOutcome.Err(PlannerFailure.Stale)
         }
         val changed = fanOut(tx, PlannerStore.getGathering(tx, gatheringId)!!, circleId)
-        notify(tx, PlannerPushEvents.GATHERING_CHANGED, circleId, g.id.value, changed.recipients - actor)
+        notify(tx, PlannerPushEvents.GATHERING_CHANGED, circleId, g.id.value, changed.recipients + UUID.fromString(g.host.value) - actor)
         PlannerOutcome.Ok(changed)
     }
 
@@ -330,7 +331,8 @@ class PlannerService(
         }
         val result = fanOut(tx, PlannerStore.getGathering(tx, gatheringId)!!, circleId)
         // Called off once: a second cancel (a retry, or two people tapping it) tells nobody again.
-        if (!alreadyCancelled) notify(tx, PlannerPushEvents.GATHERING_CANCELLED, circleId, g.id.value, result.recipients - actor)
+        // The host too, when it was an owner or admin who called it off.
+        if (!alreadyCancelled) notify(tx, PlannerPushEvents.GATHERING_CANCELLED, circleId, g.id.value, result.recipients + UUID.fromString(g.host.value) - actor)
         PlannerOutcome.Ok(result)
     }
 
@@ -411,8 +413,15 @@ class PlannerService(
         val gate = authorize(tx, actor, Action.ViewPlanner, Resource.CircleResource(CircleId(circleId.toString())))
         if (gate != null) return@transaction PlannerOutcome.Err(gate)
         val id = UUID.fromString(draft.id.value)
-        PlannerStore.getTask(tx, id)?.let { return@transaction PlannerOutcome.Ok(taskFanOut(tx, it, circleId)) }
+        PlannerStore.getTask(tx, id)?.let { existing ->
+            // A retry answers with the task it made. An id from another circle answers nothing about it:
+            // this used to return that circle's task to whoever posted its id here (2026-11-24).
+            if (existing.circleId.value != circleId.toString()) return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.TASK_NOT_FOUND))
+            return@transaction PlannerOutcome.Ok(taskFanOut(tx, existing, circleId))
+        }
+        assigneeProblem(tx, circleId, draft.assignment)?.let { return@transaction PlannerOutcome.Err(it) }
         PlannerStore.insertTask(tx, draft)
+        notifyAssigned(tx, circleId, actor, before = Assignment.Unassigned, after = draft.assignment)
         PlannerOutcome.Ok(taskFanOut(tx, PlannerStore.getTask(tx, id)!!, circleId))
     }
 
@@ -449,10 +458,27 @@ class PlannerService(
         val updated = runCatching { edit(task).copy(updatedAt = now) }.getOrElse {
             return@transaction invalid("Malformed", it.message ?: "That change is not valid.")
         }
+        if (updated.assignment != task.assignment) assigneeProblem(tx, circleId, updated.assignment)?.let { return@transaction PlannerOutcome.Err(it) }
         if (!PlannerStore.updateTask(tx, updated, ifUnchangedSince)) {
             return@transaction PlannerOutcome.Err(PlannerFailure.Stale)
         }
+        notifyAssigned(tx, circleId, actor, before = task.assignment, after = updated.assignment)
         PlannerOutcome.Ok(taskFanOut(tx, PlannerStore.getTask(tx, taskId)!!, circleId))
+    }
+
+    /** Something can only be given to somebody who is in the circle to do it. */
+    private fun assigneeProblem(tx: Tx, circleId: UUID, assignment: Assignment): PlannerFailure? {
+        val who = (assignment as? Assignment.Member)?.accountId?.value ?: return null
+        val account = runCatching { UUID.fromString(who) }.getOrNull() ?: return PlannerFailure.Denied(PlannerReasons.NOT_A_MEMBER)
+        val membership = CircleStore.getMembership(tx, circleId, account)
+        return if (membership?.state == MembershipState.Active) null else PlannerFailure.Denied(PlannerReasons.NOT_A_MEMBER)
+    }
+
+    /** Tells the person a task was just given to, unless they gave it to themselves or already had it. */
+    private fun notifyAssigned(tx: Tx, circleId: UUID, actor: UUID, before: Assignment, after: Assignment) {
+        val who = (after as? Assignment.Member)?.accountId?.value?.let { UUID.fromString(it) } ?: return
+        if (who == actor || after == before) return
+        notify(tx, PlannerPushEvents.TASK_ASSIGNED, circleId, circleId.toString(), setOf(who))
     }
 
     suspend fun deleteTask(actor: UUID, taskId: UUID): PlannerOutcome<PlannerFanOut<TaskId>> = db.transaction { tx ->
@@ -478,7 +504,40 @@ class PlannerService(
             val gate = authorize(tx, actor, Action.ManageShoppingList, Resource.CircleResource(CircleId(circleId.toString())))
             if (gate != null) return@transaction PlannerOutcome.Err(gate)
             PlannerStore.insertList(tx, draft)
-            PlannerOutcome.Ok(PlannerFanOut(PlannerStore.getList(tx, UUID.fromString(draft.id.value))!!, circleId, recipients(tx, circleId, actor)))
+            val list = PlannerStore.getList(tx, UUID.fromString(draft.id.value))!!
+            // As for a task: an id from another circle answers nothing about it.
+            if (list.circleId.value != circleId.toString()) return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.LIST_NOT_FOUND))
+            PlannerOutcome.Ok(PlannerFanOut(list, circleId, recipients(tx, circleId, actor)))
+        }
+
+    /** Renames a list, for anybody who keeps it — the same rule as adding to it. */
+    suspend fun renameList(actor: UUID, listId: UUID, title: String): PlannerOutcome<PlannerFanOut<com.cirava.app.domain.planner.ShoppingList>> =
+        db.transaction { tx ->
+            val list = PlannerStore.getList(tx, listId, forUpdate = true)
+                ?: return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.LIST_NOT_FOUND))
+            val circleId = UUID.fromString(list.circleId.value)
+            val gate = authorize(tx, actor, Action.ManageShoppingList, Resource.CircleResource(list.circleId))
+            if (gate != null) return@transaction PlannerOutcome.Err(gate)
+            val renamed = runCatching { list.copy(title = title.trim(), updatedAt = clock.instant()) }.getOrElse {
+                return@transaction invalid("Malformed", it.message ?: "That name is not valid.")
+            }
+            PlannerStore.renameList(tx, renamed)
+            PlannerOutcome.Ok(PlannerFanOut(renamed, circleId, recipients(tx, circleId, actor)))
+        }
+
+    /**
+     * Deletes a list and everything on it, for anybody who keeps it: the same people may already take
+     * every line off it one by one. Idempotent: one already gone answers Ok(null), so a deletion queued
+     * offline and replayed never fails, and an unknown id reveals nothing.
+     */
+    suspend fun deleteList(actor: UUID, listId: UUID): PlannerOutcome<PlannerFanOut<com.cirava.app.domain.planner.ShoppingListId>?> =
+        db.transaction { tx ->
+            val list = PlannerStore.getList(tx, listId, forUpdate = true) ?: return@transaction PlannerOutcome.Ok(null)
+            val circleId = UUID.fromString(list.circleId.value)
+            val gate = authorize(tx, actor, Action.ManageShoppingList, Resource.CircleResource(list.circleId))
+            if (gate != null) return@transaction PlannerOutcome.Err(gate)
+            PlannerStore.deleteList(tx, listId)
+            PlannerOutcome.Ok(PlannerFanOut(list.id, circleId, recipients(tx, circleId, actor)))
         }
 
     suspend fun items(actor: UUID, listId: UUID): PlannerOutcome<List<com.cirava.app.domain.planner.ShoppingItem>> = db.read { tx ->
@@ -497,7 +556,11 @@ class PlannerService(
             val gate = authorize(tx, actor, Action.ManageShoppingList, Resource.CircleResource(list.circleId))
             if (gate != null) return@transaction PlannerOutcome.Err(gate)
             val id = UUID.fromString(draft.id.value)
-            PlannerStore.getItem(tx, id)?.let { return@transaction PlannerOutcome.Ok(PlannerFanOut(it, circleId, recipients(tx, circleId, actor))) }
+            PlannerStore.getItem(tx, id)?.let { existing ->
+                if (existing.listId != list.id) return@transaction PlannerOutcome.Err(PlannerFailure.NotFound(PlannerReasons.ITEM_NOT_FOUND))
+                return@transaction PlannerOutcome.Ok(PlannerFanOut(existing, circleId, recipients(tx, circleId, actor)))
+            }
+            assigneeProblem(tx, circleId, draft.assignment)?.let { return@transaction PlannerOutcome.Err(it) }
             PlannerStore.insertItem(tx, draft)
             PlannerOutcome.Ok(PlannerFanOut(PlannerStore.getItem(tx, id)!!, circleId, recipients(tx, circleId, actor)))
         }
@@ -904,6 +967,7 @@ object PlannerPushEvents {
     const val GATHERING_CANCELLED = "GatheringCancelled"
     const val GATHERING_STARTING_SOON = "GatheringStartingSoon"
     const val ANNOUNCEMENT_POSTED = "AnnouncementPosted"
+    const val TASK_ASSIGNED = "TaskAssigned"
 
     /** ~40 characters each: a hundred keeps a payload well inside the outbox's 8 KiB bound. */
     const val RECIPIENTS_PER_EVENT = 100
@@ -915,6 +979,7 @@ object PlannerPushEvents {
         GATHERING_CANCELLED -> com.cirava.contract.v1.PushKeys.TARGET_GATHERING_CANCELLED
         GATHERING_STARTING_SOON -> com.cirava.contract.v1.PushKeys.TARGET_GATHERING_SOON
         ANNOUNCEMENT_POSTED -> com.cirava.contract.v1.PushKeys.TARGET_ANNOUNCEMENT
+        TASK_ASSIGNED -> com.cirava.contract.v1.PushKeys.TARGET_TASK_ASSIGNED
         else -> null
     }
 }

@@ -27,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import com.cirava.app.core.design.CiravaElevation
 import com.cirava.app.core.design.CiravaSpacing
 import com.cirava.app.core.design.component.EmptyState
@@ -64,7 +66,12 @@ fun GatheringDetailScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     /** The reader planned it. A host is never "not invited" to their own gathering (found on the phone). */
-    isHost: Boolean = false
+    isHost: Boolean = false,
+    /** Opens the form on this gathering. Null where editing is not offered. */
+    onEdit: (() -> Unit)? = null,
+    /** A change is on its way to the server, and why the last one did not get there. */
+    saving: Boolean = false,
+    problem: String? = null
 ) {
     if (view == null) {
         EmptyState(
@@ -197,10 +204,25 @@ fun GatheringDetailScreen(
             }
         }
 
+        if (saving) {
+            Text(
+                stringResource(R.string.planner_copy_sync_saving),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("gathering.saving").semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
+            )
+        }
+        problem?.let { com.cirava.app.core.design.component.DegradedBanner(message = it, modifier = Modifier.testTag("gathering.problem")) }
+
         if (canEdit && !gathering.isCancelled) {
+            onEdit?.let { edit ->
+                OutlinedButton(onClick = edit, enabled = !saving, modifier = Modifier.fillMaxWidth().testTag("gathering.edit")) {
+                    Text(stringResource(R.string.gathering_detail_edit))
+                }
+            }
             // Calling it off tells everybody it was planned with; one stray tap should not do that.
             var confirming by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-            OutlinedButton(onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().testTag("gathering.cancel")) {
+            OutlinedButton(onClick = { confirming = true }, enabled = !saving, modifier = Modifier.fillMaxWidth().testTag("gathering.cancel")) {
                 Text(stringResource(R.string.gathering_detail_call_this_off))
             }
             if (confirming) {

@@ -63,6 +63,25 @@ class NotificationPolicyTest {
         assertTrue(NotificationPolicy.decide(security, context(prefs)) is NotificationDecision.DeliverNow)
     }
 
+    /**
+     * An alert to an emergency contact names no circle. The group key was `circleId!!`, so the first one
+     * to reach a phone with Cirava in the background would have thrown (found 2026-11-24); in front it
+     * returned before the line, which is why nothing had noticed.
+     */
+    @Test
+    fun `an alert and a request to an emergency contact are shown in the background, without a circle`() {
+        val alert = CiravaEvent(
+            EventId("a1"), now, EventCategory.Safety, EventPriority.Urgent, me, sara, null,
+            EventKind.EmergencyContactAlert(SafetyAlertId("alert-1"), com.cirava.app.domain.safety.SafetyAlertReason.HelpRequested)
+        )
+        assertEquals(NotificationDecision.DeliverNow(null, DecisionReason.Urgent), NotificationPolicy.decide(alert, context()))
+        val request = CiravaEvent(
+            EventId("r1"), now, EventCategory.Safety, EventPriority.Normal, me, sara, null,
+            EventKind.EmergencyContactRequested(com.cirava.app.domain.safety.EmergencyContactId("contact-1"))
+        )
+        assertEquals(NotificationDecision.DeliverNow(null), NotificationPolicy.decide(request, context()))
+    }
+
     // ---- deduplication ------------------------------------------------------------
 
     @Test

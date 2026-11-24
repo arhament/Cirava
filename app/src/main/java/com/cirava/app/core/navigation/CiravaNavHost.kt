@@ -240,6 +240,20 @@ fun CiravaNavHost(
         snackbar.showSnackbar(when (m) { is DrivingMessage.Success -> m.text; is DrivingMessage.Failure -> m.text }.resolve(context))
         driving.clearMessage()
     }
+    // Every automation result — saved, refused, could not be reached — was set and shown nowhere (2026-11-24).
+    if (automation != null) {
+        val automationMessage by automation.message.collectAsStateWithLifecycle()
+        LaunchedEffect(automationMessage) {
+            val m = automationMessage ?: return@LaunchedEffect
+            if (m is com.cirava.app.features.automation.AutomationMessage.Pending) return@LaunchedEffect // the builder's own button says so
+            snackbar.showSnackbar(when (m) {
+                is com.cirava.app.features.automation.AutomationMessage.Info -> m.text
+                is com.cirava.app.features.automation.AutomationMessage.Problem -> m.text
+                is com.cirava.app.features.automation.AutomationMessage.Pending -> m.text
+            }.resolve(context))
+            automation.consumeMessage()
+        }
+    }
     val messagingMessage by messaging.message.collectAsStateWithLifecycle()
     LaunchedEffect(messagingMessage) {
         val m = messagingMessage ?: return@LaunchedEffect
@@ -620,7 +634,10 @@ fun CiravaNavHost(
                             venue = draft.venue,
                             // The circle's other active members, by the name this reader knows them by
                             // (ADR 0053): a nickname, their chosen name, or a short code — never an email.
-                            invitable = ui.members.map { it.value to com.cirava.app.domain.identity.PersonNames.of(it) },
+                            // Editing offers only the people not already asked.
+                            invitable = ui.members
+                                .filter { m -> draft.editing == null || ui.openAttendees.none { it.accountId == m } && ui.open?.gathering?.host != m }
+                                .map { it.value to com.cirava.app.domain.identity.PersonNames.of(it) },
                             busy = ui.loading || saving,
                             problem = if (saving) null else ui.message?.resolve(),
                             onPickVenue = { navController.navigate(CiravaDestinations.Main.GATHERING_VENUE) },
@@ -631,7 +648,10 @@ fun CiravaNavHost(
                                 // It used to clear the form and close before the server answered, so a
                                 // refused or offline create lost everything that had been typed.
                                 saving = true
-                                planner.createGathering(title, start, end, allDay, draft.venue, invite) { created ->
+                                if (draft.editing != null) planner.updateGathering(title, start, end, allDay, draft.venue, invite) { saved ->
+                                    saving = false
+                                    if (saved) { planner.cancelGatheringDraft(); navController.popBackStack() }
+                                } else planner.createGathering(title, start, end, allDay, draft.venue, invite) { created ->
                                     saving = false
                                     if (created) {
                                         planner.cancelGatheringDraft()
@@ -679,7 +699,9 @@ fun CiravaNavHost(
                                 ui = ui,
                                 now = java.time.Instant.now(),
                                 readerZone = java.time.ZoneId.systemDefault(),
-                                onCreate = { planner.createTask(it, null) },
+                                onCreate = { title -> planner.createTask(title, null) },
+                                onCreateFor = { title, assignment -> planner.createTask(title, null, assignment) },
+                                onAssign = planner::assignTask,
                                 onToggle = { planner.setTaskCompleted(it.id, it.state != com.cirava.app.domain.planner.TaskState.Completed) },
                                 onDelete = { planner.deleteTask(it) }
                             )
@@ -701,7 +723,9 @@ fun CiravaNavHost(
                                 onCreateList = { planner.createShoppingList(it) },
                                 onAddItem = { listId, name -> planner.addShoppingItem(listId, name, null) },
                                 onToggleItem = { itemId, completed -> planner.setItemCompleted(itemId, completed) },
-                                onRemoveItem = planner::removeShoppingItem
+                                onRemoveItem = planner::removeShoppingItem,
+                                onRenameList = planner::renameShoppingList,
+                                onDeleteList = planner::deleteShoppingList
                             )
                         }
                     }
@@ -751,6 +775,7 @@ fun CiravaNavHost(
                         val id = entry.arguments?.getString(CiravaDestinations.Main.GATHERING_ID_ARG).orEmpty()
                         val ui = planner.state.collectAsStateWithLifecycle().value
                         LaunchedEffect(id) {
+                            planner.clearMessage()
                             if (id.isNotBlank()) planner.openGathering(com.cirava.app.domain.planner.GatheringId(id))
                         }
                         com.cirava.app.features.planner.GatheringDetailScreen(
@@ -780,7 +805,12 @@ fun CiravaNavHost(
                             },
                             onCancel = { ui.open?.let { planner.cancelGathering(it.gathering.id) } },
                             onBack = { planner.closeGathering(); navController.popBackStack() },
-                            isHost = ui.open != null && ui.me != null && ui.open.gathering.host == ui.me
+                            isHost = ui.open != null && ui.me != null && ui.open.gathering.host == ui.me,
+                            onEdit = ui.open?.let { view ->
+                                { planner.editGathering(view); navController.navigate(CiravaDestinations.Main.GATHERING_NEW) }
+                            },
+                            saving = ui.sync == com.cirava.app.features.planner.SyncState.Saving,
+                            problem = ui.message?.resolve()
                         )
                     }
                 }
@@ -1045,7 +1075,9 @@ fun CiravaNavHost(
                             onAddCondition = automation::addCondition,
                             onRemoveCondition = automation::removeCondition,
                             onChooseAction = automation::chooseAction,
-                            onSave = { automation.save(); navController.popBackStack() },
+                            // Closes once the server has the rule. It used to close at once, so a rule refused
+                            // or never sent looked saved.
+                            onSave = { automation.save { saved -> if (saved) navController.popBackStack() } },
                             onCancel = { automation.cancelBuilding(); navController.popBackStack() }
                         )
                     }
@@ -1234,6 +1266,7 @@ private fun routeFor(target: NotificationTarget): String = when (target) {
     NotificationTarget.OpenDriving -> CiravaDestinations.Main.DRIVING
     is NotificationTarget.OpenConversation -> CiravaDestinations.Main.conversation(target.conversationId.value)
     NotificationTarget.OpenPlanner -> CiravaDestinations.Main.PLANNER
+    NotificationTarget.OpenAutomations -> CiravaDestinations.Main.AUTOMATIONS
     is NotificationTarget.OpenAnnouncements -> CiravaDestinations.Main.PLANNER_ANNOUNCEMENTS
     is NotificationTarget.OpenGathering -> CiravaDestinations.Main.gathering(target.gatheringId.value)
 }

@@ -31,6 +31,12 @@ object PlannerCopy {
 
     val NO_BACKEND: UiText = res(R.string.planner_copy_no_backend_the_planner_is_shared_with)
     val OFFLINE: UiText = res(R.string.planner_copy_offline_you_re_offline_this_is)
+    /** A change that was not kept: never the sentence above, which promises that it was (2026-11-24). */
+    val OFFLINE_NOT_SAVED: UiText = res(R.string.planner_copy_offline_not_saved)
+    /** A read that did not complete: nothing of the reader's is waiting. */
+    val OFFLINE_READING: UiText = res(R.string.planner_copy_offline_reading)
+    /** Something kept while offline that the server has now refused: it is gone, and says so. */
+    val REFUSED_LATER: UiText = res(R.string.planner_copy_refused_later)
     val NOT_ALLOWED: UiText = res(R.string.planner_copy_not_allowed_you_can_t_do_that)
     val GONE: UiText = res(R.string.planner_copy_gone_that_isn_t_here_any)
     val CONFLICT: UiText = res(R.string.planner_copy_conflict_somebody_else_changed_this_while)

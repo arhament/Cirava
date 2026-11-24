@@ -67,9 +67,7 @@ class SafetySync @Inject constructor(
                     .collect { syncAll() }
             }
         }
-        scope.launch {
-            push.wakeUps.collect { w -> if (w.targetType == PushKeys.TARGET_SAFETY) syncAll(CircleId(w.targetId)) }
-        }
+        push.onWakeUp { w -> if (w.targetType == PushKeys.TARGET_SAFETY) syncAll(CircleId(w.targetId)) }
         // ...and hand it to a persisted system job too, which keeps trying with the app closed, after
         // the process dies and after a reboot. Whichever gets there first delivers; the other finds nothing.
         scope.launch { safety.unsentToServer.collect { if (it) SafetyDeliveryJob.schedule(context) } }

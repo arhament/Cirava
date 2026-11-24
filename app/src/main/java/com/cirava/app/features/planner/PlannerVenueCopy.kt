@@ -19,6 +19,8 @@ object PlannerVenueCopy {
     val CREATE_WHEN: UiText = res(R.string.planner_venue_create_when_when)
     val CREATE_WHERE: UiText = res(R.string.planner_venue_create_where_where)
     val CREATE_INVITE: UiText = res(R.string.planner_venue_create_invite_who)
+    val EDIT_TITLE: UiText = res(R.string.planner_venue_edit_title)
+    val EDIT_SAVE: UiText = res(R.string.planner_venue_edit_save)
     val CREATE_SAVE: UiText = res(R.string.planner_venue_create_save_create_gathering)
 
     val ADD_VENUE: UiText = res(R.string.planner_venue_add_venue_add_a_venue)

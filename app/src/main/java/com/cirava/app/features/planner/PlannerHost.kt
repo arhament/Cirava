@@ -137,15 +137,35 @@ interface PlannerHost {
     /** The form changed (a name typed, a day or time chosen, someone invited). */
     fun editGatheringDraft(draft: GatheringDraft)
 
+    /** Opens the form on a gathering that exists, holding what it says now. */
+    fun editGathering(view: GatheringView)
+
+    /**
+     * Saves the form over the gathering being edited. Refused as a conflict if somebody changed it since
+     * the form opened; the form stays as it was either way.
+     */
+    fun updateGathering(
+        title: String,
+        startsAt: Instant,
+        endsAt: Instant?,
+        allDay: Boolean,
+        venue: Venue?,
+        invite: List<String>,
+        onSettled: (Boolean) -> Unit = {}
+    )
+
     fun respond(gatheringId: GatheringId, answer: Rsvp, shareArrival: Boolean)
 
     fun cancelGathering(gatheringId: GatheringId)
 
-    fun createTask(title: String, dueAt: Instant?)
+    fun createTask(title: String, dueAt: Instant?, assignment: com.cirava.app.domain.planner.Assignment = com.cirava.app.domain.planner.Assignment.Unassigned)
+    fun assignTask(taskId: TaskId, assignment: com.cirava.app.domain.planner.Assignment)
     fun setTaskCompleted(taskId: TaskId, completed: Boolean)
     fun deleteTask(taskId: TaskId)
 
     fun createShoppingList(title: String)
+    fun renameShoppingList(listId: ShoppingListId, title: String)
+    fun deleteShoppingList(listId: ShoppingListId)
     fun addShoppingItem(listId: ShoppingListId, name: String, quantity: String?)
     fun setItemCompleted(itemId: ShoppingItemId, completed: Boolean)
     fun removeShoppingItem(itemId: ShoppingItemId)
@@ -181,13 +201,35 @@ data class GatheringDraft(
     val date: java.time.LocalDate? = null,
     val time: java.time.LocalTime? = null,
     val allDay: Boolean = false,
-    val invited: Set<String> = emptySet()
+    val invited: Set<String> = emptySet(),
+    /** The gathering being edited, and the version the form was opened on. Null for a new one. */
+    val editing: GatheringId? = null,
+    val seen: Instant? = null,
+    /** The zone its times are written in, how long it lasts and when it was: kept unless changed. */
+    val zone: java.time.ZoneId? = null,
+    val length: java.time.Duration? = null,
+    val originalStart: Instant? = null,
+    val hadVenue: Boolean = false
 ) {
     /** A venue was chosen: the map stops answering, and nothing typed so far is touched. */
     fun withVenue(chosen: Venue): GatheringDraft = copy(venue = chosen, pickingOnMap = false, pickedPoint = null)
 
     /** The venue removed; again, nothing else. */
     fun withoutVenue(): GatheringDraft = copy(venue = null, pickedPoint = null)
+
+    companion object {
+        /** The form, opened on a gathering that exists. */
+        fun of(view: GatheringView): GatheringDraft {
+            val g = view.gathering
+            val local = g.window.startsAt.atZone(g.window.zone)
+            return GatheringDraft(
+                venue = g.venue, title = g.title, date = local.toLocalDate(),
+                time = local.toLocalTime().takeUnless { g.window.allDay }, allDay = g.window.allDay,
+                editing = g.id, seen = g.updatedAt, zone = g.window.zone, length = g.window.duration(),
+                originalStart = g.window.startsAt, hadVenue = g.venue != null
+            )
+        }
+    }
 }
 
 /** Keeps the tasks ticked off this session (2026-11-23), so an accidental tick can be undone. */

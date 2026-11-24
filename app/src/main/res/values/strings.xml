@@ -2160,4 +2160,49 @@
     <string name="automation_builder_every_day_at">Every day at %1$s</string>
     <string name="automation_builder_after">After %1$s</string>
     <string name="automation_toggle_described">Run “%1$s”</string>
+
+    <!-- Emergency-contact requests -->
+    <string name="notification_kind_contact_requested">Someone chose you as an emergency contact</string>
+    <string name="notification_kind_contact_requested_text">Open Cirava to see who asked, and say yes or no.</string>
+
+    <!-- Planner: editing, assigning, list management, honest offline words -->
+    <string name="planner_copy_offline_not_saved">You\'re offline, so this wasn\'t saved. Try again when you\'re back.</string>
+    <string name="planner_copy_offline_reading">You\'re offline. What you see here may be out of date.</string>
+    <string name="planner_copy_refused_later">Something you changed while offline couldn\'t be accepted, so it wasn\'t saved. Check it and try again.</string>
+    <string name="planner_venue_edit_title">Edit gathering</string>
+    <string name="planner_venue_edit_save">Save changes</string>
+    <string name="gathering_detail_edit">Edit</string>
+    <string name="shopping_list_new">New list</string>
+    <string name="shopping_list_rename">Rename</string>
+    <string name="shopping_list_rename_described">Rename %1$s</string>
+    <string name="shopping_list_delete">Delete list</string>
+    <string name="shopping_list_delete_described">Delete %1$s</string>
+    <string name="shopping_list_delete_confirm_title">Delete \"%1$s\"?</string>
+    <string name="tasks_assign">Assign</string>
+    <string name="tasks_assign_described">Choose who does %1$s</string>
+    <string name="tasks_for_you">For you</string>
+    <string name="tasks_for_person">For %1$s</string>
+    <string name="tasks_assign_me">Me</string>
+    <string name="tasks_assign_anyone">Anyone in the circle</string>
+    <string name="tasks_assign_nobody">Nobody in particular</string>
+    <string name="tasks_new_for">For: %1$s</string>
+    <string name="tasks_new_for_described">New task for: %1$s. Double tap to change.</string>
+    <plurals name="shopping_list_delete_confirm_body">
+        <item quantity="one">It goes for everyone in the circle, with the %1$d item on it. This can\'t be undone.</item>
+        <item quantity="other">It goes for everyone in the circle, with the %1$d items on it. This can\'t be undone.</item>
+    </plurals>
+
+    <!-- Automations: time picker, honest save, notifications -->
+    <string name="automation_builder_choose_time">Choose a time</string>
+    <string name="automation_builder_choose_after">Only after…</string>
+    <string name="automation_builder_time_note">It runs within about five minutes of the time you choose.</string>
+    <string name="automation_copy_offline_not_saved">You\'re offline, so this wasn\'t saved. Try again when you\'re back.</string>
+    <string name="notification_kind_automation_fired">A reminder from Cirava</string>
+    <string name="notification_kind_automation_fired_text">One of your automations ran. Open Cirava to see which.</string>
+    <string name="notification_kind_automation_fired_in">An automation in %1$s ran. Open Cirava to see which.</string>
+
+    <!-- Continuous sharing disclosure -->
+    <string name="cloud_sharing_disclosure_title">Share even when Cirava is closed?</string>
+    <string name="cloud_sharing_disclosure_body">Cirava collects your location and shows it to the people you choose, even when the app is closed or not in use, until you turn this off. That is how they can see you are on your way or have arrived. A notification with a Stop button is shown the whole time.</string>
+    <string name="cloud_sharing_disclosure_confirm">Turn on</string>
 </resources>

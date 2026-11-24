@@ -20,6 +20,8 @@ import com.cirava.app.domain.planner.GatheringId
 import com.cirava.app.domain.planner.GatheringLifecycle
 import com.cirava.app.domain.planner.GatheringView
 import com.cirava.app.domain.planner.PlannerChange
+import com.cirava.app.domain.planner.Assignment
+import com.cirava.app.domain.planner.TaskState
 import com.cirava.app.domain.planner.PlannerGateway
 import com.cirava.app.domain.planner.PlannerOutcome
 import com.cirava.app.domain.planner.Rsvp
@@ -70,6 +72,7 @@ class PlannerNotifier(
         val me = me() ?: return@withLock
         when (targetType) {
             PushKeys.TARGET_ANNOUNCEMENT -> announcementsIn(CircleId(targetId), me)
+            PushKeys.TARGET_TASK_ASSIGNED -> tasksIn(CircleId(targetId), me)
             PushKeys.TARGET_GATHERING_INVITED, PushKeys.TARGET_GATHERING_CHANGED,
             PushKeys.TARGET_GATHERING_CANCELLED, PushKeys.TARGET_GATHERING_SOON -> {
                 val id = runCatching { GatheringId(targetId) }.getOrNull() ?: return@withLock
@@ -91,6 +94,7 @@ class PlannerNotifier(
         circles.forEach { circle ->
             invitationsIn(circle, me)
             announcementsIn(circle, me)
+            tasksIn(circle, me)
         }
     }
 
@@ -100,6 +104,7 @@ class PlannerNotifier(
         when (change.kind) {
             PlannerChangeKinds.GATHERING -> invitationsIn(change.circleId, me)
             PlannerChangeKinds.ANNOUNCEMENT -> announcementsIn(change.circleId, me)
+            PlannerChangeKinds.TASK -> tasksIn(change.circleId, me)
         }
     }
 
@@ -158,6 +163,17 @@ class PlannerNotifier(
         fresh.forEach { announced.add(announcementKey(it.id.value)) }
     }
 
+    /**
+     * Tasks somebody else gave this person and they have not been told about. The server does not say
+     * who assigned one, so one this person made themselves is assumed to be their own doing.
+     */
+    private suspend fun tasksIn(circle: CircleId, me: AccountId) {
+        val recent = clock.instant().minus(CATCH_UP_CREATED_WITHIN)
+        val list = (gateway.tasks(circle) as? PlannerOutcome.Ok)?.value ?: return
+        list.filter { (it.assignment as? Assignment.Member)?.accountId == me && it.creator != me && it.state == TaskState.Open && !it.updatedAt.isBefore(recent) }
+            .forEach { announce(taskKey(it.id.value), event(me, actor = it.creator, circle = circle, kind = EventKind.TaskAssigned(it.id))) }
+    }
+
     private suspend fun announce(key: String, event: CiravaEvent) {
         if (announced.contains(key)) return
         emit(event)
@@ -183,6 +199,7 @@ class PlannerNotifier(
 
         fun invitedKey(id: GatheringId) = "invited:${id.value}"
         fun announcementKey(id: String) = "announcement:$id"
+        fun taskKey(id: String) = "task:$id"
     }
 }
 
@@ -196,7 +213,7 @@ class PlannerNotificationSync @Inject constructor(
     private val foreground: AppForegroundState,
     private val cloud: com.cirava.app.data.location.cloud.LocationCloudService,
     notifications: NotificationService,
-    announced: AnnouncedPlannerItems,
+    private val announced: AnnouncedPlannerItems,
     private val clock: Clock,
     private val scope: CoroutineScope
 ) {
@@ -212,9 +229,7 @@ class PlannerNotificationSync @Inject constructor(
     fun start() {
         if (started || gateway === UnavailablePlannerGateway) return
         started = true
-        scope.launch {
-            push.wakeUps.collect { w -> if (w.targetType in PushKeys.PLANNER_TARGETS) notifier.onWakeUp(w.targetType, w.targetId) }
-        }
+        push.onWakeUp { w -> if (w.targetType in PushKeys.PLANNER_TARGETS) notifier.onWakeUp(w.targetType, w.targetId) }
         scope.launch { cloud.plannerChanges.collect { notifier.onRealtime(it) } }
         scope.launch {
             identity.awaitSessionState()
@@ -225,6 +240,8 @@ class PlannerNotificationSync @Inject constructor(
                         .map { it.id }
                     notifier.catchUp(mine)
                 }
+                // Whoever signs in next on this phone starts with nothing from the person before.
+                if (state is SessionState.Unauthenticated || state is SessionState.Revoked) announced.clear()
             }
         }
     }
@@ -234,6 +251,7 @@ class PlannerNotificationSync @Inject constructor(
 interface AnnouncedPlannerItems {
     fun contains(key: String): Boolean
     fun add(key: String)
+    fun clear()
 }
 
 class SharedPreferencesAnnouncedPlannerItems @Inject constructor(
@@ -247,6 +265,8 @@ class SharedPreferencesAnnouncedPlannerItems @Inject constructor(
         val next = (keys() + key).toList().takeLast(MAX)
         prefs.edit { putString(KEY, next.joinToString(",")) }
     }
+
+    override fun clear() = prefs.edit { clear() }
 
     private fun keys(): LinkedHashSet<String> =
         prefs.getString(KEY, null)?.split(',')?.filter { it.isNotBlank() }?.toCollection(LinkedHashSet()) ?: LinkedHashSet()

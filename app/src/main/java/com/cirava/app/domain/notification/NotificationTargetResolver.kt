@@ -51,6 +51,7 @@ class NotificationTargetResolver @Inject constructor(
             // navigates, and a gathering the person may not see comes back absent (docs/adr/0044).
             is NotificationTarget.OpenGathering -> TargetResolution.Navigate(target)
             NotificationTarget.OpenPlanner,
+            NotificationTarget.OpenAutomations,
             NotificationTarget.OpenLocationSharing,
             NotificationTarget.OpenSession,
             NotificationTarget.OpenNotificationSettings,

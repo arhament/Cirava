@@ -57,10 +57,15 @@ class ContactAlertSync @Inject constructor(
         scope.launch {
             identity.awaitSessionState()
             combine(identity.sessionState, foreground.isForeground) { s, f -> s to f }.distinctUntilChanged().collectLatest { (state, inForeground) ->
-                if (state is SessionState.Authenticated && inForeground) check()
+                if (state is SessionState.Authenticated && inForeground) { check(); checkRequests() }
+                // Whoever signs in next on this phone starts with nothing from the person before.
+                if (state is SessionState.Unauthenticated || state is SessionState.Revoked) announced.clear()
             }
         }
-        scope.launch { push.wakeUps.collect { if (it.targetType == PushKeys.TARGET_CONTACT_ALERT) check() } }
+        push.onWakeUp {
+            if (it.targetType == PushKeys.TARGET_CONTACT_ALERT) check()
+            if (it.targetType == PushKeys.TARGET_CONTACT_REQUEST) checkRequests()
+        }
     }
 
     /** One read; returns the alerts it announced. Unreachable announces nothing and remembers nothing. */
@@ -76,7 +81,38 @@ class ContactAlertSync @Inject constructor(
         fresh
     }
 
+    /**
+     * Requests to be somebody's emergency contact that this phone has not announced (2026-11-24). Until
+     * this, the wake-up for one only refreshed a screen that happened to be open: the person asked was
+     * never told, and the person asking was left waiting on them.
+     */
+    suspend fun checkRequests(): List<com.cirava.app.domain.safety.IncomingContactRequest> = one.withLock {
+        val gateway = gateway ?: return@withLock emptyList()
+        val me = (identity.sessionState.value as? SessionState.Authenticated)?.session?.accountId ?: return@withLock emptyList()
+        val requests = (gateway.incomingRequests() as? ContactsResult.Ok)?.value ?: return@withLock emptyList()
+        val fresh = requests.filter { it.owner != me && !announced.contains(requestKey(it)) }
+        fresh.forEach { request ->
+            notifications.evaluate(requestEventFor(request, me))
+            announced.add(requestKey(request))
+        }
+        fresh
+    }
+
     companion object {
+        /** Asked again later is a new question. */
+        fun requestKey(r: com.cirava.app.domain.safety.IncomingContactRequest) = listOf("request", r.contactId.value, r.askedAt.epochSecond).joinToString(":")
+
+        fun requestEventFor(request: com.cirava.app.domain.safety.IncomingContactRequest, me: AccountId) = CiravaEvent(
+            id = EventId(UUID.randomUUID().toString()),
+            occurredAt = request.askedAt,
+            category = EventCategory.Safety,
+            priority = EventPriority.Normal,
+            recipient = me,
+            actor = request.owner,
+            circleId = null,
+            kind = EventKind.EmergencyContactRequested(request.contactId)
+        )
+
         fun eventFor(alert: ContactAlert, me: AccountId) = CiravaEvent(
             id = EventId(UUID.randomUUID().toString()),
             occurredAt = alert.createdAt,
@@ -94,6 +130,7 @@ class ContactAlertSync @Inject constructor(
 interface AnnouncedContactAlerts {
     fun contains(alertId: String): Boolean
     fun add(alertId: String)
+    fun clear()
 }
 
 class SharedPreferencesAnnouncedContactAlerts @Inject constructor(
@@ -108,6 +145,8 @@ class SharedPreferencesAnnouncedContactAlerts @Inject constructor(
         val next = (ids() + alertId).toList().takeLast(MAX)
         prefs.edit { putString(KEY, next.joinToString(",")) }
     }
+
+    override fun clear() = prefs.edit { clear() }
 
     private fun ids(): LinkedHashSet<String> =
         prefs.getString(KEY, null)?.split(',')?.filter { it.isNotBlank() }?.toCollection(LinkedHashSet()) ?: LinkedHashSet()
