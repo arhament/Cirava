@@ -126,6 +126,8 @@ class CircleFlowTest {
     fun `a link invitation is redeemed by exactly one person, who waits for confirmation`() = TestInfra.app(backend) {
         val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cy = signIn(client, "cy")
         val circle = client.create(ana).circle
+        // Each step at its own time: the last assertion reads the outbox in order of time.
+        clock.advance(1)
         val invitation = client.invite(ana, circle.circleId)
         assertEquals("Pending", invitation.invitation.state)
         assertTrue(invitation.token.length >= 32)
@@ -133,6 +135,7 @@ class CircleFlowTest {
 
         // Ana cannot redeem her own link; Ben and Cy race for the single use.
         assertEquals("Invitation:InviterCannotAccept", client.accept(ana, invitation.token).errorReason())
+        clock.advance(1)
         val results = coroutineScope { listOf(ben, cy).map { g -> async(Dispatchers.IO) { client.accept(g, invitation.token) } }.awaitAll() }
         assertEquals(1, results.count { it.status == HttpStatusCode.OK }, results.map { it.status }.toString())
         val loser = results.single { it.status != HttpStatusCode.OK }
@@ -150,6 +153,7 @@ class CircleFlowTest {
         assertEquals(listOf("CircleCreated", "InvitationCreated", "InvitationAccepted"), anaView.events.map { it.kind })
 
         // Confirmation by the owner activates; the new member then sees everyone and the history.
+        clock.advance(1)
         val confirmed = client.mutate<Unit>("/v1/circles/${circle.circleId}/members/${winner.accountId}/confirm", ana).view()
         assertEquals("Active", confirmed.memberships.single { it.accountId == winner.accountId }.state)
         val memberView = client.get("/v1/circles/${circle.circleId}") { auth(winner) }.view()
