@@ -36,7 +36,7 @@ and a legal reading of the privacy policy.
 | 17 | Off-machine backups deleted after 30 days | Done 24 Nov, on the owner's yes | Rule read back: delete `cirava-*` after 30 days; permission for Object Storage on that one bucket only; a new backup still made and uploaded after it. First deletion 22 Dec. The privacy and account-deletion pages that promise it are live |
 | 17b | Older copies the rule does not reach | Done 24 Nov, on the owner's yes: the standby's stopped database and three dumps; this PC's old volume and 14 dump files (7 of them empty or cut short) | Each listed first and compared: the same one account as production, and the standby's one circle is in production. The newest bucket backup restored before anything went (111 rows, 52 tables, 93 foreign keys). No unnamed volume holds data. The standby has today's kit and backend, configuration valid, nothing running |
 | 17c | An old production backend was starting on this PC with Docker Desktop, holding real push and email credentials and a 21 Nov copy of the data | Found and removed 24 Nov | Its log: six starts, no push, no email. Docker Desktop resumes what was running when it closed, whatever the restart setting |
-| 18 | Backend of this candidate live | Done | 24 Nov 08:31 UTC, no migration, rollback `prebuilt/app.prev-dad406b` |
+| 18 | Backend of this candidate live | Done | 24 Nov 14:04 UTC, no migration, rollback `prebuilt/app.prev-9964f5f`; privacy page carries the new sentence about names |
 
 ## C. Security and privacy
 
@@ -101,15 +101,15 @@ text), the assistant, paid plans.
 
 | | |
 |---|---|
-| Version | 1.0, versionCode **4**, `com.cirava.app`, release variant (R8 on). **Built and audited, not installed**; v3 (`3da247b`) is on the Xiaomi |
+| Version | 1.0, versionCode **4**, `com.cirava.app`, release variant (R8 on). Installed on the Xiaomi over v3, 24 Nov 19:04, on the owner's yes: data and sign-in kept, cold start 1.5 s, no crash |
 | Commit | `32d7598`; only documents follow it |
 | AAB | `D:CiravaBackupselease-v4-32d7598cirava-1.0-4.aab`, 62,647,561 bytes, SHA-256 `cb6bb34c87ae0698c8cd2aae570b80636da929e02e4a4d67492a945b0952aaaf` |
-| APK (same build) | `cirava-1.0-4.apk`, SHA-256 `2e0027f8c8bbae0d2a74c9e5e2555582ef014df9ab13a2f3a74371cbd2d531c3`; its code was run on the Xiaomi as the side-by-side test build, not as this file |
+| APK (same build) | `cirava-1.0-4.apk`, SHA-256 `2e0027f8c8bbae0d2a74c9e5e2555582ef014df9ab13a2f3a74371cbd2d531c3`; this is the file installed |
 | Mapping | `mapping.txt.gz` beside it, SHA-256 `7df78ea1…f7f34`; also inside the AAB |
 | Signed with | The upload key, SHA-256 `86:AB:C2:57:…:D2:79`; keystore and its backup have equal checksums |
 | Built with | AGP 9.4.0, Gradle 9.6.0, Kotlin 2.2.10, JDK 25 |
 | Audits | `release-manifest-audit.mjs` 18/18, `release-apk-audit.mjs` 10 pass, 0 fail (line for line what v3 gives). Four Google keys are in the app: Cirava's Maps key (manifest) and Firebase key, and one constant each inside Google's Navigation and Places libraries |
-| Backend, schema | Live: 9964f5f since 24 Nov 11:46 UTC; V025, 25 of 25. **This candidate's server changes (section I) are not deployed**; no migration. Old phones work with the new server and the new phone with the old server; live safety needs both |
+| Backend, schema | Built from `e004dea` (no source change since the tested 748c64f), live since 24 Nov 14:04 UTC on the owner's yes; jar checksum read back; backup taken and copied off first; rollback `prebuilt/app.prev-9964f5f`; V025, no migration. First minutes with v4: every answer 200, realtime connected, nothing 500 |
 | Not established | Byte-for-byte reproducibility: the same commit was not built twice |
 
 Tests, 24 November 2026, read from the JUnit files:
