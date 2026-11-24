@@ -32,7 +32,7 @@ and a legal reading of the privacy policy.
 | 14 | Monitoring and alerts | Done | 35 checks + 6 from outside, every 5 min; both test emails accepted by Brevo. **Owner: confirm they arrived (check spam)** |
 | 15 | Logs rotate; backend holds no schema password; rpcbind off; secrets folder closed | Done | Read back on the server |
 | 16 | TURN: private ranges refused, quotas, no TCP relay | Done | Relay to relay 80/80 on UDP and TCP; metadata and tailnet refused. The relay's own address stays reachable over UDP, which relayed calls need; only Tailscale listens there |
-| 17a | A dissolved circle and everything in it deleted 30 days later | Built and tested, **not deployed: owner decision**. Deploying deletes nothing until 23 Dec 2026 | Backend 417/0/0 with it; removing either guard makes the tests fail. `scripts/dissolved-circles-preview.sql` on production, 24 Nov: two circles (one from 22 Nov with a gathering, task, list, message and check-in; today's test circle with a gathering), nobody in either, nothing due. Expired ("for an occasion") circles are **not** covered |
+| 17a | A dissolved circle and everything in it deleted 30 days later | Done: live since 24 Nov 11:46 UTC. First deletion due 23 Dec 2026 10:24 UTC | Backend 417/0/0 with it; removing either guard makes the tests fail. `scripts/dissolved-circles-preview.sql` on production, 24 Nov: two circles (one from 22 Nov with a gathering, task, list, message and check-in; today's test circle with a gathering), nobody in either, nothing due. After deploying and two maintenance passes: every one of 52 tables unchanged, 0 errors. Expired ("for an occasion") circles are **not** covered |
 | 17 | Backups deleted after 30 days | **Owner decision** | `infra/oracle/backup-retention.mjs --apply`; then deploy the privacy pages that say so |
 | 18 | Backend of this candidate live | Done | 24 Nov 08:31 UTC, no migration, rollback `prebuilt/app.prev-dad406b` |
 
@@ -109,7 +109,7 @@ text), the assistant, paid plans.
 | Signed with | The upload key, SHA-256 `86:AB:C2:57:…:D2:79`; keystore and its backup have equal checksums |
 | Built with | AGP 9.4.0, Gradle 9.6.0, Kotlin 2.2.10, JDK 25 |
 | Audits | `release-manifest-audit.mjs` 18/18, `release-apk-audit.mjs` 11 pass, 0 fail. Four Google keys are in the app: Cirava's Maps key (manifest) and Firebase key, and one constant each inside Google's Navigation and Places libraries |
-| Backend, schema | Built from 5c587e2, live since 24 Nov 08:31 UTC; V025, 25 of 25. Shared code has since gained one optional argument the server does not use |
+| Backend, schema | Built from 9964f5f, live since 24 Nov 11:46 UTC (5c587e2 before it, rollback `prebuilt/app.prev-5c587e2`); V025, 25 of 25. Shared code has since gained one optional argument the server does not use |
 | Not established | Byte-for-byte reproducibility: the same commit was not built twice |
 
 Tests, 24 November 2026, read from the JUnit files:
