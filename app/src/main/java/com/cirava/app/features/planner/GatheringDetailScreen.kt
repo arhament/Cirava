@@ -218,7 +218,10 @@ fun GatheringDetailScreen(
         problem?.let { com.cirava.app.core.design.component.DegradedBanner(message = it, modifier = Modifier.testTag("gathering.problem")) }
 
         if (canEdit && !gathering.isCancelled) {
-            onEdit?.let { edit ->
+            // [canEdit] is "may call it off": the host, or the circle's owner or admin. Changing it is the host's alone --
+            // the server refuses anybody else -- so an owner looking at somebody else's plans is offered no Edit that
+            // would only end in "You can't do that here" (found 2026-11-26).
+            if (isHost) onEdit?.let { edit ->
                 OutlinedButton(onClick = edit, enabled = !saving, modifier = Modifier.fillMaxWidth().testTag("gathering.edit")) {
                     Text(stringResource(R.string.gathering_detail_edit))
                 }

@@ -312,6 +312,38 @@ class PlannerSurfacesTest {
     }
 
     @Test
+    fun anOwnerMayCallOffSomebodyElsesGatheringButIsNotOfferedEdit() {
+        val view = GatheringView(gathering(), myRsvp = Rsvp.Going, summary = RsvpSummary(going = 1))
+        composeTestRule.setContent {
+            CiravaTheme {
+                GatheringDetailScreen(
+                    view = view, attendees = emptyList(), readerZone = zone, now = now,
+                    canEdit = true, onRespond = { _, _ -> }, onNavigate = null, onCancel = {}, onBack = {},
+                    isHost = false, onEdit = {}
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("gathering.cancel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gathering.edit").assertDoesNotExist()
+    }
+
+    @Test
+    fun theHostIsOfferedEditAndCallOff() {
+        val view = GatheringView(gathering(), myRsvp = null, summary = RsvpSummary())
+        composeTestRule.setContent {
+            CiravaTheme {
+                GatheringDetailScreen(
+                    view = view, attendees = emptyList(), readerZone = zone, now = now,
+                    canEdit = true, onRespond = { _, _ -> }, onNavigate = null, onCancel = {}, onBack = {},
+                    isHost = true, onEdit = {}
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("gathering.edit").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gathering.cancel").assertIsDisplayed()
+    }
+
+    @Test
     fun thereIsNoNavigateButtonWhenThereIsNoWayToGetThere() {
         // A gathering with no venue, or one called off: the action does not exist, so the button
         // is absent rather than present and dead.

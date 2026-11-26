@@ -292,4 +292,75 @@ class RealtimeFlowTest {
         }
         anaWs.close()
     }
+
+    private suspend fun HttpClient.gathering(host: SessionGrant, circle: String, visibility: String, invite: List<SessionGrant>): String {
+        val id = UUID.randomUUID().toString()
+        val made = json(
+            "/v1/circles/$circle/gatherings", host,
+            """{"gatheringId":"$id","title":"Lunch","startsAt":"${clock.instant().plusSeconds(7200)}","endsAt":"${clock.instant().plusSeconds(9000)}","zone":"Asia/Karachi","visibility":"$visibility","invite":[${invite.joinToString(",") { "\"" + it.accountId + "\"" }}]}"""
+        )
+        assertEquals(HttpStatusCode.Created, made.status, made.bodyAsText())
+        return id
+    }
+
+    private suspend fun DefaultClientWebSocketSession.follow(circle: String) { sendFrame(RealtimeClientFrame.Subscribe(circle)); expectSubscribed(circle) }
+
+    @Test
+    fun `a host sees the owner call off their gathering live, and the owner is not told of their own act`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cy = signIn(client, "cy")
+        val circle = client.family(ana, ben, cy)
+        // Ben hosts; Ana owns the circle. Only a host edits (the evaluator refuses anybody else), but the owner may call
+        // it off -- and that is exactly the change the host must not miss.
+        val id = client.gathering(ben, circle, "Circle", emptyList())
+        val ws = wsClient(this)
+        val benWs = ws.open(ben).also { it.follow(circle) }; val anaWs = ws.open(ana).also { it.follow(circle) }; val cyWs = ws.open(cy).also { it.follow(circle) }
+        try {
+            assertEquals(HttpStatusCode.Forbidden, client.json("/v1/gatherings/$id", ana, """{"title":"Lunch, later"}""").status, "not the host")
+            assertTrue(benWs.heard<RealtimeServerFrame.Planner>().isEmpty(), "a refused edit tells nobody")
+
+            assertEquals(HttpStatusCode.OK, client.delete("/v1/gatherings/$id") { auth(ana); header("Idempotency-Key", UUID.randomUUID().toString()) }.status)
+            assertEquals(listOf(com.cirava.contract.v1.PlannerChangeKinds.GATHERING_CANCELLED to id), benWs.heard<RealtimeServerFrame.Planner>().map { it.kind to it.id }, "the host")
+            assertEquals(listOf(id), cyWs.heard<RealtimeServerFrame.Planner>().map { it.id }, "the rest of the circle")
+            assertTrue(anaWs.heard<RealtimeServerFrame.Planner>().isEmpty(), "not the owner who did it")
+        } finally { benWs.close(); anaWs.close(); cyWs.close() }
+    }
+
+    @Test
+    fun `an invite-only gathering is heard by those invited and its host only, including someone invited later`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cy = signIn(client, "cy")
+        val circle = client.family(ana, ben, cy)
+        val ws = wsClient(this)
+        val anaWs = ws.open(ana).also { it.follow(circle) }; val benWs = ws.open(ben).also { it.follow(circle) }; val cyWs = ws.open(cy).also { it.follow(circle) }
+        val id = client.gathering(ana, circle, "InvitedOnly", listOf(ben))
+        assertEquals(listOf(id), benWs.heard<RealtimeServerFrame.Planner>().map { it.id })
+        assertTrue(cyWs.heard<RealtimeServerFrame.Planner>().isEmpty(), "not invited, not told")
+        anaWs.heard<RealtimeServerFrame.Planner>()
+
+        assertEquals(HttpStatusCode.OK, client.json("/v1/gatherings/$id/invite", ana, """{"accounts":["${cy.accountId}"]}""").status)
+        assertEquals(listOf(id), cyWs.heard<RealtimeServerFrame.Planner>().map { it.id }, "invited now")
+        assertEquals(listOf(id), benWs.heard<RealtimeServerFrame.Planner>().map { it.id }, "the guest list changed for the one already invited")
+
+        assertEquals(HttpStatusCode.OK, client.json("/v1/gatherings/$id/rsvp", cy, """{"rsvp":"Maybe","shareArrival":false}""").status)
+        assertEquals(listOf(id), anaWs.heard<RealtimeServerFrame.Planner>().map { it.id }, "the host")
+        assertEquals(listOf(id), benWs.heard<RealtimeServerFrame.Planner>().map { it.id }, "the other guest")
+        assertTrue(cyWs.heard<RealtimeServerFrame.Planner>().isEmpty(), "their own answer")
+        anaWs.close(); benWs.close(); cyWs.close()
+    }
+
+    @Test
+    fun `a shopping item ticked by one person is seen live by whoever made the list`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val circle = client.family(ana, ben)
+        val list = UUID.randomUUID(); val item = UUID.randomUUID()
+        assertEquals(HttpStatusCode.Created, client.json("/v1/circles/$circle/shopping", ana, """{"listId":"$list","title":"Groceries"}""").status)
+        assertEquals(HttpStatusCode.Created, client.json("/v1/shopping/$list/items", ana, """{"itemId":"$item","name":"Bread"}""").status)
+        val ws = wsClient(this)
+        val anaWs = ws.open(ana).also { it.follow(circle) }; val benWs = ws.open(ben).also { it.follow(circle) }
+
+        val ticked = client.json("/v1/shopping-items/$item", ben, """{"completed":true}""")
+        assertEquals(HttpStatusCode.OK, ticked.status, ticked.bodyAsText())
+        assertEquals(listOf(com.cirava.contract.v1.PlannerChangeKinds.SHOPPING_ITEM to item.toString()), anaWs.heard<RealtimeServerFrame.Planner>().map { it.kind to it.id })
+        assertTrue(benWs.heard<RealtimeServerFrame.Planner>().isEmpty())
+        anaWs.close(); benWs.close()
+    }
 }
