@@ -1240,7 +1240,10 @@
     <string name="circles_overview_row_description">%1$s, %2$s, you are %3$s, %4$s</string>
     <string name="circles_overview_row_line">%1$s · %2$s · %3$s</string>
     <string name="circles_overview_empty_description">A circle is a group of people who agree to share with each other. Start with the people closest to you.</string>
-    <string name="create_circle_keep_it_under">Keep it under %1$d characters</string>
+    <plurals name="create_circle_keep_it_under">
+        <item quantity="one">Keep it under %1$d character</item>
+        <item quantity="other">Keep it under %1$d characters</item>
+    </plurals>
     <string name="circles_vm_joined">You joined the circle</string>
     <string name="circles_vm_not_an_invitation_link">That doesn\'t look like a Cirava invitation link</string>
     <string name="circles_vm_dissolved">Circle dissolved</string>
@@ -1315,7 +1318,10 @@
     <string name="messaging_copy_error_conversation_closed">This conversation has ended.</string>
     <string name="messaging_copy_error_no_shared_circle">You can only message people you share an active circle with.</string>
     <string name="messaging_copy_error_blank">Write something first.</string>
-    <string name="messaging_copy_error_too_long">That\'s too long — %1$d characters at most.</string>
+    <plurals name="messaging_copy_error_too_long">
+        <item quantity="one">That\'s too long — %1$d character at most.</item>
+        <item quantity="other">That\'s too long — %1$d characters at most.</item>
+    </plurals>
     <string name="messaging_copy_error_cannot_send">That message can\'t be sent.</string>
     <string name="messaging_copy_error_denied">You can\'t do that: %1$s.</string>
     <string name="messaging_copy_error_storage_unavailable">Messages can\'t be saved on this phone right now.</string>
@@ -1789,8 +1795,14 @@
     <string name="places_vm_updated">Place updated</string>
     <string name="places_vm_deleted">Place deleted</string>
     <string name="places_vm_cleared">Saved places were cleared</string>
-    <string name="place_search_type_at_least">Type at least %1$d characters — a school, a street, a shop.</string>
-    <string name="place_keep_name_under">Keep it under %1$d characters</string>
+    <plurals name="place_search_type_at_least">
+        <item quantity="one">Type at least %1$d character — a school, a street, a shop.</item>
+        <item quantity="other">Type at least %1$d characters — a school, a street, a shop.</item>
+    </plurals>
+    <plurals name="place_keep_name_under">
+        <item quantity="one">Keep it under %1$d character</item>
+        <item quantity="other">Keep it under %1$d characters</item>
+    </plurals>
     <string name="place_spot">Spot: %1$s</string>
     <string name="place_scope_source">%1$s · %2$s</string>
 
@@ -2013,7 +2025,10 @@
     <string name="membership_vm_not_confirmed">Google Play reported the purchase, but Cirava couldn\'t confirm it yet.</string>
     <string name="membership_vm_purchase_safe">Your purchase is safe with Google Play. Cirava will confirm it when it can be reached.</string>
     <string name="membership_free_includes_automations">Free includes %1$d. Rules you already have keep running if Plus ends.</string>
-    <string name="membership_family_up_to">Plus for up to %1$d people in one circle you own</string>
+    <plurals name="membership_family_up_to">
+        <item quantity="one">Plus for up to %1$d person in one circle you own</item>
+        <item quantity="other">Plus for up to %1$d people in one circle you own</item>
+    </plurals>
     <string name="membership_plan_everything_included">Everything is included</string>
     <string name="membership_plan_plus">Cirava Plus</string>
     <string name="membership_plan_free">Free</string>

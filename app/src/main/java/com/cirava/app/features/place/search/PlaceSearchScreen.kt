@@ -2,6 +2,7 @@ package com.cirava.app.features.place.search
 
 import com.cirava.app.core.text.resolve
 import com.cirava.app.R
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -131,7 +132,7 @@ fun PlaceSearchContent(
             SearchBox(state.query, onQueryChanged)
             when (val s = state.search) {
                 PlaceSearchState.Idle -> Text(
-                    if (PlaceSearchQuery.normalise(state.query).length < PlaceSearchQuery.MIN_LENGTH) stringResource(R.string.place_search_type_at_least, PlaceSearchQuery.MIN_LENGTH) else "",
+                    if (PlaceSearchQuery.normalise(state.query).length < PlaceSearchQuery.MIN_LENGTH) pluralStringResource(R.plurals.place_search_type_at_least, PlaceSearchQuery.MIN_LENGTH, PlaceSearchQuery.MIN_LENGTH) else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = CiravaSpacing.lg)
@@ -211,7 +212,7 @@ private fun ConfirmPlace(details: PlaceDetails, saving: Boolean, onClearSelectio
             label = { Text(stringResource(R.string.place_search_name)) },
             singleLine = true,
             isError = name.isNotEmpty() && !valid,
-            supportingText = { if (name.trim().length > Place.MAX_NAME_LENGTH) Text(stringResource(R.string.place_keep_name_under, Place.MAX_NAME_LENGTH)) },
+            supportingText = { if (name.trim().length > Place.MAX_NAME_LENGTH) Text(pluralStringResource(R.plurals.place_keep_name_under, Place.MAX_NAME_LENGTH, Place.MAX_NAME_LENGTH)) },
             modifier = Modifier.fillMaxWidth()
         )
         Text(stringResource(R.string.place_search_this_place_is_my), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)

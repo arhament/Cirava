@@ -4,6 +4,7 @@ import com.cirava.app.core.text.resolve
 import com.cirava.app.core.text.raw
 import com.cirava.app.core.text.UiText
 import com.cirava.app.R
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -158,7 +159,7 @@ fun CreatePlaceScreen(
                 label = { Text(stringResource(R.string.place_screens_name)) },
                 singleLine = true,
                 isError = name.isNotEmpty() && !valid,
-                supportingText = { if (name.trim().length > Place.MAX_NAME_LENGTH) Text(stringResource(R.string.place_keep_name_under, Place.MAX_NAME_LENGTH)) },
+                supportingText = { if (name.trim().length > Place.MAX_NAME_LENGTH) Text(pluralStringResource(R.plurals.place_keep_name_under, Place.MAX_NAME_LENGTH, Place.MAX_NAME_LENGTH)) },
                 modifier = Modifier.fillMaxWidth()
             )
             Text(stringResource(R.string.place_spot, PlaceCopy.coordinate(coordinate)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

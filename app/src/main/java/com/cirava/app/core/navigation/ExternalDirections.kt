@@ -3,7 +3,7 @@ package com.cirava.app.core.navigation
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -48,7 +48,7 @@ object ExternalDirections {
     /** Opens the first that something on the phone can handle. False when nothing could. */
     fun open(context: Context, destination: Coordinate, label: String?): Boolean {
         for (c in candidates(destination, label)) {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(c.uri)).apply {
+            val intent = Intent(Intent.ACTION_VIEW, c.uri.toUri()).apply {
                 c.packageName?.let(::setPackage)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }

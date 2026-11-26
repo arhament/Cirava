@@ -121,7 +121,7 @@ object MessagingCopy {
         MessagingError.NoSharedCircle -> res(R.string.messaging_copy_error_no_shared_circle)
         is MessagingError.InvalidBody -> when (val r = error.result) {
             MessagePolicy.Result.Blank -> res(R.string.messaging_copy_error_blank)
-            is MessagePolicy.Result.TooLong -> res(R.string.messaging_copy_error_too_long, r.max)
+            is MessagePolicy.Result.TooLong -> plural(R.plurals.messaging_copy_error_too_long, r.max, r.max)
             is MessagePolicy.Result.Valid -> res(R.string.messaging_copy_error_cannot_send)
         }
         is MessagingError.Denied -> res(R.string.messaging_copy_error_denied, CircleCopy.denial(error.reason))

@@ -6,8 +6,6 @@ import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 
 /**
  * Words chosen in code but resolved in the reader's language (docs/l10n/localization-plan.md).
@@ -78,8 +76,7 @@ fun UiText.resolve(context: Context): String = resolve(context.resources)
 @Composable
 @ReadOnlyComposable
 fun UiText.resolve(): String {
-    LocalConfiguration.current
-    return resolve(LocalContext.current.resources)
+    return resolve(androidx.compose.ui.platform.LocalResources.current)
 }
 
 fun res(@StringRes id: Int, vararg args: Any): UiText = UiText.Res(id, *args)

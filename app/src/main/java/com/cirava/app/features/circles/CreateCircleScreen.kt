@@ -1,6 +1,7 @@
 package com.cirava.app.features.circles
 
 import com.cirava.app.R
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -68,7 +69,7 @@ fun CreateCircleScreen(
                 singleLine = true,
                 isError = name.isNotEmpty() && !nameValid,
                 supportingText = {
-                    if (name.trim().length > Circle.MAX_NAME_LENGTH) Text(stringResource(R.string.create_circle_keep_it_under, Circle.MAX_NAME_LENGTH))
+                    if (name.trim().length > Circle.MAX_NAME_LENGTH) Text(pluralStringResource(R.plurals.create_circle_keep_it_under, Circle.MAX_NAME_LENGTH, Circle.MAX_NAME_LENGTH))
                 },
                 modifier = Modifier.fillMaxWidth()
             )

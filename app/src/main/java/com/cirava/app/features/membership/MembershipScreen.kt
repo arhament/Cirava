@@ -4,6 +4,7 @@ import com.cirava.app.core.text.resolve
 import com.cirava.app.core.text.res
 import com.cirava.app.core.text.UiText
 import com.cirava.app.R
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import androidx.core.net.toUri
@@ -149,7 +150,7 @@ private fun Content(state: MembershipState.Content, ownedCircles: List<OwnedCirc
             ListCard {
                 ListRow(stringResource(R.string.membership_ask_about_your_circle), icon = Icons.Filled.Star, subtitle = stringResource(R.string.membership_the_assistant_answers_from_what_your_cir), tint = tint, tileColor = tile, showChevron = false)
                 ListRow(stringResource(R.string.membership_more_automations), icon = CiravaIcons.Bolt, subtitle = stringResource(R.string.membership_free_includes_automations, e.freeAutomations), tint = tint, tileColor = tile, showChevron = false)
-                ListRow(stringResource(R.string.membership_family_plan), icon = CiravaIcons.Group, subtitle = stringResource(R.string.membership_family_up_to, BillingLimits.FAMILY_MAX_MEMBERS), tint = tint, tileColor = tile, showChevron = false)
+                ListRow(stringResource(R.string.membership_family_plan), icon = CiravaIcons.Group, subtitle = pluralStringResource(R.plurals.membership_family_up_to, BillingLimits.FAMILY_MAX_MEMBERS, BillingLimits.FAMILY_MAX_MEMBERS), tint = tint, tileColor = tile, showChevron = false)
             }
         }
 
