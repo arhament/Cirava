@@ -48,7 +48,7 @@ and a legal reading of the privacy policy.
 | 22 | Ids from another circle no longer return that object; assignees must be members | Done, tested |
 | 23 | `ACCESS_BACKGROUND_LOCATION` and storage removed from the release (the Navigation SDK added them) | Done |
 | 24 | Signing passwords and two Google keys were printed into a private session on 23 Nov | **Owner**: section E |
-| 25 | HawkScan | Not run: no `HAWK_API_KEY` |
+| 25 | HawkScan | Not run: no `HAWK_API_KEY` (needs a StackHawk account: owner's decision) |
 | 26 | Penetration test, certification | Not done, not claimed |
 | 27 | Accessibility: automated checks | Done in October; **TalkBack walkthrough: owner** |
 | 28 | Text: English only, all in resources except the backend's own messages and automation sentences | Accepted for the first release |
@@ -64,7 +64,7 @@ Costs: **US$25 once** for the Play account. Everything else here is free. Nothin
 
 | # | Do | Where | Detail | Cost | Then |
 |---|---|---|---|---|---|
-| E3 | Change the signing password | PowerShell on this PC, below | One script does all of it: checks the certificate and that it can sign, then changes the keystore, its backup and the settings, or nothing | 0 | Delete `*.previous` after the next release build works |
+| E3 | Change the signing password | PowerShell on this PC, below | Retested in full on throwaway keystores, 26 Nov: 25 of 25 checks; the certificate stays the same; a release signed with the changed key verifies; the real keystore was not touched | 0 | Delete `*.previous` after the next release build works |
 | E4 | Decide about Google billing **before 24 December 2026** | [console.cloud.google.com/billing](https://console.cloud.google.com/billing) → My Billing Account | Read there 24 Nov: free trial, **ends 24 December 2026**, $300 of $300 left, $0 spent. **If nothing is done the map and place search stop that day and nothing is charged.** *Upgrade* keeps them: use inside the free monthly amounts stays free, above them the card is charged | 0 to look; 0 within the free amounts | Say if and when you upgrade; E5 the same hour |
 | E5 | Cap the daily use, straight after upgrading | [Quotas](https://console.cloud.google.com/iam-admin/quotas?project=cirava-509311&service=places.googleapis.com) | **Cannot be done first**: read 24 Nov, all 30 Places limits say *Adjustable: No* on a free trial (175,000 autocompletes a day). The figures, under the free amounts, are in `free-setup-guide.md`. **A budget alert only emails; a quota stops.** I can set them once you have upgraded | 0 | — |
 | E6 | Replace the two Google keys | [Credentials](https://console.cloud.google.com/apis/credentials) | They are in every APK and restricted to the app, so this is tidiness, not an emergency. Keep the restrictions: package `com.cirava.app` and both SHA-1s | 0 | Put the new ones in `local.properties`; I rebuild |
@@ -101,29 +101,29 @@ text), the assistant, paid plans.
 
 | | |
 |---|---|
-| Version | 1.0, versionCode **4**, `com.cirava.app`, release variant (R8 on). Installed on the Xiaomi over v3, 24 Nov 19:04, on the owner's yes: data and sign-in kept, cold start 1.5 s, no crash |
-| Commit | `32d7598`; only documents follow it |
-| AAB | `D:CiravaBackupselease-v4-32d7598cirava-1.0-4.aab`, 62,647,561 bytes, SHA-256 `cb6bb34c87ae0698c8cd2aae570b80636da929e02e4a4d67492a945b0952aaaf` |
-| APK (same build) | `cirava-1.0-4.apk`, SHA-256 `2e0027f8c8bbae0d2a74c9e5e2555582ef014df9ab13a2f3a74371cbd2d531c3`; this is the file installed |
-| Mapping | `mapping.txt.gz` beside it, SHA-256 `7df78ea1…f7f34`; also inside the AAB |
+| Version | 1.0, versionCode **5**, `com.cirava.app`, release variant (R8 on). Built and audited 26 Nov; **not installed**: v4 is on the Xiaomi |
+| Commit | `948bf1d`; only documents follow it |
+| AAB | `D:\CiravaBackups\release-v5-948bf1d\cirava-1.0-5.aab`, 62,648,105 bytes, SHA-256 `8ecd1a39fc37f529de7eb3d847e3a3d19a76e9df3d4667c505e5b6a4e8c47664` |
+| APK (same build) | `cirava-1.0-5.apk`, SHA-256 `e1b99dc24cc23a41f5db7a3c18f49cf0d766b60b8185f9eff13ff30d3d798dc0` |
+| Mapping | `mapping.txt.gz` beside it, SHA-256 `860b6fd2…0b523`; also inside the AAB |
 | Signed with | The upload key, SHA-256 `86:AB:C2:57:…:D2:79`; keystore and its backup have equal checksums |
 | Built with | AGP 9.4.0, Gradle 9.6.0, Kotlin 2.2.10, JDK 25 |
 | Audits | `release-manifest-audit.mjs` 18/18, `release-apk-audit.mjs` 10 pass, 0 fail (line for line what v3 gives). Four Google keys are in the app: Cirava's Maps key (manifest) and Firebase key, and one constant each inside Google's Navigation and Places libraries |
-| Backend, schema | Built from `e004dea` (no source change since the tested 748c64f), live since 24 Nov 14:04 UTC on the owner's yes; jar checksum read back; backup taken and copied off first; rollback `prebuilt/app.prev-9964f5f`; V025, no migration. First minutes with v4: every answer 200, realtime connected, nothing 500 |
+| Backend, schema | Live: `e004dea` since 24 Nov 14:04 UTC; V025. Candidate 5 needs no server change (its only shared change is two read-only properties the server does not use) |
 | Not established | Byte-for-byte reproducibility: the same commit was not built twice |
 
 Tests, 24 November 2026, read from the JUnit files:
 
 | Suite | Passed | Failed | Skipped | When |
 |---|---|---|---|---|
-| App unit (`:app:testDebugUnitTest`) | 549 | 0 | 0 | 748c64f |
-| Shared (`:shared:test`) | 445 | 0 | 0 | 748c64f |
-| Backend (`:backend:test`, PostgreSQL and Redis) | 424 | 0 | 0 | 748c64f. Two runs before it stopped because the PC ran out of memory and the containers with it |
+| App unit (`:app:testDebugUnitTest`) | 555 | 0 | 0 | 26 Nov, before the gathering-screen change (Compose only; covered by the on-phone tests) |
+| Shared (`:shared:test`) | 445 | 0 | 0 | 26 Nov |
+| Backend (`:backend:test`, PostgreSQL and Redis) | 427 | 0 | 0 | 26 Nov, 11e842d. Three of the new tests failed first: each was the test assuming something the product does not do (an owner editing; a guest not told of a new invitee); fixed in the tests |
 | Backup script (`test-backup.sh`) | 15 | 0 | 0 | On the server |
-| Release lint | 0 errors, 7 warnings | | | 32d7598 |
+| Release lint | 0 errors, **0 warnings** (the seven fixed) | | | 26 Nov, 11e842d |
 | Text audit | 0 outside the allow-list | | | |
 | Dependencies (OSV) | 413 packages, 0 known | | | 2d9742a; no dependency has changed since |
-| **Instrumented, on the phone** | **Not run** | | | It installs a debug-signed `com.cirava.app`, which cannot replace the release without uninstalling it and losing the owner's data on the phone. Needs another phone, or a test build under its own name |
+| **Instrumented**, on the Infinix X6885 (Android 16), the owner's Xiaomi untouched | 170 | 1 | 9 opt-in measurements | 26 Nov, 11e842d + one test fix. Two more did not finish (see section J) |
 | **HawkScan, penetration test** | **Not run** | | | No key; no tester |
 
 ## H. On the Xiaomi, 24 November (HyperOS, release candidate, USB, charging, unlocked)
@@ -190,3 +190,18 @@ Known and left: somebody who is both in the circle and an emergency contact is t
 Suites after the fixes: app 549, shared 445, backend 424; 0 failed, 0 skipped. One backend test failed once on the way: it
 read four rows with the same time in an order nothing promised. Its steps now happen at their own times; what it
 checks is unchanged.
+
+## J. 26 November: checks before publication
+
+| Asked | Done | Evidence |
+|---|---|---|
+| Retest the password script fully | Yes | `infra/local/change-signing-password.test.ps1` on throwaway PKCS12 keystores: six refusals each change no file (mismatch, short, forbidden character, same as before, different certificate, wrong old password); the good path changes keystore, backup and both settings files (also lines written with spaces), keeps `.previous`, prints no password, leaves nothing in TEMP, and works twice in a row; certificate fingerprint identical. The version before the last fix fails exactly one check, so the checks can fail. A full release build signed with the changed throwaway key verifies (APK Signature Scheme v2, `CN=Throwaway`, fingerprint as expected). The real keystore, its backup and both real settings files: unchanged by checksum |
+| Seven lint warnings | Fixed | Five counts are now plurals (English said "1 characters"); text is read through `LocalResources`; `toUri`. Release lint: 0 issues |
+| Duplicate contact notifications | Fixed | One tray place per alert; a contact's version after the circle's is dropped; the circle's after the contact's replaces it in the tray (no second sound) and in the app. Three unit tests |
+| Host live updates and other two-person changes | Tested | Server: the owner calling off a member's gathering reaches the host live; an invite-only gathering reaches only those invited, a later invitee included, and the host hears an answer; a ticked shopping item reaches the list's maker; an owner's edit of somebody else's gathering is refused and tells nobody. App: the wake-up frame's wire format both ways, an unknown frame dropped, which kinds go live |
+| Found by those tests | Fixed | The app offered an owner **Edit** on somebody else's gathering, which the server refuses ("only a host edits"). Now only *Call this off*; two on-phone tests |
+| Push to a locked, idle phone | Done on the Xiaomi | Locked, screen off 18.6 min, forced deep Doze, on battery as far as Android knew, Cirava frozen by HyperOS: shown **4.7 s** after the server sent it. `docs/ops/xiaomi-notifications.md` |
+| Two-phone acceptance | Ready | `two-phone-test-plan.md` (rows D12–D13, E9–E12 added) and `infra/local/two-phone-day.sh` (check, install release only, mark, server, shots, tray) |
+| Instrumented suite | Run on the Infinix | 34 classes one at a time: **170 passed, 1 failed, 9 skipped** (measurements that need `-e benchmark`/`holdMinutes`/`offlineGate`, and one that needs a person to unlock). One failure was the test's own (it expected a 24-hour clock) and passes after the fix; the other is `theGeofenceEvaluatorProducesACrossingThatRunsARule`: the rule ran, a few seconds after the test's 30 s. Two did not finish in 5 minutes (`AndroidLocationDataSourceTest`'s real-fix test, `ContinuousSharingDeviceTest`). All three wait in the background, where the Infinix's own power manager ("Usf_Hiber") freezes the app's process, seen in its log. Exempting Cirava from it is a setting on that phone: not changed. The debug app and test app were uninstalled from the Infinix afterwards; it had no Cirava before |
+
+Nothing was published, bought, upgraded or sent to anybody. Production was not changed today.
