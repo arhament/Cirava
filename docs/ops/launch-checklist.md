@@ -101,7 +101,7 @@ text), the assistant, paid plans.
 
 | | |
 |---|---|
-| Version | 1.0, versionCode **5**, `com.cirava.app`, release variant (R8 on). Built and audited 26 Nov; **not installed**: v4 is on the Xiaomi |
+| Version | 1.0, versionCode **5**, `com.cirava.app`, release variant (R8 on). Merged and installed on the Xiaomi over v4, 26 Nov 16:11 PKT, on the owner's yes: data and sign-in kept, cold start 1.7 s (2.9 s the first time after installing), no crash; against production every answer 2xx or 304 and the live connection opened |
 | Commit | `948bf1d`; only documents follow it |
 | AAB | `D:\CiravaBackups\release-v5-948bf1d\cirava-1.0-5.aab`, 62,648,105 bytes, SHA-256 `8ecd1a39fc37f529de7eb3d847e3a3d19a76e9df3d4667c505e5b6a4e8c47664` |
 | APK (same build) | `cirava-1.0-5.apk`, SHA-256 `e1b99dc24cc23a41f5db7a3c18f49cf0d766b60b8185f9eff13ff30d3d798dc0` |
