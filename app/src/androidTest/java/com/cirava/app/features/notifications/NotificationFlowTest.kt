@@ -208,7 +208,8 @@ class NotificationFlowTest {
         composeTestRule.waitUntil(5_000) { !notifications.preferences.preferences.value.circleEnabled }
         composeTestRule.onNode(hasContentDescription("Quiet hours, off")).performScrollTo().performClick()
         composeTestRule.waitUntil(5_000) { notifications.preferences.preferences.value.quiet.enabled }
-        waitForText("From 22:00")
+        // As this phone writes 22:00: "22:00" on a 24-hour clock, "10:00 pm" on a 12-hour one (found on the Infinix, 2026-11-26).
+        waitForText(com.cirava.app.core.design.component.ClockFormat.format(java.time.LocalTime.of(22, 0), android.text.format.DateFormat.is24HourFormat(context), java.util.Locale.getDefault()))
         screenshot("notification-settings")
         println("CIRAVA-NOTIF settings enabled=$enabled")
     }
