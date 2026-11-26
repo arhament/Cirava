@@ -62,7 +62,7 @@ class AndroidNotificationDelivery @Inject constructor(
             .setStyle(NotificationCompat.BigTextStyle().bigText(notification.text.resolve(context)))
             .setPublicVersion(publicVersion(notification.channel, notification.publicText.resolve(context)).build())
         notification.groupKey?.let { builder.setGroup(it) }
-        postSafely(idFor(notification.event.id.value), builder.build())
+        postSafely(idFor(notification.event.trayKey), builder.build())
         if (notification.groupKey != null && groupSummary != null && groupCount >= 2) {
             postSummary(notification.groupKey, notification.channel, groupSummary, notification.target)
         }

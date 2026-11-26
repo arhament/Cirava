@@ -105,6 +105,12 @@ class NotificationService @Inject constructor(
     private val mutex = Mutex()
     private val deferred = ArrayDeque<CiravaEvent>()
 
+    /**
+     * Alerts this phone has already told its person about, and when. Somebody who is both in the circle and the
+     * subject's emergency contact is reached both ways; they should hear once. In memory: the two arrive seconds apart.
+     */
+    private val alertsTold = LinkedHashMap<com.cirava.app.domain.safety.SafetyAlertId, Instant>()
+
     private val inAppMutable = MutableStateFlow<List<InAppMessage>>(emptyList())
     val inApp: StateFlow<List<InAppMessage>> = inAppMutable.asStateFlow()
 
@@ -208,6 +214,13 @@ class NotificationService @Inject constructor(
 
     private suspend fun evaluateLocked(event: CiravaEvent) {
         val now = clock.instant()
+        val alert = event.alertId
+        // Heard as an emergency contact after the circle told them: the circle's version is the better one -- it opens
+        // the alert and lets them say they've seen it -- so this one adds nothing.
+        if (alert != null && event.kind is EventKind.EmergencyContactAlert && alert in alertsTold) {
+            record(event, NotificationDecision.Suppress(DecisionReason.Duplicate), now)
+            return
+        }
         val context = PolicyContext(
             preferences = preferences.preferences.value,
             now = now,
@@ -225,6 +238,15 @@ class NotificationService @Inject constructor(
             is NotificationDecision.Defer -> deferred.addLast(event)
             is NotificationDecision.InAppOnly -> showInApp(event)
             is NotificationDecision.Suppress -> Unit
+        }
+        if (alert != null && decision !is NotificationDecision.Suppress && decision !is NotificationDecision.Defer) {
+            alertsTold[alert] = now
+            while (alertsTold.size > MAX_ALERTS_TOLD) alertsTold.remove(alertsTold.keys.first())
+            // The circle's version arrived after the contact's: it takes the contact line's place in the app, as it took its
+            // place in the tray.
+            if (event.kind !is EventKind.EmergencyContactAlert) {
+                inAppMutable.update { list -> list.filterNot { it.actOnAlert == alert && it.target == NotificationTarget.OpenEmergencyContacts } }
+            }
         }
         // Recorded after delivery, so an observer that sees the decision can also see its effect.
         record(event, decision, now)
@@ -288,3 +310,5 @@ class NotificationService @Inject constructor(
         const val RECENT_LIMIT = 50
     }
 }
+
+private const val MAX_ALERTS_TOLD = 200

@@ -183,4 +183,21 @@ data class CiravaEvent(
      */
     val dedupKey: String
         get() = listOf(kind::class.simpleName, kind.toString(), circleId?.value ?: "-", recipient.value, actor?.value ?: "-").joinToString("|")
+
+    /**
+     * The alert this event tells somebody about, whichever way it reached them: through the circle, or as the
+     * person's emergency contact. Somebody who is both hears of one alert twice otherwise (found 2026-11-24).
+     */
+    val alertId: SafetyAlertId?
+        get() = when (val k = kind) {
+            is EventKind.CheckInMissed -> k.alertId
+            is EventKind.HelpRequested -> k.alertId
+            is EventKind.RouteDeviation -> k.alertId
+            is EventKind.EmergencyContactAlert -> k.alertId
+            else -> null
+        }
+
+    /** Where it sits in the tray: one place per alert, so a second way of hearing it replaces the first, silently. */
+    val trayKey: String
+        get() = alertId?.let { "alert:" + it.value } ?: id.value
 }

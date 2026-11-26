@@ -819,4 +819,50 @@ class NotificationServiceTest {
         w.service.settle(com.cirava.app.domain.safety.SafetyAlertId("a1"))
         assertEquals(listOf("a2"), w.service.inApp.value.map { it.actOnAlert?.value })
     }
+
+    // ---- one alert, two ways of hearing it ------------------------------------------------
+
+    private fun circleHelp(alert: String, circle: com.cirava.app.domain.circle.CircleId) = com.cirava.app.domain.event.CiravaEvent(
+        com.cirava.app.domain.event.EventId("circle-$alert"), now, EventCategory.Safety, EventPriority.Urgent, me, sara, circle,
+        EventKind.HelpRequested(com.cirava.app.domain.safety.SafetyAlertId(alert))
+    )
+
+    private fun contactHelp(alert: String) = com.cirava.app.data.safety.ContactAlertSync.eventFor(
+        com.cirava.app.domain.safety.ContactAlert(com.cirava.app.domain.safety.SafetyAlertId(alert), sara, com.cirava.app.domain.safety.SafetyAlertReason.HelpRequested, now, false), me
+    )
+
+    @Test
+    fun `somebody in the circle who is also the contact hears once when the circle is first`() = world { w ->
+        val c = w.familyOwnedBy(sara, listOf(me))
+        settle(w)
+        w.service.evaluate(circleHelp("a1", c.id))
+        w.service.evaluate(contactHelp("a1"))
+        assertEquals(listOf(EventKind.HelpRequested::class), w.delivery.shown.map { it.event.kind::class })
+        assertEquals(NotificationDecision.Suppress(DecisionReason.Duplicate), w.service.recentDecisions.value.first().decision)
+        // A different alert from the same person is news.
+        w.service.evaluate(contactHelp("a2"))
+        assertEquals(2, w.delivery.shown.size)
+    }
+
+    @Test
+    fun `when the contact's version comes first the circle's replaces it, in the tray and in the app`() = world { w ->
+        val c = w.familyOwnedBy(sara, listOf(me))
+        settle(w)
+        w.service.evaluate(contactHelp("a1"))
+        w.service.evaluate(circleHelp("a1", c.id))
+        // Two posts into one tray place: the second replaces the first, and alerts only once.
+        assertEquals(listOf("alert:a1", "alert:a1"), w.delivery.shown.map { it.event.trayKey })
+
+        w.foreground.set(true)
+        w.service.evaluate(contactHelp("b1"))
+        assertEquals(listOf(NotificationTarget.OpenEmergencyContacts), w.service.inApp.value.map { it.target })
+        w.service.evaluate(circleHelp("b1", c.id))
+        assertEquals(listOf(NotificationTarget.OpenSafetyAlert(com.cirava.app.domain.safety.SafetyAlertId("b1"))), w.service.inApp.value.map { it.target })
+    }
+
+    @Test
+    fun `an emergency contact outside the circle is still told`() = world { w ->
+        w.service.evaluate(contactHelp("a1"))
+        assertEquals(listOf("alert:a1"), w.delivery.shown.map { it.event.trayKey })
+    }
 }
