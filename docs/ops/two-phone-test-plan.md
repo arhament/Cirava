@@ -1,4 +1,4 @@
-# Two-phone test plan (2026-11-24)
+# Two-phone test plan (2026-11-24, ready to run 2026-11-26)
 
 Nothing between two people on two phones has ever been tested. A scripted second person has (launch checklist,
 section I), and it does not fill in a single row below. This is the plan; results go in the last column from what was
@@ -17,6 +17,27 @@ seen, never from what should have happened.
 - Both phones: allow notifications when Cirava asks. On the Xiaomi also decide about Autostart (below).
 - Write the time of every step. A delay is a result.
 - While testing, I can read the server log for what was sent: `push.fanout type=… tokens=… failed=…`.
+
+## On the day, in order
+
+Both phones on USB or wireless adb to this PC. Every command is in `infra/local/two-phone-day.sh`; none changes a
+phone setting, uninstalls anything or reads anybody's messages.
+
+1. `bash infra/local/two-phone-day.sh check`: both phones listed, Cirava's version, notifications allowed, standby
+   bucket, battery exemption, whether on power. A phone on power does not doze: unplug for section H.
+2. `bash infra/local/two-phone-day.sh install <the candidate's release APK>` puts the same build on both, in place;
+   a debug or test build is refused.
+3. Before each section: `bash infra/local/two-phone-day.sh mark "B3 start"`. The log's times are what delays are
+   measured against.
+4. After each section: `bash infra/local/two-phone-day.sh server 15` saves the server's view of the last 15 minutes
+   (what was sent, to how many phones, any refusal or error) beside the marks.
+5. Anything odd: `bash infra/local/two-phone-day.sh shots "<what>"` and `... tray` (channel and time only).
+6. Safety rows (E): say out loud to the other person before each one. Only in the circle **Test**, only with the two
+   of you in it.
+
+Expected, from the scripted run and the locked-phone test (launch checklist I; `xiaomi-notifications.md`): changes in
+a circle reach an open app within about 5 seconds without a push; a push reached a locked, dozing Xiaomi in 4.7 s.
+A result much slower than that is worth writing down even if it "works".
 
 **On the Xiaomi, for notifications while Cirava is closed** (your choice; Cirava works without it, less promptly):
 Settings → Apps → Manage apps → Cirava → **Autostart** on; same page → **Battery saver** → **No restrictions**;
@@ -75,6 +96,8 @@ or drop messages for an app that is not running. Run section H both ways and rec
 | D9 | Two phones tick the same shopping item | Got once | |
 | D10 | B renames, then deletes a list | A sees it; the delete asks first and says how many items go | |
 | D11 | Each of the above with the other phone offline | Nothing says saved that is not; queued changes say waiting and then go | |
+| D12 | B hosts a gathering; A, as the circle's owner, opens it | A sees *Call this off* and no *Edit* (only a host edits); calling it off reaches B live | |
+| D13 | A writes a task; B ticks it while A has Tasks open | A sees it ticked within a few seconds, without leaving the screen | |
 
 ## E. Safety — only in **Test**, with both people knowing
 
@@ -88,6 +111,10 @@ or drop messages for an app that is not running. Run section H both ways and rec
 | E6 | A starts a check-in, goes offline, cancels offline, stays offline past the deadline | Record exactly what B sees. The cancel cannot reach the server; an alert is the safe answer | |
 | E7 | As E6 but back online before the deadline, app closed | No alert | |
 | E8 | As E6, restart A before reconnecting; do not open Cirava | On HyperOS without Autostart the cancel waits until Cirava is opened. Record | |
+| E9 | B has Cirava open on any screen; A asks for help | A red line on B within about 5 s, named ("A in Test asked for help"); the lock screen of B names nobody | |
+| E10 | B is both in Test and A's emergency contact; A asks for help | B hears **once** (one tray notification, one red line) | |
+| E11 | B is A's contact and has left Test; A asks for help, then resolves | B is told as a contact, then "Someone who listed you is okay"; the red line goes | |
+| E12 | B joins Test by link while A has the circle open | A sees B by name, "Awaiting confirmation", within about 5 s; confirming shows B's name everywhere at once | |
 
 ## F. Driving and automations
 
