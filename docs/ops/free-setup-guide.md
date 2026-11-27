@@ -161,30 +161,57 @@ billing, no store listing, and updates must be installed by hand.
   key (ends `v-M3g`). Shipping it would expose the server key in every APK, and it cannot register for
   notifications anyway (Routes API only). Once the server has a fixed IP, restrict that key to the IP.
 
-## Keeping Google Maps Platform at $0 (2026-11-20)
+## Keeping Google Maps Platform at $0 after the free trial (2026-11-27)
 
-Cirava calls four Maps Platform services: **Maps SDK for Android** (map display, no charge on mobile),
-**Navigation SDK** (turn-by-turn; 1,000 destinations a month free), **Places API (New)** (search
-suggestions and place details; 10,000 each a month free) and **Routes API** (the server's
-`computeRoutes` with traffic and alternatives, a Pro SKU; 5,000 a month free).
+The free trial ends **24 December 2026** (read in the console on 24 November: $300 of $300 left, $0 spent). After that
+the Maps key stops working unless the billing account is upgraded. Upgrading does not cost anything by itself: Google
+keeps the unused credit until the trial's end date, and every Maps Platform service has a **free amount every month**
+that continues after the trial. Cirava stays at $0 as long as it stays under those amounts, and a **daily quota** is
+the one thing that makes sure of it: when a quota is reached that service refuses requests until the next day, and
+nothing is charged. A budget alert only sends an email.
 
-- **Done:** the other 14 Maps Platform services that were switched on (Air Quality, Solar, Weather, Pollen,
-  Maps 3D SDK for Android, Maps Datasets, Maps Experience agent tools, Street View Publish, Map Tiles,
-  Maps Embed, Maps JavaScript, Address Validation, Roads, Route Optimization) are **disabled**, so nothing
-  can bill them. Re-enable any of them from *Google Maps Platform → APIs & Services* if ever needed.
-- **To do right after upgrading** (a free-trial account cannot change quotas — the console says
-  "Free trial does not permit quota increases" and greys out *Edit quota*): *Google Maps Platform →
-  Quotas*, per API, *Edit quota* on the **per day** rows:
+What Cirava calls, priced from Google's global price list (read 2026-11-27,
+[pricing](https://developers.google.com/maps/billing-and-pricing/pricing)):
 
-  | API | Quota | Set to | Why |
-  |---|---|---|---|
-  | Places API (New) | AutocompletePlacesRequest per day | 300 | 31 × 300 = 9,300 < 10,000 free |
-  | Places API (New) | GetPlaceRequest per day | 300 | same |
-  | Places API (New) | GetPhotoMedia, LookupMedia, LookupReviewPosts, LookupUserContentSummary, SearchMedia, SearchNearby, SearchReviewPosts, SearchText — per day | 0 | Cirava never calls them |
-  | Routes API | ComputeRoutes per day | 150 | 31 × 150 = 4,650 < 5,000 free (Pro) |
-  | Navigation SDK | the per-day request/destination quota | 30 | 31 × 30 = 930 < 1,000 free |
+| Service | Google's SKU | Free each month | Then, per 1,000 | Cirava's use |
+|---|---|---|---|---|
+| Map on the phone | Maps SDK | **Unlimited** | — | Every map screen |
+| Place search suggestions | Autocomplete Session Usage / Autocomplete Requests | Unlimited when the search ends in a place / 10,000 | — / $2.83 | Place search |
+| The chosen place | **Place Details Pro** (the place's name is a Pro field) | **5,000** | $17.00 | Each place picked from search |
+| Turn-by-turn in the app | Navigation SDK: Navigation Request | **1,000** | $25.00 | Each trip started with guidance |
+| Routes from the server | Compute Routes Pro (traffic) | 5,000 | $10.00 | **Not used**: the server has no Routes key; trips open the phone's maps app |
 
-  When a cap is reached, that feature says it is unavailable until the next day; nothing is charged.
+Free amounts are per billing account per month, added up across its projects.
+
+### The daily caps to set, straight after upgrading
+
+Each is under a 31st of the free monthly amount, so a whole month at the cap is still free.
+
+| API (Quotas page) | Quota | Set to | A month at the cap |
+|---|---|---|---|
+| Places API (New) | GetPlaceRequest per day | **150** | 4,650 < 5,000 |
+| Places API (New) | AutocompletePlacesRequest per day | **300** | 9,300 < 10,000 |
+| Places API (New) | GetPhotoMedia, LookupMedia, LookupReviewPosts, LookupUserContentSummary, SearchMedia, SearchNearby, SearchReviewPosts, SearchText per day | **0** | Cirava never calls them |
+| Navigation SDK | its requests or destinations per day | **30** | 930 < 1,000 |
+| Routes API | ComputeRoutes per day | **0** (or disable the API) | Unused |
+
+What a cap means for people: on a busy day the 151st place picked, or the 31st guided trip, is refused until midnight
+Pacific time; Cirava then says the search or guidance is unavailable. With a handful of testers this will not happen;
+if it does, it is visible in the Quotas page and the cap can be raised knowingly, with its price.
+
+### Also before or at the upgrade
+
+- **The Firebase browser key** (auto-created, 25 Firebase APIs, no restriction) is not used by Cirava. Delete it, or
+  restrict it, so it cannot be used by anybody against this project.
+- **Routes API**: disable it (or cap it at 0) while nothing uses it.
+- **A budget of US$1** on the billing account with emails at 50%, 90% and 100%: an alarm, not a stop.
+- After the first month, *Billing → Reports*, grouped by SKU, should read $0 for every line.
+
+### Harder stops, if ever wanted
+
+A budget can trigger a small function that switches billing off for the project. That is a real stop, but it stops the
+map, search and guidance for everybody until billing is switched on again, and it is more machinery to keep working.
+With the caps above there is nothing for it to catch; it is not set up.
 
 ## Paid items, and what to avoid
 
