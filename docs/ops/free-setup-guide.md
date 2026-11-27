@@ -183,6 +183,21 @@ What Cirava calls, priced from Google's global price list (read 2026-11-27,
 
 Free amounts are per billing account per month, added up across its projects.
 
+### Done 27 November 2026
+
+The owner upgraded the billing account on 27 November. Read back afterwards in the console:
+
+- **Account:** *Paid account*, $0.00 spent this month. The welcome credit carried over: $300.00 left, usable until
+  24 December 2026.
+- **Daily caps** (each read back from the Quotas page after saving): Places GetPlaceRequest **150**,
+  AutocompletePlacesRequest **300**, the eight other Places requests **0**; Navigation SDK *Set Destination* **30**,
+  *Set Destination with Route Token* **0**; Routes ComputeRoutes **0**, ComputeRouteMatrix **0**.
+- **Budget "Cirava US$1 alarm":** the whole billing account, monthly, US$1, emails to billing admins at 50%, 90% and
+  100% of actual spend, counted **before** credits, so it fires even while the credit pays.
+- **Not available for Maps:** Google's new *spend cap enforcement* (a budget that pauses a service) covers only Cloud
+  Run, Cloud Run Functions, Gemini API and Vertex AI, one service at a time. The daily caps are the stop for Maps.
+- **Not done, waiting for the owner's yes:** deleting the unused, unrestricted Firebase *Browser key*.
+
 ### The daily caps to set, straight after upgrading
 
 Each is under a 31st of the free monthly amount, so a whole month at the cap is still free.
