@@ -196,7 +196,7 @@ The owner upgraded the billing account on 27 November. Read back afterwards in t
   100% of actual spend, counted **before** credits, so it fires even while the credit pays.
 - **Not available for Maps:** Google's new *spend cap enforcement* (a budget that pauses a service) covers only Cloud
   Run, Cloud Run Functions, Gemini API and Vertex AI, one service at a time. The daily caps are the stop for Maps.
-- **Not done, waiting for the owner's yes:** deleting the unused, unrestricted Firebase *Browser key*.
+- **Firebase *Browser key* deleted** (27 Nov, on the owner's yes): unrestricted, 25 APIs, and used by nothing: its last five characters are in neither the release APK, the server's settings nor `local.properties`. Restorable until 27 December under *Credentials → Restore deleted credentials*. Three keys remain: *API key 2* (the app's Maps key, Android-restricted), *Cirava Android (Firebase)* (Android-restricted, 2 APIs) and *Cirava Routes Backend* (Routes only, capped at 0 a day).
 
 ### The daily caps to set, straight after upgrading
 
