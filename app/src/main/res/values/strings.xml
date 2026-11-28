@@ -1471,7 +1471,7 @@
     <string name="activity_copy_walking_inline">walking</string>
     <string name="activity_copy_cycling_inline">cycling</string>
     <string name="activity_copy_driving_inline">driving</string>
-    <string name="activity_copy_label_aged">%1$s %2$s ago</string>
+    <string name="activity_copy_label_aged">%1$s %2$s</string>
     <string name="activity_copy_note_cycling">Cycling and a brisk walk look alike at this speed, so Cirava doesn\'t claim to be sure.</string>
     <string name="activity_copy_note_one_reading">Just one reading so far.</string>
     <string name="activity_copy_note_not_certain">Not certain yet.</string>

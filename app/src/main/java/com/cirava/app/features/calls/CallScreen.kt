@@ -72,7 +72,11 @@ fun CallScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val peer = state.peer(me)?.let { names[it] ?: com.cirava.app.domain.identity.PersonNames.of(com.cirava.app.domain.identity.AccountId(it)) } ?: CallCopy.SOMEONE.resolve()
+    // An ended call no longer carries the other person; keep the one this screen was showing, so "Call cancelled" is
+    // said of them, not of "Someone in your circles" (two phones, 2026-11-28).
+    var lastPeer by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    state.peer(me)?.let { lastPeer = it }
+    val peer = lastPeer?.let { names[it] ?: com.cirava.app.domain.identity.PersonNames.of(com.cirava.app.domain.identity.AccountId(it)) } ?: CallCopy.SOMEONE.resolve()
     val context = LocalContext.current
     var permissionMessage by remember { mutableStateOf<String?>(null) }
     val incomingVideo = (state.phase as? CallPhase.Incoming)?.call?.media == com.cirava.contract.v1.CallMedia.VIDEO

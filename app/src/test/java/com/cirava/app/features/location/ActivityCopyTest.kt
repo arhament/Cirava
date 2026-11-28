@@ -57,6 +57,8 @@ class ActivityCopyTest {
         assertNotNull(old)
         assertTrue(old!!, old.startsWith("Driving "))
         assertTrue(old, old.contains("ago"))
+        // The age already says "ago" ("13 min ago"): it was printed twice, "Driving 13 min ago ago" (two phones, 2026-11-28).
+        assertTrue(old, !old.contains("ago ago"))
     }
 
     @Test
