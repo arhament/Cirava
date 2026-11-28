@@ -202,7 +202,7 @@ The owner upgraded the billing account on 27 November. Read back afterwards in t
 
 | What | Read | Verdict |
 |---|---|---|
-| Places per-day quotas | GetPlaceRequest 150, AutocompletePlacesRequest 300; GetPhotoMedia, LookupMedia, LookupReviewPosts, LookupUserContentSummary, SearchMedia, SearchNearby, SearchReviewPosts, SearchText **0** | As set. **GetPlaceRequest is too high** (below) |
+| Places per-day quotas | GetPlaceRequest 150 (30 since the change below), AutocompletePlacesRequest 300; GetPhotoMedia, LookupMedia, LookupReviewPosts, LookupUserContentSummary, SearchMedia, SearchNearby, SearchReviewPosts, SearchText **0** | As set. **GetPlaceRequest is too high** (below) |
 | Navigation SDK per-day | Set Destination 30, Set Destination with Route Token 0 | As set |
 | Routes API per-day | ComputeRoutes 0, ComputeRouteMatrix 0 | As set |
 | Maps SDK for Android per-day | Map Loads, **Paid Map Loads**, **Street View Requests**: all **Unlimited** | Not capped. Cirava sets no map ID and shows no Street View, so it should never produce either; nothing stops them either |
@@ -214,12 +214,24 @@ The owner upgraded the billing account on 27 November. Read back afterwards in t
 | On the Xiaomi, release 1.0 (5), after the browser key was deleted | Cold start 1.8 s; Maps SDK initialised, no authorization failure, the saved place drawn on the map; place search "Centaurus" → suggestions; picking "Centaurus Mall" → full address returned (not saved); server accepted the phone's push address 2 s after start (`PUT /v1/push/token` 204); no crash | Works |
 | Billing report, November 1–27, by SKU | Maps SDK 184 · Autocomplete Session Usage 24 · **Place Details Enterprise + Atmosphere 6** · Autocomplete Requests 1; every line **$0.00**; total $0.00 | $0, but it shows the place pick's real SKU |
 
-**Open decisions (none made; each lowers the worst case to $0):**
+**Applied 28 November 2026, on the owner's yes, each read back from the console afterwards:**
 
-1. **Place details cap.** Billed as *Enterprise + Atmosphere*: 1,000 free a month, then $25 per 1,000. At the cap of 150 a day a month could reach 4,650: up to about **$91**. Lower GetPlaceRequest to **30 a day** (930 a month). Or change the app to take the name from the search suggestion and fetch only location and address (Essentials, 10,000 free), which would allow a higher cap; that needs a release.
-2. **The two other projects** on the same billing account: unlink them from billing (nothing in them can then cost anything; reversible), or delete their unrestricted keys and disable their Maps services.
-3. **Maps SDK for Android**: cap *Street View Requests* at 0 and *Paid Map Loads* at 300 a day (under the 10,000 free a month of Dynamic Maps), so a change in how Google classifies a map load cannot run unchecked.
-4. Narrow the app key's 35 APIs to the three Cirava uses, and delete the unused Routes key.
+1. **Place details cap: GetPlaceRequest 150 → 30 a day** (930 a month, under the 1,000 free of Enterprise + Atmosphere). The
+   app-side alternative (take the name from the suggestion, fetch only Essentials fields) is not done; it would need a release.
+2. **The two other projects taken off the billing account**: "My First Project" (`project-2097c112-…`) and the second
+   "Cirava" (`cirava-509611`). The billing account now has one project, `cirava-509311`. Reversible under
+   *Billing → Account management*. Their unrestricted keys still exist but can no longer reach anything billable.
+3. **Maps SDK for Android: Paid Map Loads 300 a day, Street View Requests 0 a day.** (Map Loads stay unlimited: the
+   mobile Maps SDK SKU is free without limit.)
+4. **The app's Maps key ("API key 2") narrowed from 35 APIs to 3**: Maps SDK for Android, Navigation SDK, Places API (New);
+   its Android restriction is unchanged. **The unused "Cirava Routes Backend" key is not deleted**: the console accepted
+   the delete twice and the key stayed, with no error shown. It can only call Routes, which is capped at 0 a day, so it
+   cannot cost anything; delete it by hand if wanted. It is also in `D:\CiravaSecrets\google-services.json`, which
+   Cirava does not use.
+
+**After the changes, on the Xiaomi (release 1.0 (5), 28 Nov 06:41 PKT):** cold start 1.7 s; map drawn with no
+authorization failure; place search suggestions; picking a place returned its details; the server accepted the
+phone's push address 1 s after start; no crash.
 
 A read-only check of the finalized SKU report is scheduled for 30 November 2026, 10:00 PKT (task `cirava-google-billing-sku-check`).
 
