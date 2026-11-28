@@ -40,7 +40,11 @@ sealed interface AccountMessage {
 }
 
 @HiltViewModel
-class AccountViewModel @Inject constructor(private val accounts: AccountRepository, push: com.cirava.app.domain.notification.RemotePushDelivery) : ViewModel(), AccountHost {
+class AccountViewModel @Inject constructor(
+    private val accounts: AccountRepository,
+    push: com.cirava.app.domain.notification.RemotePushDelivery,
+    private val sharing: com.cirava.app.data.location.cloud.LocationSharingSettings
+) : ViewModel(), AccountHost {
 
     private val state = MutableStateFlow<AccountUiState>(AccountUiState.Loading)
     override val uiState: StateFlow<AccountUiState> = state.asStateFlow()
@@ -184,8 +188,10 @@ class AccountViewModel @Inject constructor(private val accounts: AccountReposito
 
     /** Deletion revokes this session too; the gate routes to the auth screen, which explains the grace period. */
     override fun deleteAccount(onScheduled: (Instant) -> Unit) = act {
+        val me = accountId()
         when (val r = accounts.requestDeletion()) {
-            is AccountOutcome.Ok -> { onScheduled(r.value); null }
+            // The sharing decision kept for this account on this phone goes with it (docs/adr/0054).
+            is AccountOutcome.Ok -> { me?.let { sharing.forget(com.cirava.app.domain.identity.AccountId(it)) }; onScheduled(r.value); null }
             else -> r.problem()
         }
     }

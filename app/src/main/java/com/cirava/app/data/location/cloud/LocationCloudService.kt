@@ -61,8 +61,9 @@ data class GivenGrants(val given: List<LocationShareGrant>, val received: List<L
 /**
  * The orchestrator of the location cloud on the phone (docs/adr/0038 §80). Two loops:
  *
- * **Publishing** — runs only while there is a session, the person's switch is on, the
- * server holds at least one live grant they gave, and a provider can deliver. Asks the
+ * **Publishing** — runs only while there is a session, the person's decision is Enabled
+ * (docs/adr/0054: kept per account across restarts), the server holds at least one live
+ * grant they gave, and a provider can deliver. Asks the
  * engine for collection (foreground, or continuous through the foreground service),
  * runs every fix through [RemoteLocationUploadPolicy], sends what is material with a
  * per-device sequence, keeps at most one point while offline, and stops the instant
@@ -96,15 +97,20 @@ class LocationCloudService(
     /** Push wake-ups about a circle (docs/adr/0036): a grant given, ended or expired refreshes what this phone knows. */
     private val wakeUps: kotlinx.coroutines.flow.Flow<com.cirava.app.domain.notification.PushWakeUp> = kotlinx.coroutines.flow.emptyFlow(),
     /** What to do with a wake-up that came over the open connection instead of as a push (2026-11-24). */
-    private val onLiveWakeUp: suspend (com.cirava.app.domain.notification.PushWakeUp) -> Unit = {}
+    private val onLiveWakeUp: suspend (com.cirava.app.domain.notification.PushWakeUp) -> Unit = {},
+    /** Sharing is on but cannot restart by itself: offer a tap (docs/adr/0054). */
+    private val resumeNotice: SharingResumeNotice = SharingResumeNotice.None,
+    /** How often grants are re-read while Cirava is not in front but the person shares (docs/adr/0054). */
+    private val backgroundGrantRefreshMillis: Long = 15 * 60_000L
 ) {
     /** Hilt does not read Kotlin defaults: the production graph gets the initial policies, the real WebSocket and the real wake-ups. */
     @Inject
     constructor(
         identity: IdentityRepository, session: SessionAccess, api: Optional<RemoteLocationApi>, engine: DeviceLocationRepository, circles: CircleRepository,
         settings: LocationSharingSettings, situationSource: DeviceSituationSource, foreground: AppForegroundState, remote: RemoteLocationRepository,
-        continuous: ContinuousSharingController, endpoint: BackendEndpoint, clock: Clock, scope: CoroutineScope, push: com.cirava.app.domain.notification.RemotePushDelivery
-    ) : this(identity, session, api, engine, circles, settings, situationSource, foreground, remote, continuous, endpoint, clock, scope, RemoteLocationUploadPolicy.InitialDefaults, LocationPowerPolicy.InitialDefaults, { RealtimeLocationDataSource(it) }, push.wakeUps, { push.deliver(it) })
+        continuous: ContinuousSharingController, endpoint: BackendEndpoint, clock: Clock, scope: CoroutineScope, push: com.cirava.app.domain.notification.RemotePushDelivery,
+        resumeNotice: AndroidSharingResumeNotice
+    ) : this(identity, session, api, engine, circles, settings, situationSource, foreground, remote, continuous, endpoint, clock, scope, RemoteLocationUploadPolicy.InitialDefaults, LocationPowerPolicy.InitialDefaults, { RealtimeLocationDataSource(it) }, push.wakeUps, { push.deliver(it) }, resumeNotice)
 
     private val api: RemoteLocationApi? = api.orElse(null)
 
@@ -151,6 +157,10 @@ class LocationCloudService(
     fun start() {
         if (started) return
         started = true
+        // The person's choices are kept per account: whoever is signed in is whose choices apply. Bound before the
+        // loops read them; signed out shows the private defaults and writes nothing.
+        settings.bind(currentAccount())
+        scope.launch { identity.sessionState.map { (it as? SessionState.Authenticated)?.session?.accountId }.distinctUntilChanged().collect { settings.bind(it) } }
         val api = api ?: return
         scope.launch { publishingLoop(api) }
         scope.launch { viewingLoop(api, endpoint.baseUrl) }
@@ -182,36 +192,53 @@ class LocationCloudService(
     suspend fun refreshVisibility(): Boolean = api?.let { refreshVisibility(it) } ?: false
 
     private suspend fun visibilityLoop(api: RemoteLocationApi) {
-        combine(identity.sessionState, foreground.isForeground) { s, f -> (s as? SessionState.Authenticated)?.session?.accountId to f }.distinctUntilChanged().collectLatest { (account, inFront) ->
+        combine(identity.sessionState, foreground.isForeground, settings.settings) { s, f, set -> Triple((s as? SessionState.Authenticated)?.session?.accountId, f, set.enabled) }.distinctUntilChanged().collectLatest { (account, inFront, sharing) ->
             if (account == null) { grants.value = null; return@collectLatest }
             remote.bind(account)
             if (inFront) { refreshVisibility(api); while (true) { delay(60_000); refreshVisibility(api) } }
+            // Not in front, but the person shares (docs/adr/0054): a process started in the background must learn whether
+            // anybody may see them before it can publish, and must notice a grant that ended. Rarely: once, then every 15 minutes.
+            else if (sharing) { refreshVisibility(api); while (true) { delay(backgroundGrantRefreshMillis); refreshVisibility(api) } }
         }
     }
 
     // ---- publishing ---------------------------------------------------------------------------------------------------
 
     private suspend fun publishingLoop(api: RemoteLocationApi) {
-        val wants = combine(identity.sessionState, settings.settings, grants, foreground.isForeground) { s, set, g, fg ->
+        val wants = combine(identity.sessionState, settings.settings, grants, foreground.isForeground, continuous.running) { s, set, g, fg, running ->
             val account = (s as? SessionState.Authenticated)?.session?.accountId
-            Wants(account, set.enabled && account != null, set.precision, set.continuous, g?.given?.isNotEmpty() == true, fg)
+            Wants(account, if (account == null) SharingDecision.NotConfigured else set.decision, set.precision, set.continuous, g?.given?.isNotEmpty() == true, fg, running)
         }.distinctUntilChanged()
         var previousAccount: AccountId? = null
         wants.collectLatest { w ->
             if (w.account == null) {
-                // Session ended: stop collecting, forget the sequence, withdraw the point if we still can (best effort), reset the switch.
+                // Session ended: stop collecting, forget the sequence and the cache. The person's decision is kept for
+                // their next sign-in (docs/adr/0054); the binder already shows the private defaults while signed out.
                 engine.requestMode(DEMAND, CollectionMode.Idle)
                 continuous.stop()
-                if (previousAccount != null) { settings.reset(); remote.clear(); lastPublished = null; pending = null }
+                resumeNotice.cancel()
+                if (previousAccount != null) { remote.clear(); lastPublished = null; pending = null }
                 previousAccount = null
                 publication.value = LocationPublicationState.NotSharing
                 return@collectLatest
             }
             previousAccount = w.account
-            if (!w.enabled) { engine.requestMode(DEMAND, CollectionMode.Idle); continuous.stop(); publication.value = LocationPublicationState.NotSharing; return@collectLatest }
-            if (!w.hasGrants) { engine.requestMode(DEMAND, CollectionMode.Idle); continuous.stop(); publication.value = LocationPublicationState.Revoked; return@collectLatest }
+            if (w.decision != SharingDecision.Enabled) {
+                engine.requestMode(DEMAND, CollectionMode.Idle); continuous.stop(); resumeNotice.cancel()
+                publication.value = if (w.decision == SharingDecision.Paused) LocationPublicationState.PausedByYou else LocationPublicationState.NotChosen
+                return@collectLatest
+            }
+            if (!w.hasGrants) { engine.requestMode(DEMAND, CollectionMode.Idle); continuous.stop(); resumeNotice.cancel(); publication.value = LocationPublicationState.Revoked; return@collectLatest }
             val mode = if (w.continuous && continuous.start()) CollectionMode.ContinuousSharing else if (w.foreground) CollectionMode.ForegroundUse else CollectionMode.Idle
-            if (mode == CollectionMode.Idle) { engine.requestMode(DEMAND, CollectionMode.Idle); publication.value = LocationPublicationState.Paused(PauseReason.NoFix, lastPublished?.capturedAt); return@collectLatest }
+            if (mode == CollectionMode.Idle) {
+                engine.requestMode(DEMAND, CollectionMode.Idle)
+                // Continuous sharing is on but could not start from here (docs/adr/0054): offer a tap, and say what is missing.
+                if (w.continuous) resumeNotice.show()
+                val reason = if (w.continuous && !continuous.canStartInBackground()) PauseReason.BackgroundPermissionRequired else PauseReason.NoFix
+                publication.value = LocationPublicationState.Paused(reason, lastPublished?.capturedAt)
+                return@collectLatest
+            }
+            resumeNotice.cancel()
             engine.requestMode(DEMAND, mode)
             publication.value = LocationPublicationState.Preparing
             val publishingMode = if (mode == CollectionMode.ContinuousSharing) PublishingMode.Continuous else PublishingMode.Foreground
@@ -236,7 +263,7 @@ class LocationCloudService(
         }
     }
 
-    private data class Wants(val account: AccountId?, val enabled: Boolean, val precision: LocationPrecision, val continuous: Boolean, val hasGrants: Boolean, val foreground: Boolean)
+    private data class Wants(val account: AccountId?, val decision: SharingDecision, val precision: LocationPrecision, val continuous: Boolean, val hasGrants: Boolean, val foreground: Boolean, val serviceRunning: Boolean)
 
     private suspend fun consider(api: RemoteLocationApi, sample: LocationSample, situation: UploadSituation, mode: PublishingMode) {
         // Coalesce: while offline or too soon, keep the single best candidate rather than a queue.
@@ -326,15 +353,39 @@ class LocationCloudService(
 
     private val activityPolicy = com.cirava.app.domain.activity.ActivityPolicy.InitialDefaults
 
-    /** The person's Stop: withdraw the point the server holds, so nobody is shown a position they no longer stand behind. */
+    /**
+     * The person's pause (the Stop button, the switch, Stop in the notification): the decision becomes Paused and stays
+     * so across restarts until they turn sharing back on (docs/adr/0054). The server withdraws the point it holds, so
+     * nobody is shown a position the person no longer stands behind. Their continuous and precision choices are kept
+     * for when they resume. Grants are not touched: who may see them is unchanged, and nothing is sent.
+     */
     suspend fun stopSharing() {
-        settings.update { it.copy(enabled = false, continuous = false) }
+        settings.update { it.copy(decision = SharingDecision.Paused) }
+        continuous.stop()
+        resumeNotice.cancel()
         api?.let { session.withAccess { a -> it.stopPublishing(a) } }
         lastPublished = null; pending = null
         // The activity goes with the position. Keeping a reading after the person withdrew what it was
         // derived from would be a claim they stopped standing behind.
         activityState = null; currentActivity.value = null
     }
+
+    /**
+     * After a reboot or an update (docs/adr/0054), from [SharingRestartReceiver], inside the window Android gives a boot
+     * receiver: for a person signed in whose decision is Enabled with continuous sharing on, read the grants and start
+     * the service if Android allows it from here; otherwise offer *Tap to resume*. Nothing at all for anyone else.
+     */
+    suspend fun recoverAfterRestart() {
+        val account = (identity.awaitSessionState() as? SessionState.Authenticated)?.session?.accountId ?: return
+        settings.bind(account)
+        val s = settings.settings.value
+        if (!s.enabled || !s.continuous) return
+        val api = api ?: return
+        if (!refreshVisibility(api) || grants.value?.given.isNullOrEmpty()) return
+        if (!continuous.start()) resumeNotice.show()
+    }
+
+    private fun currentAccount(): AccountId? = (identity.sessionState.value as? SessionState.Authenticated)?.session?.accountId
 
     // ---- viewing ------------------------------------------------------------------------------------------------------
 

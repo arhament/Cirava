@@ -26,7 +26,7 @@ What exists, what the owner must do, and what is not ready. Checked against the 
 
 | Permission | Why | Play Console declaration |
 |---|---|---|
-| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | Sharing location with people the user chose | Location permission declaration; **no background location** (`ACCESS_BACKGROUND_LOCATION` is not requested) |
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | Sharing location with people the user chose | Location permission declaration. **Background location is now requested** (2026-11-28, docs/adr/0054) for continuous sharing the person turned on: needs Play's background-location declaration and video, see `play-requirements-2026-11-24.md`. (Earlier: `ACCESS_BACKGROUND_LOCATION` is not requested) |
 | `FOREGROUND_SERVICE_LOCATION` | Continuous sharing the user starts, with a Stop action | Foreground service declaration: *location*, with a video of the user starting it |
 | `RECORD_AUDIO`, `CAMERA` | Calls, asked at the moment of placing or answering | — |
 | `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_CAMERA` | A call in progress | Foreground service declaration: *microphone*, *camera* (calls) |

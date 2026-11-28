@@ -139,7 +139,13 @@ fun LocationScreenContent(
             com.cirava.app.core.design.component.BackLink(stringResource(R.string.location_back), onClick = onBack)
             Text(stringResource(R.string.location_your_location), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
 
-            SharingIndicator(
+            // With the location service: what the server holds and what the person decided, never the old local list
+            // (it said "Not sharing" while sharing, two-phone run 2026-11-28).
+            if (cloud != null) {
+                val sharing by cloud.ui.collectAsStateWithLifecycle()
+                val (mode, count) = sharingChip(sharing)
+                SharingIndicator(mode = mode, viewerCount = count)
+            } else SharingIndicator(
                 mode = if (viewers.isEmpty()) SharingMode.Off else SharingMode.Precise,
                 viewerCount = viewers.size.takeIf { it > 0 }
             )
@@ -245,4 +251,11 @@ private fun IdlePreview() {
             viewers = emptyList(), onBack = {}, onRemediate = {}
         )
     }
+}
+
+/** The header chip from the sharing state (docs/adr/0054): on only when the person shares and somebody may see them. */
+internal fun sharingChip(ui: CloudSharingUi): Pair<SharingMode, Int?> {
+    val seen = ui.given.size
+    if (!ui.enabled || seen == 0) return SharingMode.Off to null
+    return (if (ui.precision == com.cirava.app.domain.location.LocationPrecision.Approximate) SharingMode.Approximate else SharingMode.Precise) to seen
 }

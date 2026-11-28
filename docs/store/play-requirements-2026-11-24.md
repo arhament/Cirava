@@ -28,7 +28,8 @@ submitting: several change on **27 January 2027**.
 > **Why is coarse location or the location button not enough?** A circle checking that someone has arrived, or finding
 > each other, needs the street, not a 2-kilometre area; and sharing continues while the person moves with the screen
 > off, so a single position from a button press would be out of date within minutes. People who want less share
-> approximately: Cirava offers it, works with it, and asks for no background location permission.
+> approximately: Cirava offers it and works with it. (Revised 2026-11-28, docs/adr/0054: Cirava now asks for
+> background location, only for continuous sharing the person turned on, so it can restart after a reboot.)
 
 ## Draft: foreground services
 
@@ -47,3 +48,25 @@ submitting: several change on **27 January 2027**.
 Emergency services (Cirava does not contact them and says so); crash detection (none); guaranteed tracking or delivery
 (Android and the network decide); end-to-end encrypted messages (they are not; call media is encrypted between the two
 phones); texts to people without Cirava (no SMS provider is set up).
+
+## Draft: background location declaration (added 2026-11-28, docs/adr/0054)
+
+Not submitted: the owner submits it in Play Console → App content → Sensitive app permissions → Location permissions.
+Play evaluates **one** feature; this is it.
+
+> **Feature:** continuous location sharing with the people a person chose in their private circles (family safety).
+> After the person turns it on, Cirava keeps sharing their location with those people even when the app is closed or
+> not in use, and resumes it after the phone restarts, until they pause it. A notification with a Stop button is shown
+> the whole time.
+>
+> **Why background location is needed:** the people they chose rely on seeing that they are on their way or have
+> arrived. Without it, sharing stops whenever the phone restarts or Android closes Cirava, without the person
+> noticing, and their circle sees an old position.
+>
+> **Prominent disclosure:** before any permission prompt, Cirava shows its own dialog: "Cirava collects your location
+> and shares it with the people you choose in your circles, even when the app is closed or not in use, and again after
+> your phone restarts, until you pause it…", with **Agree** and **Cancel**. Declining keeps Cirava usable.
+
+**Video (30 s or less), to record on a phone:** You → Your location → *Turn on sharing* → the disclosure → Agree →
+Android's location prompt → Cirava's *Background permission required* card → Android's settings page → *Allow all the
+time* → back in Cirava, sharing live → close the app → the notification with Stop → another phone sees the position.

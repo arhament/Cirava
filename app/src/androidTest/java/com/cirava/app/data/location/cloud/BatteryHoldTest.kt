@@ -293,8 +293,8 @@ class BatteryHoldTest {
             sharer.sync.refresh()
 
             // Sharing on, and a grant, so the phone actually publishes rather than idling at Revoked.
-            sharer.settings.update { it.copy(enabled = true, continuous = true) }
-            sharer.cloud.start()
+            sharer.cloud.start() // binds the settings to the sharer, signed in (docs/adr/0054)
+            sharer.settings.update { it.copy(decision = SharingDecision.Enabled, continuous = true) }
             val grant = sharer.api { sharer.locationApi.grant(it, circle.id.value, CreateLocationGrantRequest(watcherId.value)) }
             assertEquals("Granted", grant.state)
             assertTrue(sharer.cloud.refreshVisibility())

@@ -73,7 +73,9 @@ it is acceptable. `PrivacyFlowTest` fails on any trace not listed here.
 ## On the phone
 
 Kept in Keystore-encrypted stores, scoped to the signed-in account and wiped at sign-out: circles and
-memberships, places, the location engine's latest fix, the location cloud cache, trips, the planner
+memberships, places, the location engine's latest fix, the location cloud cache, the person's sharing decision (per
+account: not decided / on / paused, with precision and continuous; kept across sign-out, deleted with the account,
+docs/adr/0054), trips, the planner
 cache, messages and drafts and private labels, safety sessions and alerts, driving summaries (7 days),
 automations, and which notifications were already shown. Nothing on the phone is sent anywhere except
 through the routes above.

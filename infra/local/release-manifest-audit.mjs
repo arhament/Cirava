@@ -23,6 +23,9 @@ const PERMISSIONS = new Set([
   "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_LOCATION",
   "FOREGROUND_SERVICE_MICROPHONE", "FOREGROUND_SERVICE_CAMERA", "INTERNET", "RECORD_AUDIO", "CAMERA", "MODIFY_AUDIO_SETTINGS",
   "USE_FULL_SCREEN_INTENT", "RECEIVE_BOOT_COMPLETED",
+  // Continuous sharing that restarts by itself after a reboot, only for a person who opted in (docs/adr/0054, 2026-11-28).
+  // Needs Google Play's location permissions declaration before release.
+  "ACCESS_BACKGROUND_LOCATION",
   // From libraries, none of them dangerous: Navigation SDK, biometrics (passkeys), Firebase, Play Billing.
   "BLUETOOTH", "BLUETOOTH_ADMIN", "ACCESS_NETWORK_STATE", "ACCESS_WIFI_STATE", "VIBRATE", "WAKE_LOCK", "USE_BIOMETRIC", "USE_FINGERPRINT",
 ]);

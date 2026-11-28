@@ -10,8 +10,14 @@ import java.time.Instant
  * goes.
  */
 sealed interface LocationPublicationState {
-    /** The person has not turned sharing on, or has nobody to share with. */
+    /** Nobody is signed in, or this build has no location service. */
     data object NotSharing : LocationPublicationState
+
+    /** Signed in, and this person has never decided about sharing on this phone (docs/adr/0054). Nothing is sent. */
+    data object NotChosen : LocationPublicationState
+
+    /** The person paused sharing, or declined it. Nothing is sent, and nothing restarts it but the person (docs/adr/0054). */
+    data object PausedByYou : LocationPublicationState
 
     /** Sharing is on; waiting for the first fix that is worth sending. */
     data object Preparing : LocationPublicationState
@@ -43,5 +49,11 @@ enum class PauseReason {
     PowerSave,
     PermissionRestricted,
     ServicesDisabled,
-    RateLimited
+    RateLimited,
+    /**
+     * Continuous sharing is on but Cirava is not in front, its service is not running, and Android will not let it
+     * start one from here without "Allow all the time" (docs/adr/0054). Resumes when Cirava is opened or the
+     * resume notification is tapped.
+     */
+    BackgroundPermissionRequired
 }

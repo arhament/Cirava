@@ -48,6 +48,7 @@ data class GivenShare(val grant: LocationShareGrant, val circleName: String?)
 /** How this person is being seen (docs/adr/0038 §15–16): everything the sharing card shows, from server truth. */
 data class CloudSharingUi(
     val available: Boolean,
+    val decision: com.cirava.app.data.location.cloud.SharingDecision,
     val enabled: Boolean,
     val continuous: Boolean,
     val precision: LocationPrecision,
@@ -59,7 +60,9 @@ data class CloudSharingUi(
     val realtimeMode: String,
     val serverTime: Instant?,
     val busy: Boolean,
-    val problem: UiText?
+    val problem: UiText?,
+    /** "Allow all the time" is held, so continuous sharing can restart by itself after a restart (docs/adr/0054). */
+    val backgroundAllowed: Boolean = false
 )
 
 /** What the sharing card can ask for; a test stands in with a fixed state. */
@@ -67,6 +70,12 @@ interface CloudSharingHost {
     val ui: StateFlow<CloudSharingUi>
     fun setEnabled(enabled: Boolean)
     fun setContinuous(continuous: Boolean)
+    /** The opt-in after the disclosure (docs/adr/0054): sharing on, kept on when the app is closed. */
+    fun turnOnContinuous()
+    /** "Not now": Cirava stays usable and nothing is shared; the person can turn sharing on later. */
+    fun decline()
+    /** Re-read what Android allows (after the person returns from a permission screen). */
+    fun permissionsChanged() {}
     fun setPrecision(precision: LocationPrecision)
     fun share(target: Shareable, validForSeconds: Long?)
     fun revoke(grantId: String)
@@ -89,8 +98,10 @@ class CloudSharingViewModel @Inject constructor(
     api: Optional<RemoteLocationApi>,
     private val cloud: LocationCloudService,
     private val settings: LocationSharingSettings,
-    circles: CircleRepository
+    circles: CircleRepository,
+    private val continuousController: com.cirava.app.data.location.cloud.ContinuousSharingController
 ) : ViewModel(), CloudSharingHost {
+    private val backgroundAllowed = MutableStateFlow(continuousController.canStartInBackground())
     private val api: RemoteLocationApi? = api.orElse(null)
     private val busy = MutableStateFlow(false)
     private val problem = MutableStateFlow<UiText?>(null)
@@ -110,25 +121,34 @@ class CloudSharingViewModel @Inject constructor(
     override val ui: StateFlow<CloudSharingUi> = combine(
         combine(settings.settings, cloud.publicationState, cloud.givenGrants) { s, p, g -> Triple(s, p, g) },
         combine(shareable, circleNames, cloud.realtime) { sh, names, rt -> Triple(sh, names, rt) },
-        busy, problem
-    ) { (s, p, g), (sh, names, rt), b, pr ->
+        busy, problem, backgroundAllowed
+    ) { (s, p, g), (sh, names, rt), b, pr, bg ->
         val givenNow = g?.given.orEmpty()
         CloudSharingUi(
             available = this.api != null,
+            decision = s.decision,
             enabled = s.enabled, continuous = s.continuous, precision = s.precision, publication = p,
             given = givenNow.map { GivenShare(it, names[it.circleId]) },
             receivedFrom = g?.received.orEmpty().map { it.granter }.distinct(),
             shareable = sh.filter { cand -> givenNow.none { it.circleId == cand.circleId && it.recipient == cand.account } },
-            realtime = rt, realtimeMode = cloud.mode, serverTime = g?.fetchedAt, busy = b, problem = pr
+            realtime = rt, realtimeMode = cloud.mode, serverTime = g?.fetchedAt, busy = b, problem = pr, backgroundAllowed = bg
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CloudSharingUi(api.isPresent, false, false, LocationPrecision.Precise, LocationPublicationState.NotSharing, emptyList(), emptyList(), emptyList(), RealtimeState.Disconnected, cloud.mode, null, false, null))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CloudSharingUi(api.isPresent, com.cirava.app.data.location.cloud.SharingDecision.NotConfigured, false, false, LocationPrecision.Precise, LocationPublicationState.NotSharing, emptyList(), emptyList(), emptyList(), RealtimeState.Disconnected, cloud.mode, null, false, null))
 
     override fun setEnabled(enabled: Boolean) {
         if (!enabled) { stopSharing(); return }
-        settings.update { it.copy(enabled = true) }
+        settings.update { it.copy(decision = com.cirava.app.data.location.cloud.SharingDecision.Enabled) }
     }
 
-    override fun setContinuous(continuous: Boolean) = settings.update { it.copy(continuous = continuous, enabled = it.enabled || continuous) }
+    override fun setContinuous(continuous: Boolean) = settings.update {
+        if (continuous) it.copy(continuous = true, decision = com.cirava.app.data.location.cloud.SharingDecision.Enabled) else it.copy(continuous = false)
+    }
+
+    override fun turnOnContinuous() = setContinuous(true)
+
+    override fun decline() = settings.update { it.copy(decision = com.cirava.app.data.location.cloud.SharingDecision.Paused) }
+
+    override fun permissionsChanged() { backgroundAllowed.value = continuousController.canStartInBackground() }
 
     override fun setPrecision(precision: LocationPrecision) = settings.update { it.copy(precision = precision) }
 
@@ -137,7 +157,7 @@ class CloudSharingViewModel @Inject constructor(
         viewModelScope.launch {
             busy.value = true
             when (val r = session.withAccess { api.grant(it, target.circleId.value, CreateLocationGrantRequest(target.account.value, validForSeconds)) }) {
-                is AccountOutcome.Ok -> { problem.value = null; settings.update { it.copy(enabled = true) }; cloud.refreshVisibility() }
+                is AccountOutcome.Ok -> { problem.value = null; settings.update { it.copy(decision = com.cirava.app.data.location.cloud.SharingDecision.Enabled) }; cloud.refreshVisibility() }
                 AccountOutcome.Offline -> problem.value = res(R.string.cloud_sharing_vm_offline_nothing_shared)
                 AccountOutcome.SignedOut -> problem.value = res(R.string.cloud_sharing_vm_session_ended_sign_in)
                 is AccountOutcome.Failed -> problem.value = res(R.string.cloud_sharing_vm_refused, r.message)

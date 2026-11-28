@@ -110,7 +110,8 @@ class LocationCloudServiceTest {
         }
         override suspend fun stopPublishing(access: Secret): ApiResult<Unit> { stopped++; return ApiResult.Ok(Unit) }
         override suspend fun snapshot(access: Secret, circleId: String, etag: String?): ApiResult<SnapshotResult> = ApiResult.Ok(SnapshotResult.Changed(CircleLocationsResponse(circleId, emptyList(), emptyList(), "v", now), "\"v\""))
-        override suspend fun visibility(access: Secret) = ApiResult.Ok(LocationVisibilityResponse(given, emptyList(), null, now))
+        var visibilityReads = 0
+        override suspend fun visibility(access: Secret): ApiResult<LocationVisibilityResponse> { visibilityReads++; return ApiResult.Ok(LocationVisibilityResponse(given, emptyList(), null, now)) }
         override suspend fun grant(access: Secret, circleId: String, request: CreateLocationGrantRequest): ApiResult<LocationGrantDto> = ApiResult.Refused(400, "x", null, "no", null)
         override suspend fun revoke(access: Secret, grantId: String): ApiResult<LocationGrantDto> = ApiResult.Refused(400, "x", null, "no", null)
         override suspend fun deleteMyData(access: Secret): ApiResult<Unit> = ApiResult.Ok(Unit)
@@ -122,12 +123,13 @@ class LocationCloudServiceTest {
         val status = MutableStateFlow(LocationSystemStatus(LocationPermissionStatus.Precise, servicesEnabled = true, backgroundRestricted = false, powerSaveMode = false))
         val fixes = MutableSharedFlow<LocationSample>(extraBufferCapacity = 16)
         var registrations = 0
+        var active = 0
         override fun systemStatus() = status.value
         override suspend fun lastKnown(): LocationSample? = null
         override fun updates(plan: SamplingPlan): Flow<LocationEvent> = callbackFlow {
-            registrations++
+            registrations++; active++
             val job = this.launch { fixes.collect { trySend(LocationEvent.Sample(it)) } }
-            awaitClose { job.cancel() }
+            awaitClose { job.cancel(); active-- }
         }
     }
 
@@ -147,36 +149,55 @@ class LocationCloudServiceTest {
 
     private class RefusingLauncher : ForegroundServiceLauncher { override fun start() = false; override fun stop() {} }
 
+    /** Counts starts and stops, so a test can see there is never a second service. */
+    private class CountingLauncher : ForegroundServiceLauncher { var starts = 0; var stops = 0; override fun start(): Boolean { starts++; return true }; override fun stop() { stops++ } }
+
+    private class Notice : SharingResumeNotice { var shown = 0; var visible = false; override fun show() { shown++; visible = true }; override fun cancel() { visible = false } }
+
     private fun session() = Session(me, DeviceId("d1"), AuthenticationMethod.EmailCode, t0, t0.plusSeconds(3600))
     private fun grant(id: String = "g1") = LocationGrantDto(id, circle.value, me.value, dad.value, "Continuous", t0, null, "Granted", null)
     private fun fix(at: Instant, coordinate: Coordinate = home, accuracy: Float = 10f, mode: LocationAccuracyMode = LocationAccuracyMode.Precise) =
         LocationSample(coordinate, at, at.plusMillis(100), accuracy, null, null, null, LocationSource.Gnss, mode)
     private fun metersNorth(c: Coordinate, m: Double) = Coordinate(c.latitude + m / 111_320.0, c.longitude)
 
-    private class Harness(val identity: Identity, val api: Api, val provider: Provider, val settings: MemorySharingSettings, val net: MutableStateFlow<Boolean>, val foreground: AppForegroundState, val service: LocationCloudService, val remote: RemoteLocationRepository, val engine: DeviceLocationRepository, val continuous: ContinuousSharingController)
+    private class Harness(val identity: Identity, val api: Api, val provider: Provider, val settings: MemorySharingSettings, val net: MutableStateFlow<Boolean>, val foreground: AppForegroundState, val service: LocationCloudService, val remote: RemoteLocationRepository, val engine: DeviceLocationRepository, val continuous: ContinuousSharingController, val notice: Notice)
 
-    private fun kotlinx.coroutines.test.TestScope.harness(signedIn: Boolean = true): Harness {
+    /**
+     * [store] is the phone's settings file: pass the same one to a second harness to stand for the same phone after the
+     * process died or the phone restarted. [launcher] stands for Android's answer to a service start; [backgroundAllowed]
+     * for "Allow all the time".
+     */
+    private fun kotlinx.coroutines.test.TestScope.harness(
+        signedIn: Boolean = true,
+        store: MemorySharingKeyStore = MemorySharingKeyStore(),
+        launcher: ForegroundServiceLauncher = RefusingLauncher(),
+        inFront: Boolean = true,
+        backgroundAllowed: Boolean = false
+    ): Harness {
         val identity = Identity(if (signedIn) SessionState.Authenticated(session()) else SessionState.Unauthenticated)
         val api = Api()
         val provider = Provider()
         val net = MutableStateFlow(true)
-        val foreground = AppForegroundState().apply { set(true) }
-        val settings = MemorySharingSettings()
+        val foreground = AppForegroundState().apply { set(inFront) }
+        val settings = MemorySharingSettings(store, if (signedIn) me else null)
         val engine = DeviceLocationRepository(provider, SamplingPolicy.InitialDefaults, backgroundScope)
         val remote = RemoteLocationRepository(Store(), clock, backgroundScope)
-        val continuous = ContinuousSharingController(RefusingLauncher(), foreground)
-        val service = LocationCloudService(identity, identity, Optional.of(api), engine, Circles(emptyList()), settings, Situation(net), foreground, remote, continuous, BackendEndpoint("http://localhost"), clock, backgroundScope)
-        return Harness(identity, api, provider, settings, net, foreground, service, remote, engine, continuous)
+        val continuous = ContinuousSharingController(launcher, foreground) { backgroundAllowed }
+        val notice = Notice()
+        val service = LocationCloudService(identity, identity, Optional.of(api), engine, Circles(emptyList()), settings, Situation(net), foreground, remote, continuous, BackendEndpoint("http://localhost"), clock, backgroundScope, resumeNotice = notice)
+        return Harness(identity, api, provider, settings, net, foreground, service, remote, engine, continuous, notice)
     }
+
+    private fun on(continuous: Boolean = false): (LocationSharingSettings.Settings) -> LocationSharingSettings.Settings = { it.copy(decision = SharingDecision.Enabled, continuous = continuous) }
 
     @Test
     fun `nothing is published until the switch is on and the server holds a grant, then a fix goes out once with a rising sequence`() = runTest(StandardTestDispatcher()) {
         val h = harness()
         h.service.start(); testScheduler.runCurrent()
-        assertEquals(LocationPublicationState.NotSharing, h.service.publicationState.value)
+        assertEquals("a new account has not chosen: nothing is sent", LocationPublicationState.NotChosen, h.service.publicationState.value)
         assertEquals(CollectionMode.Idle, h.engine.state.value.mode)
 
-        h.settings.update { it.copy(enabled = true) }; testScheduler.runCurrent()
+        h.settings.update(on()); testScheduler.runCurrent()
         assertEquals("the switch alone opens nothing: no grant, nobody to share with", LocationPublicationState.Revoked, h.service.publicationState.value)
         assertEquals(CollectionMode.Idle, h.engine.state.value.mode)
 
@@ -201,7 +222,7 @@ class LocationCloudServiceTest {
     @Test
     fun `the OS bounds precision, offline keeps one point and pauses, a rejected point is not counted, and stop withdraws`() = runTest(StandardTestDispatcher()) {
         val h = harness()
-        h.settings.update { it.copy(enabled = true) }; h.api.given = listOf(grant()); h.service.start(); h.service.refreshVisibility(); testScheduler.runCurrent()
+        h.settings.update(on()); h.api.given = listOf(grant()); h.service.start(); h.service.refreshVisibility(); testScheduler.runCurrent()
 
         // Approximate permission: the point is sent as Approximate whatever the switch says.
         h.provider.fixes.emit(fix(t0, mode = LocationAccuracyMode.Approximate)); testScheduler.runCurrent()
@@ -229,15 +250,15 @@ class LocationCloudServiceTest {
 
         h.service.stopSharing(); testScheduler.runCurrent()
         assertEquals(1, h.api.stopped)
-        assertEquals(false, h.settings.settings.value.enabled)
+        assertEquals(SharingDecision.Paused, h.settings.settings.value.decision)
         assertEquals(CollectionMode.Idle, h.engine.state.value.mode)
-        assertEquals(LocationPublicationState.NotSharing, h.service.publicationState.value)
+        assertEquals(LocationPublicationState.PausedByYou, h.service.publicationState.value)
     }
 
     @Test
-    fun `sign-out stops collection, resets the switch and clears the cache`() = runTest(StandardTestDispatcher()) {
+    fun `sign-out stops collection and clears the cache, and keeps the person's decision for their next sign-in`() = runTest(StandardTestDispatcher()) {
         val h = harness()
-        h.settings.update { it.copy(enabled = true, continuous = true) }; h.api.given = listOf(grant()); h.service.start(); h.service.refreshVisibility(); testScheduler.runCurrent()
+        h.settings.update(on(continuous = true)); h.api.given = listOf(grant()); h.service.start(); h.service.refreshVisibility(); testScheduler.runCurrent()
         // Continuous was asked for but the (fake) service refused to start: collection falls back to foreground use.
         assertEquals(CollectionMode.ForegroundUse, h.engine.state.value.mode)
         h.provider.fixes.emit(fix(t0)); testScheduler.runCurrent()
@@ -245,11 +266,197 @@ class LocationCloudServiceTest {
 
         h.identity.signOut(); testScheduler.runCurrent()
         assertEquals(CollectionMode.Idle, h.engine.state.value.mode)
-        assertEquals(false, h.settings.settings.value.enabled)
-        assertEquals(false, h.settings.settings.value.continuous)
+        assertEquals("signed out shows the private defaults", LocationSharingSettings.Settings.Private, h.settings.settings.value)
         assertEquals(LocationPublicationState.NotSharing, h.service.publicationState.value)
         // A fix arriving after sign-out is never sent.
         h.provider.fixes.emit(fix(t0.plusSeconds(700), metersNorth(home, 500.0))); testScheduler.runCurrent()
         assertEquals(1, h.api.published.size)
+
+        // The same person signs in again: their choice is back, they are not asked to turn it on again (docs/adr/0054).
+        h.identity.state.value = SessionState.Authenticated(session()); testScheduler.runCurrent()
+        assertEquals(SharingDecision.Enabled, h.settings.settings.value.decision)
+        assertEquals(true, h.settings.settings.value.continuous)
+        // Somebody else signs in on this phone: undecided, nothing of the first person's choice.
+        h.identity.signOut(); testScheduler.runCurrent()
+        h.identity.state.value = SessionState.Authenticated(Session(dad, DeviceId("d1"), AuthenticationMethod.EmailCode, t0, t0.plusSeconds(3600))); testScheduler.runCurrent()
+        assertEquals(SharingDecision.NotConfigured, h.settings.settings.value.decision)
+        assertEquals(LocationPublicationState.NotChosen, h.service.publicationState.value)
+    }
+
+    // ---- persistent sharing and recovery (docs/adr/0054) ------------------------------------------------------------
+
+    @Test
+    fun `a new account sends nothing before it opts in, even with a grant and a fix`() = runTest(StandardTestDispatcher()) {
+        val launcher = CountingLauncher()
+        val h = harness(launcher = launcher, backgroundAllowed = true)
+        h.api.given = listOf(grant()); h.service.start(); h.service.refreshVisibility(); testScheduler.runCurrent()
+        h.provider.fixes.emit(fix(t0)); testScheduler.runCurrent()
+        assertEquals(LocationPublicationState.NotChosen, h.service.publicationState.value)
+        assertEquals(0, h.api.published.size)
+        assertEquals(0, launcher.starts)
+        assertEquals(CollectionMode.Idle, h.engine.state.value.mode)
+    }
+
+    @Test
+    fun `opting in starts one service, it keeps running when the app is closed and is never started twice`() = runTest(StandardTestDispatcher()) {
+        val launcher = CountingLauncher()
+        val h = harness(launcher = launcher)
+        h.api.given = listOf(grant()); h.service.start(); h.service.refreshVisibility(); testScheduler.runCurrent()
+        h.settings.update(on(continuous = true)); testScheduler.runCurrent()
+        assertEquals(1, launcher.starts)
+        assertEquals(CollectionMode.ContinuousSharing, h.engine.state.value.mode)
+        h.provider.fixes.emit(fix(t0)); testScheduler.runCurrent()
+        assertEquals(LocationPublicationState.Sharing(t0, PublishingMode.Continuous), h.service.publicationState.value)
+
+        // The app leaves the screen and comes back, grants are re-read, the precision changes: still one service.
+        h.foreground.set(false); testScheduler.runCurrent()
+        h.service.refreshVisibility(); testScheduler.runCurrent()
+        h.foreground.set(true); testScheduler.runCurrent()
+        h.settings.update { it.copy(precision = LocationPrecision.Approximate) }; testScheduler.runCurrent()
+        assertEquals(1, launcher.starts)
+        assertEquals(0, launcher.stops)
+        assertEquals(CollectionMode.ContinuousSharing, h.engine.state.value.mode)
+        assertEquals("one location listener, however often the loop re-decided", 1, h.provider.active)
+    }
+
+    @Test
+    fun `a pause is kept across a restart and nothing restarts it, only the person resumes`() = runTest(StandardTestDispatcher()) {
+        val phone = MemorySharingKeyStore()
+        val first = CountingLauncher()
+        val h = harness(store = phone, launcher = first, backgroundAllowed = true)
+        h.settings.update(on(continuous = true)); h.api.given = listOf(grant()); h.service.start(); h.service.refreshVisibility(); testScheduler.runCurrent()
+        assertEquals(1, first.starts)
+        h.service.stopSharing(); testScheduler.runCurrent()
+        assertEquals("the service is stopped", 1, first.stops)
+        assertEquals(LocationPublicationState.PausedByYou, h.service.publicationState.value)
+
+        // The process dies and the phone restarts: a new service over the same settings file, in the background, with "Allow all the time".
+        val second = CountingLauncher()
+        val after = harness(store = phone, launcher = second, inFront = false, backgroundAllowed = true)
+        after.api.given = listOf(grant()); after.service.start(); after.service.recoverAfterRestart(); testScheduler.runCurrent()
+        assertEquals(SharingDecision.Paused, after.settings.settings.value.decision)
+        assertEquals(0, second.starts)
+        assertEquals(0, after.notice.shown)
+        assertEquals(LocationPublicationState.PausedByYou, after.service.publicationState.value)
+        after.provider.fixes.emit(fix(t0)); testScheduler.runCurrent()
+        assertEquals(0, after.api.published.size)
+
+        // The person resumes: it starts again.
+        after.foreground.set(true); after.settings.update(on(continuous = true)); testScheduler.runCurrent()
+        assertEquals(1, second.starts)
+        assertEquals(CollectionMode.ContinuousSharing, after.engine.state.value.mode)
+    }
+
+    @Test
+    fun `after a restart an opted-in person's sharing comes back by itself when Android allows it`() = runTest(StandardTestDispatcher()) {
+        val phone = MemorySharingKeyStore()
+        harness(store = phone).settings.update(on(continuous = true))
+        val launcher = CountingLauncher()
+        val h = harness(store = phone, launcher = launcher, inFront = false, backgroundAllowed = true)
+        h.api.given = listOf(grant())
+        h.service.start(); h.service.recoverAfterRestart(); testScheduler.runCurrent()
+        assertEquals(1, launcher.starts)
+        assertTrue("grants were read with the app closed", h.api.visibilityReads >= 1)
+        assertEquals(CollectionMode.ContinuousSharing, h.engine.state.value.mode)
+        h.provider.fixes.emit(fix(t0)); testScheduler.runCurrent()
+        assertEquals(1, h.api.published.size)
+        assertEquals(0, h.notice.shown)
+    }
+
+    @Test
+    fun `without Allow all the time a restart offers a tap to resume, sends nothing, and the tap or opening the app resumes`() = runTest(StandardTestDispatcher()) {
+        val phone = MemorySharingKeyStore()
+        harness(store = phone).settings.update(on(continuous = true))
+        val launcher = CountingLauncher()
+        val h = harness(store = phone, launcher = launcher, inFront = false, backgroundAllowed = false)
+        h.api.given = listOf(grant())
+        h.service.start(); h.service.recoverAfterRestart(); testScheduler.runCurrent()
+        assertEquals("no background start was attempted", 0, launcher.starts)
+        assertTrue(h.notice.visible)
+        val state = h.service.publicationState.value
+        assertTrue("$state", state is LocationPublicationState.Paused && state.reason == PauseReason.BackgroundPermissionRequired)
+        h.provider.fixes.emit(fix(t0)); testScheduler.runCurrent()
+        assertEquals(0, h.api.published.size)
+
+        // The person opens Cirava: the service starts from the visible app, the offer goes away.
+        h.foreground.set(true); testScheduler.runCurrent()
+        assertEquals(1, launcher.starts)
+        assertEquals(false, h.notice.visible)
+        assertEquals(CollectionMode.ContinuousSharing, h.engine.state.value.mode)
+    }
+
+    @Test
+    fun `the resume tap starting the service is picked up without a second start`() = runTest(StandardTestDispatcher()) {
+        val phone = MemorySharingKeyStore()
+        harness(store = phone).settings.update(on(continuous = true))
+        val launcher = CountingLauncher()
+        val h = harness(store = phone, launcher = launcher, inFront = false, backgroundAllowed = false)
+        h.api.given = listOf(grant()); h.service.start(); h.service.refreshVisibility(); testScheduler.runCurrent()
+        assertTrue(h.notice.visible)
+        // ContinuousSharingService reached the foreground from the notification's tap.
+        h.continuous.serviceStarted(); testScheduler.runCurrent()
+        assertEquals(0, launcher.starts)
+        assertEquals(CollectionMode.ContinuousSharing, h.engine.state.value.mode)
+        assertEquals(false, h.notice.visible)
+    }
+
+    @Test
+    fun `a revoked permission stops sending and says so, without changing the decision, it resumes when granted again`() = runTest(StandardTestDispatcher()) {
+        val h = harness()
+        h.settings.update(on()); h.api.given = listOf(grant()); h.service.start(); h.service.refreshVisibility(); testScheduler.runCurrent()
+        h.provider.fixes.emit(fix(t0)); testScheduler.runCurrent()
+        assertEquals(1, h.api.published.size)
+
+        h.provider.status.value = h.provider.status.value.copy(permission = LocationPermissionStatus.NotGranted)
+        h.engine.refreshSystemStatus(); testScheduler.runCurrent()
+        val state = h.service.publicationState.value
+        assertTrue("$state", state is LocationPublicationState.Paused && state.reason == PauseReason.PermissionRestricted)
+        assertEquals(SharingDecision.Enabled, h.settings.settings.value.decision)
+
+        h.provider.status.value = h.provider.status.value.copy(permission = LocationPermissionStatus.Precise)
+        h.engine.refreshSystemStatus(); testScheduler.runCurrent()
+        now = t0.plusSeconds(700)
+        h.provider.fixes.emit(fix(t0.plusSeconds(700), metersNorth(home, 500.0))); testScheduler.runCurrent()
+        assertEquals(2, h.api.published.size)
+    }
+
+    @Test
+    fun `when the last grant ends the service stops, nobody else is sent anything`() = runTest(StandardTestDispatcher()) {
+        val launcher = CountingLauncher()
+        val h = harness(launcher = launcher)
+        h.settings.update(on(continuous = true)); h.api.given = listOf(grant()); h.service.start(); h.service.refreshVisibility(); testScheduler.runCurrent()
+        assertEquals(1, launcher.starts)
+        h.api.given = emptyList(); h.service.refreshVisibility(); testScheduler.runCurrent()
+        assertEquals(LocationPublicationState.Revoked, h.service.publicationState.value)
+        assertEquals(1, launcher.stops)
+        h.provider.fixes.emit(fix(t0)); testScheduler.runCurrent()
+        assertEquals(0, h.api.published.size)
+        assertEquals(SharingDecision.Enabled, h.settings.settings.value.decision)
+    }
+
+    @Test
+    fun `with the app closed, grants are re-read now and then, only for a person who shares`() = runTest(StandardTestDispatcher()) {
+        val shares = harness(inFront = false)
+        shares.settings.update(on(continuous = true)); shares.api.given = listOf(grant()); shares.service.start(); testScheduler.runCurrent()
+        val once = shares.api.visibilityReads
+        assertTrue(once >= 1)
+        testScheduler.advanceTimeBy(15 * 60_000L + 1); testScheduler.runCurrent()
+        assertTrue(shares.api.visibilityReads > once)
+
+        val undecided = harness(inFront = false)
+        undecided.service.start(); testScheduler.advanceTimeBy(30 * 60_000L); testScheduler.runCurrent()
+        assertEquals(0, undecided.api.visibilityReads)
+    }
+
+    @Test
+    fun `recovery does nothing for someone who never opted in or who is signed out`() = runTest(StandardTestDispatcher()) {
+        val launcher = CountingLauncher()
+        val undecided = harness(launcher = launcher, inFront = false, backgroundAllowed = true)
+        undecided.api.given = listOf(grant()); undecided.service.start(); undecided.service.recoverAfterRestart(); testScheduler.runCurrent()
+        assertEquals(0, launcher.starts); assertEquals(0, undecided.notice.shown)
+
+        val out = harness(signedIn = false, launcher = launcher, inFront = false, backgroundAllowed = true)
+        out.service.start(); out.service.recoverAfterRestart(); testScheduler.runCurrent()
+        assertEquals(0, launcher.starts); assertEquals(0, out.api.visibilityReads)
     }
 }

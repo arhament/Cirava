@@ -36,8 +36,9 @@ trail, or delete your account, from inside the app.
 for everyone, with or without Plus. **Add this paragraph only once Plus is on sale in Play Console.**
 
 *Good to know.* Sharing, check-ins and notifications need a network connection and depend on your phone
-letting Cirava run; delivery cannot be guaranteed. Location continues to be shared when the app is closed or
-not in use only if you turn that on, with a notification shown the whole time.
+letting Cirava run; delivery cannot be guaranteed. Cirava collects your location and shares it with the people you
+choose even when the app is closed or not in use, and after your phone restarts, only if you turn that on, with a
+notification shown the whole time; you can pause it at any time.
 
 **Not in the listing until true:** the assistant (off), texts to contacts who don't use Cirava (no SMS provider),
 Cirava trips (the server has no routes key; directions open in the phone's maps app). Calls between different

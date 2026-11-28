@@ -2,11 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Foreground location only. Both are declared so Android 12+ can offer the
-         person the approximate-only choice; the app reads which one it actually got
-         on every resume. ACCESS_BACKGROUND_LOCATION is deliberately absent: there is
-         no background collection in this phase and nothing that would consume it
-         (docs/adr/0010). It must not be added without that ADR being revised. -->
+    <!-- Both are declared so Android 12+ can offer the person the approximate-only choice; the app reads which one
+         it actually got on every resume. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
@@ -28,14 +25,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <!-- A persisted job (SafetyDeliveryJob) needs it: the system keeps the job across a reboot so an
-         unsent safety act is still delivered. Nothing else listens for boot. -->
+    <!-- A persisted job (SafetyDeliveryJob) keeps an unsent safety act across a reboot; SharingRestartReceiver lets
+         continuous sharing resume after a reboot for a person who opted in and did not pause (docs/adr/0054). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Taken back out of the merged manifest (2026-11-24). The Navigation SDK declares these on its own, so every
-         release until then asked Google Play for background location and storage although the comments above
-         and every document said otherwise. Cirava has never requested them at run time, so nothing changes on a
-         phone; infra/local/release-manifest-audit.mjs fails if any library brings one back. -->
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" tools:node="remove" />
+    <!-- "Allow all the time" (docs/adr/0054, revising 0010 and 0040): asked for only after the person turned on continuous
+         sharing and read the disclosure, so that sharing can restart by itself after a reboot or after Android closes
+         Cirava. Never asked at launch or during onboarding; declining keeps sharing working while its notification shows.
+         Google Play requires its location permissions declaration for this before release. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- Taken back out of the merged manifest (2026-11-24): the Navigation SDK declares storage on its own; Cirava has
+         never used it. infra/local/release-manifest-audit.mjs fails if any library brings one back. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
     <!-- The Navigation SDK's Bluetooth permission is for guidance through a car; no phone is refused for lacking it. -->
@@ -84,6 +83,14 @@
             android:name=".data.location.cloud.ContinuousSharingService"
             android:exported="false"
             android:foregroundServiceType="location" />
+        <receiver
+            android:name=".data.location.cloud.SharingRestartReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".data.safety.SafetyDeliveryJob"

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,14 +47,57 @@ import kotlin.time.Duration.Companion.seconds
  * being sent, to whom, until when, and how to stop — all from the server's answer, never
  * from a local guess. No audience categories are invented: sharing is per person, per circle.
  */
-@Composable
-fun CloudSharingSection(host: CloudSharingHost, now: Instant, modifier: Modifier = Modifier) {
-    val ui by host.ui.collectAsStateWithLifecycle()
-    CloudSharingContent(ui, now, host, modifier)
+/**
+ * What the sharing section may ask of Android (docs/adr/0054), in Android's supported order: foreground location
+ * first, then, separately and explained, "Allow all the time" — which on Android 11+ is chosen on the system's
+ * settings page. Pure rendering takes a fixed value, so tests and previews need no platform.
+ */
+data class SharingPermissionActions(
+    val foregroundGranted: Boolean,
+    /** Android's own name for the background option ("Allow all the time"), in the phone's language. */
+    val backgroundLabel: String?,
+    val requestForeground: () -> Unit,
+    val requestBackground: () -> Unit
+) {
+    companion object { val None = SharingPermissionActions(true, null, {}, {}) }
 }
 
 @Composable
-fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost, modifier: Modifier = Modifier) {
+fun CloudSharingSection(host: CloudSharingHost, now: Instant, modifier: Modifier = Modifier) {
+    val ui by host.ui.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun foregroundNow() = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+        androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    var foreground by remember { mutableStateOf(foregroundNow()) }
+    val foregroundLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
+        foreground = foregroundNow(); host.permissionsChanged()
+    }
+    val backgroundLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+        foreground = foregroundNow(); host.permissionsChanged()
+    }
+    // Returning from Android's settings page, or from a revocation there: read again what is allowed.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        foreground = foregroundNow(); host.permissionsChanged()
+        onPauseOrDispose { }
+    }
+    val label = remember {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) runCatching { context.packageManager.backgroundPermissionOptionLabel.toString() }.getOrNull() else null
+    }
+    val actions = SharingPermissionActions(
+        foregroundGranted = foreground,
+        backgroundLabel = label,
+        requestForeground = { foregroundLauncher.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) },
+        // Android 10+: its own request; on 11+ it opens the settings page for Cirava's location, where the person chooses.
+        requestBackground = {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) backgroundLauncher.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            else host.permissionsChanged()
+        }
+    )
+    CloudSharingContent(ui, now, host, modifier, actions)
+}
+
+@Composable
+fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost, modifier: Modifier = Modifier, permissions: SharingPermissionActions = SharingPermissionActions.None) {
     val time = remember { com.cirava.app.core.design.component.PhoneClock.shortTime().withZone(ZoneId.systemDefault()) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
         HorizontalDivider()
@@ -64,6 +108,47 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
         }
         Text(publicationLine(ui.publication, now, time).resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("location.cloud.status"))
         ui.problem?.let { DegradedBanner(message = it.resolve()) }
+        // One disclosure, before any system prompt (Play's prominent disclosure; docs/adr/0054).
+        var disclosing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        if (disclosing) {
+            com.cirava.app.core.design.component.ConfirmDialog(
+                title = stringResource(R.string.cloud_sharing_disclosure_title),
+                body = stringResource(R.string.cloud_sharing_disclosure_body),
+                confirmLabel = stringResource(R.string.cloud_sharing_disclosure_confirm),
+                onConfirm = { disclosing = false; host.turnOnContinuous(); if (!permissions.foregroundGranted) permissions.requestForeground() },
+                onDismiss = { disclosing = false },
+                tag = "location.cloud.disclosure"
+            )
+        }
+        if (ui.decision == com.cirava.app.data.location.cloud.SharingDecision.NotConfigured) {
+            androidx.compose.material3.Card(modifier = Modifier.fillMaxWidth().testTag("location.cloud.choice")) {
+                Column(modifier = Modifier.fillMaxWidth().padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
+                    Text(stringResource(R.string.cloud_sharing_choice_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.cloud_sharing_choice_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
+                        androidx.compose.material3.Button(onClick = { disclosing = true }, modifier = Modifier.testTag("location.cloud.choice.on")) { Text(stringResource(R.string.cloud_sharing_choice_turn_on)) }
+                        TextButton(onClick = host::decline, modifier = Modifier.testTag("location.cloud.choice.notNow")) { Text(stringResource(R.string.cloud_sharing_choice_not_now)) }
+                    }
+                }
+            }
+        }
+        if (ui.enabled && !permissions.foregroundGranted) {
+            com.cirava.app.core.design.component.PermissionPrompt(
+                title = stringResource(R.string.cloud_sharing_foreground_title),
+                benefit = stringResource(R.string.cloud_sharing_foreground_body),
+                grantLabel = stringResource(R.string.cloud_sharing_foreground_button),
+                onGrant = permissions.requestForeground,
+                modifier = Modifier.testTag("location.cloud.foreground")
+            )
+        } else if (ui.enabled && ui.continuous && !ui.backgroundAllowed) {
+            com.cirava.app.core.design.component.PermissionPrompt(
+                title = stringResource(R.string.cloud_sharing_background_title),
+                benefit = stringResource(R.string.cloud_sharing_background_body, permissions.backgroundLabel ?: stringResource(R.string.cloud_sharing_background_fallback_label)),
+                grantLabel = stringResource(R.string.cloud_sharing_background_button),
+                onGrant = permissions.requestBackground,
+                modifier = Modifier.testTag("location.cloud.background")
+            )
+        }
         val shareDescription = stringResource(R.string.cloud_sharing_share_my_location)
         val continuousDescription = stringResource(R.string.cloud_sharing_keep_sharing_when_the_app_is_closed)
         val approximateDescription = stringResource(R.string.cloud_sharing_share_approximately)
@@ -81,23 +166,12 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
                 Text(stringResource(R.string.cloud_sharing_shows_a_notification_the_whole_time_with), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // Said before it is turned on, in Google's required terms (Play's background-location disclosure,
-            // read 2026-11-24): what is collected, that it continues when the app is closed, and what for.
-            var disclosing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            // read 2026-11-24 and 2026-11-28): what is collected, that it continues when the app is closed, and what for.
             Switch(
                 checked = ui.continuous,
                 onCheckedChange = { on -> if (on) disclosing = true else host.setContinuous(false) },
                 modifier = Modifier.testTag("location.cloud.continuous").semantics { contentDescription = continuousDescription }
             )
-            if (disclosing) {
-                com.cirava.app.core.design.component.ConfirmDialog(
-                    title = stringResource(R.string.cloud_sharing_disclosure_title),
-                    body = stringResource(R.string.cloud_sharing_disclosure_body),
-                    confirmLabel = stringResource(R.string.cloud_sharing_disclosure_confirm),
-                    onConfirm = { host.setContinuous(true) },
-                    onDismiss = { disclosing = false },
-                    tag = "location.cloud.disclosure"
-                )
-            }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.cloud_sharing_share_approximately_about_a_neighbourhoo), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
@@ -147,12 +221,22 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
 /** One honest line about what this phone is sending (docs/adr/0038 §16, §148). */
 internal fun publicationLine(p: LocationPublicationState, now: Instant, time: DateTimeFormatter): UiText = when (p) {
     LocationPublicationState.NotSharing -> res(R.string.cloud_sharing_line_not_sharing)
+    LocationPublicationState.NotChosen -> res(R.string.cloud_sharing_line_not_chosen)
+    LocationPublicationState.PausedByYou -> res(R.string.cloud_sharing_line_paused_by_you)
     LocationPublicationState.Preparing -> res(R.string.cloud_sharing_line_preparing)
     is LocationPublicationState.Sharing -> {
         val continuous = p.mode == PublishingMode.Continuous
         p.lastPublishedAt?.let { last ->
-            val age = LocationCopy.age(java.time.Duration.between(last, now).let { d -> d.seconds.coerceAtLeast(0).seconds })
-            res(if (continuous) R.string.cloud_sharing_line_sharing_continuous_last_sent else R.string.cloud_sharing_line_sharing_open_last_sent, age)
+            val elapsed = java.time.Duration.between(last, now).seconds.coerceAtLeast(0)
+            val age = LocationCopy.age(elapsed.seconds)
+            // "Live" only while the server accepted a point recently (docs/adr/0054); older is said with its age.
+            val live = elapsed <= LIVE_WITHIN_SECONDS
+            res(when {
+                live && continuous -> R.string.cloud_sharing_line_live_continuous
+                live -> R.string.cloud_sharing_line_live_open
+                continuous -> R.string.cloud_sharing_line_sharing_continuous_last_sent
+                else -> R.string.cloud_sharing_line_sharing_open_last_sent
+            }, age)
         } ?: res(if (continuous) R.string.cloud_sharing_line_sharing_continuous else R.string.cloud_sharing_line_sharing_open)
     }
     is LocationPublicationState.Paused -> when (p.reason) {
@@ -162,6 +246,7 @@ internal fun publicationLine(p: LocationPublicationState, now: Instant, time: Da
         PauseReason.PermissionRestricted -> res(R.string.cloud_sharing_line_permission_restricted)
         PauseReason.ServicesDisabled -> res(R.string.cloud_sharing_line_services_disabled)
         PauseReason.RateLimited -> res(R.string.cloud_sharing_line_rate_limited)
+        PauseReason.BackgroundPermissionRequired -> res(R.string.cloud_sharing_line_background_required)
     }
     is LocationPublicationState.Unavailable -> when (p.reason) {
         RemoteLocationUnavailableReason.SessionEnded -> res(R.string.cloud_sharing_line_session_ended)
@@ -170,6 +255,9 @@ internal fun publicationLine(p: LocationPublicationState, now: Instant, time: Da
     }
     LocationPublicationState.Revoked -> res(R.string.cloud_sharing_line_revoked)
 }
+
+/** A point the server accepted within this many seconds is "live"; a stationary phone sends every 5–10 minutes. */
+internal const val LIVE_WITHIN_SECONDS = 120L
 
 internal fun realtimeLine(state: RealtimeState, mode: String): UiText = when {
     mode == RealtimeModes.POLL -> res(R.string.cloud_sharing_realtime_poll)

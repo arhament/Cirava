@@ -57,7 +57,7 @@ testers (family and friends with Android phones and a Google account) now; it is
 | Foreground service — *location* | Continuous location sharing that the person starts, with a Stop action in its notification; used so the people they chose keep seeing them with the screen off | A short video: start sharing → notification → Stop. **You** record it on the phone (unlisted YouTube link) |
 | Foreground service — *microphone*, *camera* | A voice or video call in progress | A short video of a call |
 | Full-screen intent | Calling: an incoming voice or video call over the lock screen | — |
-| Location permission | Foreground only (no background location permission is requested) | — |
+| Location permission | Foreground, and **background** for continuous sharing the person turned on (docs/adr/0054, 2026-11-28) | Background-location declaration + video before release (`play-requirements-2026-11-24.md`) |
 
 ## 5. Store listing
 

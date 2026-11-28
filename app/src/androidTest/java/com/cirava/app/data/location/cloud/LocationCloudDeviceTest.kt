@@ -171,8 +171,8 @@ class LocationCloudDeviceTest {
             assertEquals("websocket", b.cloud.mode)
 
             // A turns sharing on. Nobody has a grant yet: A's phone publishes nothing and says why.
-            a.settings.update { it.copy(enabled = true) }
-            a.cloud.start()
+            a.cloud.start() // binds the settings to A, signed in (docs/adr/0054)
+            a.settings.update { it.copy(decision = SharingDecision.Enabled) }
             withTimeout(15_000) { a.cloud.publicationState.first { it == LocationPublicationState.Revoked } }
 
             // A shares with B. A's real provider now feeds A's real service, which publishes; B's real stream receives.

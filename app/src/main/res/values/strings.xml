@@ -2214,8 +2214,8 @@
 
     <!-- Continuous sharing disclosure -->
     <string name="cloud_sharing_disclosure_title">Share even when Cirava is closed?</string>
-    <string name="cloud_sharing_disclosure_body">Cirava collects your location and shows it to the people you choose, even when the app is closed or not in use, until you turn this off. That is how they can see you are on your way or have arrived. A notification with a Stop button is shown the whole time.</string>
-    <string name="cloud_sharing_disclosure_confirm">Turn on</string>
+    <string name="cloud_sharing_disclosure_body">Cirava collects your location and shares it with the people you choose in your circles, even when the app is closed or not in use, and again after your phone restarts, until you pause it. That is how they can see you are on your way or have arrived. A notification with a Stop button is shown the whole time. Next, Android asks for location permission; to keep sharing after a restart, choose to allow it all the time.</string>
+    <string name="cloud_sharing_disclosure_confirm">Agree</string>
 
     <!-- On-phone fixes, 24 November -->
     <string name="planner_title_gathering">Gathering</string>
@@ -2230,4 +2230,23 @@
     <!-- Told when it is over (2026-11-24) -->
     <string name="notification_kind_contact_alert_resolved">Someone who listed you is okay</string>
     <string name="notification_kind_contact_alert_resolved_text">They resolved the alert you were told about as their emergency contact.</string>
+    <!-- Persistent sharing (docs/adr/0054) -->
+    <string name="cloud_sharing_line_not_chosen">You haven\'t chosen whether to share your location. Nothing is sent.</string>
+    <string name="cloud_sharing_line_paused_by_you">Sharing paused. Nobody sees your location until you turn it back on.</string>
+    <string name="cloud_sharing_line_background_required">Sharing is on, but paused while Cirava is closed. Open Cirava, or allow location all the time.</string>
+    <string name="cloud_sharing_line_live_continuous">Sharing live (also when the app is closed). Last sent %1$s.</string>
+    <string name="cloud_sharing_line_live_open">Sharing live while the app is open. Last sent %1$s.</string>
+    <string name="cloud_sharing_choice_title">Share your location with your circles?</string>
+    <string name="cloud_sharing_choice_body">Cirava can keep your location up to date for the people you choose in your circles, even when the app is closed or not in use. Nothing is shared until you turn it on and choose who sees you. You can pause it at any time.</string>
+    <string name="cloud_sharing_choice_turn_on">Turn on sharing</string>
+    <string name="cloud_sharing_choice_not_now">Not now</string>
+    <string name="cloud_sharing_foreground_title">Location permission needed</string>
+    <string name="cloud_sharing_foreground_body">You chose to share, but Android does not let Cirava read your location. Nothing is sent until you allow it.</string>
+    <string name="cloud_sharing_foreground_button">Allow location</string>
+    <string name="cloud_sharing_background_title">Background permission required</string>
+    <string name="cloud_sharing_background_body">To keep sharing after your phone restarts or Android closes Cirava, choose “%1$s” for Cirava\'s location. Without it, sharing continues while Cirava\'s notification shows, and after a restart you are asked to tap to resume.</string>
+    <string name="cloud_sharing_background_button">Open location permission</string>
+    <string name="cloud_sharing_background_fallback_label">Allow all the time</string>
+    <string name="continuous_sharing_resume_title">Location sharing is paused</string>
+    <string name="continuous_sharing_resume_text">Your phone restarted or Android closed Cirava. Tap to resume sharing your location with the people you chose.</string>
 </resources>
