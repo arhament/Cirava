@@ -42,9 +42,12 @@ intentional, the Places SDK behind the existing contract, and meaningful places
    present (`MapModule`), so a build without one never initialises Places and every
    search entry point is hidden rather than dead.
 
-4. **Field mask and sessions are the cost.** Exactly `ID, DISPLAY_NAME, LOCATION,
-   FORMATTED_ADDRESS` (`GooglePlacesDataSource.FIELDS`, pinned by a test) — what
-   `PlaceDetails` models and nothing more. The domain's session token maps to one SDK
+4. **Field mask and sessions are the cost.** Exactly `ID, LOCATION, FORMATTED_ADDRESS`
+   (`GooglePlacesDataSource.FIELDS`, pinned by a test), all Essentials fields. *Amended
+   2026-11-28:* the mask first included `DISPLAY_NAME`, a Pro field; the billing report showed
+   that a session ended by a Pro field is billed as "Place Details Enterprise + Atmosphere"
+   (1,000 free a month). The place's name is now the text of the suggestion the person chose
+   (`details(choice, session)`), so the details request stays in the Essentials tier. The domain's session token maps to one SDK
    `AutocompleteSessionToken`, sent with every autocomplete and with the one details
    request that ends the session. Offline is checked before a request (no request, no
    cost); a coroutine cancellation cancels the Play task. The rest of the policy is

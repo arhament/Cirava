@@ -64,10 +64,10 @@ class GooglePlacesLiveTest {
         println("CIRAVA-LIVE places autocomplete predictions=" + results.size)
 
         // The same session pays for the details of the chosen one, as the coordinator would.
-        val details = source.details(results.first().ref, session)
+        val details = source.details(results.first(), session)
         assertTrue("details failed: $details", details is PlaceSearchOutcome.Ok)
         val place = (details as PlaceSearchOutcome.Ok).value
-        assertTrue(place.name.isNotBlank())
+        assertEquals("the name is the chosen suggestion's text", results.first().primaryText, place.name)
         assertTrue(place.ref.value.isNotBlank())
         assertNotNull(place.coordinate)
         assertTrue("a real coordinate, not the null island", place.coordinate.latitude != 0.0 || place.coordinate.longitude != 0.0)
@@ -76,7 +76,7 @@ class GooglePlacesLiveTest {
             "CIRAVA-LIVE places details name=" + place.name.length + "ch address=" +
                 (place.formattedAddress?.length ?: 0) + "ch attributions=" + place.attributions.size
         )
-        // Exactly the four fields Cirava models were requested; nothing else can arrive to be stored.
-        assertEquals(4, GooglePlacesDataSource.FIELDS.size)
+        // Only the three Essentials fields were requested; nothing else can arrive to be stored or billed higher.
+        assertEquals(3, GooglePlacesDataSource.FIELDS.size)
     }
 }

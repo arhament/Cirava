@@ -122,9 +122,9 @@ class PlaceSearchViewModelTest {
             autocompletes += query; sessions += session.expose()
             return PlaceSearchOutcome.Ok(listOf(PlaceSearchResult(ProviderPlaceRef("ChIJ-school"), "Lycée Voltaire", "Paris")))
         }
-        override suspend fun details(ref: ProviderPlaceRef, session: PlaceSearchSessionToken): PlaceSearchOutcome<PlaceDetails> {
-            details += ref; sessions += session.expose()
-            return PlaceSearchOutcome.Ok(PlaceDetails(ref, "Lycée Voltaire", Coordinate(48.86, 2.38), "101 Avenue de la République, Paris", listOf("Listing by Example")))
+        override suspend fun details(choice: PlaceSearchResult, session: PlaceSearchSessionToken): PlaceSearchOutcome<PlaceDetails> {
+            details += choice.ref; sessions += session.expose()
+            return PlaceSearchOutcome.Ok(PlaceDetails(choice.ref, choice.primaryText, Coordinate(48.86, 2.38), "101 Avenue de la République, Paris", listOf("Listing by Example")))
         }
     }
 

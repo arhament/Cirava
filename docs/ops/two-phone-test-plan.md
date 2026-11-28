@@ -1,4 +1,4 @@
-# Two-phone test plan (2026-11-24, ready to run 2026-11-26)
+# Two-phone test plan (2026-11-24, ready to run 2026-11-26, phone B named 2026-11-28)
 
 Nothing between two people on two phones has ever been tested. A scripted second person has (launch checklist,
 section I), and it does not fill in a single row below. This is the plan; results go in the last column from what was
@@ -8,7 +8,7 @@ seen, never from what should have happened.
 
 | | Phone A | Phone B |
 |---|---|---|
-| Phone | The owner's Xiaomi (HyperOS) | Any other Android 9+ phone with Google Play services, ideally not a Xiaomi |
+| Phone | The owner's Xiaomi 24117RN76G (HyperOS 3, serial `cepjfe5dz9baorjn`) | The Infinix X6885 (XOS, Android 16, serial `1479770592000057`) |
 | Account | The owner's, or a fresh test address | A second email address you can read (a Gmail `name+cirava@gmail.com` works) |
 | App | The release candidate | The same release candidate, installed from the same APK or the Play internal track |
 | Person | You | Somebody who has agreed to be part of a test and knows alerts will be test alerts |
@@ -18,6 +18,45 @@ seen, never from what should have happened.
 - Write the time of every step. A delay is a result.
 - While testing, I can read the server log for what was sent: `push.fanout type=… tokens=… failed=…`.
 
+## When it counts as passed
+
+The two-phone test is passed only when **two separate physical phones, each signed in to its own real account, held
+by two people**, have gone through sections A to H and every row has a result written from what was seen. Rows run
+by one person holding both phones, by a scripted second account (launch checklist I) or by instrumented tests do not
+count, however they turn out. A row that fails is written down as failed, with its time and the server's log; it is
+not re-run until it passes and then recorded as passed.
+
+The Xiaomi keeps its own account and data throughout: nothing on it is reinstalled, cleared or signed out. Only the
+Infinix is prepared.
+
+## Phone B: the Infinix
+
+- **Clean first.** `bash infra/local/two-phone-day.sh clean 1479770592000057` lists Cirava debug or test packages
+  on it (it had the debug app and test app for the instrumented run, removed afterwards on 26 Nov). With `REMOVE=1`
+  it removes them; the Infinix has no Cirava data anybody needs.
+- **Install** the same release APK as on the Xiaomi, on the Infinix only:
+  `bash infra/local/two-phone-day.sh install <release apk> 1479770592000057`.
+- **Sign-in** is the second person's: their own email address, their own code. Nobody types it for them.
+- **XOS power manager.** The Infinix freezes apps in the background (its log says `Usf_Hiber` … `freeze uid`);
+  this is what stopped three instrumented tests from finishing in time (launch checklist J). Run sections B3 and H
+  once as the phone comes, and, only if its owner agrees, once with Cirava allowed to run in the background in its
+  settings (*Settings → Apps → Cirava → Battery*, wording varies). Record both.
+- **The launcher's "clean" swipe** (swiping up on the recent-apps screen) stops Cirava like *Force stop*: sharing
+  stops until it is opened again. Note whether the person uses it.
+
+## Coverage asked for (28 Nov), and where each is
+
+| Area | Rows |
+|---|---|
+| Invitations and membership | A1–A7, E12 |
+| Location sharing and revocation | B1–B8 (B5 is revocation; A5 removal ends access) |
+| Messaging | C1–C7 |
+| Planner | D1–D13 |
+| Safety notifications | E1–E12, only in **Test**, both people knowing; no real emergency service is ever involved |
+| Driving | F1–F4 |
+| Calls | G1–G8 |
+| Every notification kind in every state | H |
+
 ## On the day, in order
 
 Both phones on USB or wireless adb to this PC. Every command is in `infra/local/two-phone-day.sh`; none changes a
@@ -25,8 +64,11 @@ phone setting, uninstalls anything or reads anybody's messages.
 
 1. `bash infra/local/two-phone-day.sh check`: both phones listed, Cirava's version, notifications allowed, standby
    bucket, battery exemption, whether on power. A phone on power does not doze: unplug for section H.
-2. `bash infra/local/two-phone-day.sh install <the candidate's release APK>` puts the same build on both, in place;
-   a debug or test build is refused.
+2. `bash infra/local/two-phone-day.sh install <the candidate's release APK> 1479770592000057` puts it on the Infinix;
+   a debug or test build is refused. The Xiaomi already has the candidate; if a newer one is to go on it, `install -r`
+   updates it in place and keeps its data, and only with the owner's say-so. (On this Xiaomi `adb install` hangs:
+   its file channel is broken; `bash infra/local/install-debug.sh cepjfe5dz9baorjn <release apk>` copies through the shell
+   channel instead and also updates in place.)
 3. Before each section: `bash infra/local/two-phone-day.sh mark "B3 start"`. The log's times are what delays are
    measured against.
 4. After each section: `bash infra/local/two-phone-day.sh server 15` saves the server's view of the last 15 minutes

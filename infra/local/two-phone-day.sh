@@ -4,8 +4,11 @@
 #
 #   bash infra/local/two-phone-day.sh check                 both phones: model, Android, Cirava version, notification
 #                                                           permission, standby bucket, battery optimisation, power
-#   bash infra/local/two-phone-day.sh install <apk>         installs one release APK on both, updating in place;
-#                                                           refuses a debug or releaseCheck build and never uninstalls
+#   bash infra/local/two-phone-day.sh install <apk> [serial] installs one release APK, updating in place, on the one
+#                                                           phone named, else on both; refuses a debug or releaseCheck
+#                                                           build, never uninstalls, and an update keeps the app's data
+#   bash infra/local/two-phone-day.sh clean <serial>        lists Cirava's debug and test packages on that phone (the
+#                                                           release app is never touched); with REMOVE=1 removes them
 #   bash infra/local/two-phone-day.sh mark "<step>"         writes the time and the step to the day's log, so delays
 #                                                           can be read against the server's own times later
 #   bash infra/local/two-phone-day.sh server [minutes]      what the server did in the last N minutes (default 15):
@@ -46,10 +49,23 @@ check() {
 }
 
 install() {
-  local apk="$1"
+  local apk="$1" only="${2:-}"
   [ -f "$apk" ] || { echo "no such file: $apk"; exit 1; }
   case "$apk" in *debug*|*releaseCheck*|*releasecheck*) echo "refused: only a release build is tested on people's phones"; exit 1 ;; esac
-  for p in $(phones); do echo "== $p"; "$ADB" -s "$p" install -r "$apk" 2>&1 | tail -1; done
+  local targets; targets=${only:-$(phones)}
+  for p in $targets; do echo "== $p"; "$ADB" -s "$p" install -r "$apk" 2>&1 | tail -1; done
+}
+
+# Lists the test app, releaseCheck, and com.cirava.app only when it is a debuggable (debug) build. A release
+# com.cirava.app is never listed or removed. Removing a debug build deletes that phone's Cirava data: use REMOVE=1
+# only on a phone whose Cirava holds nothing anybody wants.
+clean() {
+  local p="$1" pkgs
+  pkgs=$(on "$p" 'pm list packages' | sed 's/^package://' | grep -E '^com\.cirava\.app\.(test|releasecheck)$|^com\.cirava\.app\.releasecheck\.test$' || true)
+  if on "$p" "dumpsys package $PKG" | grep -m1 "pkgFlags=" | grep -q DEBUGGABLE; then pkgs="$PKG $pkgs"; fi
+  echo "== $p: $(echo $pkgs | wc -w) Cirava debug or test package(s)"; [ -n "$pkgs" ] && echo "$pkgs"
+  [ "${REMOVE:-0}" = 1 ] || return 0
+  for k in $pkgs; do echo "removing $k: $("$ADB" -s "$p" uninstall "$k" 2>&1 | tail -1)"; done
 }
 
 mark() { printf '%s\t%s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "$DAY/steps.tsv"; }
@@ -77,10 +93,11 @@ tray() {
 
 case "${1:-}" in
   check) check ;;
-  install) install "${2:?apk}" ;;
+  install) install "${2:?apk}" "${3:-}" ;;
+  clean) clean "${2:?serial}" ;;
   mark) shift; mark "$*" ;;
   server) server "${2:-15}" ;;
   shots) shots "${2:?name}" ;;
   tray) tray ;;
-  *) sed -n '2,22p' "$0" ;;
+  *) sed -n '2,24p' "$0" ;;
 esac

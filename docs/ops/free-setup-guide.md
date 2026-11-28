@@ -177,7 +177,7 @@ What Cirava calls, priced from Google's global price list (read 2026-11-27,
 |---|---|---|---|---|
 | Map on the phone | Maps SDK | **Unlimited** | — | Every map screen |
 | Place search suggestions | Autocomplete Session Usage / Autocomplete Requests | Unlimited when the search ends in a place / 10,000 | — / $2.83 | Place search |
-| The chosen place | **Place Details Enterprise + Atmosphere**: the name is a Pro field, and a Pro field that *ends an autocomplete session* is billed at this SKU (seen in the billing report, 28 Nov) | **1,000** | $25.00 | Each place picked from search |
+| The chosen place | Up to release 1.0 (5): **Place Details Enterprise + Atmosphere**: the name was a Pro field, and a Pro field that *ends an autocomplete session* is billed at this SKU (seen in the billing report, 28 Nov). From the next release: **Place Details Essentials** (the name is taken from the chosen suggestion; only id, location and address are fetched) | **1,000** → **10,000** | $25.00 → $5.00 | Each place picked from search |
 | Turn-by-turn in the app | Navigation SDK: Navigation Request | **1,000** | $25.00 | Each trip started with guidance |
 | Routes from the server | Compute Routes Pro (traffic) | 5,000 | $10.00 | **Not used**: the server has no Routes key; trips open the phone's maps app |
 
@@ -217,7 +217,10 @@ The owner upgraded the billing account on 27 November. Read back afterwards in t
 **Applied 28 November 2026, on the owner's yes, each read back from the console afterwards:**
 
 1. **Place details cap: GetPlaceRequest 150 → 30 a day** (930 a month, under the 1,000 free of Enterprise + Atmosphere). The
-   app-side alternative (take the name from the suggestion, fetch only Essentials fields) is not done; it would need a release.
+   app-side change (take the name from the suggestion, fetch only Essentials fields) is made in the source on 28 Nov
+   and ships in the next release; until that release is the one people have, keep the cap at 30. After it, the cap can
+   go up (300 a day is under the 10,000 free of Essentials): that is a console change, made only on the owner's yes, and
+   the first billing report after the release should show *Place Details Essentials*, not *Enterprise + Atmosphere*.
 2. **The two other projects taken off the billing account**: "My First Project" (`project-2097c112-…`) and the second
    "Cirava" (`cirava-509611`). The billing account now has one project, `cirava-509311`. Reversible under
    *Billing → Account management*. Their unrestricted keys still exist but can no longer reach anything billable.

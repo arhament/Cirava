@@ -56,10 +56,11 @@ data class PlaceSearchResult(
 )
 
 /**
- * The smallest useful detail set — exactly the fields Cirava would request:
- * id, display name, location, formatted address. Nothing else is modelled, so nothing
- * else can be requested by accident. [attributions] must be shown wherever these
- * details are.
+ * The smallest useful detail set. [name] is the text of the suggestion the person
+ * chose; the provider is asked only for id, location and formatted address (the cheapest
+ * detail tier: a provider's display name is billed at a higher one). Nothing else is
+ * modelled, so nothing else can be requested by accident. [attributions] must be shown
+ * wherever these details are.
  */
 data class PlaceDetails(
     val ref: ProviderPlaceRef,
@@ -92,7 +93,8 @@ sealed interface PlaceSearchOutcome<out T> {
  */
 interface PlaceSearchDataSource {
     suspend fun autocomplete(query: PlaceSearchQuery, session: PlaceSearchSessionToken): PlaceSearchOutcome<List<PlaceSearchResult>>
-    suspend fun details(ref: ProviderPlaceRef, session: PlaceSearchSessionToken): PlaceSearchOutcome<PlaceDetails>
+    /** Details of the suggestion [choice]; its [PlaceSearchResult.primaryText] becomes the place's name. */
+    suspend fun details(choice: PlaceSearchResult, session: PlaceSearchSessionToken): PlaceSearchOutcome<PlaceDetails>
 }
 
 /** The production binding until a provider exists: every call says so, nothing leaves the device. */
@@ -100,6 +102,6 @@ object UnavailablePlaceSearchDataSource : PlaceSearchDataSource {
     override suspend fun autocomplete(query: PlaceSearchQuery, session: PlaceSearchSessionToken): PlaceSearchOutcome<List<PlaceSearchResult>> =
         PlaceSearchOutcome.Err(PlaceSearchError.NotConfigured)
 
-    override suspend fun details(ref: ProviderPlaceRef, session: PlaceSearchSessionToken): PlaceSearchOutcome<PlaceDetails> =
+    override suspend fun details(choice: PlaceSearchResult, session: PlaceSearchSessionToken): PlaceSearchOutcome<PlaceDetails> =
         PlaceSearchOutcome.Err(PlaceSearchError.NotConfigured)
 }

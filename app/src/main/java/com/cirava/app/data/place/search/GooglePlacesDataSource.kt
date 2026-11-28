@@ -99,27 +99,20 @@ class GooglePlacesDataSource @Inject constructor(
         }
     }
 
-    override suspend fun details(ref: ProviderPlaceRef, session: PlaceSearchSessionToken): PlaceSearchOutcome<PlaceDetails> {
+    override suspend fun details(choice: PlaceSearchResult, session: PlaceSearchSessionToken): PlaceSearchOutcome<PlaceDetails> {
         val client = client() ?: return PlaceSearchOutcome.Err(PlaceSearchError.NotConfigured)
         if (!situation.networkAvailable.value) return PlaceSearchOutcome.Err(PlaceSearchError.NoNetwork)
         val cancellation = CancellationTokenSource()
         // The session ends with this request whatever its outcome; the coordinator drops its side too.
         val token = sessions.remove(session.expose()) ?: AutocompleteSessionToken.newInstance()
-        val request = FetchPlaceRequest.builder(ref.value, FIELDS)
+        val request = FetchPlaceRequest.builder(choice.ref.value, FIELDS)
             .setSessionToken(token)
             .setCancellationToken(cancellation.token)
             .build()
         return await(client.fetchPlace(request), cancellation) { response ->
             val place = response.place
             val location = place.location ?: throw NoLocationException()
-            val name = place.displayName?.trim()?.takeIf { it.isNotEmpty() } ?: throw NoLocationException()
-            PlaceDetails(
-                ref = ProviderPlaceRef(place.id ?: ref.value),
-                name = name,
-                coordinate = Coordinate(location.latitude, location.longitude),
-                formattedAddress = place.formattedAddress?.trim()?.takeIf { it.isNotEmpty() },
-                attributions = place.attributions.orEmpty()
-            )
+            detailsOf(choice, place.id, location.latitude, location.longitude, place.formattedAddress, place.attributions.orEmpty())
         }
     }
 
@@ -141,8 +134,13 @@ class GooglePlacesDataSource @Inject constructor(
     private class NoLocationException : Exception()
 
     companion object {
-        /** Exactly what `PlaceDetails` models. Requesting more would bill more and store nothing. */
-        val FIELDS: List<Place.Field> = listOf(Place.Field.ID, Place.Field.DISPLAY_NAME, Place.Field.LOCATION, Place.Field.FORMATTED_ADDRESS)
+        /**
+         * Exactly what `PlaceDetails` takes from the provider, all Essentials fields. The name is not
+         * asked for: it comes from the chosen suggestion. Asking for `DISPLAY_NAME` (a Pro field) would
+         * bill the whole search at "Place Details Enterprise + Atmosphere" (1,000 free a month) instead
+         * of "Place Details Essentials" (10,000 free); see docs/ops/free-setup-guide.md.
+         */
+        val FIELDS: List<Place.Field> = listOf(Place.Field.ID, Place.Field.LOCATION, Place.Field.FORMATTED_ADDRESS)
         const val BIAS_RADIUS_METERS = 20_000.0
         private const val MAX_OPEN_SESSIONS = 8
 
@@ -155,6 +153,26 @@ class GooglePlacesDataSource @Inject constructor(
             PlacesStatusCodes.NOT_FOUND -> PlaceSearchError.NoResults
             // REQUEST_DENIED (key/restriction), INVALID_REQUEST and everything unnamed: the provider could not answer.
             else -> PlaceSearchError.ProviderError
+        }
+
+        /** The details Cirava keeps: the suggestion's own text as the name, the provider's id, location and address. */
+        fun detailsOf(
+            choice: PlaceSearchResult,
+            placeId: String?,
+            latitude: Double,
+            longitude: Double,
+            formattedAddress: String?,
+            attributions: List<String>
+        ): PlaceDetails {
+            val name = choice.primaryText.trim()
+            require(name.isNotEmpty()) { "a suggestion always carries text" }
+            return PlaceDetails(
+                ref = ProviderPlaceRef(placeId?.takeIf { it.isNotBlank() } ?: choice.ref.value),
+                name = name,
+                coordinate = Coordinate(latitude, longitude),
+                formattedAddress = formattedAddress?.trim()?.takeIf { it.isNotEmpty() },
+                attributions = attributions
+            )
         }
 
         private fun Coordinate.toLatLng() = LatLng(latitude, longitude)

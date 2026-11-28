@@ -19,10 +19,11 @@ on hardware until a key exists, and nothing may be committed unverified.
    the device, and the places screen says "Place search isn't available on this build
    yet. Add a place by choosing a spot on the map."
 2. **The contract exists now**, vendor-neutral, in `domain/place/search`:
-   `PlaceSearchDataSource { autocomplete(query, session); details(ref, session) }`,
+   `PlaceSearchDataSource { autocomplete(query, session); details(choice, session) }`,
    `PlaceSearchQuery` (normalised text, optional bias), `PlaceSearchResult` (text only),
-   `PlaceDetails` (exactly id, display name, location, formatted address, attributions —
-   nothing else is modelled, so nothing else can be requested), `PlaceSearchError`
+   `PlaceDetails` (exactly id, name, location, formatted address, attributions —
+   nothing else is modelled, so nothing else can be requested; since 2026-11-28 the name is
+   the chosen suggestion's text, see ADR 0042 §4), `PlaceSearchError`
    (NotConfigured / NoNetwork / Timeout / QuotaExceeded / NoResults / ProviderError; no
    provider text passes through), `ProviderPlaceRef`, `PlaceSearchSessionToken`.
 3. **Cost control is a tested domain policy**, `PlaceSearchCoordinator`, independent of

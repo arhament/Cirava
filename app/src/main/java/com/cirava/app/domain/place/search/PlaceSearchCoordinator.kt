@@ -80,7 +80,7 @@ class PlaceSearchCoordinator(
         inFlight = scope.launch {
             mutableState.value = PlaceSearchState.Searching
             requestCount += 1
-            val outcome = dataSource.details(result.ref, token)
+            val outcome = dataSource.details(result, token)
             // The session ends with the details request whether it succeeded or not.
             session = null
             lastSent = null

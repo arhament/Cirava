@@ -35,10 +35,10 @@ class PlaceSearchCoordinatorTest {
             return error?.let { PlaceSearchOutcome.Err(it) } ?: PlaceSearchOutcome.Ok(results)
         }
 
-        override suspend fun details(ref: ProviderPlaceRef, session: PlaceSearchSessionToken): PlaceSearchOutcome<PlaceDetails> {
-            detailCalls += ref to session.expose()
+        override suspend fun details(choice: PlaceSearchResult, session: PlaceSearchSessionToken): PlaceSearchOutcome<PlaceDetails> {
+            detailCalls += choice.ref to session.expose()
             return error?.let { PlaceSearchOutcome.Err(it) }
-                ?: PlaceSearchOutcome.Ok(PlaceDetails(ref, "Cafe", Coordinate(1.0, 2.0), "1 Street", listOf("Listing by X")))
+                ?: PlaceSearchOutcome.Ok(PlaceDetails(choice.ref, choice.primaryText, Coordinate(1.0, 2.0), "1 Street", listOf("Listing by X")))
         }
     }
 
