@@ -78,15 +78,18 @@ interface CloudSharingHost {
     fun permissionsChanged() {}
     fun setPrecision(precision: LocationPrecision)
     fun share(target: Shareable, validForSeconds: Long?)
+    /** Shares with each of [targets] (everyone in a circle, or the people chosen), one grant each; reports what happened. */
+    fun shareWith(targets: List<Shareable>, validForSeconds: Long?, done: (ShareResult) -> Unit = {}) {}
     fun revoke(grantId: String)
     fun stopSharing()
     fun refresh()
 }
 
-/** Durations the sharing sheet offers (docs/adr/0038 §14): few, and the server's clock decides when they end. */
+/** Durations offered (docs/adr/0038 §14; 2026-11-28): few, and the server's clock decides when they end. */
 enum class ShareDuration(@androidx.annotation.StringRes val label: Int, val seconds: Long?) {
-    FifteenMinutes(R.string.cloud_sharing_vm_fifteen_minutes, 15 * 60),
     OneHour(R.string.cloud_sharing_vm_one_hour, 60 * 60),
+    EightHours(R.string.cloud_sharing_vm_eight_hours, 8 * 60 * 60),
+    OneDay(R.string.cloud_sharing_vm_one_day, 24 * 60 * 60),
     UntilStopped(R.string.cloud_sharing_vm_until_i_stop, null)
 }
 
@@ -166,6 +169,18 @@ class CloudSharingViewModel @Inject constructor(
         }
     }
 
+    override fun shareWith(targets: List<Shareable>, validForSeconds: Long?, done: (ShareResult) -> Unit) {
+        val api = api ?: return done(ShareResult(emptyList(), targets))
+        viewModelScope.launch {
+            busy.value = true
+            val r = shareEach(targets) { t -> session.withAccess { api.grant(it, t.circleId.value, CreateLocationGrantRequest(t.account.value, validForSeconds)) } is AccountOutcome.Ok }
+            if (r.shared.isNotEmpty()) { settings.update { it.copy(decision = com.cirava.app.data.location.cloud.SharingDecision.Enabled) }; cloud.refreshVisibility() }
+            problem.value = if (r.failed.isEmpty()) null else com.cirava.app.core.text.UiText.Plural(R.plurals.cloud_sharing_vm_some_not_shared, r.failed.size, r.failed.size)
+            busy.value = false
+            done(r)
+        }
+    }
+
     override fun revoke(grantId: String) {
         val api = api ?: return
         viewModelScope.launch {
@@ -183,4 +198,14 @@ class CloudSharingViewModel @Inject constructor(
     override fun stopSharing() { viewModelScope.launch { cloud.stopSharing() } }
 
     override fun refresh() { viewModelScope.launch { cloud.refreshVisibility() } }
+}
+
+/** What a share with several people came to: who can now see the person, and who could not be added. */
+data class ShareResult(val shared: List<Shareable>, val failed: List<Shareable>)
+
+/** One grant per person, in order; a failure for one does not stop the others. Pure over [grant], so it is tested without a server. */
+internal suspend fun shareEach(targets: List<Shareable>, grant: suspend (Shareable) -> Boolean): ShareResult {
+    val shared = ArrayList<Shareable>(); val failed = ArrayList<Shareable>()
+    for (t in targets.distinctBy { it.circleId to it.account }) if (grant(t)) shared += t else failed += t
+    return ShareResult(shared, failed)
 }

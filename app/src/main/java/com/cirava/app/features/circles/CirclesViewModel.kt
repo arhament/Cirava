@@ -119,7 +119,13 @@ class CirclesViewModel @Inject constructor(
     private val grants: LocationShareRepository,
     private val clock: Clock,
     private val sync: CircleSyncSource,
-    private val drivingPresence: java.util.Optional<com.cirava.app.domain.driving.DrivingPresenceGateway> = java.util.Optional.empty()
+    private val drivingPresence: java.util.Optional<com.cirava.app.domain.driving.DrivingPresenceGateway> = java.util.Optional.empty(),
+    /**
+     * The server's grants. "What is shared" read only the local grant store, which the location service never fills,
+     * so it said nobody shared while both people did (two phones, 2026-11-28). When the server has answered, its
+     * answer is used; before that, or without a backend, the local store.
+     */
+    private val serverGrants: com.cirava.app.data.location.cloud.ServerGrantSource = com.cirava.app.data.location.cloud.ServerGrantSource.None
 ) : ViewModel(), CirclesHost {
 
     override val syncState: StateFlow<CircleSyncState> = sync.state
@@ -155,8 +161,8 @@ class CirclesViewModel @Inject constructor(
                 repository.observeCircle(id),
                 repository.observeMemberships(id),
                 repository.observeInvitations(id),
-                grants.observeGrantsBy(account),
-                grants.observeGrantsTo(account)
+                combine(grants.observeGrantsBy(account), serverGrants.givenGrants) { local, server -> server?.given ?: local },
+                combine(grants.observeGrantsTo(account), serverGrants.givenGrants) { local, server -> server?.received ?: local }
             ) { circle, members, invites, given, received ->
                 if (circle == null) CircleDetailState.NotFound
                 else detail(account, circle, members, invites, given, received)

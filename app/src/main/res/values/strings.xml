@@ -1537,9 +1537,12 @@
     <string name="remote_location_mocked">Reported by a mock location app</string>
     <string name="remote_location_approximate">Shared approximately</string>
     <string name="remote_location_accuracy">Approx. %1$d m accuracy</string>
-    <string name="cloud_sharing_vm_fifteen_minutes">15 minutes</string>
     <string name="cloud_sharing_vm_one_hour">1 hour</string>
+    <string name="cloud_sharing_vm_eight_hours">8 hours</string>
+    <string name="cloud_sharing_vm_one_day">24 hours</string>
     <string name="cloud_sharing_vm_until_i_stop">Until I stop</string>
+    <plurals name="cloud_sharing_vm_some_not_shared"><item quantity="one">%d person could not be added. Try again.</item><item quantity="other">%d people could not be added. Try again.</item></plurals>
+    <string name="cloud_sharing_everyone_in_circle">Everyone in %1$s</string>
     <string name="cloud_sharing_vm_offline_nothing_shared">Couldn\'t reach Cirava. Nothing was shared.</string>
     <string name="cloud_sharing_vm_session_ended_sign_in">Your session ended. Sign in again to share.</string>
     <string name="cloud_sharing_vm_refused">Cirava refused that: %1$s</string>

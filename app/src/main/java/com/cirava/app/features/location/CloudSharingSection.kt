@@ -189,6 +189,21 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
 
         if (ui.shareable.isNotEmpty()) {
             Text(stringResource(R.string.cloud_sharing_share_with), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            // Everyone in a circle at once: one grant per person, so each can still be stopped on their own.
+            ui.shareable.groupBy { it.circleName }.filter { it.value.size > 1 }.forEach { (circleName, people) ->
+                var pickingAll by remember(circleName) { mutableStateOf(false) }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.cloud_sharing_everyone_in_circle, circleName), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { pickingAll = !pickingAll }, enabled = !ui.busy, modifier = Modifier.testTag("location.cloud.shareAll." + circleName)) { Text(if (pickingAll) stringResource(R.string.cloud_sharing_cancel) else stringResource(R.string.cloud_sharing_share)) }
+                    }
+                    if (pickingAll) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
+                        ShareDuration.entries.forEach { d ->
+                            OutlinedButton(onClick = { pickingAll = false; host.shareWith(people, d.seconds) }) { Text(stringResource(d.label)) }
+                        }
+                    }
+                }
+            }
             ui.shareable.forEach { s ->
                 var picking by remember(s) { mutableStateOf(false) }
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -196,7 +211,7 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
                         Text(stringResource(R.string.cloud_sharing_person_in_circle, com.cirava.app.domain.identity.PersonNames.of(s.account), s.circleName), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                         TextButton(onClick = { picking = !picking }, enabled = !ui.busy, modifier = Modifier.testTag("location.cloud.share." + s.account.value)) { Text(if (picking) stringResource(R.string.cloud_sharing_cancel) else stringResource(R.string.cloud_sharing_share)) }
                     }
-                    if (picking) Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
+                    if (picking) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm)) {
                         ShareDuration.entries.forEach { d ->
                             OutlinedButton(onClick = { picking = false; host.share(s, d.seconds) }, modifier = Modifier.testTag("location.cloud.share." + s.account.value + "." + d.name)) { Text(stringResource(d.label)) }
                         }

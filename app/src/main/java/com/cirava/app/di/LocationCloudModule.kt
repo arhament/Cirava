@@ -27,6 +27,10 @@ abstract class LocationCloudModule {
     abstract fun bindSharingSettings(impl: com.cirava.app.data.location.cloud.PrefsLocationSharingSettings): com.cirava.app.data.location.cloud.LocationSharingSettings
 
     /** The map's member locations now come from the server's answers, still through the presenter's authorization check. */
+    /** Who may see whom, from the server: the circle screen reads it rather than the local grant store (2026-11-28). */
+    @Binds
+    abstract fun bindServerGrantSource(impl: com.cirava.app.data.location.cloud.LocationCloudService): com.cirava.app.data.location.cloud.ServerGrantSource
+
     @Binds
     abstract fun bindMemberLocationSource(impl: RemoteLocationRepository): MemberLocationSource
 

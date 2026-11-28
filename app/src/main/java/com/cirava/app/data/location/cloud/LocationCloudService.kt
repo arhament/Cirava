@@ -56,6 +56,13 @@ import javax.inject.Singleton
 data class BackendEndpoint(val baseUrl: String?)
 
 /** A grant this person gave, as the server holds it: what "sharing with Family" actually rests on. */
+/** Who may see whom, as the server last answered (docs/adr/0038). Read by screens that show sharing outside the location screen. */
+interface ServerGrantSource {
+    val givenGrants: StateFlow<GivenGrants?>
+    /** For builds without a location service: nothing known, so callers fall back to what they had. */
+    object None : ServerGrantSource { override val givenGrants: StateFlow<GivenGrants?> = kotlinx.coroutines.flow.MutableStateFlow(null) }
+}
+
 data class GivenGrants(val given: List<LocationShareGrant>, val received: List<LocationShareGrant>, val fetchedAt: Instant)
 
 /**
@@ -104,7 +111,7 @@ class LocationCloudService(
     private val backgroundGrantRefreshMillis: Long = 15 * 60_000L,
     /** The publish sequence, kept across restarts so the server never mistakes a new point for a retry. */
     private val sequences: PublishSequenceStore = MemoryPublishSequenceStore()
-) {
+) : ServerGrantSource {
     /** Hilt does not read Kotlin defaults: the production graph gets the initial policies, the real WebSocket and the real wake-ups. */
     @Inject
     constructor(
@@ -120,7 +127,7 @@ class LocationCloudService(
     val publicationState: StateFlow<LocationPublicationState> = publication.asStateFlow()
 
     private val grants = MutableStateFlow<GivenGrants?>(null)
-    val givenGrants: StateFlow<GivenGrants?> = grants.asStateFlow()
+    override val givenGrants: StateFlow<GivenGrants?> = grants.asStateFlow()
 
     private val realtimeState = MutableStateFlow<RealtimeState>(RealtimeState.Disconnected)
     val realtime: StateFlow<RealtimeState> = realtimeState.asStateFlow()
