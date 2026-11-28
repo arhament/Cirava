@@ -107,9 +107,11 @@ class MapStateAssemblerTest {
         )
         val data = mapOf(family to circleData(family, listOf(remote(sara, there), remote(tom, there)), unavailable = listOf(UnavailableMember(me, RemoteLocationUnavailableReason.NotAuthorized), UnavailableMember(AccountId("acct_eve"), RemoteLocationUnavailableReason.NeverPublished))))
         val s = MapStateAssembler.assemble(inputs(members, data = data))
-        assertEquals(listOf(sara), s.markers.mapNotNull { it.account })
-        assertEquals(listOf(tom to HiddenReason.Stale, AccountId("acct_eve") to HiddenReason.NeverShared), s.hidden.map { it.account to it.reason })
-        assertEquals(1, s.memberCount)
+        // A stale reading is drawn at its last known position (2026-11-28), so Tom is a marker, not a hidden person.
+        assertEquals(listOf(sara, tom), s.markers.mapNotNull { it.account })
+        assertEquals(LocationFreshness.Stale, s.markers.single { it.account == tom }.freshness)
+        assertEquals(listOf(AccountId("acct_eve") to HiddenReason.NeverShared), s.hidden.map { it.account to it.reason })
+        assertEquals(2, s.memberCount)
     }
 
     @Test

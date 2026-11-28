@@ -130,7 +130,10 @@ object MapPresenter {
         val p = member.presentation
         val coordinate = p.coordinate ?: return null
         val freshness = p.freshness ?: return null
-        if (freshness == LocationFreshness.Stale) return null
+        // A stale reading is drawn where it was taken, faded and labelled "Stale" with its age (2026-11-28): somebody
+        // who is offline or has location off stays findable at their last known position, as the owner asked. It is
+        // never called live: the freshness and age travel in the label, the pin and the sheet. (A person who paused
+        // or stopped sharing has no reading at all: the server deletes it, so they are listed as not sharing.)
         val activity = ActivityCopy.labelAt(member.activity, now)
         val label = UiText.Join(
             listOfNotNull(member.account.value.raw(), freshnessLabel(freshness), p.ageLabel, activity),
@@ -185,7 +188,7 @@ object MapPresenter {
             when {
                 m.decision !is Decision.Allowed -> add(HiddenPerson(m.account, HiddenReason.NotSharedWithYou))
                 m.presentation.coordinate == null || m.presentation.freshness == null -> add(HiddenPerson(m.account, HiddenReason.NeverShared))
-                m.presentation.freshness == LocationFreshness.Stale -> add(HiddenPerson(m.account, HiddenReason.Stale, m.presentation.ageLabel))
+                // A stale reading is drawn (faded, with its age), so it is not listed here.
             }
         }
         // A member with a reading (drawn or not) outranks the server's older "unavailable" listing for the same person.

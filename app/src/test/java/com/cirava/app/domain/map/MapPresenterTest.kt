@@ -130,11 +130,16 @@ class MapPresenterTest {
     }
 
     @Test
-    fun `an allowed member without a position or with a stale one is not drawn`() {
+    fun `an allowed member without a position is not drawn, one with a stale reading is drawn faded with its age`() {
         val allowed = Decision.Allowed(Basis.LocationGrant)
         assertNull(MapPresenter.memberMarker(MemberLocation(sara, noPosition, allowed)))
-        assertNull(MapPresenter.memberMarker(MemberLocation(sara, presentation(freshness = LocationFreshness.Stale), allowed)))
         assertNull(MapPresenter.memberMarker(MemberLocation(sara, presentation(freshness = null), allowed)))
+        // Offline or location off: still on the map at the last known position (2026-11-28), never as live.
+        val stale = MapPresenter.memberMarker(MemberLocation(sara, presentation(freshness = LocationFreshness.Stale, age = "3 h ago"), allowed))!!
+        assertEquals(LocationFreshness.Stale, stale.freshness)
+        assertTrue(stale.label.en(), stale.label.en().contains("Stale"))
+        assertTrue(stale.label.en(), stale.label.en().contains("3 h ago"))
+        assertTrue(!stale.label.en().contains("Live"))
     }
 
     @Test
@@ -190,10 +195,9 @@ class MapPresenterTest {
         )
         val drawn = MapPresenter.markers(noPosition, emptyList(), members).map { it.account }
         val hidden = MapPresenter.hidden(members, unavailable)
-        assertEquals(listOf(sara), drawn)
+        assertEquals("a stale reading is drawn too, at its last known position", listOf(sara, tom), drawn)
         assertEquals(
             listOf(
-                HiddenPerson(tom, HiddenReason.Stale, "3 h ago".raw()),
                 HiddenPerson(ada, HiddenReason.NotSharedWithYou),
                 HiddenPerson(ben, HiddenReason.NeverShared),
                 HiddenPerson(AccountId("acct_eve"), HiddenReason.NeverShared),
@@ -203,7 +207,8 @@ class MapPresenterTest {
         )
         assertTrue(hidden.none { it.account in drawn })
         assertTrue(hidden.map { it.description.en() }.none { it.contains("48.") })
-        assertTrue(hidden.first().description.en().contains("3 h ago"))
+        // Tom's age now travels on his marker, where he is drawn.
+        assertTrue(MapPresenter.markers(noPosition, emptyList(), members).single { it.account == tom }.label.en().contains("3 h ago"))
     }
 
     @Test
@@ -289,14 +294,15 @@ class MapPresenterTest {
 
     @Test
     fun `an activity does not rescue a member who may not be drawn at all`() {
-        // Denial first: a reading is not a reason to show somebody, and a stale position still
-        // hides them whatever they were doing.
+        // Denial first: a reading is not a reason to show somebody. A stale position is drawn, but what they were
+        // doing is said as when, never as now.
         val denied = MemberLocation(
             sara, presentation(), Decision.Denied(DenialReason.NoLocationGrant),
             reading(com.cirava.app.domain.activity.ActivityKind.Driving)
         )
         assertNull(MapPresenter.memberMarker(denied, now))
-        assertNull(MapPresenter.memberMarker(member(reading(com.cirava.app.domain.activity.ActivityKind.Driving), freshness = LocationFreshness.Stale), now))
+        val staleDriving = MapPresenter.memberMarker(member(reading(com.cirava.app.domain.activity.ActivityKind.Driving), freshness = LocationFreshness.Stale), now)!!
+        assertEquals(LocationFreshness.Stale, staleDriving.freshness)
     }
 
     @Test
