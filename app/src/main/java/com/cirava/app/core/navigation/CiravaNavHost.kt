@@ -427,7 +427,8 @@ fun CiravaNavHost(
                     LaunchedEffect(created) {
                         val id = created ?: return@LaunchedEffect
                         circles.consumeCreated()
-                        navController.navigate(CiravaDestinations.Main.circleDetail(id.value)) {
+                        // Straight to "Let your people know where you are" (2026-11-28), when sharing exists on this build.
+                        navController.navigate(if (cloudSharing != null) CiravaDestinations.Main.shareSetup(id.value) else CiravaDestinations.Main.circleDetail(id.value)) {
                             popUpTo(CiravaDestinations.Main.JOIN_CIRCLE) { inclusive = true }
                         }
                     }
@@ -445,7 +446,7 @@ fun CiravaNavHost(
                     LaunchedEffect(created) {
                         val id = created ?: return@LaunchedEffect
                         circles.consumeCreated()
-                        navController.navigate(CiravaDestinations.Main.circleDetail(id.value)) {
+                        navController.navigate(if (cloudSharing != null) CiravaDestinations.Main.shareSetup(id.value) else CiravaDestinations.Main.circleDetail(id.value)) {
                             popUpTo(CiravaDestinations.Main.CREATE_CIRCLE) { inclusive = true }
                         }
                     }
@@ -498,6 +499,46 @@ fun CiravaNavHost(
                     )
                 }
 
+                if (cloudSharing != null) composable(
+                    route = CiravaDestinations.Main.SHARE_SETUP,
+                    arguments = listOf(androidx.navigation.navArgument(CiravaDestinations.Main.SHARE_SETUP_CIRCLE_ARG) { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null })
+                ) { entry ->
+                    com.cirava.app.features.location.ShareSetupScreen(
+                        host = cloudSharing,
+                        circleId = entry.arguments?.getString(CiravaDestinations.Main.SHARE_SETUP_CIRCLE_ARG),
+                        onDone = { navController.popBackStack(); selectTab(CiravaTab.Map) },
+                        onInvite = { id -> navController.navigate(CiravaDestinations.Main.circleInvite(id)) }
+                    )
+                }
+
+                composable(
+                    route = CiravaDestinations.Main.PERSON,
+                    arguments = listOf(androidx.navigation.navArgument(CiravaDestinations.Main.PERSON_ARG) { type = androidx.navigation.NavType.StringType })
+                ) { entry ->
+                    val account = com.cirava.app.domain.identity.AccountId(java.net.URLDecoder.decode(entry.arguments?.getString(CiravaDestinations.Main.PERSON_ARG).orEmpty(), "UTF-8"))
+                    // Message and Call go through the direct conversation with this person, created if it does not exist yet.
+                    var callWhenOpened by remember { mutableStateOf(false) }
+                    val callScope = androidx.compose.runtime.rememberCoroutineScope()
+                    val placeCall = com.cirava.app.features.calls.rememberCallPlacer(calls, onPlaced = {}, onDenied = { why -> callScope.launch { snackbar.showSnackbar(why) } })
+                    val opened by messaging.opened.collectAsStateWithLifecycle()
+                    LaunchedEffect(opened) {
+                        val id = opened ?: return@LaunchedEffect
+                        messaging.consumeOpened()
+                        if (callWhenOpened && placeCall != null) { callWhenOpened = false; placeCall(id.value, false) }
+                        else navController.navigate(CiravaDestinations.Main.conversation(id.value))
+                    }
+                    com.cirava.app.features.map.PersonScreen(
+                        account = account,
+                        map = map,
+                        sharing = cloudSharing,
+                        names = personNames,
+                        onBack = { navController.popBackStack() },
+                        onMessage = { messaging.startDirect(it) },
+                        onCall = placeCall?.let { { a -> callWhenOpened = true; messaging.startDirect(a) } },
+                        onNotifications = { navController.navigate(CiravaDestinations.Main.NOTIFICATIONS) }
+                    )
+                }
+
                 composable(CiravaDestinations.Main.LOCATION) {
                     LocationScreen(host = location, onBack = { navController.popBackStack() }, cloud = cloudSharing)
                 }
@@ -546,7 +587,10 @@ fun CiravaNavHost(
                         onOpenSearch = openSearch,
                         names = personNames,
                         onCheckIn = { navController.navigate(CiravaDestinations.Main.SAFETY_NEW) },
-                        onOpenSafety = { selectTab(CiravaTab.Safety) }
+                        onOpenSafety = { selectTab(CiravaTab.Safety) },
+                        sharing = cloudSharing,
+                        onOpenShareSetup = if (cloudSharing != null) { { navController.navigate(CiravaDestinations.Main.shareSetup()) } } else null,
+                        onOpenPerson = { a -> navController.navigate(CiravaDestinations.Main.person(a.value)) }
                     )
                 }
 

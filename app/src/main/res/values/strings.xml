@@ -2249,4 +2249,48 @@
     <string name="cloud_sharing_background_fallback_label">Allow all the time</string>
     <string name="continuous_sharing_resume_title">Location sharing is paused</string>
     <string name="continuous_sharing_resume_text">Your phone restarted or Android closed Cirava. Tap to resume sharing your location with the people you chose.</string>
+    <!-- Map-first sharing set-up (2026-11-28) -->
+    <string name="share_setup_title">Let your people know where you are</string>
+    <string name="share_setup_body">Share your location with the people you choose in your circle. They see where you are on their map, and how old the position is. Nobody sees you until you choose them, and you can stop at any time.</string>
+    <string name="share_setup_nobody_title">Nobody to share with here yet</string>
+    <string name="share_setup_nobody_body">Once someone else is an active member of this circle, you can choose to share with them. If you have just joined, the person who invited you may need to confirm you first.</string>
+    <string name="share_setup_everyone_already">You already share with everyone here.</string>
+    <string name="share_setup_invite">Invite people</string>
+    <string name="share_setup_who">Who can see you</string>
+    <string name="share_setup_how_long">For how long</string>
+    <string name="share_setup_closed_note">Your location keeps updating while Cirava is closed, with a notification you can stop at any time.</string>
+    <string name="share_setup_permission_note">Next, Android asks to let Cirava use your location.</string>
+    <string name="share_setup_share">Share my location</string>
+    <string name="share_setup_already">Already sharing with: %1$s</string>
+    <string name="share_setup_not_now">Not now</string>
+    <string name="share_setup_go_to_map">Go to the map</string>
+    <plurals name="share_setup_now_see_you">
+        <item quantity="one">%1$s can now see you</item>
+        <item quantity="other">%1$s can now see you</item>
+    </plurals>
+    <string name="share_setup_until">For: %1$s. You can change or stop this under You, Your location, or on the person.</string>
+    <string name="share_setup_failed">Could not add: %1$s. Try again.</string>
+    <string name="share_setup_none_added">Nobody was added</string>
+    <string name="share_setup_needs_location">Android does not let Cirava use your location yet, so nothing is sent until you allow it.</string>
+    <string name="map_share_invite_title">Share your location with your circle</string>
+    <string name="map_share_invite_body">Let the people you choose see where you are.</string>
+    <string name="map_share_invite_button">Set up sharing</string>
+    <!-- One person's screen (2026-11-28) -->
+    <string name="person_back">Map</string>
+    <string name="person_approximate">Approximate, about a neighbourhood</string>
+    <string name="person_precise">Precise, within about %1$d m</string>
+    <string name="person_not_sharing">Not sharing their location with you</string>
+    <string name="person_at_place">At %1$s</string>
+    <string name="person_no_place">Not at a saved place</string>
+    <string name="person_message">Message</string>
+    <string name="person_call">Call</string>
+    <string name="person_notifications">Notifications</string>
+    <string name="person_your_sharing">Your location</string>
+    <string name="person_they_see_you">%1$s can see your location</string>
+    <string name="person_stop_sharing">Stop</string>
+    <string name="person_they_dont_see_you">%1$s can\'t see your location</string>
+    <string name="person_not_available_title">Not shared in Cirava</string>
+    <string name="person_battery_not_shared">Battery level: Cirava does not send it.</string>
+    <string name="person_history_not_shared">Places visited and history: each person\'s history stays with them.</string>
+    <string name="map_view_person">View %1$s</string>
 </resources>

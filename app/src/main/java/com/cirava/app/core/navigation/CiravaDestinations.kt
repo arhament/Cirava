@@ -27,6 +27,14 @@ object CiravaDestinations {
         const val JOIN_CIRCLE = "main/circles/join"
         const val SESSION = "main/session"
         const val LOCATION = "main/location"
+        /** One person: their position, actions and Route here (2026-11-28). */
+        const val PERSON_ARG = "accountId"
+        const val PERSON = "main/person/{$PERSON_ARG}"
+        fun person(accountId: String): String = "main/person/" + java.net.URLEncoder.encode(accountId, "UTF-8")
+        /** The guided sharing set-up (2026-11-28); the circle is optional: absent shows every circle. */
+        const val SHARE_SETUP_CIRCLE_ARG = "circle"
+        const val SHARE_SETUP = "main/share?$SHARE_SETUP_CIRCLE_ARG={$SHARE_SETUP_CIRCLE_ARG}"
+        fun shareSetup(circleId: String? = null): String = if (circleId == null) "main/share" else "main/share?$SHARE_SETUP_CIRCLE_ARG=$circleId"
         const val MAP = "main/map"
         const val NOTIFICATIONS = "main/notifications"
 

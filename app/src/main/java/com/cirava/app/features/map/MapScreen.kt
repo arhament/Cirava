@@ -131,9 +131,15 @@ fun MapScreen(
     /** The names this person gave others (messaging labels). Anyone unnamed shows a short id. */
     names: Map<AccountId, String> = emptyMap(),
     onCheckIn: (() -> Unit)? = null,
-    onOpenSafety: (() -> Unit)? = null
+    onOpenSafety: (() -> Unit)? = null,
+    /** The person's own sharing (2026-11-28): drives the map's invitation to set it up. */
+    sharing: com.cirava.app.features.location.CloudSharingHost? = null,
+    onOpenShareSetup: (() -> Unit)? = null,
+    /** Opens one person's screen (2026-11-28): from their row or their selected pin. */
+    onOpenPerson: ((AccountId) -> Unit)? = null
 ) {
     val state by map.state.collectAsStateWithLifecycle()
+    val sharingUi = sharing?.ui?.collectAsStateWithLifecycle()?.value
     val context = LocalContext.current
     val activity = LocalActivity.current
 
@@ -194,6 +200,9 @@ fun MapScreen(
         onCancelPick = map::cancelPick,
         onCheckIn = onCheckIn,
         onOpenSafety = onOpenSafety,
+        shareInvite = onOpenShareSetup != null && sharingUi != null && shouldInviteToShare(sharingUi),
+        onOpenShareSetup = onOpenShareSetup,
+        onOpenPerson = onOpenPerson,
         modifier = modifier
     )
 }
@@ -224,7 +233,11 @@ fun MapScreenContent(
     onCheckIn: (() -> Unit)? = null,
     onOpenSafety: (() -> Unit)? = null,
     /** Hands a destination to the phone's maps app for turn-by-turn. Replaceable in tests. */
-    openDirections: (Coordinate, String?) -> Unit = com.cirava.app.core.navigation.rememberOpenDirections()
+    openDirections: (Coordinate, String?) -> Unit = com.cirava.app.core.navigation.rememberOpenDirections(),
+    /** The person shares with nobody yet but could: the sheet opens with the way to start (2026-11-28). */
+    shareInvite: Boolean = false,
+    onOpenShareSetup: (() -> Unit)? = null,
+    onOpenPerson: ((AccountId) -> Unit)? = null
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val peek = maxHeight * PEEK_FRACTION
@@ -357,6 +370,7 @@ fun MapScreenContent(
                         .padding(start = CiravaSpacing.md, end = CiravaSpacing.md, bottom = CiravaSpacing.lg),
                     verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)
                 ) {
+                    if (shareInvite && onOpenShareSetup != null) ShareInviteCard(onOpenShareSetup)
                     state.note?.let { Text(MapCopy.note(it, now).resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.note")) }
                     tripUi?.let { ui ->
                         com.cirava.app.features.navigation.TripSection(
@@ -375,7 +389,14 @@ fun MapScreenContent(
                     }
                     state.selected?.let { marker ->
                         val markerName = marker.name.resolve()
-                        SelectedCard(
+                        val person = marker.account?.takeIf { marker.kind == MarkerKind.Member }
+                        // A person's pin opens their screen; Route here lives there, not on the main map (2026-11-28).
+                        if (person != null && onOpenPerson != null) SelectedCard(
+                            marker,
+                            onClear = { onSelect(null) },
+                            onView = { onOpenPerson(person) }
+                        ) else if (marker.kind == MarkerKind.OwnLocation) SelectedCard(marker, onClear = { onSelect(null) })
+                        else SelectedCard(
                             marker,
                             onClear = { onSelect(null) },
                             // Real turn-by-turn from where the phone is, in the phone's maps app. It used
@@ -388,11 +409,35 @@ fun MapScreenContent(
                             } else null
                         )
                     }
-                    PeopleSection(state, now, onFocus, onOpenCircles)
+                    PeopleSection(state, now, onFocus, onOpenCircles, onOpenPerson)
                     OwnCard(state, now, onRemediate, onSaveHere = { state.own.coordinate?.let(onPick) })
                     PlacesSection(state, onFocus, onOpenSearch)
                 }
             }
+        }
+    }
+}
+
+/**
+ * When the map invites the person to share (2026-11-28): they share with nobody, or have paused, and there is
+ * somebody in their circles they could share with. Never when they already share with someone.
+ */
+internal fun shouldInviteToShare(ui: com.cirava.app.features.location.CloudSharingUi): Boolean =
+    ui.available && ui.shareable.isNotEmpty() && (!ui.enabled || ui.given.isEmpty())
+
+@Composable
+private fun ShareInviteCard(onOpen: () -> Unit) {
+    androidx.compose.material3.Card(
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        modifier = Modifier.fillMaxWidth().testTag("map.shareInvite")
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(CiravaSpacing.md), horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.md)) {
+            androidx.compose.material3.Icon(CiravaIcons.MyLocation, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.map_share_invite_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(stringResource(R.string.map_share_invite_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            androidx.compose.material3.Button(onClick = onOpen, modifier = Modifier.testTag("map.shareInvite.open")) { Text(stringResource(R.string.map_share_invite_button)) }
         }
     }
 }
@@ -480,12 +525,15 @@ private fun MapCanvas(
 }
 
 @Composable
-private fun SelectedCard(marker: MapMarker, onClear: () -> Unit, onRouteHere: (() -> Unit)? = null, onShareTrip: (() -> Unit)? = null) {
+private fun SelectedCard(marker: MapMarker, onClear: () -> Unit, onRouteHere: (() -> Unit)? = null, onShareTrip: (() -> Unit)? = null, onView: (() -> Unit)? = null) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(CiravaSpacing.md), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(marker.label.resolve(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 Text(marker.accessibleDescription.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            onView?.let { view ->
+                TextButton(onClick = view, modifier = Modifier.testTag("map.viewperson")) { Text(stringResource(R.string.map_view_person, marker.name.resolve())) }
             }
             onRouteHere?.let { route ->
                 TextButton(onClick = route, modifier = Modifier.testTag("map.routehere")) { Text(stringResource(R.string.map_route_here)) }
@@ -550,13 +598,13 @@ private fun OwnCard(state: MapScreenState, now: Instant, onRemediate: (LocationR
 }
 
 @Composable
-private fun PeopleSection(state: MapScreenState, now: Instant, onFocus: (String) -> Unit, onOpenCircles: () -> Unit) {
+private fun PeopleSection(state: MapScreenState, now: Instant, onFocus: (String) -> Unit, onOpenCircles: () -> Unit, onOpenPerson: ((AccountId) -> Unit)? = null) {
     SectionHeader(stringResource(R.string.map_on_this_map))
     val people = state.markers.filter { it.kind == MarkerKind.Member }
     when {
         // Whoever is known is listed first; the explanations below are only for an absence.
         people.isNotEmpty() || state.hidden.isNotEmpty() -> {
-            people.forEach { m -> PersonRow(m, now, onFocus) }
+            people.forEach { m -> PersonRow(m, now, onFocus, place = placeAt(m, state.markers)?.label?.resolve(), onOpen = m.account?.let { a -> onOpenPerson?.let { open -> { open(a) } } }) }
             state.hidden.forEach { h ->
                 val name = state.nameOf(h.account)
                 Row(
@@ -587,15 +635,17 @@ private fun PeopleSection(state: MapScreenState, now: Instant, onFocus: (String)
 }
 
 @Composable
-private fun PersonRow(m: MapMarker, now: Instant, onFocus: (String) -> Unit) {
+private fun PersonRow(m: MapMarker, now: Instant, onFocus: (String) -> Unit, place: String? = null, onOpen: (() -> Unit)? = null) {
     val name = m.name.resolve()
     val personDescription = m.accessibleDescription.resolve()
-    // What they are doing, if the phone said so; otherwise that the position is theirs to give.
-    val status = ActivityCopy.labelAt(m.activity, now)?.resolve() ?: stringResource(R.string.map_sharing_with_you)
+    // Where they are, when it is a place this viewer knows; then what they are doing; otherwise that the position is theirs to give.
+    val status = place?.let { stringResource(R.string.person_at_place, it) } ?: ActivityCopy.labelAt(m.activity, now)?.resolve() ?: stringResource(R.string.map_sharing_with_you)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onFocus(m.id) }
+            // Tapping a person opens their screen (2026-11-28); without one, it centres the map on them as before.
+            .clickable { if (onOpen != null) onOpen() else onFocus(m.id) }
+            .testTag("map.person.${m.account?.value ?: m.id}")
             .padding(vertical = CiravaSpacing.sm)
             .semantics { contentDescription = personDescription },
         verticalAlignment = Alignment.CenterVertically,
