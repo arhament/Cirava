@@ -223,3 +223,13 @@ Nothing was published, bought, upgraded or sent to anybody. Production was not c
 
 Nothing was published, bought, upgraded or sent to anybody. Production was not changed. **The two-phone test has not
 been done**: one phone was signed in throughout, the other has never been signed in.
+
+## L. 28 November: persistent location sharing (ADR 0054)
+
+| What | State | Evidence |
+|---|---|---|
+| Join link opens with an empty field | Fixed, `053759f` | On-phone test `JoinLinkArrivalTest` (compiled; to run with the next instrumented pass) |
+| Persistent, opt-in sharing with recovery | Built, `951ba27` + `7b0064c`; **not merged** | `docs/adr/0054-persistent-location-sharing.md`; `docs/ops/persistent-sharing-results-2026-11-28.md`. App 579, shared 445, backend 427, release lint 0 |
+| "Sharing live" while the server stored nothing after a restart | Fixed, `7b0064c` | Publish sequence kept across restarts; the phone claims sharing only when the server holds the point |
+| **New Play blocker**: background location | Owner | Location permissions declaration + video in Play Console before release (draft in `docs/store/play-requirements-2026-11-24.md`); privacy page text updated in the repo, **not published** |
+| XOS/HyperOS power managers | Known limit | Infinix froze Cirava with its service running and skipped the update broadcast; testers on these phones must exempt Cirava in the phone's own settings |
