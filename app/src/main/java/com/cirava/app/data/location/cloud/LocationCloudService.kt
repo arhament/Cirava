@@ -101,7 +101,9 @@ class LocationCloudService(
     /** Sharing is on but cannot restart by itself: offer a tap (docs/adr/0054). */
     private val resumeNotice: SharingResumeNotice = SharingResumeNotice.None,
     /** How often grants are re-read while Cirava is not in front but the person shares (docs/adr/0054). */
-    private val backgroundGrantRefreshMillis: Long = 15 * 60_000L
+    private val backgroundGrantRefreshMillis: Long = 15 * 60_000L,
+    /** The publish sequence, kept across restarts so the server never mistakes a new point for a retry. */
+    private val sequences: PublishSequenceStore = MemoryPublishSequenceStore()
 ) {
     /** Hilt does not read Kotlin defaults: the production graph gets the initial policies, the real WebSocket and the real wake-ups. */
     @Inject
@@ -109,8 +111,8 @@ class LocationCloudService(
         identity: IdentityRepository, session: SessionAccess, api: Optional<RemoteLocationApi>, engine: DeviceLocationRepository, circles: CircleRepository,
         settings: LocationSharingSettings, situationSource: DeviceSituationSource, foreground: AppForegroundState, remote: RemoteLocationRepository,
         continuous: ContinuousSharingController, endpoint: BackendEndpoint, clock: Clock, scope: CoroutineScope, push: com.cirava.app.domain.notification.RemotePushDelivery,
-        resumeNotice: AndroidSharingResumeNotice
-    ) : this(identity, session, api, engine, circles, settings, situationSource, foreground, remote, continuous, endpoint, clock, scope, RemoteLocationUploadPolicy.InitialDefaults, LocationPowerPolicy.InitialDefaults, { RealtimeLocationDataSource(it) }, push.wakeUps, { push.deliver(it) }, resumeNotice)
+        resumeNotice: AndroidSharingResumeNotice, sequences: PrefsPublishSequenceStore
+    ) : this(identity, session, api, engine, circles, settings, situationSource, foreground, remote, continuous, endpoint, clock, scope, RemoteLocationUploadPolicy.InitialDefaults, LocationPowerPolicy.InitialDefaults, { RealtimeLocationDataSource(it) }, push.wakeUps, { push.deliver(it) }, resumeNotice, 15 * 60_000L, sequences)
 
     private val api: RemoteLocationApi? = api.orElse(null)
 
@@ -150,7 +152,8 @@ class LocationCloudService(
     val mode: String get() = realtimeMode
 
     private var started = false
-    private var deviceSeq = 0L
+    /** Whose points the publishing loop is sending now; the sequence is kept per account. */
+    private var publishingAccount: AccountId? = null
     private var lastPublished: PublishedPoint? = null
     private var pending: LocationSample? = null
 
@@ -223,6 +226,7 @@ class LocationCloudService(
                 return@collectLatest
             }
             previousAccount = w.account
+            publishingAccount = w.account
             if (w.decision != SharingDecision.Enabled) {
                 engine.requestMode(DEMAND, CollectionMode.Idle); continuous.stop(); resumeNotice.cancel()
                 publication.value = if (w.decision == SharingDecision.Paused) LocationPublicationState.PausedByYou else LocationPublicationState.NotChosen
@@ -282,7 +286,7 @@ class LocationCloudService(
     private suspend fun send(api: RemoteLocationApi, sample: LocationSample, precision: LocationPrecision, mode: PublishingMode) {
         // The OS decides the ceiling: approximate permission is never sent as precise, whatever the switch says.
         val effective = if (sample.accuracyMode == com.cirava.app.domain.location.LocationAccuracyMode.Precise) precision else LocationPrecision.Approximate
-        val seq = ++deviceSeq
+        val seq = sequences.next(publishingAccount ?: return)
         // The activity this phone concluded from its own samples (docs/adr/0046). Classified here
         // rather than on the server because this is where the whole stream is — the cadence, the
         // accuracy, and the samples the upload policy coalesced away — and because deriving a new
@@ -301,7 +305,10 @@ class LocationCloudService(
         when (val r = session.withAccess { api.publish(it, PublishLocationRequest(listOf(point))) }) {
             is AccountOutcome.Ok -> {
                 pending = null
-                if (seq in r.value.accepted) {
+                // "Accepted" is not enough: the server also answers so for a sequence it took as a retry and did not store.
+                // Sharing is claimed only when its latest point is this one (or newer).
+                val stored = r.value.latestCapturedAt?.let { !it.isBefore(sample.capturedAt) } ?: false
+                if (seq in r.value.accepted && stored) {
                     lastPublished = PublishedPoint(sample.coordinate, sample.capturedAt, sample.accuracyMeters)
                     publication.value = LocationPublicationState.Sharing(sample.capturedAt, mode)
                 } else publication.value = LocationPublicationState.Paused(PauseReason.NoFix, lastPublished?.capturedAt) // rejected: the next fix tries again

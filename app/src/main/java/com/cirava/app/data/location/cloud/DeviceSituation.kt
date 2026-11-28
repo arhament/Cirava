@@ -149,6 +149,38 @@ class MemorySharingSettings(val store: MemorySharingKeyStore = MemorySharingKeyS
     init { if (account != null) bind(account) }
 }
 
+/**
+ * The per-device publish sequence, kept across process restarts (found on two phones, 2026-11-28). The server keeps a
+ * cursor per account and device and treats a sequence at or below it as a retry of something already stored: it
+ * answers "accepted" and stores nothing. A counter that started again at 1 after a restart, an update or a reboot
+ * therefore had its first points silently dropped while the phone said it was sharing.
+ */
+interface PublishSequenceStore {
+    /** The next sequence for [account] on this phone: always greater than any handed out before. */
+    fun next(account: AccountId): Long
+}
+
+/** For tests: 1, 2, 3… per account, for as long as the object lives (one "install"). */
+class MemoryPublishSequenceStore : PublishSequenceStore {
+    private val last = mutableMapOf<String, Long>()
+    @Synchronized override fun next(account: AccountId): Long = ((last[account.value] ?: 0L) + 1).also { last[account.value] = it }
+}
+
+/**
+ * On the phone. The first sequence after this change starts at the current epoch second, so it is above any cursor the
+ * server kept from the in-memory counter of earlier versions (those counted from 1); after that it only goes up, also
+ * if the clock is set back.
+ */
+@Singleton
+class PrefsPublishSequenceStore @Inject constructor(@ApplicationContext context: Context) : PublishSequenceStore {
+    private val prefs: SharedPreferences = context.getSharedPreferences("cirava.location.sequence", Context.MODE_PRIVATE)
+    @Synchronized override fun next(account: AccountId): Long {
+        val next = maxOf(prefs.getLong(account.value, 0L) + 1, System.currentTimeMillis() / 1000)
+        prefs.edit(commit = true) { putLong(account.value, next) }
+        return next
+    }
+}
+
 /** The coarse facts the upload and power policies read; never uploaded on their own (docs/adr/0041 §59). */
 interface DeviceSituationSource {
     val networkAvailable: StateFlow<Boolean>

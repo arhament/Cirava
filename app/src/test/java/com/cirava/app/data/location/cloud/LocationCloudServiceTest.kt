@@ -103,10 +103,17 @@ class LocationCloudServiceTest {
         var given = listOf<LocationGrantDto>()
         var reject = false
         var stopped = 0
+        /** The server's per-device cursor and latest point, as LocationService keeps them. */
+        var cursor = -1L
+        var latest: java.time.Instant? = null
+        val stored = mutableListOf<Long>()
         override suspend fun publish(access: Secret, request: PublishLocationRequest): ApiResult<PublishLocationResponse> {
             published += request
             val seqs = request.points.map { it.deviceSeq }
-            return ApiResult.Ok(if (reject) PublishLocationResponse(emptyList(), seqs.map { com.cirava.contract.v1.RejectedPointDto(it, "TooOld") }, null, now) else PublishLocationResponse(seqs, emptyList(), request.points.last().capturedAt, now))
+            if (reject) return ApiResult.Ok(PublishLocationResponse(emptyList(), seqs.map { com.cirava.contract.v1.RejectedPointDto(it, "TooOld") }, latest, now))
+            // As the real server: at or below the cursor is "a retry of something already taken": accepted, not stored.
+            for (p in request.points) if (p.deviceSeq > cursor) { cursor = p.deviceSeq; stored += p.deviceSeq; if (latest == null || p.capturedAt.isAfter(latest)) latest = p.capturedAt }
+            return ApiResult.Ok(PublishLocationResponse(seqs, emptyList(), latest, now))
         }
         override suspend fun stopPublishing(access: Secret): ApiResult<Unit> { stopped++; return ApiResult.Ok(Unit) }
         override suspend fun snapshot(access: Secret, circleId: String, etag: String?): ApiResult<SnapshotResult> = ApiResult.Ok(SnapshotResult.Changed(CircleLocationsResponse(circleId, emptyList(), emptyList(), "v", now), "\"v\""))
@@ -172,10 +179,11 @@ class LocationCloudServiceTest {
         store: MemorySharingKeyStore = MemorySharingKeyStore(),
         launcher: ForegroundServiceLauncher = RefusingLauncher(),
         inFront: Boolean = true,
-        backgroundAllowed: Boolean = false
+        backgroundAllowed: Boolean = false,
+        sequences: PublishSequenceStore = MemoryPublishSequenceStore(),
+        api: Api = Api()
     ): Harness {
         val identity = Identity(if (signedIn) SessionState.Authenticated(session()) else SessionState.Unauthenticated)
-        val api = Api()
         val provider = Provider()
         val net = MutableStateFlow(true)
         val foreground = AppForegroundState().apply { set(inFront) }
@@ -184,7 +192,7 @@ class LocationCloudServiceTest {
         val remote = RemoteLocationRepository(Store(), clock, backgroundScope)
         val continuous = ContinuousSharingController(launcher, foreground) { backgroundAllowed }
         val notice = Notice()
-        val service = LocationCloudService(identity, identity, Optional.of(api), engine, Circles(emptyList()), settings, Situation(net), foreground, remote, continuous, BackendEndpoint("http://localhost"), clock, backgroundScope, resumeNotice = notice)
+        val service = LocationCloudService(identity, identity, Optional.of(api), engine, Circles(emptyList()), settings, Situation(net), foreground, remote, continuous, BackendEndpoint("http://localhost"), clock, backgroundScope, resumeNotice = notice, sequences = sequences)
         return Harness(identity, api, provider, settings, net, foreground, service, remote, engine, continuous, notice)
     }
 
@@ -458,5 +466,36 @@ class LocationCloudServiceTest {
         val out = harness(signedIn = false, launcher = launcher, inFront = false, backgroundAllowed = true)
         out.service.start(); out.service.recoverAfterRestart(); testScheduler.runCurrent()
         assertEquals(0, launcher.starts); assertEquals(0, out.api.visibilityReads)
+    }
+
+    @Test
+    fun `after a restart the next point is stored, not mistaken for a retry, and sharing is claimed only when the server holds it`() = runTest(StandardTestDispatcher()) {
+        val server = Api()
+        val phone = MemorySharingKeyStore()
+        val install = MemoryPublishSequenceStore() // the phone's sequence file: the same across the restart
+        val before = harness(store = phone, api = server, sequences = install)
+        before.settings.update(on()); server.given = listOf(grant()); before.service.start(); before.service.refreshVisibility(); testScheduler.runCurrent()
+        before.provider.fixes.emit(fix(t0)); testScheduler.runCurrent()
+        now = t0.plusSeconds(400)
+        before.provider.fixes.emit(fix(t0.plusSeconds(400), metersNorth(home, 100.0))); testScheduler.runCurrent()
+        assertEquals(listOf(1L, 2L), server.stored)
+
+        // The process restarts: a new service, the same phone, the same server.
+        val after = harness(store = phone, api = server, sequences = install)
+        after.service.start(); after.service.refreshVisibility(); testScheduler.runCurrent()
+        now = t0.plusSeconds(800)
+        after.provider.fixes.emit(fix(t0.plusSeconds(800), metersNorth(home, 300.0))); testScheduler.runCurrent()
+        assertEquals("the first point after the restart is stored", listOf(1L, 2L, 3L), server.stored)
+        assertEquals(LocationPublicationState.Sharing(t0.plusSeconds(800), PublishingMode.Foreground), after.service.publicationState.value)
+    }
+
+    @Test
+    fun `a point the server answers as accepted but did not store is not reported as sharing`() = runTest(StandardTestDispatcher()) {
+        val server = Api().apply { cursor = 50L; latest = t0.minusSeconds(3600) } // a cursor left by an older version
+        val h = harness(api = server) // a fresh counter, as before the fix
+        h.settings.update(on()); server.given = listOf(grant()); h.service.start(); h.service.refreshVisibility(); testScheduler.runCurrent()
+        h.provider.fixes.emit(fix(t0)); testScheduler.runCurrent()
+        assertTrue("nothing was stored", server.stored.isEmpty())
+        assertTrue("${h.service.publicationState.value}", h.service.publicationState.value !is LocationPublicationState.Sharing)
     }
 }
