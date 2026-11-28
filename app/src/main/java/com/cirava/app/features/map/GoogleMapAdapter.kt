@@ -28,6 +28,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.offset
+import kotlinx.coroutines.launch
 import com.cirava.app.domain.location.Coordinate
 import com.cirava.app.domain.location.LocationAccuracyMode
 import com.cirava.app.domain.location.LocationFreshness
@@ -136,6 +138,14 @@ fun CiravaGoogleMap(
         }
     }
 
+    // People closer together than their markers at this zoom are drawn as one group (2026-11-28); half-zoom steps so
+    // a pinch does not regroup on every frame.
+    val zoomStep by remember { androidx.compose.runtime.derivedStateOf { kotlin.math.floor(cameraPositionState.position.zoom * 2f) / 2f } }
+    val people = markers.filter { it.kind == MarkerKind.Member }
+    val groups = remember(people, zoomStep) { clusterPeople(people, zoomStep).filter { it.isGroup } }
+    val grouped = remember(groups) { groups.flatMap { g -> g.members.map { it.id } }.toSet() }
+    val groupScope = androidx.compose.runtime.rememberCoroutineScope()
+
     val mapDescription = stringResource(R.string.map_description)
     GoogleMap(
         modifier = modifier.semantics { contentDescription = mapDescription },
@@ -160,7 +170,28 @@ fun CiravaGoogleMap(
             Polyline(points = line, color = scheme.primary.copy(alpha = 0.35f), width = 26f, zIndex = 0f)
             Polyline(points = line, color = scheme.primary, width = 12f, zIndex = 0f)
         }
-        markers.forEach { marker ->
+        groups.forEach { g ->
+            val names = g.members.map { it.name.resolve() }
+            val groupDescription = stringResource(R.string.map_group_description, g.members.size, names.joinToString())
+            key("group:" + g.members.joinToString { it.id }) {
+                MarkerComposable(
+                    "group", names, g.members.map { it.account?.value }, g.members.map { it.freshness },
+                    state = rememberUpdatedMarkerState(g.center.toLatLng()),
+                    title = names.joinToString(),
+                    contentDescription = groupDescription,
+                    anchor = Offset(0.5f, 0.5f),
+                    zIndex = 1.5f,
+                    onClick = {
+                        // Closer, so they separate into their own markers.
+                        groupScope.launch { cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(g.center.toLatLng(), zoomToSeparate(cameraPositionState.position.zoom))) }
+                        true
+                    }
+                ) {
+                    GroupMarkerContent(g, scheme.surface)
+                }
+            }
+        }
+        markers.filter { it.id !in grouped }.forEach { marker ->
             val pinDescription = marker.pinDescription.resolve()
             // Also keyed on what TalkBack says, because the library never updates it on a pin already drawn.
             key(marker.id, pinDescription) {
@@ -180,7 +211,7 @@ fun CiravaGoogleMap(
                 val markerLabel = marker.label.resolve()
                 val glyph = if (marker.kind == MarkerKind.Place) MarkerGlyphs.placeGlyph(marker.placeKind) else MarkerGlyphs.initial(markerLabel)
                 MarkerComposable(
-                    marker.kind, glyph, fill, ink,
+                    marker.kind, glyph, fill, ink, marker.account?.value ?: "", marker.freshness ?: "none",
                     state = rememberUpdatedMarkerState(position),
                     title = markerLabel,
                     contentDescription = pinDescription,
@@ -216,11 +247,12 @@ private fun CiravaMarkerContent(marker: MapMarker, fill: Color, ink: Color, ring
         MarkerKind.OwnLocation -> Box(
             modifier = Modifier.size(22.dp).background(ring, CircleShape).padding(3.dp).background(fill, CircleShape)
         )
+        // The person's own avatar, in the same tone and freshness ring as their row in the sheet (2026-11-28).
         MarkerKind.Member -> Box(
-            modifier = Modifier.size(36.dp).background(ring, CircleShape).padding(2.dp).background(fill, CircleShape),
+            modifier = Modifier.size(48.dp).background(ring, CircleShape).padding(2.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(MarkerGlyphs.initial(marker.label.resolve()), color = ink, style = MaterialTheme.typography.labelLarge)
+            com.cirava.app.core.design.component.PersonAvatar(name = marker.name.resolve(), key = marker.account?.value ?: marker.id, size = 44.dp, freshness = marker.freshness)
         }
         MarkerKind.Place -> Box(
             modifier = Modifier.size(30.dp).border(2.dp, ring, RoundedCornerShape(8.dp)).background(fill, RoundedCornerShape(8.dp)),
@@ -228,6 +260,23 @@ private fun CiravaMarkerContent(marker: MapMarker, fill: Color, ink: Color, ring
         ) {
             Text(MarkerGlyphs.placeGlyph(marker.placeKind), color = ink, style = MaterialTheme.typography.labelMedium)
         }
+    }
+}
+
+/** A group: up to three overlapping avatars and how many people it holds. */
+@Composable
+private fun GroupMarkerContent(group: PeopleCluster, ring: Color) {
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier.background(ring, RoundedCornerShape(28.dp)).padding(horizontal = 4.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        group.members.take(3).forEachIndexed { i, m ->
+            com.cirava.app.core.design.component.PersonAvatar(
+                name = m.name.resolve(), key = m.account?.value ?: m.id, size = 38.dp, freshness = m.freshness,
+                modifier = Modifier.padding(start = if (i == 0) 0.dp else 0.dp).then(if (i > 0) Modifier.offset(x = (-10 * i).dp) else Modifier)
+            )
+        }
+        if (group.members.size > 3) Text("+" + (group.members.size - 3), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 6.dp))
     }
 }
 

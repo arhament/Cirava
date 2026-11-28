@@ -2293,4 +2293,5 @@
     <string name="person_battery_not_shared">Battery level: Cirava does not send it.</string>
     <string name="person_history_not_shared">Places visited and history: each person\'s history stays with them.</string>
     <string name="map_view_person">View %1$s</string>
+    <string name="map_group_description">%1$d people close together: %2$s. Tap to zoom in.</string>
 </resources>
