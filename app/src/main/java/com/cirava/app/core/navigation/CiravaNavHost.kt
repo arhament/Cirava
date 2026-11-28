@@ -431,10 +431,9 @@ fun CiravaNavHost(
                             popUpTo(CiravaDestinations.Main.JOIN_CIRCLE) { inclusive = true }
                         }
                     }
-                    val link = pendingJoinLink
-                    LaunchedEffect(link) { if (link != null) onJoinLinkConsumed() }
-                    JoinCircleScreen(
-                        initialLink = link,
+                    com.cirava.app.features.circles.JoinCircleFromLink(
+                        pendingLink = pendingJoinLink,
+                        onLinkConsumed = onJoinLinkConsumed,
                         canJoin = sync !is CircleSyncState.LocalOnly,
                         onJoin = circles::join,
                         onBack = { navController.popBackStack() }

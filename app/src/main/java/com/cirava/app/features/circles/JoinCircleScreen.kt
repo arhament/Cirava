@@ -14,7 +14,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,6 +33,32 @@ import com.cirava.app.ui.theme.CiravaTheme
  * link, or pasted by hand. What joining means is stated before the button — the same
  * words the inviter saw — and the server decides whether the link still opens anything.
  */
+/**
+ * The join screen as navigation shows it: a link that arrived with the app is kept here once it has been
+ * taken out of [com.cirava.app.features.circles.PendingJoinStore]. Taking it out used to empty the field:
+ * the screen's text was keyed on the pending link, so the moment the link was marked used the field reset to
+ * nothing (found on two phones, 2026-11-28). A newer link that arrives while this screen is open replaces it.
+ */
+@Composable
+fun JoinCircleFromLink(
+    pendingLink: String?,
+    onLinkConsumed: () -> Unit,
+    canJoin: Boolean,
+    onJoin: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    // Not saveable on purpose: the token stays out of saved instance state (PendingJoinStore's rule).
+    var arrived by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingLink) {
+        if (pendingLink != null) {
+            arrived = pendingLink
+            onLinkConsumed()
+        }
+    }
+    JoinCircleScreen(initialLink = arrived, canJoin = canJoin, onJoin = onJoin, onBack = onBack, modifier = modifier)
+}
+
 @Composable
 fun JoinCircleScreen(
     initialLink: String?,
