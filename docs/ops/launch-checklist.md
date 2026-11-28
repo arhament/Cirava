@@ -64,7 +64,7 @@ Costs: **US$25 once** for the Play account. Everything else here is free. Nothin
 
 | # | Do | Where | Detail | Cost | Then |
 |---|---|---|---|---|---|
-| E3 | Change the signing password | PowerShell on this PC, below | Retested in full on throwaway keystores, 26 Nov: 25 of 25 checks; the certificate stays the same; a release signed with the changed key verifies; the real keystore was not touched | 0 | Delete `*.previous` after the next release build works |
+| E3 | Change the signing password | PowerShell on this PC, below | **Done by the owner 28 Nov; checked read-only**: the new password opens the keystore and signs; certificate `86:AB:C2:57:…:D2:79` unchanged; the backup keystore is byte-identical; both settings files agree; `.previous` kept (opening it needs the old password); the password is in no Git object, log, transcript or build output | 0 | Delete `*.previous` when you are satisfied with version 6 |
 | E4 | Google billing | — | **Done 27 Nov by the owner**: paid account; the $300 credit carried over until 24 December; $0 spent | 0 | — |
 | E5 | Daily caps and a budget alert | — | Set 27 Nov; re-read and tightened 28 Nov on the owner's yes: place details 30 a day (its real SKU has 1,000 free a month), suggestions 300, Navigation 30, paid map loads 300, Street View 0, Routes and unused Places calls 0; billing account down to Cirava's one project; app key limited to its 3 APIs. Budget alert at US$1 before credits. App checked on the Xiaomi afterwards. Billed so far: $0. `free-setup-guide.md` | 0 | Routes key would not delete (harmless); SKU check scheduled 30 Nov |
 | E6 | Replace the two Google keys | [Credentials](https://console.cloud.google.com/apis/credentials) | They are in every APK and restricted to the app, so this is tidiness, not an emergency. Keep the restrictions: package `com.cirava.app` and both SHA-1s | 0 | Put the new ones in `local.properties`; I rebuild |
@@ -105,16 +105,16 @@ text), the assistant, paid plans.
 
 | | |
 |---|---|
-| Version | 1.0, versionCode **5**, `com.cirava.app`, release variant (R8 on). Merged and installed on the Xiaomi over v4, 26 Nov 16:11 PKT, on the owner's yes: data and sign-in kept, cold start 1.7 s (2.9 s the first time after installing), no crash; against production every answer 2xx or 304 and the live connection opened |
-| Commit | `948bf1d`; only documents follow it |
-| AAB | `D:\CiravaBackups\release-v5-948bf1d\cirava-1.0-5.aab`, 62,648,105 bytes, SHA-256 `8ecd1a39fc37f529de7eb3d847e3a3d19a76e9df3d4667c505e5b6a4e8c47664` |
-| APK (same build) | `cirava-1.0-5.apk`, SHA-256 `e1b99dc24cc23a41f5db7a3c18f49cf0d766b60b8185f9eff13ff30d3d798dc0` |
-| Mapping | `mapping.txt.gz` beside it, SHA-256 `860b6fd2…0b523`; also inside the AAB |
-| Signed with | The upload key, SHA-256 `86:AB:C2:57:…:D2:79`; keystore and its backup have equal checksums |
+| Version | 1.0, versionCode **6**, `com.cirava.app`, release variant (R8 on), target API 37. Built 28 Nov 13:22 PKT from master on the owner's yes. **Not installed on either phone** (they run 1.0 (5) and a test build); **not uploaded** |
+| Commit | `4c23864` (master); git bundle `D:\CiravaBackups\cirava-rc-v6.bundle` |
+| AAB | `D:\CiravaBackups\release-v6-4c23864\cirava-1.0-6.aab`, 62,670,180 bytes, SHA-256 `95392785ba276991b97e6953613782829d033c29531f6e9fe553d9376e6cc293` |
+| APK (same build) | `cirava-1.0-6.apk`, SHA-256 `9af7a8cec6981702bd175af1feb7ecd4b443911226ec9691d2a24aad85127581` |
+| Mapping | `mapping.txt.gz` beside it, SHA-256 `2ec2502d…cfc8a4`; also inside the AAB |
+| Signed with | The upload key, SHA-256 `86:AB:C2:57:…:D2:79`, 4096-bit RSA, SHA384withRSA, with the password set on 28 Nov. AAB: `jar verified` (the same 1,822 "not signed in JarInputStream" notes as the accepted v5 AAB: how jarsigner reads bundles). APK: signature scheme v2 |
 | Built with | AGP 9.4.0, Gradle 9.6.0, Kotlin 2.2.10, JDK 25 |
-| Audits | `release-manifest-audit.mjs` 18/18, `release-apk-audit.mjs` 10 pass, 0 fail (line for line what v3 gives). Four Google keys are in the app: Cirava's Maps key (manifest) and Firebase key, and one constant each inside Google's Navigation and Places libraries |
-| Backend, schema | Live: `e004dea` since 24 Nov 14:04 UTC; V025. Candidate 5 needs no server change (its only shared change is two read-only properties the server does not use) |
-| Not established | Byte-for-byte reproducibility: the same commit was not built twice |
+| Audits | `release-manifest-audit.mjs` all ok (26 permissions with background location, 4 exported components, production server, no secrets, upload key); `release-apk-audit.mjs` all pass (no developer, LAN, localhost or test address, no backend secret, no Cirava `http://`); Google keys by last 5 characters identical to v5: Maps `…88JTk` (Android-restricted, 3 APIs), Firebase `…U-5zw`, two Google library constants; the signing password is in none of the decompressed AAB or APK contents |
+| Backend, schema | Live: `e004dea` since 24 Nov 14:04 UTC; V025. Version 6 needs no server change (no backend or contract change since; shared changes are used by the app only) |
+| Reproducibility | **Established for the AAB**: two clean builds of `4c23864` gave the same AAB byte for byte and the same mapping. The two APKs have identical contents (1,814 entries, same CRCs) and differ only outside them |
 
 Tests, 24 November 2026, read from the JUnit files:
 
