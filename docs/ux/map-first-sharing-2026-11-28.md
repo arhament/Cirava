@@ -64,3 +64,20 @@ accessibility tree.
 4. Avatar markers and clustering.
 
 Each with unit tests, then the whole journey on the two phones in the Test circle.
+
+## Built (28 November, branch `claude/cool-kilby-ba0feb`, not merged)
+
+| Commit | What |
+|---|---|
+| `d6d0eca` | Durations 1 h / 8 h / 24 h / until I stop; "Everyone in <circle>" (one grant each, a refusal stops nobody else); the circle screen's "What is shared" reads the server's grants |
+| `85ae04f` | People offline or with location off stay on the map at their last known position, faded, "Stale" with the time last updated, never live. A person who paused or stopped sharing is still not shown (the server deletes their point, as the pause rule requires) |
+| `4828440` | *Let your people know where you are* set-up after creating or joining a circle and from a map card; a person screen with Route here, Message, Call, Notifications, the place they are at, and your sharing with that one person; Route here removed from the main map for people |
+| `8f5589e` + `d01024f` | Avatar markers in each person's tone and freshness ring; people closer than a marker's width at the current zoom are grouped (up to three avatars and a count), a tap zooms in until they separate |
+
+Automated: app 592, shared 445 (all passing); release lint clean after the plural fix; release audit of the test
+APK passed. New tests: sharing with many, durations, the circle screen following the server both ways, the person
+view (position only when authorised, the place within 150 m), the map's invitation rule, the set-up's choices,
+grouping (scale by zoom, street level and close in, order independence).
+
+Not built, each needing a decision and a server change: battery level, profile photos, viewer history and visited
+places, addresses.
