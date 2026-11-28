@@ -81,3 +81,27 @@ grouping (scale by zoom, street level and close in, order independence).
 
 Not built, each needing a decision and a server change: battery level, profile photos, viewer history and visited
 places, addresses.
+
+## On the phones (28 November, test build `d01024f` on the Infinix; the owner's Xiaomi unchanged on 1.0 (5) as viewer)
+
+| Scenario | Result | Seen |
+|---|---|---|
+| Map, sheet | Pass | Arham's marker and row ("Recent, updated 2 min ago"), no invitation card while sharing, nothing selected so no Route here |
+| Tap a person's row | Pass | The person screen: "Recent, updated 2 min ago", "Approximate, about a neighbourhood", "Not at a saved place", a map, Route here · Message · Call · Notifications, "Arham can see your location · Stop", battery and history said to be not shared |
+| Route here (person screen only) | Pass | Hands off to the phone's Google Maps |
+| Message | Pass | Opens the direct conversation with Arham (created, empty) |
+| Call | Pass, with a wording defect (fixed) | "Calling… ringing on their phone", cancelled at once from the Infinix; the ended call said "Someone in your circles" instead of the name: now keeps the name |
+| Notifications | Pass | Opens Cirava's notification settings |
+| Remove one recipient | Pass | Person screen Stop: "Arham can't see your location · Share"; the server's grant revoked |
+| Map invitation | Pass | Card "Share your location with your circle · Set up sharing" appeared once nobody could see the Infinix |
+| Set-up screen | Pass | "Let your people know where you are"; Everyone in Test / Arham ticked; 1 h · 8 h · 24 h · Until I stop; unticking disables Share; Share → Cirava's disclosure → Agree → "Arham can now see you · For: Until I stop" → Go to the map; the server holds the grant "until stopped"; the card is gone |
+| Circle screen "What is shared" | Pass (was wrong) | "Arham: you're sharing your location with them · they're sharing theirs with you" |
+| The other phone sees it | Pass | The Xiaomi shows the Infinix person "recent, approximate" |
+| Activity wording | Defect (fixed) | "Driving 13 min ago ago": the age already says "ago" |
+| Stale display | Not seen on a phone | A reading turns stale after 30 min; the Xiaomi kept sending, and it was not taken offline. Unit-tested |
+| Grouping | Not seen on a phone | Needs three or more people; the Test circle has two. Unit-tested |
+| Grant expiry | Not waited for | Server-side expiry is covered by the backend tests; the 1 h option was offered and the "until I stop" grant was used |
+| Set-up after create/join | Not run on a phone | Would need a new circle or a new join; the same screen was reached from the map |
+
+The Infinix was left as it was found: sharing with Arham until stopped, "Allow all the time" granted (as left
+earlier today). The map cannot be screenshotted (Cirava marks it private); the set-up and confirmation screens were.
