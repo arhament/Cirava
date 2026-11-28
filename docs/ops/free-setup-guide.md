@@ -177,7 +177,7 @@ What Cirava calls, priced from Google's global price list (read 2026-11-27,
 |---|---|---|---|---|
 | Map on the phone | Maps SDK | **Unlimited** | — | Every map screen |
 | Place search suggestions | Autocomplete Session Usage / Autocomplete Requests | Unlimited when the search ends in a place / 10,000 | — / $2.83 | Place search |
-| The chosen place | **Place Details Pro** (the place's name is a Pro field) | **5,000** | $17.00 | Each place picked from search |
+| The chosen place | **Place Details Enterprise + Atmosphere**: the name is a Pro field, and a Pro field that *ends an autocomplete session* is billed at this SKU (seen in the billing report, 28 Nov) | **1,000** | $25.00 | Each place picked from search |
 | Turn-by-turn in the app | Navigation SDK: Navigation Request | **1,000** | $25.00 | Each trip started with guidance |
 | Routes from the server | Compute Routes Pro (traffic) | 5,000 | $10.00 | **Not used**: the server has no Routes key; trips open the phone's maps app |
 
@@ -197,6 +197,31 @@ The owner upgraded the billing account on 27 November. Read back afterwards in t
 - **Not available for Maps:** Google's new *spend cap enforcement* (a budget that pauses a service) covers only Cloud
   Run, Cloud Run Functions, Gemini API and Vertex AI, one service at a time. The daily caps are the stop for Maps.
 - **Firebase *Browser key* deleted** (27 Nov, on the owner's yes): unrestricted, 25 APIs, and used by nothing: its last five characters are in neither the release APK, the server's settings nor `local.properties`. Restorable until 27 December under *Credentials → Restore deleted credentials*. Three keys remain: *API key 2* (the app's Maps key, Android-restricted), *Cirava Android (Firebase)* (Android-restricted, 2 APIs) and *Cirava Routes Backend* (Routes only, capped at 0 a day).
+
+### Checked again, 28 November 2026 (read from the console, not from notes)
+
+| What | Read | Verdict |
+|---|---|---|
+| Places per-day quotas | GetPlaceRequest 150, AutocompletePlacesRequest 300; GetPhotoMedia, LookupMedia, LookupReviewPosts, LookupUserContentSummary, SearchMedia, SearchNearby, SearchReviewPosts, SearchText **0** | As set. **GetPlaceRequest is too high** (below) |
+| Navigation SDK per-day | Set Destination 30, Set Destination with Route Token 0 | As set |
+| Routes API per-day | ComputeRoutes 0, ComputeRouteMatrix 0 | As set |
+| Maps SDK for Android per-day | Map Loads, **Paid Map Loads**, **Street View Requests**: all **Unlimited** | Not capped. Cirava sets no map ID and shows no Street View, so it should never produce either; nothing stops them either |
+| Projects on billing account 014E4E-3699D2-4614C2 | `cirava-509311` (the app); `cirava-509611` ("Cirava"); `project-2097c112-…` ("My First Project") | **The two others share Maps' free amounts.** Each has about 30 Maps services enabled and its own "Maps Platform API Key" with **no application restriction** and 35 APIs. Neither key is used by Cirava (their last five characters are in no APK, server setting or `local.properties`); no requests shown |
+| Budget "Cirava US$1 alarm" | Whole billing account (3 projects), all services, monthly, $1, 50/90/100% of actual spend, savings **not** subtracted, email to billing admins and users | As set. Billing admins: one, the owner's Gmail address |
+| App's Maps key ("API key 2") | Android apps: `com.cirava.app` with SHA-1 `31:08:05:…:05:A2` and `4B:E8:49:…:9A:68`, `com.cirava.app.releasecheck` with `4B:E8:…`; **35 APIs** allowed | Restricted to the app. The API list is wider than the three Cirava calls (Maps SDK for Android, Places API (New), Navigation SDK); the others are disabled in this project, so nothing bills through them today |
+| "Cirava Android (Firebase)" | Same Android apps; FCM Registration API and Firebase Installations API only | As intended |
+| "Cirava Routes Backend" | No application restriction; Routes API only | Harmless while Routes is capped at 0; used by nothing (not on the server) |
+| On the Xiaomi, release 1.0 (5), after the browser key was deleted | Cold start 1.8 s; Maps SDK initialised, no authorization failure, the saved place drawn on the map; place search "Centaurus" → suggestions; picking "Centaurus Mall" → full address returned (not saved); server accepted the phone's push address 2 s after start (`PUT /v1/push/token` 204); no crash | Works |
+| Billing report, November 1–27, by SKU | Maps SDK 184 · Autocomplete Session Usage 24 · **Place Details Enterprise + Atmosphere 6** · Autocomplete Requests 1; every line **$0.00**; total $0.00 | $0, but it shows the place pick's real SKU |
+
+**Open decisions (none made; each lowers the worst case to $0):**
+
+1. **Place details cap.** Billed as *Enterprise + Atmosphere*: 1,000 free a month, then $25 per 1,000. At the cap of 150 a day a month could reach 4,650: up to about **$91**. Lower GetPlaceRequest to **30 a day** (930 a month). Or change the app to take the name from the search suggestion and fetch only location and address (Essentials, 10,000 free), which would allow a higher cap; that needs a release.
+2. **The two other projects** on the same billing account: unlink them from billing (nothing in them can then cost anything; reversible), or delete their unrestricted keys and disable their Maps services.
+3. **Maps SDK for Android**: cap *Street View Requests* at 0 and *Paid Map Loads* at 300 a day (under the 10,000 free a month of Dynamic Maps), so a change in how Google classifies a map load cannot run unchecked.
+4. Narrow the app key's 35 APIs to the three Cirava uses, and delete the unused Routes key.
+
+A read-only check of the finalized SKU report is scheduled for 30 November 2026, 10:00 PKT (task `cirava-google-billing-sku-check`).
 
 ### The daily caps to set, straight after upgrading
 
