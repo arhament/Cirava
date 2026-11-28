@@ -96,6 +96,10 @@ text), the assistant, paid plans.
   shown, and the item is found in the app. Safety alerts are never held.
 - Messages are not end-to-end encrypted. Call media is.
 - Automations at a time run within about five minutes of it.
+- On Infinix (XOS) phones, the phone's power manager freezes Cirava a few seconds after it leaves the screen, **even
+  while continuous sharing's notification shows** (seen in its log, `docs/ops/infinix-instrumented-reruns.md`).
+  Sharing and place arrivals then pause until Cirava is opened, unless the person allows Cirava to run in the
+  background in that phone's settings. The person watching sees the position's age grow, never a false "live".
 
 ## G. Release candidate
 
@@ -116,14 +120,14 @@ Tests, 24 November 2026, read from the JUnit files:
 
 | Suite | Passed | Failed | Skipped | When |
 |---|---|---|---|---|
-| App unit (`:app:testDebugUnitTest`) | 555 | 0 | 0 | 26 Nov, before the gathering-screen change (Compose only; covered by the on-phone tests) |
-| Shared (`:shared:test`) | 445 | 0 | 0 | 26 Nov |
-| Backend (`:backend:test`, PostgreSQL and Redis) | 427 | 0 | 0 | 26 Nov, 11e842d. Three of the new tests failed first: each was the test assuming something the product does not do (an owner editing; a guest not told of a new invitee); fixed in the tests |
+| App unit (`:app:testDebugUnitTest`) | 557 | 0 | 0 | 28 Nov, `c2e53f4` + versionCode 6 |
+| Shared (`:shared:test`) | 445 | 0 | 0 | 28 Nov, `c2e53f4` |
+| Backend (`:backend:test`, PostgreSQL and Redis) | 427 | 0 | 0 | 28 Nov, `c2e53f4` (no backend code changed since 11e842d) |
 | Backup script (`test-backup.sh`) | 15 | 0 | 0 | On the server |
-| Release lint | 0 errors, **0 warnings** (the seven fixed) | | | 26 Nov, 11e842d |
+| Release lint | 0 errors, 0 warnings | | | 28 Nov, `c2e53f4` + versionCode 6 |
 | Text audit | 0 outside the allow-list | | | |
 | Dependencies (OSV) | 413 packages, 0 known | | | 2d9742a; no dependency has changed since |
-| **Instrumented**, on the Infinix X6885 (Android 16), the owner's Xiaomi untouched | 170 | 1 | 9 opt-in measurements | 26 Nov, 11e842d + one test fix. Two more did not finish (see section J) |
+| **Instrumented**, on the Infinix X6885 (Android 16), the owner's Xiaomi untouched | 170 | 1 | 9 opt-in measurements | 26 Nov, 11e842d + one test fix; two more did not finish. **Rerun one by one 28 Nov**: none of the three is an app defect, each was the phone freezing Cirava's process (section K) |
 | **HawkScan, penetration test** | **Not run** | | | No key; no tester |
 
 ## H. On the Xiaomi, 24 November (HyperOS, release candidate, USB, charging, unlocked)
@@ -205,3 +209,17 @@ checks is unchanged.
 | Instrumented suite | Run on the Infinix | 34 classes one at a time: **170 passed, 1 failed, 9 skipped** (measurements that need `-e benchmark`/`holdMinutes`/`offlineGate`, and one that needs a person to unlock). One failure was the test's own (it expected a 24-hour clock) and passes after the fix; the other is `theGeofenceEvaluatorProducesACrossingThatRunsARule`: the rule ran, a few seconds after the test's 30 s. Two did not finish in 5 minutes (`AndroidLocationDataSourceTest`'s real-fix test, `ContinuousSharingDeviceTest`). All three wait in the background, where the Infinix's own power manager ("Usf_Hiber") freezes the app's process, seen in its log. Exempting Cirava from it is a setting on that phone: not changed. The debug app and test app were uninstalled from the Infinix afterwards; it had no Cirava before |
 
 Nothing was published, bought, upgraded or sent to anybody. Production was not changed today.
+
+## K. 28 November: toward final release acceptance
+
+| Asked | Done | Evidence |
+|---|---|---|
+| Place name from the suggestion | Yes, in the source; ships in versionCode 6 | The details request now asks Google only for id, location and address (Essentials tier, 10,000 free a month instead of 1,000); the name is the chosen suggestion's text. 557 app unit tests, 445 shared, release lint 0. The GetPlace cap stays at 30 a day until versionCode 6 is what people have; raising it is your call |
+| Infinix: one failure, two timeouts | Rerun one at a time, with the phone's log | `docs/ops/infinix-instrumented-reruns.md`. Geofence test: **passed alone in 1.4 s**; run with its class it failed again, and the log shows XOS freezing Cirava 0.1 s into the test for 140 s, with nothing reaching the server meanwhile. Location-updates test: passed, but in 325 s for a 90 s cap: frozen 3 s in, for 317 s. Continuous sharing: passed in 592 s: XOS froze Cirava 5 s after its location foreground service started, for 583 s. **No app defect; a device limit with a product consequence** (section F). No phone setting was changed; no test was weakened |
+| Release on the Infinix | Installed | The same release APK as on the Xiaomi (1.0, versionCode 5, SHA-256 `e1b99dc2…`), on the Infinix only, after its debug and test apps were removed. Starts in 0.5 s to the first onboarding page; not signed in (that is the second person's). The Xiaomi was only read |
+| Two-person acceptance run | Prepared | `two-phone-test-plan.md`: phone B named, when it counts as passed, the areas asked for mapped to rows, XOS notes; `two-phone-day.sh install <apk> <serial>` and `clean <serial>`. **Not run**: it needs the second person and their own account |
+| Commits and deployment | Consistent | Production runs the image built 24 Nov from `e004dea`; healthy (`/health/ready` 200, database and Redis ok), no errors in 24 hours. Since `e004dea` no backend or contract code changed; the shared changes (`CiravaEvent`, place search) are used by the app only. No redeploy needed |
+| New signed AAB | **Waiting** | The signing password has not been changed yet (keystore and backup dated 1 Nov, no `.previous`). The AAB for versionCode 6 is built after you run the script and its result is checked |
+
+Nothing was published, bought, upgraded or sent to anybody. Production was not changed. **The two-phone test has not
+been done**: one phone was signed in throughout, the other has never been signed in.
