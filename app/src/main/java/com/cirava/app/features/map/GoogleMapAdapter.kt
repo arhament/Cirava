@@ -172,7 +172,7 @@ fun CiravaGoogleMap(
         }
         groups.forEach { g ->
             val names = g.members.map { it.name.resolve() }
-            val groupDescription = stringResource(R.string.map_group_description, g.members.size, names.joinToString())
+            val groupDescription = androidx.compose.ui.res.pluralStringResource(R.plurals.map_group_description, g.members.size, g.members.size, names.joinToString())
             key("group:" + g.members.joinToString { it.id }) {
                 MarkerComposable(
                     "group", names, g.members.map { it.account?.value }, g.members.map { it.freshness },
