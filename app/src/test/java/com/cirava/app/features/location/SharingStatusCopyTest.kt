@@ -57,9 +57,9 @@ class SharingStatusCopyTest {
         assertFalse("nothing accepted yet is never called live: $never", never.contains("live"))
     }
 
-    private fun ui(decision: SharingDecision, grants: Int, precision: LocationPrecision = LocationPrecision.Precise) = CloudSharingUi(
+    private fun ui(decision: SharingDecision, grants: Int, precision: LocationPrecision = LocationPrecision.Precise, publication: LocationPublicationState = LocationPublicationState.Preparing) = CloudSharingUi(
         available = true, decision = decision, enabled = decision == SharingDecision.Enabled, continuous = true, precision = precision,
-        publication = LocationPublicationState.Preparing,
+        publication = publication,
         given = (1..grants).map { GivenShare(grant(it), "Test") }, receivedFrom = emptyList(), shareable = emptyList(),
         realtime = RealtimeState.Disconnected, realtimeMode = "poll", serverTime = null, busy = false, problem = null
     )
@@ -73,5 +73,10 @@ class SharingStatusCopyTest {
         assertEquals(SharingMode.Off to null, sharingChip(ui(SharingDecision.NotConfigured, 1)))
         assertEquals(SharingMode.Precise to 2, sharingChip(ui(SharingDecision.Enabled, 2)))
         assertEquals(SharingMode.Approximate to 1, sharingChip(ui(SharingDecision.Enabled, 1, LocationPrecision.Approximate)))
+        // Location denied or switched off: nothing can be sent, so the chip does not say sharing.
+        assertEquals(SharingMode.Off to null, sharingChip(ui(SharingDecision.Enabled, 1, publication = LocationPublicationState.Paused(PauseReason.PermissionRestricted, null))))
+        assertEquals(SharingMode.Off to null, sharingChip(ui(SharingDecision.Enabled, 1, publication = LocationPublicationState.Paused(PauseReason.ServicesDisabled, null))))
+        // Waiting in the background for the person to open Cirava or tap resume is still their sharing.
+        assertEquals(SharingMode.Precise to 1, sharingChip(ui(SharingDecision.Enabled, 1, publication = LocationPublicationState.Paused(PauseReason.BackgroundPermissionRequired, null))))
     }
 }

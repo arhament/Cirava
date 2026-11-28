@@ -2240,9 +2240,6 @@
     <string name="cloud_sharing_choice_body">Cirava can keep your location up to date for the people you choose in your circles, even when the app is closed or not in use. Nothing is shared until you turn it on and choose who sees you. You can pause it at any time.</string>
     <string name="cloud_sharing_choice_turn_on">Turn on sharing</string>
     <string name="cloud_sharing_choice_not_now">Not now</string>
-    <string name="cloud_sharing_foreground_title">Location permission needed</string>
-    <string name="cloud_sharing_foreground_body">You chose to share, but Android does not let Cirava read your location. Nothing is sent until you allow it.</string>
-    <string name="cloud_sharing_foreground_button">Allow location</string>
     <string name="cloud_sharing_background_title">Background permission required</string>
     <string name="cloud_sharing_background_body">To keep sharing after your phone restarts or Android closes Cirava, choose “%1$s” for Cirava\'s location. Without it, sharing continues while Cirava\'s notification shows, and after a restart you are asked to tap to resume.</string>
     <string name="cloud_sharing_background_button">Open location permission</string>

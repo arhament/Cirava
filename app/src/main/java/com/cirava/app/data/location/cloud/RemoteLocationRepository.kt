@@ -176,20 +176,27 @@ class RemoteLocationRepository(
         circles.update { m -> (m[circleId] ?: CircleLocations(circleId, emptyMap(), emptyList(), null, null, null, null)).let { m + (circleId to it.copy(problem = reason)) } }
     }
 
-    /** A realtime point: applied only if newer than what is held (docs/adr/0038 §74–76). */
-    suspend fun applyEvent(frame: RealtimeServerFrame.Location): Unit = mutex.withLock {
+    /**
+     * A realtime point: applied only if newer than what is held (docs/adr/0038 §74–76). Returns false when the point
+     * was held back because this member's sharing had ended here: the caller asks the server for a snapshot, which
+     * decides. (Two phones, 2026-11-28: after a pause and a resume nothing told an open viewer that sharing was back,
+     * so every new point was dropped and the viewer said "Stopped sharing" until the app was reopened.)
+     */
+    suspend fun applyEvent(frame: RealtimeServerFrame.Location): Boolean = mutex.withLock {
         val id = CircleId(frame.circleId)
-        val remote = frame.member.toRemote() ?: return@withLock
+        val remote = frame.member.toRemote() ?: return@withLock true
+        var heldBack = false
         circles.update { m ->
             val c = m[id] ?: return@update m // not a circle this device follows: nothing to update
             // A member whose sharing ended stays gone until a snapshot says otherwise: a frame already in flight
             // when the revocation landed must not bring the marker back.
-            if (c.unavailable.any { it.account == remote.subject && it.reason == RemoteLocationUnavailableReason.SharingEnded }) return@update m
+            if (c.unavailable.any { it.account == remote.subject && it.reason == RemoteLocationUnavailableReason.SharingEnded }) { heldBack = true; return@update m }
             val current = c.visible[remote.subject]
             if (!remote.isNewerThan(current)) return@update m
             m + (id to c.copy(visible = c.visible + (remote.subject to remote), unavailable = c.unavailable.filter { it.account != remote.subject }, confirmedAt = clock.instant()))
         }
         persist()
+        !heldBack
     }
 
     /** Visibility changed: "Ended" drops the member now; "Granted" is followed by a snapshot, which fills it in. */

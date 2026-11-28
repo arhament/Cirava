@@ -132,15 +132,9 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
                 }
             }
         }
-        if (ui.enabled && !permissions.foregroundGranted) {
-            com.cirava.app.core.design.component.PermissionPrompt(
-                title = stringResource(R.string.cloud_sharing_foreground_title),
-                benefit = stringResource(R.string.cloud_sharing_foreground_body),
-                grantLabel = stringResource(R.string.cloud_sharing_foreground_button),
-                onGrant = permissions.requestForeground,
-                modifier = Modifier.testTag("location.cloud.foreground")
-            )
-        } else if (ui.enabled && ui.continuous && !ui.backgroundAllowed) {
+        // Foreground location missing: the Your location screen above already asks for it (one prompt, not two;
+        // two phones, 2026-11-28), and the status line says nothing can be sent. Only the background step is asked here.
+        if (ui.enabled && ui.continuous && permissions.foregroundGranted && !ui.backgroundAllowed) {
             com.cirava.app.core.design.component.PermissionPrompt(
                 title = stringResource(R.string.cloud_sharing_background_title),
                 benefit = stringResource(R.string.cloud_sharing_background_body, permissions.backgroundLabel ?: stringResource(R.string.cloud_sharing_background_fallback_label)),

@@ -88,9 +88,11 @@ class RemoteLocationRepositoryTest {
         val c = repo.observe(circle).first()!!
         assertEquals(setOf(mom), c.visible.keys)
         assertEquals(RemoteLocationUnavailableReason.SharingEnded, c.unavailable.single { it.account == dad }.reason)
-        // A frame that was already in flight when the revocation landed cannot bring Dad back.
-        repo.applyEvent(RealtimeServerFrame.Location(circle.value, dto(dad, t0.plusSeconds(30), 9)))
+        // A frame that was already in flight when the revocation landed cannot bring Dad back; the caller is told,
+        // so it can ask the server (after a pause and resume this is how an open viewer sees him again).
+        assertEquals(false, repo.applyEvent(RealtimeServerFrame.Location(circle.value, dto(dad, t0.plusSeconds(30), 9))))
         assertEquals(setOf(mom), repo.observe(circle).first()!!.visible.keys)
+        assertEquals("an ordinary point is applied and says so", true, repo.applyEvent(RealtimeServerFrame.Location(circle.value, dto(mom, t0.plusSeconds(31), 3))))
         // Only a snapshot that includes him again does (a new grant, confirmed by the server).
         repo.applySnapshot(snapshot(dto(dad, t0.plusSeconds(40), 10), dto(mom, t0, 1)), null)
         assertEquals(setOf(dad, mom), repo.observe(circle).first()!!.visible.keys)

@@ -252,6 +252,11 @@ class LocationCloudService(
                         val movement = state.latest?.let { MovementClassifier.classify(it, lastPublished) } ?: com.cirava.app.domain.location.cloud.MovementClass.Stationary
                         engine.setContinuousPlan(powerPolicy.plan(mode, state.system.permission.accuracyMode, movement, situation))
                     }
+                    // Continuous sharing was wanted but its service could not start (location was not allowed yet). Once the
+                    // person allows it, start it now, while Cirava is in front (two phones, 2026-11-28: it stayed "while the
+                    // app is open" after the permission came back, and leaving the app stopped sharing). The service's
+                    // running state re-runs this loop in continuous mode; the controller ignores a second start.
+                    if (w.continuous && mode != CollectionMode.ContinuousSharing && w.foreground && state.system.permission != LocationPermissionStatus.NotGranted) continuous.start()
                     val latest = state.latest
                     when {
                         state.system.permission == LocationPermissionStatus.NotGranted -> publication.value = LocationPublicationState.Paused(PauseReason.PermissionRestricted, lastPublished?.capturedAt)
@@ -424,6 +429,16 @@ class LocationCloudService(
         }
     }
 
+    /** When a held-back point last made this phone ask for a snapshot, per circle: at most one ask every 30 s. */
+    private val rechecked = mutableMapOf<CircleId, Long>()
+
+    private suspend fun recheck(api: RemoteLocationApi, circleId: CircleId) {
+        val now = clock.millis()
+        if ((rechecked[circleId] ?: Long.MIN_VALUE / 2) > now - 30_000) return
+        rechecked[circleId] = now
+        snapshot(api, circleId)
+    }
+
     private suspend fun pollLoop(api: RemoteLocationApi, ids: Set<CircleId>) {
         while (true) { delay(POLL_MILLIS); ids.forEach { snapshot(api, it) } }
     }
@@ -436,7 +451,8 @@ class LocationCloudService(
             val relay = scope.launch {
                 source.frames.collect { f ->
                     when (f) {
-                        is RealtimeServerFrame.Location -> remote.applyEvent(f)
+                        // Held back for a member whose sharing had ended here: the server's snapshot decides whether it is back.
+                        is RealtimeServerFrame.Location -> if (!remote.applyEvent(f)) recheck(api, CircleId(f.circleId))
                         is RealtimeServerFrame.Visibility -> { remote.applyVisibility(f); if (f.state == "Granted") snapshot(api, CircleId(f.circleId)) }
                         is RealtimeServerFrame.Subscribed -> { val held = remote.state.value[CircleId(f.circleId)]?.version; if (held != f.version) snapshot(api, CircleId(f.circleId)) }
                         is RealtimeServerFrame.Planner -> plannerChangeFlow.tryEmit(

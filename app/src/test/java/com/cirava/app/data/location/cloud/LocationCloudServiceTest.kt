@@ -159,6 +159,9 @@ class LocationCloudServiceTest {
     /** Counts starts and stops, so a test can see there is never a second service. */
     private class CountingLauncher : ForegroundServiceLauncher { var starts = 0; var stops = 0; override fun start(): Boolean { starts++; return true }; override fun stop() { stops++ } }
 
+    /** Android's answer to a service start: refused until location is allowed. */
+    private class PermissionLauncher : ForegroundServiceLauncher { var permitted = false; var starts = 0; override fun start(): Boolean { if (!permitted) return false; starts++; return true }; override fun stop() {} }
+
     private class Notice : SharingResumeNotice { var shown = 0; var visible = false; override fun show() { shown++; visible = true }; override fun cancel() { visible = false } }
 
     private fun session() = Session(me, DeviceId("d1"), AuthenticationMethod.EmailCode, t0, t0.plusSeconds(3600))
@@ -497,5 +500,28 @@ class LocationCloudServiceTest {
         h.provider.fixes.emit(fix(t0)); testScheduler.runCurrent()
         assertTrue("nothing was stored", server.stored.isEmpty())
         assertTrue("${h.service.publicationState.value}", h.service.publicationState.value !is LocationPublicationState.Sharing)
+    }
+
+    @Test
+    fun `continuous sharing starts its service as soon as location is allowed again, without leaving the app`() = runTest(StandardTestDispatcher()) {
+        val launcher = PermissionLauncher()
+        val h = harness(launcher = launcher)
+        h.provider.status.value = h.provider.status.value.copy(permission = LocationPermissionStatus.NotGranted)
+        h.engine.refreshSystemStatus()
+        h.settings.update(on(continuous = true)); h.api.given = listOf(grant()); h.service.start(); h.service.refreshVisibility(); testScheduler.runCurrent()
+        assertEquals(0, launcher.starts)
+        val denied = h.service.publicationState.value
+        assertTrue("$denied", denied is LocationPublicationState.Paused && denied.reason == PauseReason.PermissionRestricted)
+
+        // The person allows location in Android's dialog, Cirava still in front.
+        launcher.permitted = true
+        h.provider.status.value = h.provider.status.value.copy(permission = LocationPermissionStatus.Precise)
+        h.engine.refreshSystemStatus(); testScheduler.runCurrent()
+        assertEquals(1, launcher.starts)
+        assertEquals(CollectionMode.ContinuousSharing, h.engine.state.value.mode)
+        // Leaving the app now keeps sharing.
+        h.foreground.set(false); testScheduler.runCurrent()
+        assertEquals(CollectionMode.ContinuousSharing, h.engine.state.value.mode)
+        assertEquals(1, launcher.starts)
     }
 }

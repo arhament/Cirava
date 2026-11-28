@@ -257,5 +257,10 @@ private fun IdlePreview() {
 internal fun sharingChip(ui: CloudSharingUi): Pair<SharingMode, Int?> {
     val seen = ui.given.size
     if (!ui.enabled || seen == 0) return SharingMode.Off to null
+    // Nothing can be sent while Android withholds location or it is switched off (two phones, 2026-11-28: the chip said
+    // "Sharing" with location denied). Waiting for a fix, offline or paused in the background still counts as sharing.
+    val blocked = (ui.publication as? com.cirava.app.domain.location.cloud.LocationPublicationState.Paused)?.reason in
+        setOf(com.cirava.app.domain.location.cloud.PauseReason.PermissionRestricted, com.cirava.app.domain.location.cloud.PauseReason.ServicesDisabled)
+    if (blocked) return SharingMode.Off to null
     return (if (ui.precision == com.cirava.app.domain.location.LocationPrecision.Approximate) SharingMode.Approximate else SharingMode.Precise) to seen
 }
