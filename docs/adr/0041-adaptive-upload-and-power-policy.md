@@ -32,14 +32,17 @@ it to what leaves the phone.
    before — and sends it when the network returns. Intermediate points are never
    replayed; the trail on the server is spaced by its own policy.
 4. **`LocationPowerPolicy` plans collection for continuous sharing** by movement and
-   battery: stationary → low power, 60 s, 25 m displacement; walking → balanced, 15 s,
-   10 m; driving → high accuracy, 5 s, 25 m; safety → high accuracy, 5 s; approximate →
-   low power, 60 s. Power save and battery bands stretch intervals and never ask for
+   battery: stationary → balanced, 2 min; walking → balanced, 15 s; driving → high accuracy,
+   5 s; safety → high accuracy, 5 s; approximate → low power, 60 s. **No plan filters by
+   distance** (revised 2026-11-29: with 25 m and 10 m floors a still phone received no fix,
+   so nothing was sent and its watchers saw it go stale while sharing — 66 minutes on the
+   owner's Xiaomi — and a person who stopped walking or parked stayed on that plan, since
+   movement is read from fixes). The upload policy above does the thinning. Power save and battery bands stretch intervals and never ask for
    high accuracy. The engine restarts its registration when the plan changes. Foreground
    use keeps ADR 0011's plan.
-5. **Battery state is coarse and local.** Bands (Normal / Low ≤20 % / Critical ≤10 %,
-   charging = Normal) feed the policies; nothing about battery is uploaded (§59 of the
-   plan defers that to a feature that needs it). Battery never revokes sharing.
+5. **Battery bands are coarse.** Bands (Normal / Low ≤20 % / Critical ≤10 %, charging =
+   Normal) feed the policies. Since 2026-11-29 the exact level and charging state are also
+   sent with each point for the people who may see it (V026). Battery never revokes sharing.
 6. **What changes these numbers:** `LocationTelemetry` on real days, the owner-run
    outdoor benchmark, and an hour of `batterystats` under continuous sharing —
    recorded in `docs/ops/location-provider-benchmark.md` when they exist.

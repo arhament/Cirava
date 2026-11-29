@@ -6,6 +6,7 @@ import com.cirava.app.domain.location.SamplingPlan
 import com.cirava.app.domain.location.SamplingPolicy
 import com.cirava.app.domain.location.SamplingQuality
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -17,12 +18,19 @@ import kotlin.time.Duration.Companion.seconds
  * Foreground use keeps the Phase 5 [SamplingPolicy]; this policy only plans
  * [CollectionMode.ContinuousSharing].
  *
+ * No plan asks the platform to drop fixes by distance (2026-11-29). With a 25 m floor a phone on a desk received no
+ * fix at all, so nothing was sent and the people watching saw a sharer "Stale" after 30 minutes (the owner's Xiaomi,
+ * 66 minutes without an upload, its foreground service running); and because movement is classified from fixes, a
+ * person who stopped walking or parked stayed on the walking or driving plan, GPS included, for as long as they stood
+ * still. Fixes keep coming; [RemoteLocationUploadPolicy] decides which are worth sending (a still phone: one every
+ * [RemoteLocationUploadPolicy.maxStaleness]).
+ *
  * ## INITIAL DEFAULTS, unvalidated. The Xiaomi benchmark and telemetry revise them.
  */
 data class LocationPowerPolicy(
-    val stationary: SamplingPlan = SamplingPlan(SamplingQuality.LowPower, 60.seconds, 30.seconds, 30.seconds, minDisplacementMeters = 25f),
-    val walking: SamplingPlan = SamplingPlan(SamplingQuality.BalancedPower, 15.seconds, 5.seconds, 10.seconds, minDisplacementMeters = 10f),
-    val driving: SamplingPlan = SamplingPlan(SamplingQuality.HighAccuracy, 5.seconds, 2.seconds, Duration.ZERO, minDisplacementMeters = 25f),
+    val stationary: SamplingPlan = SamplingPlan(SamplingQuality.BalancedPower, 2.minutes, 60.seconds, 60.seconds),
+    val walking: SamplingPlan = SamplingPlan(SamplingQuality.BalancedPower, 15.seconds, 5.seconds, 10.seconds),
+    val driving: SamplingPlan = SamplingPlan(SamplingQuality.HighAccuracy, 5.seconds, 2.seconds, Duration.ZERO),
     val safety: SamplingPlan = SamplingPlan(SamplingQuality.HighAccuracy, 5.seconds, 2.seconds, Duration.ZERO),
     val approximate: SamplingPlan = SamplingPlan(SamplingQuality.LowPower, 60.seconds, 30.seconds, 30.seconds),
     val powerSaveStretch: Int = 2,

@@ -140,4 +140,22 @@ class RemoteLocationUploadPolicyTest {
         assertEquals(LocationFreshness.Stale, first.freshness(t0.plus(31.minutes.inWholeSeconds, java.time.temporal.ChronoUnit.SECONDS)))
         assertEquals(kotlin.time.Duration.ZERO, remote(t0.plusSeconds(5), 1).age(t0))
     }
+
+    @Test
+    fun `a sharer who stands still keeps receiving fixes, so the people watching never see them go stale`() {
+        // 2026-11-29: a 25 m platform floor gave a phone on a desk no fix for 66 minutes, its sharing service running.
+        val power = LocationPowerPolicy.InitialDefaults
+        val upload = RemoteLocationUploadPolicy()
+        for (plan in listOf(power.stationary, power.walking, power.driving, power.safety, power.approximate)) {
+            assertTrue("no continuous plan may drop fixes by distance: $plan", plan.minDisplacementMeters == 0f)
+        }
+        // Often enough that a still phone's next point reaches the server well inside "Aging" (30 min) after staleness.
+        assertTrue(power.stationary.interval <= upload.maxStaleness)
+        // Street level, not city level: the next point of a precise sharer at home is still a precise one.
+        assertEquals(SamplingQuality.BalancedPower, power.stationary.quality)
+        // And a still phone is still thinned to one point per maxStaleness.
+        val last = PublishedPoint(home, t0, 20f)
+        assertTrue(upload.decide(sample(t0.plusSeconds(120), accuracy = 30f), last, calm, t0.plusSeconds(120)) is UploadDecision.Skip)
+        assertTrue(upload.decide(sample(t0.plusSeconds(600), accuracy = 30f), last, calm, t0.plusSeconds(600)) is UploadDecision.Publish)
+    }
 }
