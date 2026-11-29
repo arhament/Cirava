@@ -139,6 +139,7 @@ fun MapScreen(
     onOpenPerson: ((AccountId) -> Unit)? = null
 ) {
     val state by map.state.collectAsStateWithLifecycle()
+    val addresses by map.addresses.collectAsStateWithLifecycle()
     val sharingUi = sharing?.ui?.collectAsStateWithLifecycle()?.value
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -203,6 +204,7 @@ fun MapScreen(
         shareInvite = onOpenShareSetup != null && sharingUi != null && shouldInviteToShare(sharingUi),
         onOpenShareSetup = onOpenShareSetup,
         onOpenPerson = onOpenPerson,
+        addresses = addresses,
         modifier = modifier
     )
 }
@@ -237,7 +239,9 @@ fun MapScreenContent(
     /** The person shares with nobody yet but could: the sheet opens with the way to start (2026-11-28). */
     shareInvite: Boolean = false,
     onOpenShareSetup: (() -> Unit)? = null,
-    onOpenPerson: ((AccountId) -> Unit)? = null
+    onOpenPerson: ((AccountId) -> Unit)? = null,
+    /** Short addresses per person marker id (2026-11-29). */
+    addresses: Map<String, String> = emptyMap()
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val peek = maxHeight * PEEK_FRACTION
@@ -409,7 +413,7 @@ fun MapScreenContent(
                             } else null
                         )
                     }
-                    PeopleSection(state, now, onFocus, onOpenCircles, onOpenPerson)
+                    PeopleSection(state, now, onFocus, onOpenCircles, onOpenPerson, addresses)
                     OwnCard(state, now, onRemediate, onSaveHere = { state.own.coordinate?.let(onPick) })
                     PlacesSection(state, onFocus, onOpenSearch)
                 }
@@ -618,13 +622,13 @@ private fun OwnCard(state: MapScreenState, now: Instant, onRemediate: (LocationR
 }
 
 @Composable
-private fun PeopleSection(state: MapScreenState, now: Instant, onFocus: (String) -> Unit, onOpenCircles: () -> Unit, onOpenPerson: ((AccountId) -> Unit)? = null) {
+private fun PeopleSection(state: MapScreenState, now: Instant, onFocus: (String) -> Unit, onOpenCircles: () -> Unit, onOpenPerson: ((AccountId) -> Unit)? = null, addresses: Map<String, String> = emptyMap()) {
     SectionHeader(stringResource(R.string.map_on_this_map))
     val people = state.markers.filter { it.kind == MarkerKind.Member }
     when {
         // Whoever is known is listed first; the explanations below are only for an absence.
         people.isNotEmpty() || state.hidden.isNotEmpty() -> {
-            people.forEach { m -> PersonRow(m, now, onFocus, place = placeAt(m, state.markers)?.label?.resolve(), onOpen = m.account?.let { a -> onOpenPerson?.let { open -> { open(a) } } }) }
+            people.forEach { m -> PersonRow(m, now, onFocus, place = placeAt(m, state.markers)?.label?.resolve(), address = addresses[m.id], onOpen = m.account?.let { a -> onOpenPerson?.let { open -> { open(a) } } }) }
             state.hidden.forEach { h ->
                 val name = state.nameOf(h.account)
                 Row(
@@ -655,11 +659,12 @@ private fun PeopleSection(state: MapScreenState, now: Instant, onFocus: (String)
 }
 
 @Composable
-private fun PersonRow(m: MapMarker, now: Instant, onFocus: (String) -> Unit, place: String? = null, onOpen: (() -> Unit)? = null) {
+private fun PersonRow(m: MapMarker, now: Instant, onFocus: (String) -> Unit, place: String? = null, onOpen: (() -> Unit)? = null, address: String? = null) {
     val name = m.name.resolve()
     val personDescription = m.accessibleDescription.resolve()
     // Where they are, when it is a place this viewer knows; then what they are doing; otherwise that the position is theirs to give.
-    val status = place?.let { stringResource(R.string.person_at_place, it) } ?: ActivityCopy.labelAt(m.activity, now)?.resolve() ?: stringResource(R.string.map_sharing_with_you)
+    val status = place?.let { stringResource(R.string.person_at_place, it) } ?: address?.let { stringResource(R.string.person_near, it) }
+        ?: ActivityCopy.labelAt(m.activity, now)?.resolve() ?: stringResource(R.string.map_sharing_with_you)
     Row(
         modifier = Modifier
             .fillMaxWidth()

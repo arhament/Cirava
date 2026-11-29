@@ -65,6 +65,8 @@ data class MapScreenState(
     val memberCount: Int get() = markers.count { it.account != null }
 }
 
+private val NoAddresses: StateFlow<Map<String, String>> = kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
+
 /** One-off outcomes the navigation host acts on. */
 sealed interface MapEvent {
     data class CreatePlaceAt(val coordinate: Coordinate) : MapEvent
@@ -79,6 +81,8 @@ sealed interface MapEvent {
 interface MapHost {
     val state: StateFlow<MapScreenState>
     val event: StateFlow<MapEvent?>
+    /** A short address per drawn person (marker id → words), when the phone could name the place (2026-11-29). */
+    val addresses: StateFlow<Map<String, String>> get() = NoAddresses
 
     /** The person panned or zoomed. Nothing moves the camera again until they ask. */
     fun onUserMovedCamera(viewport: MapViewport)

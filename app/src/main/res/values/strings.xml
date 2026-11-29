@@ -2298,4 +2298,5 @@
         <item quantity="other">%1$d people close together: %2$s. Tap to zoom in.</item>
     </plurals>
     <string name="map_group_choose">Who do you want to see?</string>
+    <string name="person_near">Near %1$s</string>
 </resources>

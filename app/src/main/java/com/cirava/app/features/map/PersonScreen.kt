@@ -80,12 +80,14 @@ fun PersonScreen(
 ) {
     SecureWindow()
     val state by map.state.collectAsStateWithLifecycle()
+    val addresses by map.addresses.collectAsStateWithLifecycle()
     val sharingUi = sharing?.ui?.collectAsStateWithLifecycle()?.value
     val view = personView(state.withNames(names), account)
     val mine = sharingUi?.given?.filter { it.grant.recipient == account }.orEmpty()
     val offers = sharingUi?.shareable?.filter { it.account == account }.orEmpty()
     PersonContent(
         view = view,
+        address = view.marker?.let { addresses[it.id] },
         mapAvailable = state.availability == MapAvailability.Available,
         sharingWithThem = mine.map { (it.circleName ?: "") to it.grant.expiresAt },
         canShareWith = offers,
@@ -142,6 +144,8 @@ internal fun placeAt(person: MapMarker, markers: List<MapMarker>): MapMarker? =
 @Composable
 fun PersonContent(
     view: PersonView,
+    /** Where they are in words, when not at a saved place and the phone could name it (2026-11-29). */
+    address: String? = null,
     mapAvailable: Boolean,
     sharingWithThem: List<Pair<String, Instant?>>,
     canShareWith: List<Shareable>,
@@ -181,7 +185,8 @@ fun PersonContent(
 
             if (m != null) {
                 Text(
-                    view.place?.let { stringResource(R.string.person_at_place, it.label.resolve()) } ?: stringResource(R.string.person_no_place),
+                    view.place?.let { stringResource(R.string.person_at_place, it.label.resolve()) }
+                        ?: address?.let { stringResource(R.string.person_near, it) } ?: stringResource(R.string.person_no_place),
                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("person.place")
                 )
                 if (mapAvailable) PersonMap(m, Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(20.dp)))

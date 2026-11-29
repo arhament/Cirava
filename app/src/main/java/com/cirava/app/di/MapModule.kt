@@ -19,6 +19,10 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class MapModule {
+    /** Short addresses for people not at a saved place: Android's own geocoder, on the viewer's phone (2026-11-29). */
+    @Binds
+    abstract fun bindAddressResolver(impl: com.cirava.app.data.place.address.AndroidGeocoderAddresses): com.cirava.app.data.place.address.AddressResolver
+
 
     /** Encrypted, device-bound place storage. See KeystorePlaceRepository and ADR 0015. */
     @Binds

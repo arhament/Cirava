@@ -2,6 +2,8 @@ package com.cirava.app.features.map
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.cirava.app.data.location.cloud.BackendEndpoint
 import com.cirava.app.data.location.cloud.LocationCloudService
 import com.cirava.app.data.location.cloud.RemoteLocationRepository
@@ -59,8 +61,12 @@ class MapViewModel @Inject constructor(
     remote: RemoteLocationRepository,
     cloud: LocationCloudService,
     circles: CircleRepository,
-    backend: BackendEndpoint
+    backend: BackendEndpoint,
+    addressResolver: com.cirava.app.data.place.address.AddressResolver = com.cirava.app.data.place.address.AddressResolver.None
 ) : ViewModel(), MapHost {
+    private val addressBook = com.cirava.app.data.place.address.AddressBook(addressResolver)
+    private val addressFlow = MutableStateFlow<Map<String, String>>(emptyMap())
+    override val addresses: StateFlow<Map<String, String>> = addressFlow.asStateFlow()
 
     private val subject: StateFlow<AccountId?> = identity.sessionState
         .map { (it as? SessionState.Authenticated)?.session?.accountId }
@@ -144,6 +150,18 @@ class MapViewModel @Inject constructor(
 
     override fun showEveryone() {
         cameraMode.value = CameraMode.FitAll
+    }
+
+    // Addresses for the people drawn, looked up only when who or where changes, one place at a time (2026-11-29).
+    private val addressJob = viewModelScope.launch {
+        state.map { s ->
+            s.markers.filter { it.kind == com.cirava.app.domain.map.MarkerKind.Member }
+                .map { Triple(it.id, it.coordinate, it.accuracyMode == com.cirava.app.domain.location.LocationAccuracyMode.Approximate) }
+        }.distinctUntilChanged().collectLatest { people ->
+            val next = HashMap<String, String>()
+            for ((id, at, approximate) in people) addressBook.describe(at, approximate)?.let { next[id] = it }
+            addressFlow.value = next
+        }
     }
 
     override fun focus(markerId: String) {
