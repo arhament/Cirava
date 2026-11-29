@@ -25,17 +25,28 @@ sudo cirava-moderate queue
 sudo cirava-moderate show <report-id>
 sudo cirava-moderate show <report-id> --photo        # saved to ~/cirava-evidence, 0700
 sudo cirava-moderate claim <report-id>
-sudo cirava-moderate decide <report-id> <decision> "<reason>" [--days N]
-sudo cirava-moderate lift <account-id> "<reason>"
+sudo cirava-moderate decide <report-id> <decision> "<reason>" [--days N] [--note "<private>"] [--no-notify "<why>"]
+sudo cirava-moderate lift <account-id> "<reason>" [--note "<private>"] [--no-notify "<why>"]
 ```
 
-`queue` shows each report's age in days and marks reports older than 14 days **OVERDUE** (finding R-1); the server
-also logs `moderation.overdue` once per maintenance pass while any exist. Nothing is deleted for being late.
+`queue` shows each report's age in days and marks reports older than 14 days **OVERDUE**. The 14 days are a review
+target, not a deadline (owner, 29 Nov 2026). While any report is overdue the server logs `moderation.overdue` and emails
+the owner at `CIRAVA_CONTACT_EMAIL` at most once a day (counts only, never contents). Nothing is deleted for being late.
+
+**Notices (owner R-4).** Every decision that changes an account (Warn, RemovePhoto, ResetName, Restrict, Suspend, and
+lifting a restriction or suspension) emails the person at their verified address: what happened, your *reason*, and
+how to appeal (reply within 30 days). Never the reporter, the evidence or your note. Dismiss, Escalate and Claim email
+nobody. `--no-notify "<why>"` skips the email only with a written reason (someone could be put at risk, or a review is
+still going on); the reason is recorded. Each record says `Sent`, `Failed` (logged as `moderation.notice_failed`;
+follow up by hand) or `Skipped`.
+
+**Reason and note.** The *reason* is what the person reads, in the email and in their data download (owner R-3): write
+it for them. `--note` is for you only; it is never emailed or exported.
 
 | Decision | Effect | Report becomes |
 |---|---|---|
 | `Dismiss` | Nothing happens to anyone | Dismissed |
-| `Warn` | The reported person gets an email with your reason; the reporter is never named | Actioned |
+| `Warn` | A warning; the person is emailed with your reason | Actioned |
 | `RemovePhoto` | Their profile photo is deleted | Actioned |
 | `ResetName` | Their display name is cleared | Actioned |
 | `Restrict --days N` (1–90) | No new direct conversations, photo or name for N days | Actioned |
