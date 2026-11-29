@@ -23,6 +23,7 @@ import java.util.UUID
  * ... moderate claim <report-id>
  * ... moderate decide <report-id> <Dismiss|Warn|RemovePhoto|ResetName|Restrict|Suspend|Escalate> "<reason>" [--days N]
  * ... moderate lift <account-id> "<reason>"
+ * ... moderate contact <report-id> "<reason>"     (the reporter's email, for a danger case; recorded)
  * ```
  *
  * The moderator is CIRAVA_MODERATOR and must be listed in [MODERATORS_FILE]. Nothing is printed to a log;
@@ -93,8 +94,15 @@ object ModerateCommand {
                 val days = args.indexOf("--days").takeIf { it >= 0 }?.let { args.getOrNull(it + 1)?.toLongOrNull() }
                 done(out, service.decide(moderator, report, decision, args.getOrNull(3).orEmpty(), days, option(args, "--note"), notice(args)))
             }
+            "contact" -> {
+                val report = id(args.getOrNull(1)) ?: return@runBlocking refuse(out, "contact <report-id> <reason>")
+                when (val o = service.reporterContact(moderator, report, args.getOrNull(2).orEmpty())) {
+                    is ModerationService.ContactOutcome.Found -> { out.println("Reporter's email (recorded as viewed): ${o.email}"); 0 }
+                    is ModerationService.ContactOutcome.Refused -> refuse(out, o.why)
+                }
+            }
             "lift" -> done(out, service.lift(moderator, id(args.getOrNull(1)) ?: return@runBlocking refuse(out, "lift <account-id> <reason>"), args.getOrNull(2).orEmpty(), option(args, "--note"), notice(args)))
-            else -> refuse(out, "usage: moderate queue | show <id> [--photo file] | claim <id> | decide <id> <decision> <reason> [--days N] [--note <private>] [--no-notify <why>] | lift <account-id> <reason> [--note <private>] [--no-notify <why>]")
+            else -> refuse(out, "usage: moderate queue | show <id> [--photo file] | claim <id> | decide <id> <decision> <reason> [--days N] [--note <private>] [--no-notify <why>] | lift <account-id> <reason> [--note <private>] [--no-notify <why>] | contact <report-id> <reason>")
         }
     }
 

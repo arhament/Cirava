@@ -12,6 +12,7 @@
 # Use:  sudo cirava-moderate queue | show <report-id> [--photo] | claim <report-id>
 #                            | decide <report-id> <decision> "<reason>" [--days N] [--note "<private>"] [--no-notify "<why>"]
 #                            | lift <account-id> "<reason>" [--note "<private>"] [--no-notify "<why>"]
+#                            | contact <report-id> "<reason>"   (the reporter's email, for a danger case; recorded)
 #
 # The moderator recorded is the login that ran sudo (SUDO_USER, set by sudo itself), never a typed name. Each use is
 # written to the host journal by root: `journalctl -t cirava-moderate _UID=0` (an entry from any other UID is not this
@@ -28,8 +29,8 @@ container=cirava-backend-1
 cmd="${1:-}"
 case "$cmd" in
   queue) ;;
-  show|claim|decide|lift) echo "${2:-}" | grep -q "$uuid_re" || { echo "The second argument must be an id" >&2; exit 2; } ;;
-  *) echo "Commands: queue, show, claim, decide, lift" >&2; exit 2 ;;
+  show|claim|decide|lift|contact) echo "${2:-}" | grep -q "$uuid_re" || { echo "The second argument must be an id" >&2; exit 2; } ;;
+  *) echo "Commands: queue, show, claim, decide, lift, contact" >&2; exit 2 ;;
 esac
 logger -t cirava-moderate "user=$who command=$cmd id=${2:-}"
 if [ "$cmd" = "show" ] && [ "${3:-}" = "--photo" ]; then

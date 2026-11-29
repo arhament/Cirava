@@ -182,6 +182,8 @@ class Backend(
     val calls = com.cirava.backend.calls.CallService(db, outboxWriter, clock, messaging, config.ice)
     /** Blocking (2026-11-29, docs/security/blocking-policy.md). */
     val blocks = com.cirava.backend.trust.BlockService(db, clock, profiles, locations, calls)
+    /** Terms of use (2026-11-29): acceptance, and whether new content waits for it (off unless configured). */
+    val terms = com.cirava.backend.trust.TermsService(db, clock, enforced = config.terms.enforced)
     /** Moderation (2026-11-29): the owner's server-side tool; moderators come from the read-only allowlist file (M-1). */
     val moderation = com.cirava.backend.trust.ModerationService(db, clock, sessions, email, com.cirava.backend.trust.ModerateCommand.moderatorsFromFile(), System.getenv("CIRAVA_CONTACT_EMAIL"))
 
@@ -223,7 +225,7 @@ class Backend(
      */
     val automations = com.cirava.backend.automation.AutomationService(
         db, outboxWriter, clock,
-        com.cirava.backend.automation.BackendAutomationActions(db, planner, messaging, outboxWriter, clock, safety)
+        com.cirava.backend.automation.BackendAutomationActions(db, planner, messaging, outboxWriter, clock, safety, allowsContent = { terms.allows(it) })
     ).also { facts.connect(it) }
 
     /**

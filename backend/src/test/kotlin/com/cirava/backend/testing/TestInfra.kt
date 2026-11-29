@@ -60,7 +60,7 @@ object TestInfra {
     }
     val redisUri: String by lazy { "redis://${redis.host}:${redis.getMappedPort(6379)}/0" }
 
-    fun config(outboxEnabled: Boolean = false, maxBodyBytes: Long = 256 * 1024, behindTls: Boolean = false) = BackendConfig(
+    fun config(outboxEnabled: Boolean = false, maxBodyBytes: Long = 256 * 1024, behindTls: Boolean = false, termsEnforced: Boolean = false) = BackendConfig(
         profile = BackendConfig.Profile.Test,
         http = BackendConfig.Http("127.0.0.1", 0, maxBodyBytes, behindTls = behindTls),
         database = databaseConfig,
@@ -80,7 +80,8 @@ object TestInfra {
         push = BackendConfig.Push("local", null),
         email = BackendConfig.Email("local", null, null, "Cirava"),
         routing = BackendConfig.Routing(null, java.time.Duration.ofMinutes(3)),
-        location = BackendConfig.Location("websocket", com.cirava.backend.location.LocationService.HistoryPolicy())
+        location = BackendConfig.Location("websocket", com.cirava.backend.location.LocationService.HistoryPolicy()),
+        terms = BackendConfig.Terms(termsEnforced)
     )
 
     fun openDb(): Db = Db.open(databaseConfig)
@@ -114,8 +115,10 @@ object TestInfra {
         /** The SMS boundary. Null is the honest default: no deployment has one. */
         smsProvider: com.cirava.backend.notifications.TransactionalSmsProvider? = null,
         /** The assistant's model. Null is every deployment's default: no provider configured. */
-        assistantModel: com.cirava.backend.assistant.AssistantModel? = null
-    ): Backend = Backend(config(outboxEnabled, maxBodyBytes, behindTls), openDb(), redis, OpenTelemetry.noop(), clock, email, pushSender, routesProvider, smsProvider, assistantModel)
+        assistantModel: com.cirava.backend.assistant.AssistantModel? = null,
+        /** Terms of use enforcement; off like every deployment by default. */
+        termsEnforced: Boolean = false
+    ): Backend = Backend(config(outboxEnabled, maxBodyBytes, behindTls, termsEnforced), openDb(), redis, OpenTelemetry.noop(), clock, email, pushSender, routesProvider, smsProvider, assistantModel)
 
     /** Ktor's test host with the full plugin and route graph over [backend], plus any test-only [routes]. */
     fun app(backend: Backend, sink: OutboxSink = OutboxSink { }, routes: Route.() -> Unit = {}, block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
@@ -144,6 +147,7 @@ object TestInfra {
             tx.execute("DELETE FROM circles") // cascades memberships, invitations, circle events, safety
             tx.execute("DELETE FROM push_tokens")
             tx.execute("DELETE FROM location_history"); tx.execute("DELETE FROM location_publications"); tx.execute("DELETE FROM location_audit")
+            tx.execute("DELETE FROM terms_acceptances")
             tx.execute("DELETE FROM moderation_actions"); tx.execute("DELETE FROM account_restrictions")
             tx.execute("DELETE FROM reports") // its account ids are set null, not cascaded (evidence outlives accounts)
             tx.execute("DELETE FROM accounts") // cascades devices, sessions, passkeys, audit, account-bound challenges

@@ -27,6 +27,7 @@ sudo cirava-moderate show <report-id> --photo        # saved to ~/cirava-evidenc
 sudo cirava-moderate claim <report-id>
 sudo cirava-moderate decide <report-id> <decision> "<reason>" [--days N] [--note "<private>"] [--no-notify "<why>"]
 sudo cirava-moderate lift <account-id> "<reason>" [--note "<private>"] [--no-notify "<why>"]
+sudo cirava-moderate contact <report-id> "<reason>"   # the reporter's email, for a danger case (needs the new wrapper)
 ```
 
 `queue` shows each report's age in days and marks reports older than 14 days **OVERDUE**. The 14 days are a review
@@ -61,7 +62,11 @@ how many reports were made about the person and by the reporter, to notice both 
 
 - Read the evidence (`show`); the reporter's words are their view, not a finding.
 - Write the reason as if the person will read it: for `Warn` they will.
-- Danger to life: Cirava does not contact emergency services. Decide case by case (terms of use §6, owner to fill).
+- Danger (terms of use section 9): where a report suggests someone is in immediate danger, reply to the reporter with
+  information about contacting emergency services. `contact <report-id> "<reason>"` prints the reporter's verified
+  email, only for an open report and only with a reason; it is recorded as `ContactViewed` (never exported, and the
+  reported person learns nothing). Write from the contact address, never mention the reported person's details.
+  Cirava contacts the authorities itself only where the law requires it.
 - Keep evidence files you save with `--photo` off shared machines and delete them when done.
 - Retention: reports, evidence and decisions are deleted 180 days after a report closes; a suspension's record stays
   while the account stays suspended.

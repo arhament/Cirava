@@ -35,6 +35,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -232,7 +234,10 @@ class ModerationFlowTest {
         assertFalse(export.contains("scared"))
         // The decision itself is his to see (owner R-3); who reported and what was reported are not.
         assertTrue(export.contains("Please stop."))
-        assertFalse(export.contains("reportsYouMade\":[{"))
+        // Ben made no report; read the section (the export is pretty-printed, so a text match could never fail).
+        val sections = json.parseToJsonElement(export).jsonObject["sections"]!!.jsonObject
+        assertTrue(sections["reportsYouMade"]!!.jsonArray.isEmpty())
+        assertEquals(1, sections["moderationDecisionsAboutYou"]!!.jsonArray.size)
     }
 
     // ---- findings of the pre-terms review (29 Nov 2026) ----------------------------------------------------------

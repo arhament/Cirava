@@ -147,6 +147,7 @@ fun Route.messagingRoutes(backend: Backend) {
             rateLimited(limiter, sendPolicy, bySubject) {
                 post("/messages") {
                     val actor = call.actor
+                    backend.requireTerms(actor.accountId)
                     val id = conversationParam(call)
                     val request = decode(SendMessageRequest.serializer(), call.receiveText())
                     val clientMessageId = uuid(request.clientMessageId)
@@ -205,6 +206,7 @@ fun Route.messagingRoutes(backend: Backend) {
                 route("/messages/{messageId}") {
                     post {
                         val actor = call.actor
+                        backend.requireTerms(actor.accountId)
                         val id = conversationParam(call)
                         val request = decode(EditMessageRequest.serializer(), call.receiveText())
                         val messageId = messageParam(call)
@@ -224,6 +226,7 @@ fun Route.messagingRoutes(backend: Backend) {
 
                     post("/reactions") {
                         val actor = call.actor
+                        backend.requireTerms(actor.accountId)
                         val id = conversationParam(call)
                         val request = decode(ReactRequest.serializer(), call.receiveText())
                         val messageId = messageParam(call)

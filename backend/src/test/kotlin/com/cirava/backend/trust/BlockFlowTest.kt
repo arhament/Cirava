@@ -39,6 +39,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -220,7 +222,11 @@ class BlockFlowTest {
         val list = client.get("/v1/blocks") { auth(ana) }.parse(BlockedPeopleResponse.serializer()).people
         assertEquals(listOf(ben.accountId), list.map { it.accountId })
         assertTrue(client.get("/v1/blocks") { auth(ben) }.parse(BlockedPeopleResponse.serializer()).people.isEmpty(), "Ben sees no trace of it")
-        assertFalse(client.get("/v1/account/export") { auth(ben) }.bodyAsText().contains("peopleYouBlocked\":[{"))
+        // The export is pretty-printed: read it, don't match its text (the old string check could never fail).
+        val bens = json.parseToJsonElement(client.get("/v1/account/export") { auth(ben) }.bodyAsText()).jsonObject["sections"]!!.jsonObject
+        assertTrue(bens["peopleYouBlocked"]!!.jsonArray.isEmpty(), "Ben's export has no block")
+        val anas = json.parseToJsonElement(client.get("/v1/account/export") { auth(ana) }.bodyAsText()).jsonObject["sections"]!!.jsonObject
+        assertEquals(1, anas["peopleYouBlocked"]!!.jsonArray.size, "Ana's has hers")
 
         assertEquals(HttpStatusCode.NotFound, client.block(ana, stranger).status, "nobody Ana cannot see")
         assertEquals(HttpStatusCode.BadRequest, client.block(ana, ana).status)

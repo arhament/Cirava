@@ -70,6 +70,7 @@ fun Route.circleRoutes(backend: Backend) {
             rateLimited(limiter, writes, bySubject) {
                 post {
                     val actor = call.actor
+                    backend.requireTerms(actor.accountId)
                     call.mutation(store, actor.accountId, CreateCircleRequest.serializer(), HttpStatusCode.Created) { request ->
                         val kind = when (request.kind) {
                             "Permanent" -> CircleKind.Permanent
@@ -84,6 +85,7 @@ fun Route.circleRoutes(backend: Backend) {
                 }
                 post("/{circleId}/rename") {
                     val actor = call.actor
+                    backend.requireTerms(actor.accountId)
                     val id = uuid(call.parameters["circleId"]) ?: throw notFound()
                     call.mutation(store, actor.accountId, RenameCircleRequest.serializer()) { request -> circles.rename(actor.accountId, id, request.displayName).unwrap().toDto() }
                 }

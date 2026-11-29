@@ -51,6 +51,8 @@ fun Route.profileRoutes(backend: Backend) {
                     } catch (e: IllegalArgumentException) {
                         throw ApiException(ErrorCode.ValidationFailed, "The request body is not valid.", cause = e)
                     }
+                    // Clearing your name is always allowed; setting one is content (terms of use, 2026-11-29).
+                    if (!request.displayName.isNullOrBlank()) backend.requireTerms(actor)
                     when (val outcome = profiles.set(actor, request.displayName)) {
                         is ProfileService.Outcome.Ok -> call.respond(ProfileResponse(actor.toString(), outcome.displayName))
                         is ProfileService.Outcome.Invalid -> throw ApiException(ErrorCode.ValidationFailed, outcome.message, reason = ProfileReasons.INVALID_NAME)
@@ -59,6 +61,7 @@ fun Route.profileRoutes(backend: Backend) {
                 // Your photo (2026-11-29): the raw picture as the body; the server keeps a re-encoded square.
                 put("/photo") {
                     val actor = call.actor.accountId
+                    backend.requireTerms(actor)
                     val raw = call.receive<ByteArray>()
                     if (raw.size > com.cirava.backend.accounts.ProfilePhotos.MAX_UPLOAD_BYTES) throw ApiException(ErrorCode.PayloadTooLarge, "That photo is too large.")
                     when (val outcome = profiles.setPhoto(actor, raw)) {

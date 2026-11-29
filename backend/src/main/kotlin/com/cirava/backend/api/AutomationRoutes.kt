@@ -83,6 +83,7 @@ fun Route.automationRoutes(backend: Backend) {
                 post {
                     val actor = call.actor
                     val request = decodeAutomation(CreateAutomationRequest.serializer(), call.receiveText())
+                    if (request.action.createsContent()) backend.requireTerms(actor.accountId)
                     when (
                         val outcome = automations.create(
                             actor.accountId, request.automationId, request.circleId, request.subjectId,
@@ -107,6 +108,7 @@ fun Route.automationRoutes(backend: Backend) {
                 post("/{automationId}") {
                     val actor = call.actor
                     val request = decodeAutomation(UpdateAutomationRequest.serializer(), call.receiveText())
+                    if (request.action.createsContent()) backend.requireTerms(actor.accountId)
                     val id = call.parameters["automationId"] ?: ""
                     when (
                         val outcome = automations.update(
@@ -248,3 +250,7 @@ private fun <T> decodeAutomation(serializer: kotlinx.serialization.KSerializer<T
 } catch (e: IllegalArgumentException) {
     throw ApiException(ErrorCode.ValidationFailed, "That automation isn't valid.", reason = AutomationReasons.MALFORMED)
 }
+
+/** A rule that would post something other people see on its owner's behalf (terms of use, 2026-11-29). */
+private fun com.cirava.contract.v1.ActionDto.createsContent(): Boolean =
+    this is com.cirava.contract.v1.ActionDto.SendMessage || this is com.cirava.contract.v1.ActionDto.CreateTask || this is com.cirava.contract.v1.ActionDto.Announce

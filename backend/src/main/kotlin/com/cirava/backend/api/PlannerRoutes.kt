@@ -148,6 +148,7 @@ fun Route.plannerRoutes(backend: Backend) {
             rateLimited(limiter, writePolicy, bySubject) {
                 post("/gatherings") {
                     val actor = call.actor
+                    backend.requireTerms(actor.accountId)
                     val circleId = circleParam(call)
                     val request = decode(CreateGatheringRequest.serializer(), call.receiveText())
                     val draft = request.toGathering(circleId, actor.accountId, backend.clock.instant())
@@ -159,6 +160,7 @@ fun Route.plannerRoutes(backend: Backend) {
                 }
                 post("/tasks") {
                     val actor = call.actor
+                    backend.requireTerms(actor.accountId)
                     val circleId = circleParam(call)
                     val request = decode(CreateTaskRequest.serializer(), call.receiveText())
                     val draft = request.toTask(circleId, actor.accountId, backend.clock.instant())
@@ -168,6 +170,7 @@ fun Route.plannerRoutes(backend: Backend) {
                 }
                 post("/shopping") {
                     val actor = call.actor
+                    backend.requireTerms(actor.accountId)
                     val circleId = circleParam(call)
                     val request = decode(CreateShoppingListRequest.serializer(), call.receiveText())
                     val now = backend.clock.instant()
@@ -182,6 +185,7 @@ fun Route.plannerRoutes(backend: Backend) {
                 }
                 post("/birthdays") {
                     val actor = call.actor
+                    backend.requireTerms(actor.accountId)
                     val circleId = circleParam(call)
                     val request = decode(CreateBirthdayRequest.serializer(), call.receiveText())
                     val draft = request.toBirthday(circleId, actor.accountId, backend.clock.instant())
@@ -191,6 +195,7 @@ fun Route.plannerRoutes(backend: Backend) {
                 }
                 post("/announcements") {
                     val actor = call.actor
+                    backend.requireTerms(actor.accountId)
                     val circleId = circleParam(call)
                     val request = decode(CreateAnnouncementRequest.serializer(), call.receiveText())
                     val now = backend.clock.instant()
@@ -229,6 +234,7 @@ fun Route.plannerRoutes(backend: Backend) {
             rateLimited(limiter, writePolicy, bySubject) {
                 post {
                     val actor = call.actor
+                    backend.requireTerms(actor.accountId)
                     val id = gatheringParam(call)
                     val request = decode(UpdateGatheringRequest.serializer(), call.receiveText())
                     val result = planner.updateGathering(actor.accountId, id, request.ifUnchangedSince) { it.applying(request) }.unwrap()
@@ -267,6 +273,7 @@ fun Route.plannerRoutes(backend: Backend) {
             rateLimited(limiter, writePolicy, bySubject) {
                 post {
                     val actor = call.actor
+                    backend.requireTerms(actor.accountId)
                     val id = taskParam(call)
                     val request = decode(UpdateTaskRequest.serializer(), call.receiveText())
                     val result = planner.updateTask(actor.accountId, id, request.ifUnchangedSince) { it.applying(request) }.unwrap()
@@ -309,6 +316,7 @@ fun Route.plannerRoutes(backend: Backend) {
             rateLimited(limiter, writePolicy, bySubject) {
                 post("/items") {
                     val actor = call.actor
+                    backend.requireTerms(actor.accountId)
                     val id = listParam(call)
                     val request = decode(CreateShoppingItemRequest.serializer(), call.receiveText())
                     val now = backend.clock.instant()
@@ -324,6 +332,7 @@ fun Route.plannerRoutes(backend: Backend) {
                 }
                 post {
                     val actor = call.actor
+                    backend.requireTerms(actor.accountId)
                     val id = listParam(call)
                     val request = decode(UpdateShoppingListRequest.serializer(), call.receiveText())
                     val result = planner.renameList(actor.accountId, id, request.title).unwrap()

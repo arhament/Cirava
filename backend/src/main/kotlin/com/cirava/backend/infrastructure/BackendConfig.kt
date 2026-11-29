@@ -29,7 +29,9 @@ data class BackendConfig(
     /** Membership (docs/adr/0052). No billing and nothing enforced by default. */
     val billing: Billing = Billing.NONE,
     /** SMS to emergency contacts who don't use Cirava (Phase 18-C). None by default: nothing is sent. */
-    val sms: Sms = Sms.NONE
+    val sms: Sms = Sms.NONE,
+    /** Terms of use (2026-11-29). Not enforced by default: new content is refused without acceptance only when on. */
+    val terms: Terms = Terms.OFF
 ) {
     enum class Profile { Local, Test, Staging, Production }
 
@@ -113,6 +115,11 @@ data class BackendConfig(
      * without `play`, because a gate nobody can pass would take features away from everyone.
      * [rtdnSecret] guards the Pub/Sub push endpoint for Play's notifications.
      */
+    /** [enforced]: refuse new content (messages, names, photos, circle names, plans) until the current terms are accepted. */
+    data class Terms(val enforced: Boolean) {
+        companion object { val OFF = Terms(enforced = false) }
+    }
+
     data class Billing(val provider: String, val playServiceAccountJson: String?, val packageName: String?, val enforced: Boolean, val rtdnSecret: String?) {
         val configured: Boolean get() = provider == "play"
         override fun toString() = "Billing(provider=$provider, packageName=$packageName, enforced=$enforced, serviceAccount=${if (playServiceAccountJson == null) "absent" else "<redacted>"}, rtdnSecret=${if (rtdnSecret == null) "absent" else "<redacted>"})"
@@ -293,6 +300,7 @@ data class BackendConfig(
                     authToken = env["TWILIO_AUTH_TOKEN"]?.takeIf { it.isNotBlank() },
                     from = env["TWILIO_FROM"]?.takeIf { it.isNotBlank() }
                 ),
+                terms = Terms(enforced = str("cirava.terms.enforced", "CIRAVA_TERMS_ENFORCED", "false").toBoolean()),
                 ice = com.cirava.backend.calls.CallService.Ice(
                     stunUrls = env["CIRAVA_ICE_STUN_URLS"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() },
                     turnUrls = env["CIRAVA_TURN_URLS"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() },

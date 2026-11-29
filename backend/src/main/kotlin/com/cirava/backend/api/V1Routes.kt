@@ -37,6 +37,7 @@ fun Route.v1Routes(backend: Backend) {
         profileRoutes(backend)
         reportRoutes(backend)
         blockRoutes(backend)
+        termsRoutes(backend)
     }
 }
 

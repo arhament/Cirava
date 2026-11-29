@@ -40,7 +40,9 @@ class BackendAutomationActions(
     private val outbox: OutboxWriter,
     private val clock: Clock,
     /** Check-ins (docs/adr/0048). Optional only so tests that predate it construct as before. */
-    private val safety: com.cirava.backend.safety.SafetyService? = null
+    private val safety: com.cirava.backend.safety.SafetyService? = null,
+    /** Terms of use (2026-11-29): a task, announcement or message waits for the owner's acceptance like their own would. */
+    private val allowsContent: suspend (UUID) -> Boolean = { true }
 ) : AutomationActions {
 
     private val log = LoggerFactory.getLogger(BackendAutomationActions::class.java)
@@ -58,6 +60,7 @@ class BackendAutomationActions(
 
             is AutomationAction.CreateTask -> {
                 val circle = rule.circleId ?: return
+                if (!allowsContent(owner)) { recordRefusal(rule, TERMS_NOT_ACCEPTED); return }
                 val outcome = planner.createTask(
                     actor = owner,
                     circleId = UUID.fromString(circle.value),
@@ -76,6 +79,7 @@ class BackendAutomationActions(
 
             is AutomationAction.Announce -> {
                 val circle = rule.circleId ?: return
+                if (!allowsContent(owner)) { recordRefusal(rule, TERMS_NOT_ACCEPTED); return }
                 val outcome = planner.postAnnouncement(
                     actor = owner,
                     circleId = UUID.fromString(circle.value),
@@ -118,6 +122,7 @@ class BackendAutomationActions(
 
             is AutomationAction.SendMessage -> {
                 val circle = rule.circleId ?: return
+                if (!allowsContent(owner)) { recordRefusal(rule, TERMS_NOT_ACCEPTED); return }
                 // The circle's own conversation, opened if this is the first thing ever sent to it —
                 // `conversationForCircle` is idempotent, so an automation cannot create a second one.
                 val opened = messaging.openCircleConversation(owner, UUID.fromString(circle.value))
@@ -199,5 +204,6 @@ class BackendAutomationActions(
     private companion object {
         /** A week, matching what the planner's own announcement UI offers as its default. */
         const val ANNOUNCEMENT_LIFETIME_SECONDS = 7L * 24 * 3600
+        const val TERMS_NOT_ACCEPTED = com.cirava.contract.v1.TermsReasons.TERMS_NOT_ACCEPTED
     }
 }

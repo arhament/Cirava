@@ -98,6 +98,29 @@ class ModerationService(
         }
     }
 
+    sealed interface ContactOutcome {
+        data class Found(val email: String) : ContactOutcome
+        data class Refused(val why: String) : ContactOutcome
+    }
+
+    /**
+     * The reporter's email, to reply in a danger case (terms section 9): only for an open report, only with a reason,
+     * and recorded as ContactViewed against the reporter (never exported; the reported person learns nothing).
+     */
+    suspend fun reporterContact(moderator: String, reportId: UUID, reason: String): ContactOutcome {
+        if (!allowed(moderator)) return ContactOutcome.Refused("not a moderator")
+        val why = reason.trim()
+        if (why.isEmpty() || why.length > 2000) return ContactOutcome.Refused("a reason (1 to 2000 characters) is required")
+        return db.transaction { tx ->
+            val reporter = tx.queryOne("SELECT reporter_id FROM reports WHERE id = ? AND closed_at IS NULL", reportId) { it.getObject(1) as UUID? }
+                ?: return@transaction ContactOutcome.Refused("no open report with that id, or its reporter's account is gone")
+            val email = tx.queryOne("SELECT email FROM accounts WHERE id = ? AND email_verified_at IS NOT NULL", reporter) { it.getString(1) }
+                ?: return@transaction ContactOutcome.Refused("the reporter has no verified email")
+            record(tx, reportId, reporter, "ContactViewed", why, moderator, null, clock.instant())
+            ContactOutcome.Found(email)
+        }
+    }
+
     /** Takes a report into review. */
     suspend fun claim(moderator: String, reportId: UUID): Outcome {
         if (!allowed(moderator)) return Outcome.Refused("not a moderator")

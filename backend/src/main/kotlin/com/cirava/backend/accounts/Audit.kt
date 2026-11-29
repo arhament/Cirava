@@ -16,7 +16,9 @@ enum class AuditKind {
     PasskeyAdded, PasskeyRemoved, PasskeyRenamed, DeletionRequested, DeletionCancelled, AccountLocked,
     /** The account blocked or unblocked somebody (2026-11-29). Who is not recorded here; the block row says it. */
     PersonBlocked,
-    PersonUnblocked
+    PersonUnblocked,
+    /** The account accepted a version of the terms of use (2026-11-29); `method` holds the version. */
+    TermsAccepted
 }
 
 data class AuditEvent(val kind: AuditKind, val at: Instant, val deviceId: String?, val method: String?, val sessionId: UUID?)
