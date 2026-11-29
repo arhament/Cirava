@@ -87,15 +87,17 @@ fun PersonScreen(
     val view = personView(state.withNames(names), account)
     val visible = view.marker != null
     var reporting by remember { mutableStateOf(false) }
-    var blockDialog by remember { mutableStateOf(false) }
+    // Which dialog opened is fixed when it opens: the block itself flips 'isBlocked', and the confirmation must not
+    // turn into an Unblock offer under the person's finger (two phones, 2026-11-29). null: closed; true: unblock.
+    var blockDialog by remember { mutableStateOf<Boolean?>(null) }
     val blocks = com.cirava.app.features.trust.rememberBlockDirectory()
     val isBlocked = blocks?.blocked?.collectAsStateWithLifecycle()?.value.orEmpty().any { it.account == account }
-    if (blockDialog) {
-        if (isBlocked) com.cirava.app.features.trust.UnblockDialog(account, view.name, onDismiss = { blockDialog = false }, directory = blocks)
+    blockDialog?.let { unblocking ->
+        if (unblocking) com.cirava.app.features.trust.UnblockDialog(account, view.name, onDismiss = { blockDialog = null }, directory = blocks)
         else com.cirava.app.features.trust.BlockDialog(
             account, view.name,
             sharingLocationWithThem = sharingUi?.given?.any { it.grant.recipient == account } == true,
-            onDismiss = { blockDialog = false },
+            onDismiss = { blockDialog = null },
             onAlsoReport = { reporting = true },
             directory = blocks
         )
@@ -130,7 +132,7 @@ fun PersonScreen(
         onShare = { target, duration -> sharing?.share(target, duration.seconds) },
         modifier = modifier,
         onReport = { reporting = true },
-        onBlock = if (blocks != null) ({ blockDialog = true }) else null,
+        onBlock = if (blocks != null) ({ blockDialog = isBlocked }) else null,
         blocked = isBlocked
     )
 }

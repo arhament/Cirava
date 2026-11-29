@@ -93,6 +93,8 @@ fun ConversationSettingsContent(
     var labelling by rememberSaveable { mutableStateOf<String?>(null) }
     var reportingAccount by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     var blockingAccount by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+                    // Fixed when the dialog opens (see PersonScreen): true means it opened as Unblock.
+                    var blockingWasBlocked by rememberSaveable { mutableStateOf(false) }
     val blocks = com.cirava.app.features.trust.rememberBlockDirectory()
     val blockedIds = blocks?.blocked?.collectAsStateWithLifecycle()?.value.orEmpty().map { it.account.value }.toSet()
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
@@ -137,7 +139,7 @@ fun ConversationSettingsContent(
                                     Text(stringResource(R.string.report_action))
                                 }
                                 val isBlocked = blockedIds.contains(m.accountId.value)
-                                TextButton(onClick = { blockingAccount = m.accountId.value to shown }, modifier = Modifier.testTag("conversation.block." + m.accountId.value)) {
+                                TextButton(onClick = { blockingWasBlocked = isBlocked; blockingAccount = m.accountId.value to shown }, modifier = Modifier.testTag("conversation.block." + m.accountId.value)) {
                                     Text(stringResource(if (isBlocked) R.string.unblock_action else R.string.block_action))
                                 }
                             }
@@ -154,7 +156,7 @@ fun ConversationSettingsContent(
                     Text(MessagingCopy.PRIVATE_LIMITATION.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(CiravaSpacing.lg))
                     blockingAccount?.let { (account, shown) ->
                         val id = AccountId(account)
-                        if (blockedIds.contains(account)) com.cirava.app.features.trust.UnblockDialog(id, shown, onDismiss = { blockingAccount = null }, directory = blocks)
+                        if (blockingWasBlocked) com.cirava.app.features.trust.UnblockDialog(id, shown, onDismiss = { blockingAccount = null }, directory = blocks)
                         else com.cirava.app.features.trust.BlockDialog(
                             id, shown, sharingLocationWithThem = false,
                             onDismiss = { blockingAccount = null },
