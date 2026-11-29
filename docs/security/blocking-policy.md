@@ -14,6 +14,11 @@
 | R1 evidence retention | 180 days after a report is closed, also past an account deletion |
 | T1–T4 terms | As proposed: everyone accepts before creating content; safety, reading, reporting, blocking, export and deletion never gated |
 
+**Implementation (29 Nov 2026, branch `feature/trust-and-safety`):** `blocks` table (V029), `POST/DELETE/GET /v1/blocks`;
+enforced in `MessagingService` (send, edit, react, start direct, calls through `directPartner`), `CallService.endBetween`,
+`ProfileService` photo queries, `LocationService.grant` and `revokeAllTo`, `CircleService.invite`. Tests:
+`BlockFlowTest`. Not deployed.
+
 The original proposal text follows; where it says **(decide)**, the table above is the answer.
 
 ## Principles

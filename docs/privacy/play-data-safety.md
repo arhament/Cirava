@@ -37,6 +37,11 @@ Re-answer if an assistant or SMS provider is turned on.
 | App activity — Other actions | Yes | No | No | Optional | App functionality (drive summaries: times and distance; whether someone is driving) |
 | Device or other IDs | Yes | No | No | Required | App functionality (device id per install; push token) |
 
+Reports (2026-11-29): the report, the reporter's optional words and a copy of the reported message, name or photo are
+"App activity — Other user-generated content" and "Messages" / "Photos" already declared above; purpose **App
+functionality** and **Fraud prevention, security and compliance**. Blocks are "App activity — App interactions",
+same purposes. Owner to confirm the added purpose on those rows.
+
 Battery level and charging (sent with each position, seen under the same grant) is not one of Play's data types;
 it is part of the location feature and described in the privacy policy.
 
