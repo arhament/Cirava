@@ -265,8 +265,13 @@ internal fun publicationLine(p: LocationPublicationState, now: Instant, time: Da
     LocationPublicationState.Revoked -> res(R.string.cloud_sharing_line_revoked)
 }
 
-/** A point the server accepted within this many seconds is "live"; a stationary phone sends every 5–10 minutes. */
-internal const val LIVE_WITHIN_SECONDS = 120L
+/**
+ * A point the server accepted within this many seconds is "live": the same window as every freshness badge
+ * (FreshnessPolicy.liveWithin, 30 s). It was 120 s, and the same position read "Recent, 1 min ago" on its badge and
+ * "Sharing live" on this line (two phones, 2026-11-29). A stationary phone sends every 5–10 minutes, so this line
+ * usually says "Sharing … Last sent N min ago", which is the truth.
+ */
+internal val LIVE_WITHIN_SECONDS = com.cirava.app.domain.location.FreshnessPolicy.InitialDefaults.liveWithin.inWholeSeconds
 
 internal fun realtimeLine(state: RealtimeState, mode: String): UiText = when {
     mode == RealtimeModes.POLL -> res(R.string.cloud_sharing_realtime_poll)

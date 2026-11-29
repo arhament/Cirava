@@ -45,11 +45,14 @@ class SharingStatusCopyTest {
     }
 
     @Test
-    fun `live only while the server accepted a point within two minutes`() {
-        val fresh = line(LocationPublicationState.Sharing(now.minusSeconds(30), PublishingMode.Continuous))
+    fun `live only within the same 30 seconds as every freshness badge`() {
+        val fresh = line(LocationPublicationState.Sharing(now.minusSeconds(10), PublishingMode.Continuous))
         assertTrue(fresh, fresh.startsWith("Sharing live (also when the app is closed)"))
-        val edge = line(LocationPublicationState.Sharing(now.minusSeconds(120), PublishingMode.Foreground))
+        val edge = line(LocationPublicationState.Sharing(now.minusSeconds(30), PublishingMode.Foreground))
         assertTrue(edge, edge.startsWith("Sharing live while the app is open"))
+        // A minute old reads "Recent" on its badge, so this line must not call it live (two phones, 2026-11-29).
+        val minute = line(LocationPublicationState.Sharing(now.minusSeconds(60), PublishingMode.Continuous))
+        assertFalse(minute, minute.contains("live"))
         val old = line(LocationPublicationState.Sharing(now.minusSeconds(121), PublishingMode.Continuous))
         assertFalse(old, old.contains("live"))
         assertTrue(old, old.contains("Last sent 2 min ago"))

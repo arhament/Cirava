@@ -40,3 +40,10 @@ internal fun clusterPeople(people: List<MapMarker>, zoom: Float, distanceDp: Flo
 
 /** The zoom that separates a group: two steps closer, at most the map's own maximum. */
 internal fun zoomToSeparate(current: Float, max: Float = 20f): Float = (current + 2f).coerceAtMost(max)
+
+/** The closest zoom the map allows. */
+internal const val MAX_MAP_ZOOM = 21f
+
+/** True when zooming in further (up to [MAX_MAP_ZOOM]) would draw [group]'s people apart. */
+internal fun separatesByZooming(group: PeopleCluster, zoom: Float): Boolean =
+    zoom < MAX_MAP_ZOOM && clusterPeople(group.members, MAX_MAP_ZOOM).size > 1

@@ -53,4 +53,13 @@ class PeopleClustersTest {
         assertEquals(17f, zoomToSeparate(15f))
         assertEquals(20f, zoomToSeparate(19.5f))
     }
+
+    @Test
+    fun `a group zooming can part is zoomed, one at the same spot is offered by name`() {
+        val apart = PeopleCluster(listOf(person("a", home), person("b", north(30.0))))
+        assertTrue(separatesByZooming(apart, 15f))
+        assertTrue("at the closest zoom there is nowhere further to go", !separatesByZooming(apart, MAX_MAP_ZOOM))
+        val sameHouse = PeopleCluster(listOf(person("a", home), person("b", north(1.0))))
+        assertTrue("1 m apart never separates: offered by name (two phones, 2026-11-29)", !separatesByZooming(sameHouse, 15f))
+    }
 }

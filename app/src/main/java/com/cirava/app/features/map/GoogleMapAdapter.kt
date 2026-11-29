@@ -85,7 +85,9 @@ fun CiravaGoogleMap(
     onLongPress: (Coordinate) -> Unit,
     onLoaded: () -> Unit,
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(0.dp)
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    /** A group zooming cannot part (people at one spot): the screen offers them by name. */
+    onChooseFromGroup: (List<String>) -> Unit = { ids -> ids.firstOrNull()?.let(onSelect) }
 ) {
     val colors = LocalCiravaExtendedColors.current
     val scheme = MaterialTheme.colorScheme
@@ -182,8 +184,11 @@ fun CiravaGoogleMap(
                     anchor = Offset(0.5f, 0.5f),
                     zIndex = 1.5f,
                     onClick = {
-                        // Closer, so they separate into their own markers.
-                        groupScope.launch { cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(g.center.toLatLng(), zoomToSeparate(cameraPositionState.position.zoom))) }
+                        val zoom = cameraPositionState.position.zoom
+                        // Closer, so they separate into their own markers; when even the closest zoom would not part them
+                        // (the same house), offer them by name instead of zooming for ever.
+                        if (separatesByZooming(g, zoom)) groupScope.launch { cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(g.center.toLatLng(), zoomToSeparate(zoom))) }
+                        else onChooseFromGroup(g.members.map { it.id })
                         true
                     }
                 ) {
@@ -217,7 +222,9 @@ fun CiravaGoogleMap(
                     contentDescription = pinDescription,
                     alpha = if (translucent) 0.55f else 1f,
                     anchor = Offset(0.5f, 0.5f),
-                    zIndex = if (marker.kind == MarkerKind.OwnLocation) 2f else 1f,
+                    // People above your own dot: someone at the same place as you was hidden under it and could not be
+                    // tapped (two phones, 2026-11-29). Your own position is in the sheet.
+                    zIndex = if (marker.kind == MarkerKind.Member) 2f else 1f,
                     onClick = { onSelect(marker.id); true }
                 ) {
                     CiravaMarkerContent(marker, fill, ink, scheme.surface)

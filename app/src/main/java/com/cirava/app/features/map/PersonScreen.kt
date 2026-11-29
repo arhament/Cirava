@@ -128,9 +128,13 @@ internal fun personView(state: MapScreenState, account: AccountId): PersonView {
     )
 }
 
-/** The nearest saved place within [AT_PLACE_METERS] of [person], among the places this viewer can see. */
+/**
+ * The nearest saved place within [AT_PLACE_METERS] of [person], among the places this viewer can see. None for an
+ * approximate position: it is blurred to about a neighbourhood on purpose, and "At Home" from it was a precise claim
+ * the person never shared (two phones, 2026-11-29).
+ */
 internal fun placeAt(person: MapMarker, markers: List<MapMarker>): MapMarker? =
-    markers.filter { it.kind == MarkerKind.Place }
+    if (person.accuracyMode == LocationAccuracyMode.Approximate) null else markers.filter { it.kind == MarkerKind.Place }
         .map { it to it.coordinate.distanceMetersTo(person.coordinate) }
         .filter { it.second <= AT_PLACE_METERS }
         .minByOrNull { it.second }?.first

@@ -58,6 +58,9 @@ class PersonViewTest {
         assertEquals("place:School", placeAt(member(sara, north(home, 300.0)), listOf(place("Home", home), place("School", north(home, 200.0))))?.id)
         assertNull("400 m from the only place: at no place", placeAt(member(sara, north(home, 400.0)), listOf(place("Home", home))))
         assertNull("other people are not places", placeAt(atSixty, listOf(member(tom, north(home, 60.0)))))
+        // An approximate position is blurred on purpose: no place is claimed from it (two phones, 2026-11-29).
+        val blurred = member(sara, home).copy(accuracyMode = com.cirava.app.domain.location.LocationAccuracyMode.Approximate)
+        assertNull(placeAt(blurred, listOf(place("Home", home))))
     }
 
     @Test

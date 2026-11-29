@@ -493,6 +493,25 @@ private fun MapCanvas(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier
 ) {
+    // People at one spot that zooming cannot part are offered by name (2026-11-29).
+    var choosing by remember { mutableStateOf<List<String>?>(null) }
+    choosing?.let { ids ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { choosing = null },
+            title = { Text(stringResource(R.string.map_group_choose)) },
+            text = {
+                Column {
+                    ids.mapNotNull { id -> state.markers.firstOrNull { it.id == id } }.forEach { m ->
+                        TextButton(onClick = { choosing = null; onSelect(m.id) }, modifier = Modifier.fillMaxWidth().testTag("map.group." + m.id)) {
+                            Text(m.name.resolve(), modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { choosing = null }) { Text(stringResource(R.string.map_close)) } }
+        )
+    }
     Box(modifier = modifier) {
         if (renderCanvas) {
             CiravaGoogleMap(
@@ -504,7 +523,8 @@ private fun MapCanvas(
                 onLongPress = onPick,
                 onLoaded = onLoaded,
                 contentPadding = contentPadding,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                onChooseFromGroup = { choosing = it }
             )
         }
         if (!state.mapLoaded) {
@@ -644,7 +664,8 @@ private fun PersonRow(m: MapMarker, now: Instant, onFocus: (String) -> Unit, pla
         modifier = Modifier
             .fillMaxWidth()
             // Tapping a person opens their screen (2026-11-28); without one, it centres the map on them as before.
-            .clickable { if (onOpen != null) onOpen() else onFocus(m.id) }
+            // Also selects and centres them on the main map, so Back returns to them there (2026-11-29).
+            .clickable { onFocus(m.id); onOpen?.invoke() }
             .testTag("map.person.${m.account?.value ?: m.id}")
             .padding(vertical = CiravaSpacing.sm)
             .semantics { contentDescription = personDescription },
