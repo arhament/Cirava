@@ -112,4 +112,13 @@ class PersonViewTest {
         assertEquals(listOf(sara), setupCandidates(ui, test.value).map { it.account })
         assertEquals(listOf(sara, tom), setupCandidates(ui, null).map { it.account })
     }
+
+    @Test
+    fun `how long they see you - the longest grant, and until you stop wins`() {
+        val one = java.time.Instant.parse("2026-11-29T04:00:00Z"); val eight = java.time.Instant.parse("2026-11-29T11:00:00Z")
+        org.junit.Assert.assertEquals(one, sharingUntil(listOf(one)))
+        org.junit.Assert.assertEquals(eight, sharingUntil(listOf(one, eight)))
+        org.junit.Assert.assertNull(sharingUntil(listOf(one, null)))
+        org.junit.Assert.assertNull(sharingUntil(listOf(null)))
+    }
 }

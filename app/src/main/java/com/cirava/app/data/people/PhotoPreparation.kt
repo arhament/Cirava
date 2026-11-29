@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import androidx.core.graphics.scale
 import java.io.ByteArrayOutputStream
 
 /**
@@ -27,7 +28,7 @@ object PhotoPreparation {
         val side = minOf(decoded.width, decoded.height)
         val square = Bitmap.createBitmap(decoded, (decoded.width - side) / 2, (decoded.height - side) / 2, side, side)
         val target = minOf(SIDE, side)
-        val scaled = if (side == target) square else Bitmap.createScaledBitmap(square, target, target, true)
+        val scaled = if (side == target) square else square.scale(target, target)
         ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
     }.getOrNull()
 }

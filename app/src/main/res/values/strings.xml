@@ -2322,4 +2322,5 @@
     <string name="you_photo_unset">Add a photo so people recognise you on the map</string>
     <string name="you_photo_choose">Choose a photo</string>
     <string name="you_photo_remove">Remove photo</string>
+    <string name="person_sharing_until">Until %1$s</string>
 </resources>

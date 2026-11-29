@@ -145,13 +145,15 @@ internal fun placeAt(person: MapMarker, markers: List<MapMarker>): MapMarker? =
         .filter { it.second <= AT_PLACE_METERS }
         .minByOrNull { it.second }?.first
 
+/**
+ * Until when this person sees you, from each grant's end (null: until you stop). Shared in more than one circle, the
+ * longest decides, and any "until you stop" means until you stop. Null for "until you stop".
+ */
+internal fun sharingUntil(ends: List<Instant?>): Instant? = if (ends.isEmpty() || ends.any { it == null }) null else ends.filterNotNull().max()
+
 @Composable
 fun PersonContent(
     view: PersonView,
-    /** Where they are in words, when not at a saved place and the phone could name it (2026-11-29). */
-    address: String? = null,
-    /** Their recent places (2026-11-29); shown only while they share with this viewer. */
-    history: com.cirava.app.domain.map.PersonHistory = com.cirava.app.domain.map.PersonHistory.Unavailable,
     mapAvailable: Boolean,
     sharingWithThem: List<Pair<String, Instant?>>,
     canShareWith: List<Shareable>,
@@ -163,7 +165,11 @@ fun PersonContent(
     onNotifications: () -> Unit,
     onStopSharing: () -> Unit,
     onShare: (Shareable, ShareDuration) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Where they are in words, when not at a saved place and the phone could name it (2026-11-29). */
+    address: String? = null,
+    /** Their recent places (2026-11-29); shown only while they share with this viewer. */
+    history: com.cirava.app.domain.map.PersonHistory = com.cirava.app.domain.map.PersonHistory.Unavailable
 ) {
     Scaffold(modifier = modifier.fillMaxSize().testTag("person.screen")) { padding ->
         Column(
@@ -216,7 +222,16 @@ fun PersonContent(
             Text(stringResource(R.string.person_your_sharing), style = MaterialTheme.typography.titleSmall)
             if (sharingWithThem.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.person_they_see_you, view.name), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).testTag("person.sharing"))
+                    // For how long, as chosen (two phones, 2026-11-29: "1 hour" was chosen and then not said anywhere here).
+                    // Shared in more than one circle: the longest one decides.
+                    val until = sharingUntil(sharingWithThem.map { it.second })
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.person_they_see_you, view.name), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("person.sharing"))
+                        Text(
+                            until?.let { stringResource(R.string.person_sharing_until, clockTime(it)) } ?: stringResource(R.string.cloud_sharing_until_you_stop),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("person.sharing.until")
+                        )
+                    }
                     TextButton(onClick = onStopSharing, enabled = !busy, modifier = Modifier.testTag("person.stopSharing")) { Text(stringResource(R.string.person_stop_sharing)) }
                 }
             } else if (canShareWith.isNotEmpty()) {
