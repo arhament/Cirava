@@ -18,6 +18,7 @@ import com.cirava.contract.v1.InvitationTokenRequest
 import com.cirava.contract.v1.LocationGrantDto
 import com.cirava.contract.v1.LocationPointDto
 import com.cirava.contract.v1.LocationVisibilityResponse
+import com.cirava.contract.v1.MemberHistoryResponse
 import com.cirava.contract.v1.PublishLocationRequest
 import com.cirava.contract.v1.PublishLocationResponse
 import com.cirava.contract.v1.SessionGrant
@@ -264,6 +265,80 @@ class LocationFlowTest {
         assertEquals(listOf("ShareGranted", "PublishingStarted", "HistoryDeleted"), audit)
         val columns = backend.db.read { tx -> tx.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'location_audit'") { it.getString(1) } }
         assertTrue(columns.none { it.contains("point") || it.contains("lat") || it.contains("lon") })
+    }
+
+    // ---- battery on the wire (2026-11-29, V026) --------------------------------------------------
+
+    @Test
+    fun `battery rides the location grant, an impossible level is dropped, a point without one keeps the last`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cy = signIn(client, "cy")
+        val circle = client.family(ana, ben, cy)
+        assertEquals(HttpStatusCode.Created, client.share(ana, circle, ben).status)
+        val t1 = clock.instant()
+        client.publish(ana, point(1, t1).copy(batteryPercent = 84, charging = true))
+        val seen = client.locations(ben, circle).visible.single { m -> m.accountId == ana.accountId }
+        assertEquals(84, seen.batteryPercent); assertEquals(true, seen.charging); assertEquals(t1, seen.batteryAt)
+
+        // A point without a battery (an older phone) keeps the last one, dated when it was said.
+        clock.advance(60)
+        client.publish(ana, point(2, t1.plusSeconds(60)))
+        val kept = client.locations(ben, circle).visible.single { m -> m.accountId == ana.accountId }
+        assertEquals(84, kept.batteryPercent); assertEquals(t1, kept.batteryAt)
+
+        // An impossible level is dropped, not the point.
+        clock.advance(60)
+        client.publish(ana, point(3, t1.plusSeconds(120)).copy(batteryPercent = 250, charging = false))
+        val after = client.locations(ben, circle).visible.single { m -> m.accountId == ana.accountId }
+        assertEquals(t1.plusSeconds(120), after.capturedAt)
+        assertEquals(84, after.batteryPercent)
+
+        // Cy, in the same circle without a grant, sees no member and so no battery.
+        val cySnapshot = client.locations(cy, circle)
+        assertTrue(cySnapshot.visible.none { m -> m.accountId == ana.accountId })
+        assertTrue(cySnapshot.visible.none { m -> m.batteryPercent != null }, "battery leaked to somebody with no grant")
+        // Not in the trail.
+        val trailColumns = backend.db.read { tx -> tx.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'location_history'") { it.getString(1) } }
+        assertTrue(trailColumns.none { it.contains("battery") })
+    }
+
+    // ---- a person's recent trail (2026-11-29) ----------------------------------------------------
+
+    private suspend fun HttpClient.history(grant: SessionGrant, circle: String, member: String): HttpResponse =
+        get("/v1/circles/$circle/members/$member/history") { auth(grant) }
+
+    @Test
+    fun `the trail is readable only under a live grant, only from when it began, and each read is audited`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cy = signIn(client, "cy")
+        val circle = client.family(ana, ben, cy)
+        // Before Ana chose to share, she was somewhere: that is not Ben's to see.
+        client.publish(ana, point(1, clock.instant(), lat = 31.50))
+        clock.advance(6 * 60)
+        val shared = client.share(ana, circle, ben).parse(LocationGrantDto.serializer())
+        clock.advance(60)
+        client.publish(ana, point(2, clock.instant(), lat = 31.51))
+        clock.advance(6 * 60)
+        client.publish(ana, point(3, clock.instant(), lat = 31.52, precision = "Approximate", accuracy = 2000f))
+
+        val r = client.history(ben, circle, ana.accountId)
+        assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        val trail = r.parse(MemberHistoryResponse.serializer())
+        assertEquals(listOf(31.51, 31.52), trail.points.map { it.latitude }, "only points since the grant, oldest first")
+        assertEquals(listOf("Precise", "Approximate"), trail.points.map { it.precision })
+        assertEquals(ana.accountId, trail.accountId)
+
+        // Nobody else reads it: Cy (no grant), Ana herself through this door, a stranger id, another circle's member.
+        assertEquals(HttpStatusCode.NotFound, client.history(cy, circle, ana.accountId).status)
+        assertEquals(HttpStatusCode.NotFound, client.history(ana, circle, ana.accountId).status)
+        assertEquals(HttpStatusCode.NotFound, client.history(ben, circle, java.util.UUID.randomUUID().toString()).status)
+        assertEquals(HttpStatusCode.NotFound, client.history(ana, circle, ben.accountId).status, "Ben never shared with Ana")
+
+        // The read is audited, without a coordinate.
+        val audits = backend.db.read { tx -> tx.query("SELECT count(*) FROM location_audit WHERE action = 'HistoryViewed' AND subject = ?", java.util.UUID.fromString(ana.accountId)) { it.getLong(1) } }.single()
+        assertEquals(1L, audits)
+
+        // Once Ana stops sharing with Ben, the trail closes too.
+        assertEquals(HttpStatusCode.OK, client.delete("/v1/location-grants/${shared.grantId}") { auth(ana) }.status)
+        assertEquals(HttpStatusCode.NotFound, client.history(ben, circle, ana.accountId).status)
     }
 
     // ---- activity on the wire (Phase 17, docs/adr/0046) -----------------------------------------

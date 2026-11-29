@@ -57,7 +57,13 @@ data class SharingPermissionActions(
     /** Android's own name for the background option ("Allow all the time"), in the phone's language. */
     val backgroundLabel: String?,
     val requestForeground: () -> Unit,
-    val requestBackground: () -> Unit
+    val requestBackground: () -> Unit,
+    /**
+     * The phone leaves Cirava out of its battery saving (2026-11-29). Without it some phones (XOS seen on the Infinix)
+     * freeze the app in the background, foreground service or not, and positions silently stop.
+     */
+    val batteryExempt: Boolean = true,
+    val openBatterySettings: () -> Unit = {}
 ) {
     companion object { val None = SharingPermissionActions(true, null, {}, {}) }
 }
@@ -69,6 +75,8 @@ fun CloudSharingSection(host: CloudSharingHost, now: Instant, modifier: Modifier
     fun foregroundNow() = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
         androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
     var foreground by remember { mutableStateOf(foregroundNow()) }
+    fun batteryExemptNow() = (context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+    var batteryExempt by remember { mutableStateOf(batteryExemptNow()) }
     val foregroundLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
         foreground = foregroundNow(); host.permissionsChanged()
     }
@@ -77,7 +85,7 @@ fun CloudSharingSection(host: CloudSharingHost, now: Instant, modifier: Modifier
     }
     // Returning from Android's settings page, or from a revocation there: read again what is allowed.
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-        foreground = foregroundNow(); host.permissionsChanged()
+        foreground = foregroundNow(); batteryExempt = batteryExemptNow(); host.permissionsChanged()
         onPauseOrDispose { }
     }
     val label = remember {
@@ -91,6 +99,13 @@ fun CloudSharingSection(host: CloudSharingHost, now: Instant, modifier: Modifier
         requestBackground = {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) backgroundLauncher.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
             else host.permissionsChanged()
+        },
+        batteryExempt = batteryExempt,
+        // Android's own list of battery optimisation; the person chooses Cirava there. No special permission is asked.
+        openBatterySettings = {
+            val list = android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            val details = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(list) }.recoverCatching { context.startActivity(details) }
         }
     )
     CloudSharingContent(ui, now, host, modifier, actions)
@@ -141,6 +156,16 @@ fun CloudSharingContent(ui: CloudSharingUi, now: Instant, host: CloudSharingHost
                 grantLabel = stringResource(R.string.cloud_sharing_background_button),
                 onGrant = permissions.requestBackground,
                 modifier = Modifier.testTag("location.cloud.background")
+            )
+        }
+        // Background allowed, but the phone may still freeze Cirava to save battery: said once, with the way out.
+        if (ui.enabled && ui.continuous && ui.backgroundAllowed && !permissions.batteryExempt) {
+            com.cirava.app.core.design.component.PermissionPrompt(
+                title = stringResource(R.string.cloud_sharing_battery_title),
+                benefit = stringResource(R.string.cloud_sharing_battery_body),
+                grantLabel = stringResource(R.string.cloud_sharing_battery_button),
+                onGrant = permissions.openBatterySettings,
+                modifier = Modifier.testTag("location.cloud.battery")
             )
         }
         val shareDescription = stringResource(R.string.cloud_sharing_share_my_location)

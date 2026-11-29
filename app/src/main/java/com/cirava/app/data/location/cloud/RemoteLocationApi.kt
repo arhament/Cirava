@@ -45,6 +45,9 @@ interface RemoteLocationApi {
     suspend fun revoke(access: Secret, grantId: String): ApiResult<LocationGrantDto>
     suspend fun deleteMyData(access: Secret): ApiResult<Unit>
     suspend fun realtimeMode(): ApiResult<String>
+    /** [memberId]'s recent trail in [circleId], as far as the server lets this viewer read it (2026-11-29). */
+    suspend fun history(access: Secret, circleId: String, memberId: String): ApiResult<com.cirava.contract.v1.MemberHistoryResponse> =
+        ApiResult.Unreachable(UnsupportedOperationException("history"))
 }
 
 class KtorRemoteLocationApi(private val baseUrl: String, private val client: HttpClient = KtorIdentityApi.defaultClient()) : RemoteLocationApi {
@@ -94,6 +97,10 @@ class KtorRemoteLocationApi(private val baseUrl: String, private val client: Htt
     }
 
     override suspend fun visibility(access: Secret) = call(LocationVisibilityResponse.serializer()) { client.get(url("/v1/location/visibility")) { bearer(access) } }
+
+    override suspend fun history(access: Secret, circleId: String, memberId: String) = call(com.cirava.contract.v1.MemberHistoryResponse.serializer()) {
+        client.get(url("/v1/circles/${enc(circleId)}/members/${enc(memberId)}/history")) { bearer(access) }
+    }
 
     override suspend fun grant(access: Secret, circleId: String, request: CreateLocationGrantRequest) = call(LocationGrantDto.serializer()) {
         client.post(url("/v1/circles/${enc(circleId)}/location-grants")) { bearer(access); jsonBody(CreateLocationGrantRequest.serializer(), request) }

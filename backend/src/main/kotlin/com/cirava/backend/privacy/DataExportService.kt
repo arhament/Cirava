@@ -53,6 +53,8 @@ class DataExportService(private val db: Db, private val clock: Clock) {
 
         private val SECTIONS = listOf(
             Section("account", "SELECT id, email, display_name, state, created_at, email_verified_at, deletion_requested_at, deletion_scheduled_for FROM accounts WHERE id = ?"),
+            // Your photo as the server keeps it (2026-11-29), base64 JPEG.
+            Section("profilePhoto", "SELECT version, updated_at, encode(content, 'base64') AS jpeg_base64 FROM profile_photos WHERE account_id = ?"),
             Section("devices", "SELECT device_id, name, platform, app_version, first_seen_at, last_seen_at FROM devices WHERE account_id = ? ORDER BY first_seen_at"),
             Section("sessions", "SELECT id, device_id, method, created_at, last_seen_at, revoked_at, revoked_reason FROM sessions WHERE account_id = ? ORDER BY created_at"),
             Section("passkeys", "SELECT name, aaguid, transports, backup_eligible, backed_up, created_at, last_used_at FROM passkey_credentials WHERE account_id = ? ORDER BY created_at"),
@@ -62,7 +64,7 @@ class DataExportService(private val db: Db, private val clock: Clock) {
             Section("circleEventsAboutYou", "SELECT circle_id, kind, at, actor, member, role_from, role_to, membership_state FROM circle_events WHERE actor = ? OR member = ? ORDER BY at"),
             Section("invitationsSent", "SELECT circle_id, recipient, created_at, expires_at, state, uses, max_uses FROM invitations WHERE inviter = ? ORDER BY created_at"),
             Section("locationSharing", "SELECT circle_id, granter, recipient, scope, state, created_at, expires_at, revoked_at FROM location_grants WHERE granter = ? OR recipient = ? ORDER BY created_at"),
-            Section("latestLocation", "SELECT ST_Y(point::geometry) AS latitude, ST_X(point::geometry) AS longitude, accuracy_m, precision, source, mocked, captured_at, received_at, device_id, activity, activity_certainty, activity_at FROM latest_locations WHERE account_id = ?"),
+            Section("latestLocation", "SELECT ST_Y(point::geometry) AS latitude, ST_X(point::geometry) AS longitude, accuracy_m, precision, source, mocked, captured_at, received_at, device_id, activity, activity_certainty, activity_at, battery_percent, battery_charging, battery_at FROM latest_locations WHERE account_id = ?"),
             Section("locationHistory", "SELECT ST_Y(point::geometry) AS latitude, ST_X(point::geometry) AS longitude, accuracy_m, precision, source, mocked, captured_at, received_at, device_id FROM location_history WHERE account_id = ? ORDER BY captured_at"),
             Section("locationAccessLog", "SELECT actor, circle_id, action, at FROM location_audit WHERE subject = ? ORDER BY seq"),
             Section("trips", "SELECT id, state, travel_mode, destination_label, started_at, updated_at, ended_at, eta_at, eta_source, eta_computed_at FROM trips WHERE account_id = ? ORDER BY started_at"),

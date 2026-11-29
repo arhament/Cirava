@@ -12,6 +12,7 @@ import com.cirava.app.domain.identity.AccountId
 import com.cirava.app.domain.identity.IdentityRepository
 import com.cirava.app.domain.identity.SessionState
 import com.cirava.app.domain.location.Coordinate
+import com.cirava.app.domain.location.cloud.distanceMetersTo
 import com.cirava.app.domain.map.CameraMode
 import com.cirava.app.domain.map.MapConfiguration
 import com.cirava.app.domain.map.MapViewport
@@ -58,8 +59,8 @@ class MapViewModel @Inject constructor(
     private val placeRepository: PlaceRepository,
     private val placeService: PlaceService,
     members: MemberLocationSource,
-    remote: RemoteLocationRepository,
-    cloud: LocationCloudService,
+    private val remote: RemoteLocationRepository,
+    private val cloud: LocationCloudService,
     circles: CircleRepository,
     backend: BackendEndpoint,
     addressResolver: com.cirava.app.data.place.address.AddressResolver = com.cirava.app.data.place.address.AddressResolver.None
@@ -153,6 +154,25 @@ class MapViewModel @Inject constructor(
     }
 
     // Addresses for the people drawn, looked up only when who or where changes, one place at a time (2026-11-29).
+    override suspend fun history(account: AccountId): com.cirava.app.domain.map.PersonHistory {
+        val unavailable = com.cirava.app.domain.map.PersonHistory.Unavailable
+        // The circle this viewer sees them in: the map's own scope first, else any circle where they are drawn.
+        val data = remote.state.value
+        val circle = (scope.value as? MapScope.Circle)?.id?.takeIf { data[it]?.visible?.containsKey(account) == true }
+            ?: data.values.firstOrNull { it.visible.containsKey(account) }?.circleId ?: return unavailable
+        val body = (cloud.history(circle, account) as? com.cirava.app.domain.identity.AccountOutcome.Ok)?.value ?: return unavailable
+        val trail = body.points.map { com.cirava.app.domain.map.TrailPoint(it.capturedAt, Coordinate(it.latitude, it.longitude), it.precision == "Approximate") }
+        val savedPlaces = state.value.markers.filter { it.kind == com.cirava.app.domain.map.MarkerKind.Place }
+        val stays = com.cirava.app.domain.map.Visits.stays(trail).map { s ->
+            // A saved place only for a precise stop, as on the person's header.
+            val place = if (s.approximate) null else savedPlaces
+                .map { it to it.coordinate.distanceMetersTo(s.center) }
+                .filter { it.second <= AT_PLACE_METERS }.minByOrNull { it.second }?.first
+            com.cirava.app.domain.map.LabeledStay(s, place?.label, if (place == null) addressBook.describe(s.center, s.approximate) else null)
+        }
+        return com.cirava.app.domain.map.PersonHistory.Loaded(body.since, stays)
+    }
+
     private val addressJob = viewModelScope.launch {
         state.map { s ->
             s.markers.filter { it.kind == com.cirava.app.domain.map.MarkerKind.Member }

@@ -70,7 +70,9 @@ data class MapMarker(
      * reads a pin's description once, when it is drawn, so "updated 8 min ago" was still said of a live person
      * (found 2026-11-24). The age is in the sheet, which is always current.
      */
-    val pinDescription: UiText = accessibleDescription
+    val pinDescription: UiText = accessibleDescription,
+    /** For a person: their battery, when their phone sent it (2026-11-29). */
+    val battery: BatteryReading? = null
 )
 
 /** Where the camera looks. Owned by the ViewModel; the renderer follows it and reports gestures back. */
@@ -101,8 +103,15 @@ data class MemberLocation(
     val presentation: LocationPresentationModel,
     val decision: Decision,
     /** Their activity, if they published one and this viewer may see their location at all. */
-    val activity: com.cirava.app.domain.activity.ActivityReading? = null
+    val activity: com.cirava.app.domain.activity.ActivityReading? = null,
+    /** Their battery, under the same grant (2026-11-29). */
+    val battery: BatteryReading? = null
 )
+
+/** A person's battery as their phone last said (2026-11-29). [at] tells a current reading from an old one. */
+data class BatteryReading(val percent: Int, val charging: Boolean?, val at: java.time.Instant) {
+    init { require(percent in 0..100) }
+}
 
 /** Why a person the viewer knows about is not drawn. Each is a fact the viewer is entitled to, and nothing more. */
 enum class HiddenReason {

@@ -39,6 +39,7 @@ import com.cirava.app.core.design.component.PersonAvatar
 import com.cirava.app.core.design.component.ScreenHeader
 import com.cirava.app.core.design.component.SectionHeader
 import com.cirava.app.ui.theme.CiravaTheme
+import kotlinx.coroutines.launch
 
 /** Where the "You" hub's rows lead. A null entry is a feature this build does not have: no row. */
 data class YouDestinations(
@@ -73,9 +74,34 @@ fun YouScreen(
     /** The name this person chose (docs/adr/0053); null when they have none. */
     displayName: String? = null,
     /** Saves a new name (null removes it). Null when this build cannot store names. */
-    onSaveName: ((String?) -> Unit)? = null
+    onSaveName: ((String?) -> Unit)? = null,
+    /** This person has a photo now (2026-11-29). */
+    hasPhoto: Boolean = false,
+    /** Uploads a prepared JPEG (null: the picture could not be read). Null when this build cannot store photos. */
+    onSavePhoto: ((ByteArray?) -> Unit)? = null,
+    onRemovePhoto: (() -> Unit)? = null
 ) {
     var editingName by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var choosingPhoto by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val photoScope = androidx.compose.runtime.rememberCoroutineScope()
+    // Android's photo picker: Cirava sees only the one picture chosen, and asks for no storage permission.
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && onSavePhoto != null) photoScope.launch {
+            val prepared = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.cirava.app.data.people.PhotoPreparation.prepare(context, uri) }
+            onSavePhoto(prepared)
+        }
+    }
+    fun launchPicker() = pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+    if (choosingPhoto && onSavePhoto != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { choosingPhoto = false },
+            title = { Text(stringResource(R.string.you_photo)) },
+            text = { Text(stringResource(R.string.you_photo_set)) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { choosingPhoto = false; launchPicker() }, modifier = Modifier.testTag("you.photo.choose")) { Text(stringResource(R.string.you_photo_choose)) } },
+            dismissButton = onRemovePhoto?.let { remove -> { androidx.compose.material3.TextButton(onClick = { choosingPhoto = false; remove() }, modifier = Modifier.testTag("you.photo.remove")) { Text(stringResource(R.string.you_photo_remove)) } } }
+        )
+    }
     if (editingName && onSaveName != null) {
         NameDialog(current = displayName, onSave = { onSaveName(it); editingName = false }, onDismiss = { editingName = false })
     }
@@ -119,6 +145,13 @@ fun YouScreen(
                                 ?: stringResource(R.string.you_name_unset),
                             onClick = { editingName = true },
                             modifier = Modifier.testTag("you.name")
+                        )
+                        if (onSavePhoto != null) ListRow(
+                            stringResource(R.string.you_photo),
+                            icon = Icons.Filled.Person,
+                            subtitle = stringResource(if (hasPhoto) R.string.you_photo_set else R.string.you_photo_unset),
+                            onClick = { if (hasPhoto) choosingPhoto = true else launchPicker() },
+                            modifier = Modifier.testTag("you.photo")
                         )
                     }
                 }

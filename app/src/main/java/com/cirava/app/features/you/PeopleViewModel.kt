@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -50,6 +51,22 @@ class PeopleViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /** Whether this person has a photo now; the "Remove" choice depends on it. */
+    val hasPhoto: StateFlow<Boolean> = combine(com.cirava.app.data.people.PersonPhotos.photos, identity.sessionState) { photos, s ->
+        (s as? SessionState.Authenticated)?.session?.accountId?.value?.let { photos.containsKey(it) } ?: false
+    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setOwnPhoto(jpeg: ByteArray?) {
+        viewModelScope.launch {
+            mutableMessage.value = if (jpeg == null) res(R.string.people_photo_unreadable)
+            else directory.setOwnPhoto(jpeg) ?: res(R.string.people_photo_saved)
+        }
+    }
+
+    fun removeOwnPhoto() {
+        viewModelScope.launch { mutableMessage.value = directory.removeOwnPhoto() ?: res(R.string.people_photo_removed) }
     }
 
     fun setOwnName(name: String?) {

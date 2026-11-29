@@ -185,6 +185,9 @@ class PrefsPublishSequenceStore @Inject constructor(@ApplicationContext context:
 interface DeviceSituationSource {
     val networkAvailable: StateFlow<Boolean>
     fun battery(): BatteryBand
+    /** The exact level, 0–100, sent with each position for the people who may see it (2026-11-29). Null when unknown. */
+    fun batteryPercent(): Int? = null
+    fun charging(): Boolean? = null
     fun powerSave(): Boolean
     fun situation(account: AccountId, precision: LocationPrecision, foreground: Boolean): Flow<UploadSituation>
 }
@@ -213,6 +216,9 @@ class AndroidDeviceSituationSource @Inject constructor(
     }
 
     private fun hasInternet(): Boolean = connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) } ?: false
+
+    override fun batteryPercent(): Int? = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
+    override fun charging(): Boolean? = runCatching { batteryManager.isCharging }.getOrNull()
 
     override fun battery(): BatteryBand {
         val level = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)

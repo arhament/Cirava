@@ -2289,9 +2289,6 @@
     <string name="person_they_see_you">%1$s can see your location</string>
     <string name="person_stop_sharing">Stop</string>
     <string name="person_they_dont_see_you">%1$s can\'t see your location</string>
-    <string name="person_not_available_title">Not shared in Cirava</string>
-    <string name="person_battery_not_shared">Battery level: Cirava does not send it.</string>
-    <string name="person_history_not_shared">Places visited and history: each person\'s history stays with them.</string>
     <string name="map_view_person">View %1$s</string>
     <plurals name="map_group_description">
         <item quantity="one">%1$d person here: %2$s. Tap to zoom in.</item>
@@ -2299,4 +2296,30 @@
     </plurals>
     <string name="map_group_choose">Who do you want to see?</string>
     <string name="person_near">Near %1$s</string>
+    <string name="battery_percent">%1$d%%</string>
+    <string name="battery_charging">%1$d%%, charging</string>
+    <string name="person_battery">Battery %1$s</string>
+    <string name="person_battery_unknown">Battery: their phone has not sent it yet</string>
+    <string name="person_history_title">Recent places</string>
+    <string name="person_history_since">Stops of 10 minutes or more since %1$s. Only from when they began sharing with you, and at most the last day.</string>
+    <string name="person_history_loading">Loading recent places…</string>
+    <string name="person_history_unavailable">Recent places can\'t be loaded right now.</string>
+    <string name="person_history_empty">No stops yet.</string>
+    <string name="person_history_unnamed">A place the phone could not name</string>
+    <string name="person_history_span">%1$s – %2$s · %3$s</string>
+    <string name="history_duration_hm">%1$d h %2$d min</string>
+    <string name="history_duration_m">%1$d min</string>
+    <string name="cloud_sharing_battery_title">Keep sharing when the phone saves battery</string>
+    <string name="cloud_sharing_battery_body">Some phones pause apps in the background to save battery, and your location then stops reaching people. In the list that opens, choose Cirava and set it to not be optimised. Some phones also have their own setting to let an app run in the background.</string>
+    <string name="cloud_sharing_battery_button">Open battery settings</string>
+    <string name="people_photo_saved">Photo saved. People in your circles see it.</string>
+    <string name="people_photo_removed">Photo removed.</string>
+    <string name="people_photo_refused">That photo can\'t be used. Choose another picture.</string>
+    <string name="people_photo_unreachable">Cirava couldn\'t be reached. Your photo is unchanged.</string>
+    <string name="people_photo_unreadable">That picture couldn\'t be read. Choose another one.</string>
+    <string name="you_photo">Photo</string>
+    <string name="you_photo_set">Shown to the people in your circles</string>
+    <string name="you_photo_unset">Add a photo so people recognise you on the map</string>
+    <string name="you_photo_choose">Choose a photo</string>
+    <string name="you_photo_remove">Remove photo</string>
 </resources>

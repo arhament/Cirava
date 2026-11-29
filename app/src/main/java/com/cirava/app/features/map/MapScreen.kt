@@ -682,9 +682,17 @@ private fun PersonRow(m: MapMarker, now: Instant, onFocus: (String) -> Unit, pla
             Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        m.freshness?.let { FreshnessBadge(freshness = it, ageLabel = m.ageLabel?.resolve() ?: "") }
+        Column(horizontalAlignment = Alignment.End) {
+            m.freshness?.let { FreshnessBadge(freshness = it, ageLabel = m.ageLabel?.resolve() ?: "") }
+            m.battery?.let { b -> Text(batteryLabel(b), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("map.battery.${m.account?.value}")) }
+        }
     }
 }
+
+/** "84%", with a bolt while charging (2026-11-29). */
+@Composable
+internal fun batteryLabel(b: com.cirava.app.domain.map.BatteryReading): String =
+    if (b.charging == true) stringResource(R.string.battery_charging, b.percent) else stringResource(R.string.battery_percent, b.percent)
 
 @Composable
 private fun PlacesSection(state: MapScreenState, onFocus: (String) -> Unit, onOpenSearch: (() -> Unit)?) {

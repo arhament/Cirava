@@ -15,13 +15,18 @@ data class UpdateProfileRequest(val displayName: String? = null)
 
 /** The names of the people the caller may see now. Accounts without a name are left out. */
 @Serializable
-data class PeopleResponse(val people: List<PersonDto>)
+data class PeopleResponse(
+    val people: List<PersonDto>,
+    /** Who among the visible people has a photo, and its version (2026-11-29): fetch `/v1/people/{id}/photo` when it changes. */
+    val photos: Map<String, Long> = emptyMap()
+)
 
 @Serializable
 data class PersonDto(val accountId: String, val displayName: String)
 
 object ProfileReasons {
     const val INVALID_NAME = "DisplayNameInvalid"
+    const val INVALID_PHOTO = "PhotoInvalid"
 }
 
 object DisplayNames {
@@ -47,3 +52,7 @@ object DisplayNames {
 
     private val BIDI_CONTROLS = (0x202A..0x202E) + (0x2066..0x2069) + listOf(0x200E, 0x200F, 0x061C)
 }
+
+/** Your photo was stored (2026-11-29); [version] is what `/v1/people` will list for you. */
+@Serializable
+data class PhotoResponse(val accountId: String, val version: Long)

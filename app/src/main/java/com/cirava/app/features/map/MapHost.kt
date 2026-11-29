@@ -83,6 +83,8 @@ interface MapHost {
     val event: StateFlow<MapEvent?>
     /** A short address per drawn person (marker id → words), when the phone could name the place (2026-11-29). */
     val addresses: StateFlow<Map<String, String>> get() = NoAddresses
+    /** [account]'s recent places, as the server lets this viewer read them (2026-11-29). */
+    suspend fun history(account: AccountId): com.cirava.app.domain.map.PersonHistory = com.cirava.app.domain.map.PersonHistory.Unavailable
 
     /** The person panned or zoomed. Nothing moves the camera again until they ask. */
     fun onUserMovedCamera(viewport: MapViewport)

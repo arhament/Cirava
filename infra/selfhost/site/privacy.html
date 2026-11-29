@@ -10,7 +10,7 @@
 <main>
 <p class="crumb"><a href="/">Cirava</a></p>
 <h1>Privacy policy</h1>
-<p class="meta">Last updated 2 November 2026</p>
+<p class="meta">Last updated 29 November 2026</p>
 
 <h2>Who we are</h2>
 <p>Cirava is an app and service run by {{env "CIRAVA_OPERATOR_NAME"}}. Questions, requests and complaints about
@@ -25,10 +25,14 @@ contains no analytics or advertising code.</p>
 <ul>
 <li><b>Your email address</b>, to sign you in. We email you one-time codes and keep only a hash of each code,
 for ten minutes. Your email is never shown to other people.</li>
-<li><b>An optional display name</b>. People in your circles see it. So does the person who confirms you when you ask
-to join a circle, and anyone you ask to be your emergency contact.</li>
+<li><b>An optional display name and an optional profile photo</b>. People in your circles see them. So does the person who confirms you when you ask
+to join a circle, and anyone you ask to be your emergency contact. We keep the photo as a small square picture and
+remove anything your camera wrote into it (such as where it was taken). You can change or remove it at any time.</li>
 <li><b>Your location</b>, only while you share it, and only with the people you picked. If you turn on continuous sharing, Cirava collects it even when the app is closed or not in use, and again after your phone restarts, until you pause it. We keep your latest
-point while you share and a trail of up to one day. You can stop sharing or delete the trail at any time.</li>
+point while you share and a trail of up to one day. The people you share with can see the places you stopped at
+since you began sharing with them, never earlier; your data download lists who looked. With each position your phone also
+sends its battery level and whether it is charging, seen by the same people. You can stop sharing or delete the
+trail at any time.</li>
 <li><b>What you put in</b>: circle names, messages, tasks, shopping lists, birthdays, announcements,
 gatherings, check-in notes, trips, automations, and the names and phone numbers or emails of emergency
 contacts you add.</li>
@@ -49,6 +53,9 @@ messages. Notifications carry no message text or location through Google.</li>
 <li><b>Google Maps Platform</b>: the map, place search and navigation on your phone talk to Google
 directly, so Google receives the map areas and searches involved and your phone's network address. For
 trips, our server asks Google for a route between your start and destination.</li>
+<li><b>Your phone's geocoder</b> (on most phones, part of Google Play services) is asked for a street name for a
+person who is not at a saved place, from their position rounded to about 11 metres (about 1 km if they share
+approximately). Only positions you are already allowed to see; nothing that says who they are.</li>
 <li><b>Brevo</b> receives your email address to send your sign-in codes.</li>
 <li><b>Google Play</b> handles payment if you buy a membership; we receive only the purchase's status.</li>
 <li><b>Our hosting provider</b> stores the server's data on our behalf.</li>
@@ -60,7 +67,8 @@ the law requires it.</p>
 <h2>How long we keep it</h2>
 <table>
 <tr><th>Data</th><th>Kept</th></tr>
-<tr><td>Location trail</td><td>1 day (your latest point until you stop sharing)</td></tr>
+<tr><td>Location trail</td><td>1 day (your latest point and battery level until you stop sharing)</td></tr>
+<tr><td>Profile photo</td><td>Until you change or remove it, or delete your account</td></tr>
 <tr><td>Trips</td><td>60 minutes after they end</td></tr>
 <tr><td>Safety check-ins and alerts</td><td>72 hours after they end</td></tr>
 <tr><td>Calls, automation runs</td><td>30 days</td></tr>

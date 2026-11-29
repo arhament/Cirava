@@ -45,7 +45,11 @@ data class RemoteLocation(
     val activity: com.cirava.app.domain.activity.ActivityKind? = null,
     val activityCertainty: com.cirava.app.domain.activity.ActivityCertainty? = null,
     /** When the activity was observed. Older than [capturedAt] when the last upload could not classify. */
-    val activityAt: Instant? = null
+    val activityAt: Instant? = null,
+    /** Their phone's battery (0–100), whether charging, and when it said so (2026-11-29). Same grant as the position. */
+    val batteryPercent: Int? = null,
+    val charging: Boolean? = null,
+    val batteryAt: Instant? = null
 ) {
     init {
         require(accuracyMeters == null || (accuracyMeters.isFinite() && accuracyMeters > 0f)) { "accuracy must be positive" }

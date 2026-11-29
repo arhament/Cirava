@@ -321,4 +321,14 @@ class MapPresenterTest {
         assertEquals("Your location, live, precise.", early.pinDescription.en())
         assertTrue("the sheet still says it", later.accessibleDescription.en().contains("8 min ago"))
     }
+
+    @Test
+    fun `a person's battery reaches their marker, and only theirs`() {
+        val allowed = Decision.Allowed(Basis.LocationGrant)
+        val battery = BatteryReading(84, true, Instant.parse("2026-11-29T10:00:00Z"))
+        val m = MapPresenter.memberMarker(MemberLocation(sara, presentation(), allowed, battery = battery))!!
+        assertEquals(battery, m.battery)
+        assertEquals(null, MapPresenter.memberMarker(MemberLocation(sara, presentation(), allowed))!!.battery)
+        assertEquals("no battery for someone this viewer may not see", null, MapPresenter.memberMarker(MemberLocation(sara, presentation(), Decision.Denied(DenialReason.NoLocationGrant), battery = battery)))
+    }
 }

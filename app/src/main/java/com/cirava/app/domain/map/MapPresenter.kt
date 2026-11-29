@@ -173,7 +173,8 @@ object MapPresenter {
             pinDescription = UiText.Join(
                 listOfNotNull(member.account.value.raw(), freshnessInline(freshness), p.accuracyMode?.let(::modeLabel), res(R.string.map_marker_shared_by_choice)),
                 R.string.list_separator_comma
-            )
+            ),
+            battery = member.battery
         )
     }
 

@@ -18,6 +18,8 @@ import com.cirava.contract.v1.UpdateProfileRequest
 import com.cirava.contract.v1.WireHeaders
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.call.body
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.put
@@ -54,6 +56,11 @@ interface PeopleGateway {
     suspend fun people(): PeopleResult<PeopleResponse>
     suspend fun profile(): PeopleResult<ProfileResponse>
     suspend fun setDisplayName(name: String?): PeopleResult<ProfileResponse>
+    /** Somebody's photo, when this person may see it (2026-11-29). */
+    suspend fun photo(accountId: String): PeopleResult<ByteArray> = PeopleResult.Unreachable
+    /** Your own photo: a JPEG the server re-encodes. Returns its new version. */
+    suspend fun setPhoto(jpeg: ByteArray): PeopleResult<Long> = PeopleResult.Unreachable
+    suspend fun removePhoto(): PeopleResult<Unit> = PeopleResult.Unreachable
 }
 
 class BackendPeopleGateway(
@@ -74,6 +81,25 @@ class BackendPeopleGateway(
             setBody(json.encodeToString(UpdateProfileRequest.serializer(), UpdateProfileRequest(name)))
         }
     }) { json.decodeFromString(ProfileResponse.serializer(), it) }
+
+    override suspend fun photo(accountId: String): PeopleResult<ByteArray> = callBytes {
+        client.get(url("/v1/people/" + java.net.URLEncoder.encode(accountId, "UTF-8") + "/photo")) { bearer(it) }
+    }
+
+    override suspend fun setPhoto(jpeg: ByteArray) = call({
+        client.put(url("/v1/account/profile/photo")) { bearer(it); contentType(ContentType.Image.JPEG); setBody(jpeg) }
+    }) { json.decodeFromString(com.cirava.contract.v1.PhotoResponse.serializer(), it).version }
+
+    override suspend fun removePhoto() = call({ client.delete(url("/v1/account/profile/photo")) { bearer(it) } }) { }
+
+    private suspend fun callBytes(request: suspend (Secret) -> HttpResponse): PeopleResult<ByteArray> {
+        val outcome = session.withAccess { access ->
+            val response = try { request(access) } catch (e: CancellationException) { throw e } catch (e: Exception) { return@withAccess ApiResult.Unreachable(e) }
+            if (!response.status.isSuccess()) return@withAccess ApiResult.Ok(PeopleResult.Refused(""))
+            ApiResult.Ok(runCatching { PeopleResult.Ok(response.body<ByteArray>()) }.getOrElse { PeopleResult.Refused("") })
+        }
+        return (outcome as? AccountOutcome.Ok)?.value ?: PeopleResult.Unreachable
+    }
 
     private fun url(path: String) = baseUrl.trimEnd('/') + path
 
@@ -109,8 +135,35 @@ class PeopleDirectory(private val gateway: PeopleGateway?) {
         val gateway = gateway ?: return
         (gateway.people() as? PeopleResult.Ok)?.value?.let { r ->
             PersonNames.directory = r.people.associate { AccountId(it.accountId) to it.displayName }
+            refreshPhotos(gateway, r.photos)
         }
         (gateway.profile() as? PeopleResult.Ok)?.value?.let { mutableOwnName.value = it.displayName }
+    }
+
+    /**
+     * Keeps exactly the photos the server listed (2026-11-29): one already held at the same version is kept, a new
+     * or changed one is fetched, one no longer listed (they removed it, or left the circle) is dropped.
+     */
+    private suspend fun refreshPhotos(gateway: PeopleGateway, listed: Map<String, Long>) {
+        val held = PersonPhotos.photos.value
+        PersonPhotos.publish(listed.mapNotNull { (id, version) ->
+            val kept = held[id]?.takeIf { it.version == version }
+            val photo = kept ?: (gateway.photo(id) as? PeopleResult.Ok)?.value?.let { PersonPhotos.Photo(version, it) }
+            photo?.let { id to it }
+        }.toMap())
+    }
+
+    /** Sets this person's own photo from a prepared JPEG. Returns null on success, or what to tell them. */
+    suspend fun setOwnPhoto(jpeg: ByteArray): UiText? = when (val r = gateway?.setPhoto(jpeg) ?: return res(R.string.people_no_server)) {
+        is PeopleResult.Ok -> { refresh(); null }
+        is PeopleResult.Refused -> r.message.takeIf { it.isNotBlank() }?.raw() ?: res(R.string.people_photo_refused)
+        PeopleResult.Unreachable -> res(R.string.people_photo_unreachable)
+    }
+
+    suspend fun removeOwnPhoto(): UiText? = when (val r = gateway?.removePhoto() ?: return res(R.string.people_no_server)) {
+        is PeopleResult.Ok -> { refresh(); null }
+        is PeopleResult.Refused -> r.message.takeIf { it.isNotBlank() }?.raw() ?: res(R.string.people_photo_refused)
+        PeopleResult.Unreachable -> res(R.string.people_photo_unreachable)
     }
 
     /** Sets this person's own name. Returns null on success, or what to tell them. */
@@ -122,6 +175,7 @@ class PeopleDirectory(private val gateway: PeopleGateway?) {
 
     fun clear() {
         PersonNames.directory = emptyMap()
+        PersonPhotos.clear()
         mutableOwnName.value = null
     }
 

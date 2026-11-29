@@ -128,6 +128,20 @@ fun Route.locationRoutes(backend: Backend) {
                     ))
                 }
             }
+            rateLimited(limiter, readPolicy, bySubject) {
+                // Somebody's recent trail, for a person they share with (2026-11-29).
+                get("/members/{memberId}/history") {
+                    val actor = call.actor
+                    val circleId = uuid(call.parameters["circleId"]) ?: throw ApiException(ErrorCode.NotFound, "There is no such circle.", reason = CircleReasons.CIRCLE_NOT_FOUND)
+                    val member = uuid(call.parameters["memberId"]) ?: throw ApiException(ErrorCode.NotFound, "There is nobody here by that id.")
+                    val h = locations.memberHistory(actor.accountId, circleId, member).unwrap()
+                    call.respond(com.cirava.contract.v1.MemberHistoryResponse(
+                        member.toString(), h.since,
+                        h.points.map { com.cirava.contract.v1.HistoryPointDto(it.coordinate.latitude, it.coordinate.longitude, it.capturedAt, it.accuracyMeters, it.precision.name) },
+                        h.serverTime
+                    ))
+                }
+            }
             rateLimited(limiter, grantPolicy, bySubject) {
                 post("/location-grants") {
                     val actor = call.actor
@@ -211,7 +225,9 @@ internal fun LatestLocationRow.toDto(now: Instant, freshness: String? = null): M
     // coordinate, so it needs no new consent and gets none. A member this caller may not see never
     // reaches this function — they are in the unavailable list, where "not shared" is a fact about
     // consent rather than an activity (docs/adr/0046).
-    activity = activity, activityCertainty = activityCertainty, activityAt = activityAt
+    activity = activity, activityCertainty = activityCertainty, activityAt = activityAt,
+    // The battery, under the same grant as the position (2026-11-29).
+    batteryPercent = batteryPercent, charging = batteryCharging, batteryAt = batteryAt
 )
 
 internal fun LocationShareGrant.toDto() = LocationGrantDto(id.value, circleId.value, granter.value, recipient.value, scope.name, createdAt, expiresAt, state.name, revokedAt)
@@ -232,6 +248,8 @@ private fun <T> CircleOutcome<T>.unwrap(): T = when (this) {
         is CircleError.Denied -> ApiException(ErrorCode.Forbidden, "You can't do that in this circle.", reason = CircleReasons.DENIED_PREFIX + e.reason.name)
         CircleError.CircleNotFound -> ApiException(ErrorCode.NotFound, "There is no such circle.", reason = CircleReasons.CIRCLE_NOT_FOUND)
         CircleError.GrantNotFound -> ApiException(ErrorCode.NotFound, "There is no such grant.", reason = LocationReasons.PREFIX + "GrantNotFound")
+        // A trail that is not yours to read looks the same as one that does not exist (2026-11-29).
+        CircleError.MembershipNotFound -> ApiException(ErrorCode.NotFound, "There is nobody here by that id.", reason = CircleReasons.MEMBERSHIP_NOT_FOUND)
         is CircleError.InvalidInput -> ApiException(ErrorCode.ValidationFailed, e.message, reason = CircleReasons.INVALID_INPUT)
         else -> ApiException(ErrorCode.Conflict, "That isn't possible right now.", reason = CircleReasons.INVALID_INPUT)
     }

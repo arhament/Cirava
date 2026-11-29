@@ -312,7 +312,10 @@ class LocationCloudService(
             // Omitted rather than sent as Unknown: "could not classify" is the absence of a claim, and
             // the server keeps the last real one instead of being told to forget it.
             activity = reading?.kind?.takeIf { it != com.cirava.app.domain.activity.ActivityKind.Unknown }?.name,
-            activityCertainty = reading?.takeIf { it.kind != com.cirava.app.domain.activity.ActivityKind.Unknown }?.certainty?.name
+            activityCertainty = reading?.takeIf { it.kind != com.cirava.app.domain.activity.ActivityKind.Unknown }?.certainty?.name,
+            // Seen by the same people as the position, nobody else (2026-11-29).
+            batteryPercent = situationSource.batteryPercent(),
+            charging = situationSource.charging()
         )
         when (val r = session.withAccess { api.publish(it, PublishLocationRequest(listOf(point))) }) {
             is AccountOutcome.Ok -> {
@@ -421,6 +424,12 @@ class LocationCloudService(
             ids.forEach { snapshot(api, it) }
             if (realtimeMode == RealtimeModes.WEBSOCKET && realtimeUrl != null) streamLoop(api, realtimeUrl, ids) else pollLoop(api, ids)
         }
+    }
+
+    /** [member]'s recent trail in [circleId], decided by the server under the same grant as the map (2026-11-29). */
+    suspend fun history(circleId: CircleId, member: AccountId): com.cirava.app.domain.identity.AccountOutcome<com.cirava.contract.v1.MemberHistoryResponse> {
+        val api = api ?: return com.cirava.app.domain.identity.AccountOutcome.Offline
+        return session.withAccess { api.history(it, circleId.value, member.value) }
     }
 
     private suspend fun snapshot(api: RemoteLocationApi, circleId: CircleId) {

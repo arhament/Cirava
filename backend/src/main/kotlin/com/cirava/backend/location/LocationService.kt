@@ -174,7 +174,11 @@ class LocationService(
             activityCertainty = if (honest) certainty!!.name else null,
             // Dated from the sample it was derived from, not from arrival: a reader must be able to
             // tell a current activity from one kept through an upload that could not classify.
-            activityAt = if (honest) p.capturedAt else null
+            activityAt = if (honest) p.capturedAt else null,
+            // Battery (V026): a percentage outside 0–100 is dropped, not the point, as with an unknown activity.
+            batteryPercent = p.batteryPercent?.takeIf { it in 0..100 },
+            batteryCharging = p.batteryPercent?.takeIf { it in 0..100 }?.let { p.charging },
+            batteryAt = p.batteryPercent?.takeIf { it in 0..100 }?.let { p.capturedAt }
         )
     }
 
@@ -206,6 +210,33 @@ class LocationService(
     data class VisibleMember(val row: LatestLocationRow, val freshness: String)
     data class Unavailable(val accountId: UUID, val reason: String)
     data class CircleSnapshot(val visible: List<VisibleMember>, val unavailable: List<Unavailable>, val version: String, val serverTime: Instant)
+
+    data class MemberHistory(val since: Instant, val points: List<HistoryRow>, val serverTime: Instant)
+
+    /**
+     * [member]'s recent trail, for [actor] (2026-11-29). The same decision as the circle snapshot: the evaluator over
+     * the rows, with the grant from [member] to [actor] in [circleId]; anything else is "not found", so a refusal says
+     * nothing about whether a trail exists. Only points captured since that grant began, within the retention: what
+     * somebody did before they chose to share is not shown. Each read is audited, without a coordinate.
+     */
+    suspend fun memberHistory(actor: UUID, circleId: UUID, member: UUID): CircleOutcome<MemberHistory> = db.transaction { tx ->
+        val now = clock.instant()
+        val notFound = CircleOutcome.Err(CircleError.MembershipNotFound)
+        if (actor == member) return@transaction notFound
+        val gate = CircleAuthority.authorize(tx, actor, Action.ViewMembers, Resource.CircleResource(CircleId(circleId.toString())), now)
+        if (gate is CircleOutcome.Err) return@transaction gate
+        val grant = LocationStore.liveGrantsIn(tx, circleId).firstOrNull { it.granter.value == member.toString() && it.recipient.value == actor.toString() }
+            ?: return@transaction notFound
+        val ctx = CircleAuthority.context(tx, circleId, actor, member, now)?.copy(locationGrant = grant) ?: return@transaction notFound
+        when (PermissionEvaluator.evaluate(AccountId(actor.toString()), Action.ViewLocation, Resource.MemberResource(CircleId(circleId.toString()), AccountId(member.toString())), ctx)) {
+            is Decision.Denied -> return@transaction notFound
+            is Decision.Allowed -> Unit
+        }
+        val since = maxOf(grant.createdAt, now.minus(history.retention))
+        val points = LocationStore.historySince(tx, member, since)
+        LocationStore.audit(tx, actor, member, circleId, LocationAuditAction.HistoryViewed, now)
+        CircleOutcome.Ok(MemberHistory(since, points, now))
+    }
 
     /**
      * The members of [circleId] the [actor] may see right now, each decided by the evaluator

@@ -38,7 +38,14 @@ data class LocationPointDto(
      */
     val activity: String? = null,
     /** `ActivityCertainty`: Low, Medium or High. Travels with [activity] or not at all. */
-    val activityCertainty: String? = null
+    val activityCertainty: String? = null,
+    /**
+     * The phone's battery, 0–100, and whether it is charging (2026-11-29). Optional: an older phone sends none.
+     * Seen only by people who may see the position, under the same grant; kept with the latest point only, never in
+     * the trail.
+     */
+    val batteryPercent: Int? = null,
+    val charging: Boolean? = null
 )
 
 @Serializable
@@ -84,7 +91,11 @@ data class MemberLocationDto(
     val activity: String? = null,
     val activityCertainty: String? = null,
     /** When the activity was observed. Older than [capturedAt] when the last upload could not classify. */
-    @Serializable(InstantIso::class) val activityAt: Instant? = null
+    @Serializable(InstantIso::class) val activityAt: Instant? = null,
+    /** The member's battery as their phone last said, and when (2026-11-29). Same grant as the position. */
+    val batteryPercent: Int? = null,
+    val charging: Boolean? = null,
+    @Serializable(InstantIso::class) val batteryAt: Instant? = null
 )
 
 /** A member the caller may not see, and the one honest reason the caller is entitled to. */
@@ -324,4 +335,26 @@ data class MemberDrivingDto(
 data class CircleDrivingResponse(
     val members: List<MemberDrivingDto> = emptyList(),
     @Serializable(InstantIso::class) val serverTime: Instant
+)
+
+/**
+ * Somebody's recent trail, as a person they share with may read it (2026-11-29): points captured since the reader's
+ * grant began, within the server's retention, oldest first. Precision is each point's own (an approximate sharer's
+ * trail is approximate).
+ */
+@Serializable
+data class MemberHistoryResponse(
+    val accountId: String,
+    @Serializable(InstantIso::class) val since: Instant,
+    val points: List<HistoryPointDto>,
+    @Serializable(InstantIso::class) val serverTime: Instant
+)
+
+@Serializable
+data class HistoryPointDto(
+    val latitude: Double,
+    val longitude: Double,
+    @Serializable(InstantIso::class) val capturedAt: Instant,
+    val accuracyMeters: Float?,
+    val precision: String
 )

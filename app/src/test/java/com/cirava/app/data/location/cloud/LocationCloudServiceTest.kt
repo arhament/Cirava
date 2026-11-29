@@ -142,6 +142,10 @@ class LocationCloudServiceTest {
 
     private class Situation(private val net: MutableStateFlow<Boolean>) : DeviceSituationSource {
         override val networkAvailable: StateFlow<Boolean> = net
+        var level: Int? = null
+        var plugged: Boolean? = null
+        override fun batteryPercent() = level
+        override fun charging() = plugged
         override fun battery() = BatteryBand.Normal
         override fun powerSave() = false
         override fun situation(account: AccountId, precision: LocationPrecision, foreground: Boolean): Flow<UploadSituation> =
@@ -170,7 +174,7 @@ class LocationCloudServiceTest {
         LocationSample(coordinate, at, at.plusMillis(100), accuracy, null, null, null, LocationSource.Gnss, mode)
     private fun metersNorth(c: Coordinate, m: Double) = Coordinate(c.latitude + m / 111_320.0, c.longitude)
 
-    private class Harness(val identity: Identity, val api: Api, val provider: Provider, val settings: MemorySharingSettings, val net: MutableStateFlow<Boolean>, val foreground: AppForegroundState, val service: LocationCloudService, val remote: RemoteLocationRepository, val engine: DeviceLocationRepository, val continuous: ContinuousSharingController, val notice: Notice)
+    private class Harness(val identity: Identity, val api: Api, val provider: Provider, val settings: MemorySharingSettings, val net: MutableStateFlow<Boolean>, val situation: Situation, val foreground: AppForegroundState, val service: LocationCloudService, val remote: RemoteLocationRepository, val engine: DeviceLocationRepository, val continuous: ContinuousSharingController, val notice: Notice)
 
     /**
      * [store] is the phone's settings file: pass the same one to a second harness to stand for the same phone after the
@@ -195,8 +199,9 @@ class LocationCloudServiceTest {
         val remote = RemoteLocationRepository(Store(), clock, backgroundScope)
         val continuous = ContinuousSharingController(launcher, foreground) { backgroundAllowed }
         val notice = Notice()
-        val service = LocationCloudService(identity, identity, Optional.of(api), engine, Circles(emptyList()), settings, Situation(net), foreground, remote, continuous, BackendEndpoint("http://localhost"), clock, backgroundScope, resumeNotice = notice, sequences = sequences)
-        return Harness(identity, api, provider, settings, net, foreground, service, remote, engine, continuous, notice)
+        val situation = Situation(net)
+        val service = LocationCloudService(identity, identity, Optional.of(api), engine, Circles(emptyList()), settings, situation, foreground, remote, continuous, BackendEndpoint("http://localhost"), clock, backgroundScope, resumeNotice = notice, sequences = sequences)
+        return Harness(identity, api, provider, settings, net, situation, foreground, service, remote, engine, continuous, notice)
     }
 
     private fun on(continuous: Boolean = false): (LocationSharingSettings.Settings) -> LocationSharingSettings.Settings = { it.copy(decision = SharingDecision.Enabled, continuous = continuous) }
@@ -523,5 +528,19 @@ class LocationCloudServiceTest {
         h.foreground.set(false); testScheduler.runCurrent()
         assertEquals(CollectionMode.ContinuousSharing, h.engine.state.value.mode)
         assertEquals(1, launcher.starts)
+    }
+
+    @Test
+    fun `each point carries the phone's battery for the people who may see it, and none when the phone cannot say`() = runTest(StandardTestDispatcher()) {
+        val h = harness()
+        h.settings.update(on()); h.api.given = listOf(grant()); h.service.start(); h.service.refreshVisibility(); testScheduler.runCurrent()
+        h.situation.level = 84; h.situation.plugged = true
+        h.provider.fixes.emit(fix(t0)); testScheduler.runCurrent()
+        val first = h.api.published.single().points.single()
+        assertEquals(84, first.batteryPercent); assertEquals(true, first.charging)
+        h.situation.level = null; h.situation.plugged = null
+        now = t0.plusSeconds(700)
+        h.provider.fixes.emit(fix(t0.plusSeconds(700), metersNorth(home, 500.0))); testScheduler.runCurrent()
+        assertEquals(null, h.api.published.last().points.single().batteryPercent)
     }
 }

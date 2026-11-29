@@ -148,4 +148,17 @@ class RemoteLocationRepositoryTest {
         assertEquals(LocationFreshness.Stale, stale.presentation.freshness)
         assertTrue(stale.presentation.isLastKnown)
     }
+
+    @Test
+    fun `a member's battery arrives with their position, and an impossible level is dropped, not the member`() {
+        val ok = dto(dad, now, 3).copy(batteryPercent = 84, charging = true, batteryAt = now)
+        with(RemoteLocationRepository.Companion) {
+            val r = ok.toRemote()!!
+            assertEquals(84, r.batteryPercent); assertEquals(true, r.charging); assertEquals(now, r.batteryAt)
+            val wrong = dto(dad, now, 4).copy(batteryPercent = 150, charging = true, batteryAt = now).toRemote()!!
+            assertEquals(null, wrong.batteryPercent); assertEquals(null, wrong.charging); assertEquals(null, wrong.batteryAt)
+            // Kept through the phone's own cache.
+            assertEquals(84, r.toDto().toRemote()!!.batteryPercent)
+        }
+    }
 }

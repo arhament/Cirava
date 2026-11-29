@@ -238,7 +238,7 @@ class RemoteLocationRepository(
      */
     override fun observe(subject: AccountId): Flow<List<MemberLocation>> = combine(circles, ticker()) { m, _ ->
         val now = clock.instant()
-        m.values.flatMap { it.visible.values }.filter { it.subject != subject }.distinctBy { it.subject }.map { r -> MemberLocation(r.subject, present(r, now), Decision.Allowed(Basis.LocationGrant), readingOf(r)) }
+        m.values.flatMap { it.visible.values }.filter { it.subject != subject }.distinctBy { it.subject }.map { r -> MemberLocation(r.subject, present(r, now), Decision.Allowed(Basis.LocationGrant), readingOf(r), batteryOf(r)) }
     }.distinctUntilChanged()
 
 
@@ -251,6 +251,13 @@ class RemoteLocationRepository(
      * accept is dropped rather than coerced: no activity is a true statement, and a corrected one
      * would not be.
      */
+    /** Their battery, when their phone sent one (2026-11-29). */
+    private fun batteryOf(r: RemoteLocation): com.cirava.app.domain.map.BatteryReading? {
+        val percent = r.batteryPercent ?: return null
+        val at = r.batteryAt ?: return null
+        return com.cirava.app.domain.map.BatteryReading(percent, r.charging, at)
+    }
+
     private fun readingOf(r: RemoteLocation): com.cirava.app.domain.activity.ActivityReading? {
         val kind = r.activity ?: return null
         val certainty = r.activityCertainty ?: return null
@@ -297,12 +304,17 @@ class RemoteLocationRepository(
                 runCatching { LocationSource.valueOf(source) }.getOrDefault(LocationSource.Unknown), mocked, speedMps, bearingDegrees, deviceSeq,
                 activity = if (both) kind else null,
                 activityCertainty = if (both) certainty else null,
-                activityAt = if (both) activityAt else null)
+                activityAt = if (both) activityAt else null,
+                // A battery outside 0–100 is dropped, not the member.
+                batteryPercent = batteryPercent?.takeIf { it in 0..100 },
+                charging = batteryPercent?.takeIf { it in 0..100 }?.let { charging },
+                batteryAt = batteryPercent?.takeIf { it in 0..100 }?.let { batteryAt })
         }.getOrNull()
 
         fun RemoteLocation.toDto() = MemberLocationDto(
             subject.value, coordinate.latitude, coordinate.longitude, capturedAt, serverReceivedAt, accuracyMeters, precision.name, source.name,
-            mocked, speedMps, bearingDegrees, deviceSeq, "", activity?.name, activityCertainty?.name, activityAt
+            mocked, speedMps, bearingDegrees, deviceSeq, "", activity?.name, activityCertainty?.name, activityAt,
+            batteryPercent = batteryPercent, charging = charging, batteryAt = batteryAt
         )
     }
 }

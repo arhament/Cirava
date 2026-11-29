@@ -37,11 +37,18 @@ data class LatestLocationRow(
      */
     val activity: String? = null,
     val activityCertainty: String? = null,
-    val activityAt: Instant? = null
+    val activityAt: Instant? = null,
+    /** The phone's battery, as it said with this point or an earlier one (V026). */
+    val batteryPercent: Int? = null,
+    val batteryCharging: Boolean? = null,
+    val batteryAt: Instant? = null
 )
 
 /** Location audit action: actor, subject, scope, time — never a coordinate (docs/adr/0038 §64). */
-enum class LocationAuditAction { ShareGranted, ShareRevoked, ShareExpired, PublishingStarted, PublishingStopped, ViewDenied, SubscriptionDenied, HistoryDeleted }
+enum class LocationAuditAction { ShareGranted, ShareRevoked, ShareExpired, PublishingStarted, PublishingStopped, ViewDenied, SubscriptionDenied, HistoryDeleted, HistoryViewed }
+
+/** One trail point as a reader may see it: no device, sequence or source. */
+data class HistoryRow(val capturedAt: Instant, val coordinate: Coordinate, val accuracyMeters: Float?, val precision: LocationPrecision)
 
 /**
  * Rows for the location cloud (docs/adr/0038). Coordinates travel as two doubles and
@@ -106,7 +113,7 @@ object LocationStore {
 
     // ---- latest ---------------------------------------------------------------------------------------------------
 
-    private const val LATEST_COLUMNS = "account_id, device_id, device_seq, captured_at, received_at, ST_Y(point::geometry) AS lat, ST_X(point::geometry) AS lon, accuracy_m, precision, source, mocked, speed_mps, bearing_deg, activity, activity_certainty, activity_at"
+    private const val LATEST_COLUMNS = "account_id, device_id, device_seq, captured_at, received_at, ST_Y(point::geometry) AS lat, ST_X(point::geometry) AS lon, accuracy_m, precision, source, mocked, speed_mps, bearing_deg, activity, activity_certainty, activity_at, battery_percent, battery_charging, battery_at"
 
     fun latest(tx: Tx, accountId: UUID, forUpdate: Boolean = false): LatestLocationRow? =
         tx.queryOne("SELECT $LATEST_COLUMNS FROM latest_locations WHERE account_id = ?" + if (forUpdate) " FOR UPDATE" else "", accountId) { it.toLatest() }
@@ -126,18 +133,21 @@ object LocationStore {
             // *did* know. The reader re-derives staleness from activity_at, exactly as it already does
             // for the position from captured_at, so a kept activity cannot be mistaken for a current
             // one (docs/adr/0046).
-            """INSERT INTO latest_locations (account_id, device_id, device_seq, captured_at, received_at, point, accuracy_m, precision, source, mocked, speed_mps, bearing_deg, activity, activity_certainty, activity_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """INSERT INTO latest_locations (account_id, device_id, device_seq, captured_at, received_at, point, accuracy_m, precision, source, mocked, speed_mps, bearing_deg, activity, activity_certainty, activity_at, battery_percent, battery_charging, battery_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (account_id) DO UPDATE SET device_id = EXCLUDED.device_id, device_seq = EXCLUDED.device_seq, captured_at = EXCLUDED.captured_at,
                received_at = EXCLUDED.received_at, point = EXCLUDED.point, accuracy_m = EXCLUDED.accuracy_m, precision = EXCLUDED.precision, source = EXCLUDED.source,
                mocked = EXCLUDED.mocked, speed_mps = EXCLUDED.speed_mps, bearing_deg = EXCLUDED.bearing_deg,
                activity = COALESCE(EXCLUDED.activity, latest_locations.activity),
                activity_certainty = COALESCE(EXCLUDED.activity_certainty, latest_locations.activity_certainty),
                activity_at = COALESCE(EXCLUDED.activity_at, latest_locations.activity_at),
+               battery_percent = CASE WHEN EXCLUDED.battery_at IS NULL THEN latest_locations.battery_percent ELSE EXCLUDED.battery_percent END,
+               battery_charging = CASE WHEN EXCLUDED.battery_at IS NULL THEN latest_locations.battery_charging ELSE EXCLUDED.battery_charging END,
+               battery_at = COALESCE(EXCLUDED.battery_at, latest_locations.battery_at),
                updated_at = EXCLUDED.updated_at""",
             row.accountId, row.deviceId, row.deviceSeq, row.capturedAt, row.receivedAt, row.coordinate.longitude, row.coordinate.latitude,
             row.accuracyMeters, row.precision, row.source, row.mocked, row.speedMps, row.bearingDegrees,
-            row.activity, row.activityCertainty, row.activityAt, row.receivedAt
+            row.activity, row.activityCertainty, row.activityAt, row.batteryPercent, row.batteryCharging, row.batteryAt, row.receivedAt
         )
     }
 
@@ -158,6 +168,9 @@ object LocationStore {
         bearingDegrees = getObject("bearing_deg")?.let { (it as Number).toFloat() },
         activity = getString("activity"),
         activityCertainty = getString("activity_certainty"),
+        batteryPercent = getObject("battery_percent")?.let { (it as Number).toInt() },
+        batteryCharging = getObject("battery_charging") as Boolean?,
+        batteryAt = instantOrNull("battery_at"),
         activityAt = instantOrNull("activity_at")
     )
 
@@ -182,6 +195,13 @@ object LocationStore {
             row.accuracyMeters, row.precision, row.source, row.mocked
         )
     }
+
+    /** [accountId]'s trail captured at or after [since], oldest first (2026-11-29). */
+    fun historySince(tx: Tx, accountId: UUID, since: Instant): List<HistoryRow> =
+        tx.query(
+            "SELECT captured_at, ST_Y(point::geometry) AS lat, ST_X(point::geometry) AS lon, accuracy_m, precision FROM location_history WHERE account_id = ? AND captured_at >= ? ORDER BY captured_at",
+            accountId, since
+        ) { HistoryRow(it.instant("captured_at"), Coordinate(it.getDouble("lat"), it.getDouble("lon")), it.getObject("accuracy_m")?.let { a -> (a as Number).toFloat() }, LocationPrecision.valueOf(it.getString("precision"))) }
 
     /** The capture time of the newest trail point, to space the trail (server-side downsampling). */
     fun lastHistoryCapturedAt(tx: Tx, accountId: UUID): Instant? =

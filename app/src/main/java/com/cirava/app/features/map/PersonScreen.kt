@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -62,8 +61,8 @@ import java.time.Instant
 /**
  * One person (2026-11-28): who they are, where they are and how sure that is, and what can be done about it. The
  * only place Route here lives. Built from what the map already holds, under the same server authorization: a person
- * who does not share with this viewer has no position here either. What Cirava does not have (battery, history) is
- * said, not invented.
+ * who does not share with this viewer has no position here either. Their recent places come from the server under the
+ * same grant, only since it began (2026-11-29).
  */
 @Composable
 fun PersonScreen(
@@ -83,11 +82,16 @@ fun PersonScreen(
     val addresses by map.addresses.collectAsStateWithLifecycle()
     val sharingUi = sharing?.ui?.collectAsStateWithLifecycle()?.value
     val view = personView(state.withNames(names), account)
+    val visible = view.marker != null
+    val history by androidx.compose.runtime.produceState<com.cirava.app.domain.map.PersonHistory>(com.cirava.app.domain.map.PersonHistory.Loading, account, visible) {
+        value = if (visible) map.history(account) else com.cirava.app.domain.map.PersonHistory.Unavailable
+    }
     val mine = sharingUi?.given?.filter { it.grant.recipient == account }.orEmpty()
     val offers = sharingUi?.shareable?.filter { it.account == account }.orEmpty()
     PersonContent(
         view = view,
         address = view.marker?.let { addresses[it.id] },
+        history = history,
         mapAvailable = state.availability == MapAvailability.Available,
         sharingWithThem = mine.map { (it.circleName ?: "") to it.grant.expiresAt },
         canShareWith = offers,
@@ -146,6 +150,8 @@ fun PersonContent(
     view: PersonView,
     /** Where they are in words, when not at a saved place and the phone could name it (2026-11-29). */
     address: String? = null,
+    /** Their recent places (2026-11-29); shown only while they share with this viewer. */
+    history: com.cirava.app.domain.map.PersonHistory = com.cirava.app.domain.map.PersonHistory.Unavailable,
     mapAvailable: Boolean,
     sharingWithThem: List<Pair<String, Instant?>>,
     canShareWith: List<Shareable>,
@@ -176,6 +182,11 @@ fun PersonContent(
                             if (m.accuracyMode == LocationAccuracyMode.Approximate) stringResource(R.string.person_approximate)
                             else stringResource(R.string.person_precise, (m.accuracyRadiusMeters ?: 0f).toInt()),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        // Battery, with its own age when it is older than the position's (2026-11-29).
+                        Text(
+                            m.battery?.let { b -> stringResource(R.string.person_battery, batteryLabel(b)) } ?: stringResource(R.string.person_battery_unknown),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("person.battery")
                         )
                     } else {
                         Text(view.hiddenReason?.resolve() ?: stringResource(R.string.person_not_sharing), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("person.hidden"))
@@ -219,17 +230,54 @@ fun PersonContent(
                 }
             } else Text(stringResource(R.string.person_they_dont_see_you, view.name), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-            HorizontalDivider()
-            // Said plainly rather than faked.
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
-                    Text(stringResource(R.string.person_not_available_title), style = MaterialTheme.typography.titleSmall)
-                    Text(stringResource(R.string.person_battery_not_shared), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(stringResource(R.string.person_history_not_shared), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (m != null) {
+                HorizontalDivider()
+                PersonHistorySection(history)
+            }
+        }
+    }
+}
+
+/** Recent places: each stop with where, when and how long, newest first (2026-11-29). */
+@Composable
+private fun PersonHistorySection(history: com.cirava.app.domain.map.PersonHistory) {
+    Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs), modifier = Modifier.fillMaxWidth().testTag("person.history")) {
+        Text(stringResource(R.string.person_history_title), style = MaterialTheme.typography.titleSmall)
+        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+        when (history) {
+            com.cirava.app.domain.map.PersonHistory.Loading -> Text(stringResource(R.string.person_history_loading), style = MaterialTheme.typography.bodySmall, color = quiet)
+            com.cirava.app.domain.map.PersonHistory.Unavailable -> Text(stringResource(R.string.person_history_unavailable), style = MaterialTheme.typography.bodySmall, color = quiet, modifier = Modifier.testTag("person.history.unavailable"))
+            is com.cirava.app.domain.map.PersonHistory.Loaded -> {
+                Text(stringResource(R.string.person_history_since, clockTime(history.since)), style = MaterialTheme.typography.bodySmall, color = quiet)
+                if (history.stays.isEmpty()) Text(stringResource(R.string.person_history_empty), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("person.history.empty"))
+                history.stays.forEachIndexed { i, s ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = CiravaSpacing.xs).testTag("person.history.stay.$i")) {
+                        Text(s.place?.resolve() ?: s.address ?: stringResource(R.string.person_history_unnamed), style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            stringResource(R.string.person_history_span, clockTime(s.stay.from), clockTime(s.stay.to), stayLength(s.stay.duration)),
+                            style = MaterialTheme.typography.bodySmall, color = quiet
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+/** "9:10 AM" today, "Sat 9:10 AM" on another day, in the phone's own zone and format. */
+@Composable
+private fun clockTime(at: Instant): String {
+    val zone = java.time.ZoneId.systemDefault()
+    val time = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT).withZone(zone).format(at)
+    val today = java.time.LocalDate.now(zone)
+    return if (at.atZone(zone).toLocalDate() == today) time
+    else java.time.format.DateTimeFormatter.ofPattern("EEE").withZone(zone).format(at) + " " + time
+}
+
+@Composable
+private fun stayLength(d: java.time.Duration): String {
+    val h = d.toHours().toInt(); val m = (d.toMinutes() % 60).toInt()
+    return if (h > 0) stringResource(R.string.history_duration_hm, h, m) else stringResource(R.string.history_duration_m, m)
 }
 
 @Composable

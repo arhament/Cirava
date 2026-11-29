@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -172,12 +173,13 @@ fun CiravaGoogleMap(
             Polyline(points = line, color = scheme.primary.copy(alpha = 0.35f), width = 26f, zIndex = 0f)
             Polyline(points = line, color = scheme.primary, width = 12f, zIndex = 0f)
         }
+        val photoVersions = com.cirava.app.data.people.PersonPhotos.photos.collectAsState().value.mapValues { it.value.version }
         groups.forEach { g ->
             val names = g.members.map { it.name.resolve() }
             val groupDescription = androidx.compose.ui.res.pluralStringResource(R.plurals.map_group_description, g.members.size, g.members.size, names.joinToString())
             key("group:" + g.members.joinToString { it.id }) {
                 MarkerComposable(
-                    "group", names, g.members.map { it.account?.value }, g.members.map { it.freshness },
+                    "group", names, g.members.map { it.account?.value }, g.members.map { it.freshness }, g.members.map { photoVersions[it.account?.value] },
                     state = rememberUpdatedMarkerState(g.center.toLatLng()),
                     title = names.joinToString(),
                     contentDescription = groupDescription,
@@ -216,7 +218,7 @@ fun CiravaGoogleMap(
                 val markerLabel = marker.label.resolve()
                 val glyph = if (marker.kind == MarkerKind.Place) MarkerGlyphs.placeGlyph(marker.placeKind) else MarkerGlyphs.initial(markerLabel)
                 MarkerComposable(
-                    marker.kind, glyph, fill, ink, marker.account?.value ?: "", marker.freshness ?: "none",
+                    marker.kind, glyph, fill, ink, marker.account?.value ?: "", marker.freshness ?: "none", photoVersions[marker.account?.value] ?: 0L,
                     state = rememberUpdatedMarkerState(position),
                     title = markerLabel,
                     contentDescription = pinDescription,

@@ -19,6 +19,8 @@ import com.cirava.contract.v1.ProfileResponse
 import com.cirava.contract.v1.SessionGrant
 import com.cirava.contract.v1.UpdateProfileRequest
 import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -178,5 +180,76 @@ class ProfileFlowTest {
         assertEquals("Ana", client.people(ben)[ana.accountId])
         client.post("/v1/safety/contacts/$contact/answer") { body(ben, """{"ownerId":"${ana.accountId}","accept":false}""") }
         assertNull(client.people(ben)[ana.accountId], "declined")
+    }
+
+    // ---- photos (2026-11-29) ----------------------------------------------------------------------------------------
+
+    /** A real JPEG with an EXIF block carrying a marker string, so the test can see the server drop it. */
+    private fun jpegWithExif(w: Int = 400, h: Int = 300): ByteArray {
+        val img = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g = img.createGraphics(); g.color = java.awt.Color(200, 60, 60); g.fillRect(0, 0, w, h); g.dispose()
+        val plain = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "jpg", it) }.toByteArray()
+        val payload = "Exif  GPS-SECRET-33.7,73.0".toByteArray()
+        val app1 = byteArrayOf(0xFF.toByte(), 0xE1.toByte(), ((payload.size + 2) shr 8).toByte(), ((payload.size + 2) and 0xFF).toByte()) + payload
+        return plain.copyOfRange(0, 2) + app1 + plain.copyOfRange(2, plain.size)
+    }
+
+    private suspend fun HttpClient.photo(grant: SessionGrant, bytes: ByteArray): HttpResponse = put("/v1/account/profile/photo") {
+        auth(grant); contentType(ContentType.Image.JPEG); setBody(bytes)
+    }
+
+    private suspend fun HttpClient.photos(grant: SessionGrant): Map<String, Long> =
+        get("/v1/people") { auth(grant) }.parse(PeopleResponse.serializer()).photos
+
+    @Test
+    fun aPhotoIsSeenByExactlyThePeopleWhoSeeTheName_withoutItsMetadata() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val cai = signIn(client, "cai")
+        client.circle(ana, ben)
+        val upload = jpegWithExif()
+        assertTrue(String(upload, Charsets.ISO_8859_1).contains("GPS-SECRET"))
+        val stored = client.photo(ana, upload)
+        assertEquals(HttpStatusCode.OK, stored.status, stored.bodyAsText())
+        assertEquals(1L, client.photos(ben)[ana.accountId])
+        assertEquals(1L, client.photos(ana)[ana.accountId], "you see your own")
+        assertTrue(client.photos(cai).isEmpty(), "a stranger sees no photo")
+
+        val seen = client.get("/v1/people/${ana.accountId}/photo") { auth(ben) }
+        assertEquals(HttpStatusCode.OK, seen.status)
+        val bytes = seen.body<ByteArray>()
+        assertFalse(String(bytes, Charsets.ISO_8859_1).contains("GPS-SECRET"), "the server re-encodes; nothing the camera wrote survives")
+        val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes))
+        assertEquals(ProfilePhotos.PHOTO_SIDE, img.width); assertEquals(ProfilePhotos.PHOTO_SIDE, img.height)
+        assertEquals(HttpStatusCode.NotFound, client.get("/v1/people/${ana.accountId}/photo") { auth(cai) }.status)
+        assertEquals(HttpStatusCode.NotFound, client.get("/v1/people/not-an-id/photo") { auth(ben) }.status)
+
+        // Replacing bumps the version; removing takes it away for everyone.
+        assertEquals(HttpStatusCode.OK, client.photo(ana, jpegWithExif(300, 500)).status)
+        assertEquals(2L, client.photos(ben)[ana.accountId])
+        assertEquals(HttpStatusCode.NoContent, client.delete("/v1/account/profile/photo") { auth(ana) }.status)
+        assertTrue(client.photos(ben).isEmpty())
+        assertEquals(HttpStatusCode.NotFound, client.get("/v1/people/${ana.accountId}/photo") { auth(ben) }.status)
+    }
+
+    @Test
+    fun somethingThatIsNotAPicture_orTooLarge_isRefused() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana")
+        val text = client.photo(ana, ByteArray(500) { 'a'.code.toByte() })
+        assertEquals(HttpStatusCode.BadRequest, text.status)
+        assertTrue(text.bodyAsText().contains(ProfileReasons.INVALID_PHOTO))
+        // A JPEG header on garbage is not a picture either.
+        assertEquals(HttpStatusCode.BadRequest, client.photo(ana, byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + ByteArray(500)).status)
+        assertEquals(HttpStatusCode.PayloadTooLarge, client.photo(ana, ByteArray(ProfilePhotos.MAX_UPLOAD_BYTES + 1)).status)
+        assertTrue(client.photos(ana).isEmpty())
+    }
+
+    @Test
+    fun aFormerCircleMateLosesThePhotoWithTheName() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val family = client.circle(ana, ben)
+        client.photo(ana, jpegWithExif())
+        assertEquals(HttpStatusCode.OK, client.get("/v1/people/${ana.accountId}/photo") { auth(ben) }.status)
+        client.post("/v1/circles/$family/leave") { auth(ben); header("Idempotency-Key", UUID.randomUUID().toString()) }
+        assertEquals(HttpStatusCode.NotFound, client.get("/v1/people/${ana.accountId}/photo") { auth(ben) }.status)
+        assertTrue(client.photos(ben).isEmpty())
     }
 }

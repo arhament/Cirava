@@ -10,7 +10,11 @@ import com.cirava.contract.v1.ProfileReasons
 import com.cirava.contract.v1.ProfileResponse
 import com.cirava.contract.v1.UpdateProfileRequest
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.request.receive
 import io.ktor.server.request.receiveText
+import io.ktor.server.response.header
+import io.ktor.server.response.respondBytes
+import io.ktor.server.routing.delete
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -52,12 +56,39 @@ fun Route.profileRoutes(backend: Backend) {
                         is ProfileService.Outcome.Invalid -> throw ApiException(ErrorCode.ValidationFailed, outcome.message, reason = ProfileReasons.INVALID_NAME)
                     }
                 }
+                // Your photo (2026-11-29): the raw picture as the body; the server keeps a re-encoded square.
+                put("/photo") {
+                    val actor = call.actor.accountId
+                    val raw = call.receive<ByteArray>()
+                    if (raw.size > com.cirava.backend.accounts.ProfilePhotos.MAX_UPLOAD_BYTES) throw ApiException(ErrorCode.PayloadTooLarge, "That photo is too large.")
+                    when (val outcome = profiles.setPhoto(actor, raw)) {
+                        is ProfileService.PhotoOutcome.Ok -> call.respond(com.cirava.contract.v1.PhotoResponse(actor.toString(), outcome.version))
+                        is ProfileService.PhotoOutcome.Invalid -> throw ApiException(ErrorCode.ValidationFailed, outcome.message, reason = ProfileReasons.INVALID_PHOTO)
+                    }
+                }
+                delete("/photo") {
+                    profiles.removePhoto(call.actor.accountId)
+                    call.respond(io.ktor.http.HttpStatusCode.NoContent)
+                }
             }
         }
         rateLimited(limiter, readPolicy, bySubject) {
             get("/people") {
                 val names = profiles.visibleNames(call.actor.accountId)
-                call.respond(PeopleResponse(names.map { (id, name) -> PersonDto(id.toString(), name) }.sortedBy { it.accountId }))
+                val photos = profiles.visiblePhotos(call.actor.accountId)
+                call.respond(PeopleResponse(
+                    names.map { (id, name) -> PersonDto(id.toString(), name) }.sortedBy { it.accountId },
+                    photos.mapKeys { it.key.toString() }
+                ))
+            }
+            // Somebody's photo, for exactly the people who may see their name; anyone else gets "not found".
+            get("/people/{accountId}/photo") {
+                val subject = runCatching { java.util.UUID.fromString(call.parameters["accountId"]) }.getOrNull()
+                    ?: throw ApiException(ErrorCode.NotFound, "There is no photo here.")
+                val (version, bytes) = profiles.photo(call.actor.accountId, subject) ?: throw ApiException(ErrorCode.NotFound, "There is no photo here.")
+                call.response.header(io.ktor.http.HttpHeaders.ETag, "\"p$version\"")
+                call.response.header(io.ktor.http.HttpHeaders.CacheControl, "private, no-store")
+                call.respondBytes(bytes, io.ktor.http.ContentType.Image.JPEG)
             }
         }
     }

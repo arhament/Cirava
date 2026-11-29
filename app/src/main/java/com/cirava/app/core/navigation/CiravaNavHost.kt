@@ -992,6 +992,9 @@ fun CiravaNavHost(
                         membershipBadge = membershipBadge,
                         displayName = people?.ownName?.collectAsStateWithLifecycle()?.value,
                         onSaveName = people?.takeIf { it.editable }?.let { vm -> { name: String? -> vm.setOwnName(name) } },
+                        hasPhoto = people?.hasPhoto?.collectAsStateWithLifecycle()?.value == true,
+                        onSavePhoto = people?.takeIf { it.editable }?.let { vm -> { jpeg: ByteArray? -> vm.setOwnPhoto(jpeg) } },
+                        onRemovePhoto = people?.takeIf { it.editable }?.let { vm -> { vm.removeOwnPhoto() } },
                         onSignOut = onSignOut
                     )
                 }

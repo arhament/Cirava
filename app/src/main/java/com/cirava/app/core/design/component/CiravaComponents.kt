@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -27,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -75,7 +77,19 @@ fun PersonAvatar(
         contentAlignment = Alignment.Center
     ) {
         val tone = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else ink
-        if (com.cirava.app.domain.identity.PersonNames.isUnnamed(name)) {
+        // Their photo, when they chose one and this person may see it (2026-11-29); dimmed like the initials.
+        val held = androidx.compose.runtime.produceState<com.cirava.app.data.people.PersonPhotos.Photo?>(null, key) {
+            com.cirava.app.data.people.PersonPhotos.photos.collect { value = it[key] }
+        }.value
+        val photo = androidx.compose.runtime.remember(held) {
+            held?.let { runCatching { android.graphics.BitmapFactory.decodeByteArray(it.jpeg, 0, it.jpeg.size)?.asImageBitmap() }.getOrNull() }
+        }
+        if (photo != null) {
+            androidx.compose.foundation.Image(
+                bitmap = photo, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                alpha = if (dimmed) 0.5f else 1f, modifier = Modifier.fillMaxSize()
+            )
+        } else if (com.cirava.app.domain.identity.PersonNames.isUnnamed(name)) {
             Icon(Icons.Filled.Person, contentDescription = null, tint = tone, modifier = Modifier.size(size * 0.55f))
         } else {
             Text(initials(name), color = tone, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.36f).sp)

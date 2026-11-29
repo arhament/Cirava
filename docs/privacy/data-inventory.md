@@ -25,11 +25,12 @@ What the phone keeps (encrypted with a Keystore key, wiped at sign-out) is liste
 | `memberships` | Who is in a circle, role, state | The person and the circle | Until removed | Cascade | `circles` |
 | `invitations` | Invitations: inviter, recipient, **hash** of the token | Inviter and circle | Until used, revoked or expired | Cascade (inviter or recipient) | `invitationsSent` (no hash) |
 | `circle_events` | A circle's history: who joined, left, changed role | The circle | Until 30 days after the circle is dissolved | The person's id cleared (NULL) from events they took part in; the events stay as the circle's history | `circleEventsAboutYou` |
+| `profile_photos` | An optional profile photo: one 256-pixel square JPEG the server re-encodes (no camera metadata kept); seen by the same people as the display name (2026-11-29) | The person | Until replaced or removed | Cascade | `profilePhoto` |
 | `location_grants` | Location consent: granter, recipient, times, revocation | Both people | Until revoked or expired | Cascade | `locationSharing` |
-| `latest_locations` | The person's latest point, accuracy, activity | The person | Until they stop sharing, sign out or delete it | Cascade | `latestLocation` |
-| `location_history` | The person's trail | The person | 1 day (configurable), 400 points max | Cascade | `locationHistory` |
+| `latest_locations` | The person's latest point, accuracy, activity, and battery level and charging (V026; seen only under the same grant as the point) | The person | Until they stop sharing, sign out or delete it | Cascade | `latestLocation` |
+| `location_history` | The person's trail. Readable by a person they share with, only points since that grant began (2026-11-29); each read is audited | The person | 1 day (configurable), 400 points max | Cascade | `locationHistory` |
 | `location_publications` | Per-device sequence cursor | The person | Until deleted | Cascade | Not exported (a counter) |
-| `location_audit` | Who viewed or was refused a person's location; never a coordinate | The subject | Until deleted | Cascade as subject; unlinked as viewer | `locationAccessLog` |
+| `location_audit` | Who viewed or was refused a person's location, and who read their recent places (`HistoryViewed`); never a coordinate | The subject | Until deleted | Cascade as subject; unlinked as viewer | `locationAccessLog` |
 | `trips` | A trip: destination label, state, ETA | The traveller | 60 min after it ends | Cascade | `trips` |
 | `trip_shares` | Trip consent: which circle may see it | The traveller | With the trip | Cascade | `tripShares` |
 | `gatherings` | Events: title, notes, time, venue | The host | Until cancelled + 30 days | Cascade | `gatheringsHosted` |
@@ -77,5 +78,8 @@ memberships, places, the location engine's latest fix, the location cloud cache,
 account: not decided / on / paused, with precision and continuous; kept across sign-out, deleted with the account,
 docs/adr/0054), trips, the planner
 cache, messages and drafts and private labels, safety sessions and alerts, driving summaries (7 days),
-automations, and which notifications were already shown. Nothing on the phone is sent anywhere except
-through the routes above.
+automations, and which notifications were already shown. Profile photos of people this person may see are held in
+memory only and dropped at sign-out (2026-11-29). Nothing on the phone is sent anywhere except through the routes
+above, and one more: to put a street name on a person who is not at a saved place, the phone asks Android's geocoder
+(on most phones, Google Play services) about that person's position, rounded to about 11 m (about 1 km when they share
+approximately). Only positions this viewer is already allowed to see; no account id or name goes with it.
