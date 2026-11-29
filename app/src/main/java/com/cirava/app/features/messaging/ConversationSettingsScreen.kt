@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -166,10 +167,11 @@ fun ConversationSettingsContent(
                     }
                     reportingAccount?.let { (account, shown) ->
                         val id = AccountId(account)
+                        val photos by com.cirava.app.data.people.PersonPhotos.photos.collectAsState()
                         com.cirava.app.features.trust.ReportSheet(
                             subject = com.cirava.app.features.trust.ReportSubject.Person(
                                 id, shown,
-                                hasPhoto = com.cirava.app.data.people.PersonPhotos.photos.value.containsKey(account),
+                                hasPhoto = photos.containsKey(account),
                                 hasName = com.cirava.app.domain.identity.PersonNames.directory[id] != null
                             ),
                             onDismiss = { reportingAccount = null }

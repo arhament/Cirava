@@ -1058,8 +1058,8 @@ fun CiravaNavHost(
                             onExport = vm::export,
                             onDeleteLocationData = vm::deleteLocationData,
                             terms = termsStatus?.let { s ->
-                                if (s.upToDate) context.getString(com.cirava.app.R.string.privacy_terms_accepted, com.cirava.app.features.trust.termsAcceptedDate(s.acceptedAt) ?: s.currentVersion)
-                                else context.getString(com.cirava.app.R.string.privacy_terms_pending)
+                                if (s.upToDate) androidx.compose.ui.res.stringResource(com.cirava.app.R.string.privacy_terms_accepted, com.cirava.app.features.trust.termsAcceptedDate(s.acceptedAt) ?: s.currentVersion)
+                                else androidx.compose.ui.res.stringResource(com.cirava.app.R.string.privacy_terms_pending)
                             },
                             onOpenTerms = { navController.navigate(CiravaDestinations.Main.TERMS) { launchSingleTop = true } }
                         )
