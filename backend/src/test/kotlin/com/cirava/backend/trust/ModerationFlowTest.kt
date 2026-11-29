@@ -232,4 +232,50 @@ class ModerationFlowTest {
         assertFalse(export.contains("scared"))
         assertFalse(export.contains("moderation", ignoreCase = true))
     }
+
+    // ---- findings of the pre-terms review (29 Nov 2026) ----------------------------------------------------------
+
+    @Test
+    fun `the allowlist is a file - one name per line, comments ignored, a missing file means nobody`() {
+        val f = java.io.File.createTempFile("moderators", ".txt")
+        try {
+            f.writeText("owner\n# a comment\n  second-mod  # trailing comment\n\n")
+            assertEquals(setOf("owner", "second-mod"), ModerateCommand.moderatorsFromFile(f.path))
+        } finally { f.delete() }
+        assertTrue(ModerateCommand.moderatorsFromFile("/no/such/file").isEmpty())
+        // The command no longer reads the allowlist from its environment at all (M-1).
+        val source = java.io.File("src/main/kotlin/com/cirava/backend/trust/ModerateCommand.kt").readText()
+        assertFalse(source.contains("getenv(\"CIRAVA_MODERATORS\")"))
+    }
+
+    @Test
+    fun `claiming twice is one claim`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val id = client.reported(ana, ben)
+        assertEquals(ModerationService.Outcome.Done, moderation.claim("owner", id))
+        assertEquals(ModerationService.Outcome.Done, moderation.claim("owner", id))
+        assertEquals(1L, backend.db.read { tx -> tx.queryOne("SELECT count(*) FROM moderation_actions WHERE action = 'Claim'") { it.getLong(1) }!! })
+    }
+
+    @Test
+    fun `records follow their report - kept while it is open, gone 180 days after it closes - and late reports are counted, not deleted`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val open = client.reported(ana, ben)
+        moderation.claim("owner", open)
+        val closedId = client.post("/v1/reports") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(SubmitReportRequest.serializer(), SubmitReportRequest(UUID.randomUUID().toString(), ReportTargets.PERSON, ben.accountId, null, null, ReportReasons.SPAM)))
+        }.parse(ReportReceipt.serializer()).reportId
+        moderation.decide("owner", UUID.fromString(closedId), ModerationService.Decision.Dismiss, "Not spam")
+
+        clock.advance(181L * 86_400)
+        moderation.runUpkeep()
+        val left = backend.db.read { tx -> tx.query("SELECT action FROM moderation_actions ORDER BY created_at") { it.getString(1) } }
+        assertEquals(listOf("Claim"), left, "the open report's claim stays; the closed report's decision went with it")
+        assertEquals(ReportStatuses.UNDER_REVIEW, status(open), "a late report is never deleted for being late")
+        assertEquals(1, backend.db.read { tx -> moderation.overdueCount(tx, clock.instant().minus(java.time.Duration.ofDays(ModerationService.REVIEW_TARGET_DAYS))) })
+        val out = ByteArrayOutputStream()
+        ModerateCommand.run(moderation, "owner", listOf("queue"), PrintStream(out))
+        assertTrue(out.toString().contains("OVERDUE"))
+    }
 }

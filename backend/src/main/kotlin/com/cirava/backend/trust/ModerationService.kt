@@ -37,7 +37,9 @@ class ModerationService(
         data class Refused(val why: String) : Outcome
     }
 
-    data class QueueItem(val id: UUID, val target: String, val reason: String, val status: String, val createdAt: Instant, val escalated: Boolean, val priorAboutSubject: Int)
+    data class QueueItem(val id: UUID, val target: String, val reason: String, val status: String, val createdAt: Instant, val escalated: Boolean, val priorAboutSubject: Int) {
+        fun ageDays(now: Instant): Long = Duration.between(createdAt, now).toDays()
+    }
 
     data class ReportDetail(
         val id: UUID, val target: String, val reason: String, val status: String, val details: String?,
@@ -92,8 +94,11 @@ class ModerationService(
         if (!allowed(moderator)) return Outcome.Refused("not a moderator")
         return db.transaction { tx ->
             val now = clock.instant()
-            val n = tx.execute("UPDATE reports SET status = ?, updated_at = ? WHERE id = ? AND closed_at IS NULL", ReportStatuses.UNDER_REVIEW, now, reportId)
-            if (n == 0) return@transaction Outcome.Refused("no open report with that id")
+            val status = tx.queryOne("SELECT status FROM reports WHERE id = ? AND closed_at IS NULL FOR UPDATE", reportId) { it.getString(1) }
+                ?: return@transaction Outcome.Refused("no open report with that id")
+            // Claiming twice is the same claim: one record (finding M-1/replay, 29 Nov 2026).
+            if (status == ReportStatuses.UNDER_REVIEW) return@transaction Outcome.Done
+            tx.execute("UPDATE reports SET status = ?, updated_at = ? WHERE id = ?", ReportStatuses.UNDER_REVIEW, now, reportId)
             record(tx, reportId, null, "Claim", "Taken into review", moderator, null, now)
             Outcome.Done
         }
@@ -143,7 +148,11 @@ class ModerationService(
             Outcome.Done
         }
         // Mail after commit, never inside the transaction; a failed warning email is logged, the decision stands.
-        mail?.let { m -> runCatching { email?.send(m) }.onFailure { log.warn("moderation.warn_email_failed report={}", reportId) } }
+        mail?.let { m ->
+            val sent = runCatching { email?.send(m) }
+            // An exception or a provider's "failed" answer: logged by report id only (finding R-5).
+            if (sent.isFailure || sent.getOrNull() is com.cirava.backend.notifications.EmailSendResult.Failed) log.warn("moderation.warn_email_failed report={}", reportId)
+        }
         if (outcome == Outcome.Done) log.info("moderation.decided report={} decision={}", reportId, decision)
         return outcome
     }
@@ -163,15 +172,35 @@ class ModerationService(
         }
     }
 
-    /** Moderation records go with the reports they belong to: 180 days after the decision (owner, R1). */
-    suspend fun runUpkeep(retention: Duration = Duration.ofDays(ReportLimits.CLOSED_RETENTION_DAYS)): Int = db.transaction { tx ->
-        val cutoff = clock.instant().minus(retention)
-        tx.execute("DELETE FROM account_restrictions WHERE until_at < ?", clock.instant())
-        tx.execute(
+    /**
+     * Moderation records follow the report they belong to (owner R1; finding R-2): they stay while the report is open
+     * and go with it, 180 days after it closes. A record without a report (lift, unsuspend, or one whose report is
+     * already gone) goes 180 days after it was written, except a suspension while the account stays suspended. Returns
+     * the number of records removed. Also logs how many open reports are past [overdue] (finding R-1): reported, never
+     * deleted.
+     */
+    suspend fun runUpkeep(retention: Duration = Duration.ofDays(ReportLimits.CLOSED_RETENTION_DAYS), overdue: Duration = Duration.ofDays(REVIEW_TARGET_DAYS)): Int = db.transaction { tx ->
+        val now = clock.instant()
+        val cutoff = now.minus(retention)
+        tx.execute("DELETE FROM account_restrictions WHERE until_at < ?", now)
+        val removed = tx.execute(
             """DELETE FROM moderation_actions m WHERE m.created_at < ?
+               AND (m.report_id IS NULL OR EXISTS (SELECT 1 FROM reports r WHERE r.id = m.report_id AND r.closed_at IS NOT NULL AND r.closed_at < ?))
                AND NOT (m.action = 'Suspend' AND EXISTS (SELECT 1 FROM accounts a WHERE a.id = m.account_id AND a.state = 'locked'))""",
-            cutoff
+            cutoff, cutoff
         )
+        val late = overdueCount(tx, now.minus(overdue))
+        if (late > 0) log.warn("moderation.overdue open_reports={} older_than_days={}", late, overdue.toDays())
+        removed
+    }
+
+    /** Open reports older than [before] (finding R-1). */
+    fun overdueCount(tx: Tx, before: Instant): Int =
+        tx.queryOne("SELECT count(*) FROM reports WHERE closed_at IS NULL AND created_at < ?", before) { it.getInt(1) } ?: 0
+
+    companion object {
+        /** How long a report should wait for review at most (recommended to the owner, 29 Nov 2026). */
+        const val REVIEW_TARGET_DAYS = 14L
     }
 
     private fun warningFor(tx: Tx, account: UUID, why: String, now: Instant): EmailMessage? {

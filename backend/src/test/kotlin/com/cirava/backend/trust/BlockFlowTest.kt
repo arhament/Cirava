@@ -241,4 +241,16 @@ class BlockFlowTest {
         assertEquals(HttpStatusCode.Forbidden, client.send(bensSecondPhone, chat, "from my other phone").status)
         assertEquals(HttpStatusCode.Forbidden, client.send(ben, chat, "from the first").status)
     }
+
+    @Test
+    fun `unblocking gives the photo back to the person who was blocked`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        client.family(ana, ben)
+        client.put("/v1/account/profile/photo") { auth(ana); contentType(ContentType.Image.PNG); setBody(png()) }
+        client.block(ana, ben)
+        assertEquals(HttpStatusCode.NotFound, client.get("/v1/people/${ana.accountId}/photo") { auth(ben) }.status)
+        client.delete("/v1/blocks/${ben.accountId}") { auth(ana) }
+        assertEquals(HttpStatusCode.OK, client.get("/v1/people/${ana.accountId}/photo") { auth(ben) }.status)
+        assertTrue(client.get("/v1/people") { auth(ben) }.parse(PeopleResponse.serializer()).photos.containsKey(ana.accountId))
+    }
 }

@@ -6,28 +6,31 @@ backend release that contains it.
 
 ## One-time setup (on the server, after the deploy is approved)
 
-Add to `~/cirava/selfhost/.env`, then `docker compose ... up -d` (same command as a deploy):
+Changed 29 Nov 2026 (finding M-1): the allowlist is a **file**, not an environment variable, and the moderator is the
+login that ran `sudo`, not a typed name. Install the wrapper and the file as the comments at the top of
+`infra/selfhost/scripts/cirava-moderate` say: `secrets/moderators` (root-owned, one login per line, mounted read-only
+at `/run/secrets/moderators`), `/usr/local/sbin/cirava-moderate` (root, 0750), and a sudoers rule per human moderator.
+Each use is also in the host journal: `journalctl -t cirava-moderate`.
 
-```
-CIRAVA_MODERATORS=owner
-```
-
-Only names listed there can moderate. The name is recorded on every decision.
+Limit of this protection: anybody in the `docker` group or with full sudo is root on the server and can still do
+anything, including writing to the database; the wrapper makes honest use attributable, it does not stop a root user.
+Keep the `docker` group and full sudo to the owner.
 
 ## Commands
 
 All run on the server, as the owner, over SSH:
 
 ```
-docker exec -e CIRAVA_MODERATOR=owner cirava-backend-1 /app/bin/backend moderate queue
-docker exec -e CIRAVA_MODERATOR=owner cirava-backend-1 /app/bin/backend moderate show <report-id>
-docker exec -e CIRAVA_MODERATOR=owner cirava-backend-1 /app/bin/backend moderate show <report-id> --photo /tmp/evidence.jpg
-docker exec -e CIRAVA_MODERATOR=owner cirava-backend-1 /app/bin/backend moderate claim <report-id>
-docker exec -e CIRAVA_MODERATOR=owner cirava-backend-1 /app/bin/backend moderate decide <report-id> <decision> "<reason>" [--days N]
-docker exec -e CIRAVA_MODERATOR=owner cirava-backend-1 /app/bin/backend moderate lift <account-id> "<reason>"
+sudo cirava-moderate queue
+sudo cirava-moderate show <report-id>
+sudo cirava-moderate show <report-id> --photo        # saved to ~/cirava-evidence, 0700
+sudo cirava-moderate claim <report-id>
+sudo cirava-moderate decide <report-id> <decision> "<reason>" [--days N]
+sudo cirava-moderate lift <account-id> "<reason>"
 ```
 
-(The path `/app/bin/backend` is the installed start script; check it once with `docker exec cirava-backend-1 ls /app/bin`.)
+`queue` shows each report's age in days and marks reports older than 14 days **OVERDUE** (finding R-1); the server
+also logs `moderation.overdue` once per maintenance pass while any exist. Nothing is deleted for being late.
 
 | Decision | Effect | Report becomes |
 |---|---|---|

@@ -1,0 +1,30 @@
+#!/bin/sh
+# The owner's moderation tool, run on the production server (finding M-1, 29 Nov 2026).
+#
+# Install (owner, once; needs approval as a server change):
+#   sudo install -o root -g root -m 0750 cirava-moderate /usr/local/sbin/cirava-moderate
+#   echo "<login>" | sudo tee ~ubuntu/cirava/selfhost/secrets/moderators   # one login per line
+#   sudo chown root:root ~ubuntu/cirava/selfhost/secrets/moderators && sudo chmod 0644 ~ubuntu/cirava/selfhost/secrets/moderators
+#   # per human moderator: their own login, not in the docker group, and only this command through sudo:
+#   echo "<login> ALL=(root) NOPASSWD: /usr/local/sbin/cirava-moderate" | sudo tee /etc/sudoers.d/cirava-moderate
+#
+# Use:  sudo cirava-moderate queue | show <id> [--photo] | claim <id> | decide <id> <decision> "<reason>" [--days N] | lift <account> "<reason>"
+#
+# The moderator recorded is the login that ran sudo, never a typed name; each use also goes to the host journal
+# (journalctl -t cirava-moderate), which the database cannot rewrite. A --photo is copied to a 0700 folder in the
+# moderator's home and removed from the container.
+set -eu
+who="${SUDO_USER:-}"
+if [ -z "$who" ] || [ "$who" = "root" ]; then echo "Run as: sudo cirava-moderate ..." >&2; exit 2; fi
+container=cirava-backend-1
+logger -t cirava-moderate "user=$who args=$*"
+if [ "${1:-}" = "show" ] && [ "${3:-}" = "--photo" ]; then
+  tmp="/tmp/evidence-$$.jpg"
+  docker exec -e CIRAVA_MODERATOR="$who" "$container" /app/bin/backend moderate show "$2" --photo "$tmp"
+  dir="$(getent passwd "$who" | cut -d: -f6)/cirava-evidence"
+  install -d -o "$who" -m 0700 "$dir"
+  docker cp "$container:$tmp" "$dir/$2.jpg" >/dev/null 2>&1 && chown "$who" "$dir/$2.jpg" && chmod 0600 "$dir/$2.jpg" && echo "Saved to $dir/$2.jpg (delete it when done)"
+  docker exec "$container" rm -f "$tmp"
+  exit 0
+fi
+exec docker exec -e CIRAVA_MODERATOR="$who" "$container" /app/bin/backend moderate "$@"

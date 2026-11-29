@@ -14,6 +14,9 @@ import java.util.UUID
 /**
  * `moderate`: the owner's moderation tool (docs/security/blocking-policy.md M1). Runs inside the backend container:
  *
+ * Run through the host wrapper `infra/selfhost/scripts/cirava-moderate` (sudo), which passes the invoking login as
+ * CIRAVA_MODERATOR and records every use in the host journal. Directly, for reference:
+ *
  * ```
  * docker exec -e CIRAVA_MODERATOR=owner cirava-backend-1 /app/bin/backend moderate queue
  * ... moderate show <report-id> [--photo <file>]
@@ -22,12 +25,21 @@ import java.util.UUID
  * ... moderate lift <account-id> "<reason>"
  * ```
  *
- * The moderator is CIRAVA_MODERATOR and must be listed in CIRAVA_MODERATORS on the server. Nothing is printed to a log;
+ * The moderator is CIRAVA_MODERATOR and must be listed in [MODERATORS_FILE]. Nothing is printed to a log;
  * report contents go only to this terminal.
  */
 object ModerateCommand {
-    fun moderatorsFromEnvironment(): Set<String> =
-        System.getenv("CIRAVA_MODERATORS").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    /**
+     * Who may moderate: one name per line in a file the server's owner controls, mounted read-only into the container
+     * (finding M-1, 29 Nov 2026). Never an environment variable: `docker exec -e` could set one per command and
+     * appoint anybody. A missing or unreadable file means nobody may moderate.
+     */
+    const val MODERATORS_FILE = "/run/secrets/moderators"
+
+    fun moderatorsFromFile(path: String = MODERATORS_FILE): Set<String> =
+        runCatching { java.io.File(path).readLines() }.getOrDefault(emptyList())
+            .map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() && it.length <= 64 }.toSet()
+
 
     fun run(config: BackendConfig, args: List<String>, out: PrintStream): Int {
         val db = Db.open(config.database)
@@ -37,7 +49,7 @@ object ModerateCommand {
                 else -> LocalSinkEmailProvider()
             }
             val clock = Clock.systemUTC()
-            val service = ModerationService(db, clock, SessionService(db, config.auth, clock), email, moderatorsFromEnvironment())
+            val service = ModerationService(db, clock, SessionService(db, config.auth, clock), email, moderatorsFromFile())
             run(service, System.getenv("CIRAVA_MODERATOR").orEmpty(), args, out)
         } finally { db.close() }
     }
@@ -49,7 +61,12 @@ object ModerateCommand {
             "queue" -> {
                 val q = service.queue(moderator) ?: return@runBlocking refuse(out, "not a moderator")
                 if (q.isEmpty()) out.println("No open reports.")
-                q.forEach { out.println("${it.id}  ${it.createdAt}  ${it.status}${if (it.escalated) " ESCALATED" else ""}  ${it.target}  ${it.reason}  (other reports about this person: ${it.priorAboutSubject})") }
+                val now = java.time.Instant.now()
+                q.forEach {
+                    val age = it.ageDays(now)
+                    val late = if (age >= ModerationService.REVIEW_TARGET_DAYS) " OVERDUE" else ""
+                    out.println("${it.id}  ${it.createdAt} (${age} d)${late}  ${it.status}${if (it.escalated) " ESCALATED" else ""}  ${it.target}  ${it.reason}  (other reports about this person: ${it.priorAboutSubject})")
+                }
                 0
             }
             "show" -> {
