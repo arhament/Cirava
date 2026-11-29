@@ -1,7 +1,20 @@
-# Blocking policy: proposal for the owner's approval (29 Nov 2026)
+# Blocking policy (approved by the owner, 29 Nov 2026)
 
-**Status: proposal. Nothing here is implemented until the owner approves it.** Decisions marked **(decide)** have a
-recommendation and alternatives.
+**Status: approved.** The owner chose the recommended option for every decision below on 29 Nov 2026:
+
+| Decision | Approved |
+|---|---|
+| B5 circle conversation messages | Unchanged for both |
+| B9 blocker's location grants to the blocked person | Revoked as part of the block (listed in the dialog, audited); new grants refused while blocked |
+| B11 blocked person's grant to the blocker | Unchanged (their consent) |
+| B13 blocker's safety alerts | Still reach the whole audience circle, the blocked person included (alerts carry no coordinates) |
+| B19 invitations from the blocked person to the blocker | Refused, generic wording |
+| Q1 blocker sees the blocked person's photo | Yes (so they can report it) |
+| M1 moderation surface | Server-only command run by the owner over SSH; no admin endpoint on the internet; the owner is the only moderator |
+| R1 evidence retention | 180 days after a report is closed, also past an account deletion |
+| T1–T4 terms | As proposed: everyone accepts before creating content; safety, reading, reporting, blocking, export and deletion never gated |
+
+The original proposal text follows; where it says **(decide)**, the table above is the answer.
 
 ## Principles
 
