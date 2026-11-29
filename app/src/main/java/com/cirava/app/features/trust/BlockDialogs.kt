@@ -39,6 +39,18 @@ fun rememberBlockDirectory(): BlockDirectory? {
 }
 
 /**
+ * Re-reads names and photos when a screen about a person opens (finding P-1, 29 Nov 2026): a photo the server no
+ * longer shows this person (they were blocked, or it was removed) leaves the phone then, not hours later. Saying
+ * nothing about why, it reveals no block.
+ */
+@Composable
+fun RefreshPeopleOnOpen(key: Any) {
+    val context = LocalContext.current
+    val people = remember { runCatching { EntryPointAccessors.fromApplication(context.applicationContext, ReportingEntryPoint::class.java).peopleDirectory() }.getOrNull() }
+    androidx.compose.runtime.LaunchedEffect(key) { runCatching { people?.refresh() } }
+}
+
+/**
  * Block, with every effect said before it happens (docs/security/blocking-policy.md, approved 2026-11-29). The
  * location line appears only when this person shares their location with them. [onAlsoReport] opens reporting after
  * a successful block when the box was ticked; blocking never reports by itself.

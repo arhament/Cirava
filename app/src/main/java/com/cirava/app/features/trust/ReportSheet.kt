@@ -52,6 +52,7 @@ import kotlinx.coroutines.launch
 interface ReportingEntryPoint {
     fun reportGateway(): ReportGateway
     fun blockDirectory(): com.cirava.app.data.trust.BlockDirectory
+    fun peopleDirectory(): com.cirava.app.data.people.PeopleDirectory
 }
 
 /**

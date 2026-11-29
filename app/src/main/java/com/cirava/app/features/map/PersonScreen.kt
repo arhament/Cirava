@@ -81,6 +81,7 @@ fun PersonScreen(
     openDirections: (Coordinate, String?) -> Unit = com.cirava.app.core.navigation.rememberOpenDirections()
 ) {
     SecureWindow()
+    com.cirava.app.features.trust.RefreshPeopleOnOpen(account)
     val state by map.state.collectAsStateWithLifecycle()
     val addresses by map.addresses.collectAsStateWithLifecycle()
     val sharingUi = sharing?.ui?.collectAsStateWithLifecycle()?.value

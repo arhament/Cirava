@@ -78,6 +78,7 @@ fun ConversationDetailScreen(
     onCall: ((video: Boolean) -> Unit)? = null
 ) {
     val state by host.detail.collectAsStateWithLifecycle()
+    com.cirava.app.features.trust.RefreshPeopleOnOpen(conversationId)
     LifecycleStartEffect(host, conversationId) {
         host.screenStarted()
         host.select(conversationId)
