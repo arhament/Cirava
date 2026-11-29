@@ -91,12 +91,18 @@ object ModerateCommand {
                 val decision = runCatching { ModerationService.Decision.valueOf(args.getOrNull(2).orEmpty()) }.getOrNull()
                     ?: return@runBlocking refuse(out, "decision is one of ${ModerationService.Decision.entries.joinToString()}")
                 val days = args.indexOf("--days").takeIf { it >= 0 }?.let { args.getOrNull(it + 1)?.toLongOrNull() }
-                done(out, service.decide(moderator, report, decision, args.getOrNull(3).orEmpty(), days))
+                done(out, service.decide(moderator, report, decision, args.getOrNull(3).orEmpty(), days, option(args, "--note"), notice(args)))
             }
-            "lift" -> done(out, service.lift(moderator, id(args.getOrNull(1)) ?: return@runBlocking refuse(out, "lift <account-id> <reason>"), args.getOrNull(2).orEmpty()))
-            else -> refuse(out, "usage: moderate queue | show <id> [--photo file] | claim <id> | decide <id> <decision> <reason> [--days N] | lift <account-id> <reason>")
+            "lift" -> done(out, service.lift(moderator, id(args.getOrNull(1)) ?: return@runBlocking refuse(out, "lift <account-id> <reason>"), args.getOrNull(2).orEmpty(), option(args, "--note"), notice(args)))
+            else -> refuse(out, "usage: moderate queue | show <id> [--photo file] | claim <id> | decide <id> <decision> <reason> [--days N] [--note <private>] [--no-notify <why>] | lift <account-id> <reason> [--note <private>] [--no-notify <why>]")
         }
     }
+
+    private fun option(args: List<String>, name: String): String? = args.indexOf(name).takeIf { it >= 0 }?.let { args.getOrNull(it + 1) }
+
+    /** `--no-notify "<documented reason>"`: an exception to telling the person (owner R-4); the reason is required. */
+    private fun notice(args: List<String>): ModerationService.Notice =
+        if ("--no-notify" in args) ModerationService.Notice(send = false, skipReason = option(args, "--no-notify")) else ModerationService.Notice.Send
 
     private fun done(out: PrintStream, o: ModerationService.Outcome): Int = when (o) {
         ModerationService.Outcome.Done -> { out.println("Done."); 0 }

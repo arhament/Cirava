@@ -183,7 +183,7 @@ class Backend(
     /** Blocking (2026-11-29, docs/security/blocking-policy.md). */
     val blocks = com.cirava.backend.trust.BlockService(db, clock, profiles, locations, calls)
     /** Moderation (2026-11-29): the owner's server-side tool; moderators come from the read-only allowlist file (M-1). */
-    val moderation = com.cirava.backend.trust.ModerationService(db, clock, sessions, email, com.cirava.backend.trust.ModerateCommand.moderatorsFromFile())
+    val moderation = com.cirava.backend.trust.ModerationService(db, clock, sessions, email, com.cirava.backend.trust.ModerateCommand.moderatorsFromFile(), System.getenv("CIRAVA_CONTACT_EMAIL"))
 
     /**
      * Safety on the server (docs/adr/0045): the real implementation behind `SafetySyncGateway`, so an

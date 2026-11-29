@@ -57,6 +57,10 @@ class DataExportService(private val db: Db, private val clock: Clock) {
             // reports about you (that would name the reporter).
             // People you blocked (2026-11-29). Never in the blocked person's export.
             Section("peopleYouBlocked", "SELECT blocked_id, created_at FROM blocks WHERE blocker_id = ? ORDER BY created_at"),
+            // Moderation decisions about your own account (owner R-3, 29 Nov 2026): what, the general reason, until when,
+            // when. Never the report, the reporter, the evidence, the moderator or a private note; never "dismissed"
+            // or "escalated" (that a report about you exists is not yours to learn from your export).
+            Section("moderationDecisionsAboutYou", "SELECT action, reason, until_at, created_at FROM moderation_actions WHERE account_id = ? AND action IN ('Warn', 'RemovePhoto', 'ResetName', 'Restrict', 'LiftRestriction', 'Suspend', 'Unsuspend') ORDER BY created_at"),
             Section("reportsYouMade", "SELECT target, reason, details, status, created_at, closed_at FROM reports WHERE reporter_id = ? ORDER BY created_at"),
             // Your photo as the server keeps it (2026-11-29), base64 JPEG.
             Section("profilePhoto", "SELECT version, updated_at, encode(content, 'base64') AS jpeg_base64 FROM profile_photos WHERE account_id = ?"),

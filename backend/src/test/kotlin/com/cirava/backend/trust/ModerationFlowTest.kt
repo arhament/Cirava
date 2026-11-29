@@ -230,7 +230,9 @@ class ModerationFlowTest {
         val export = client.get("/v1/account/export") { auth(ben) }.bodyAsText()
         assertFalse(export.contains(id.toString()))
         assertFalse(export.contains("scared"))
-        assertFalse(export.contains("moderation", ignoreCase = true))
+        // The decision itself is his to see (owner R-3); who reported and what was reported are not.
+        assertTrue(export.contains("Please stop."))
+        assertFalse(export.contains("reportsYouMade\":[{"))
     }
 
     // ---- findings of the pre-terms review (29 Nov 2026) ----------------------------------------------------------
@@ -277,5 +279,110 @@ class ModerationFlowTest {
         val out = ByteArrayOutputStream()
         ModerateCommand.run(moderation, "owner", listOf("queue"), PrintStream(out))
         assertTrue(out.toString().contains("OVERDUE"))
+    }
+
+    // ---- owner decisions R-3 and R-4 (29 Nov 2026) --------------------------------------------------------------
+
+    private fun notices(): List<Triple<String, String?, String?>> = runBlocking {
+        backend.db.read { tx -> tx.query("SELECT action, notice, notice_skip_reason FROM moderation_actions WHERE notice IS NOT NULL ORDER BY created_at") { Triple(it.getString(1), it.getString(2), it.getString(3)) } }
+    }
+
+    @Test
+    fun `every action on an account is emailed with the reason and how to appeal, and never the reporter, evidence or note`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val first = client.reported(ana, ben)
+        sink.clear()
+        assertEquals(ModerationService.Outcome.Done, moderation.decide("owner", first, ModerationService.Decision.Restrict, "Repeated unwanted messages.", days = 7, note = "PRIVATE: second complaint this month"))
+        val mail = sink.messagesFor("ben@example.com").single()
+        assertTrue(mail.text.contains("Repeated unwanted messages."))
+        assertTrue(mail.text.contains("reply to this email within 30 days"))
+        assertTrue(mail.text.contains("until"))
+        for (secret in listOf("PRIVATE", "go away or else", "scared", "ana", ana.accountId, first.toString())) assertFalse(mail.text.contains(secret, ignoreCase = true), secret)
+        assertEquals(listOf(Triple("Restrict", "Sent", null)), notices())
+        // Lifting is told too.
+        sink.clear()
+        moderation.lift("owner", UUID.fromString(ben.accountId), "Appeal accepted.")
+        assertTrue(sink.messagesFor("ben@example.com").single().text.contains("ended early"))
+    }
+
+    @Test
+    fun `a dismissal or an escalation tells nobody`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val id = client.reported(ana, ben)
+        sink.clear()
+        moderation.decide("owner", id, ModerationService.Decision.Escalate, "Needs outside advice")
+        moderation.decide("owner", id, ModerationService.Decision.Dismiss, "Not a breach")
+        assertTrue(sink.messagesFor("ben@example.com").isEmpty())
+        assertTrue(sink.messagesFor("ana@example.com").isEmpty())
+        assertTrue(notices().isEmpty())
+    }
+
+    @Test
+    fun `not telling the person needs a documented reason, which is recorded`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val id = client.reported(ana, ben)
+        sink.clear()
+        assertTrue(moderation.decide("owner", id, ModerationService.Decision.Suspend, "Threats", notice = ModerationService.Notice(send = false)) is ModerationService.Outcome.Refused)
+        assertEquals(ModerationService.Outcome.Done, moderation.decide("owner", id, ModerationService.Decision.Suspend, "Threats", notice = ModerationService.Notice(false, "Telling him now could put the reporter at risk")))
+        assertTrue(sink.messagesFor("ben@example.com").isEmpty())
+        assertEquals(listOf(Triple("Suspend", "Skipped", "Telling him now could put the reporter at risk")), notices())
+    }
+
+    @Test
+    fun `a notice that cannot be delivered is recorded as failed`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val id = client.reported(ana, ben)
+        val failing = object : com.cirava.backend.notifications.TransactionalEmailProvider {
+            override val name = "failing"
+            override suspend fun send(message: com.cirava.backend.notifications.EmailMessage) = com.cirava.backend.notifications.EmailSendResult.Failed("down")
+        }
+        val withFailingEmail = ModerationService(backend.db, clock, backend.sessions, failing, setOf("owner"))
+        assertEquals(ModerationService.Outcome.Done, withFailingEmail.decide("owner", id, ModerationService.Decision.Warn, "Please stop."))
+        assertEquals(listOf(Triple("Warn", "Failed", null)), notices())
+    }
+
+    @Test
+    fun `the person's export lists decisions about them, with the reason and the end, and nothing else`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        val id = client.reported(ana, ben)
+        val zeta = ModerationService(backend.db, clock, backend.sessions, sink, setOf("mod-zeta"))
+        zeta.decide("mod-zeta", id, ModerationService.Decision.Restrict, "Repeated unwanted messages.", days = 3, note = "PRIVATE NOTE")
+        val export = client.get("/v1/account/export") { auth(ben) }.bodyAsText()
+        assertTrue(export.contains("moderationDecisionsAboutYou"))
+        assertTrue(export.contains("Restrict"))
+        assertTrue(export.contains("Repeated unwanted messages."))
+        // Not the note, the moderator, the reporter's words or the report (his own message is his own content).
+        for (secret in listOf("PRIVATE NOTE", "mod-zeta", "scared", id.toString())) assertFalse(export.contains(secret), secret)
+        // Ana's export has none of it.
+        assertFalse(client.get("/v1/account/export") { auth(ana) }.bodyAsText().contains("Repeated unwanted messages."))
+    }
+
+    @Test
+    fun `the owner is alerted about overdue reports at most once a day`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
+        client.reported(ana, ben)
+        val alerting = ModerationService(backend.db, clock, backend.sessions, sink, setOf("owner"), ownerAlertEmail = "owner@example.com")
+        alerting.runUpkeep()
+        assertTrue(sink.messagesFor("owner@example.com").isEmpty(), "nothing is late yet")
+        clock.advance(15L * 86_400)
+        alerting.runUpkeep(); alerting.runUpkeep()
+        val alert = sink.messagesFor("owner@example.com").single()
+        assertTrue(alert.text.contains("1 report(s)"))
+        assertFalse(alert.text.contains("go away or else"))
+        clock.advance(86_400 + 60)
+        alerting.runUpkeep()
+        assertEquals(2, sink.messagesFor("owner@example.com").size)
+    }
+
+    @Test
+    fun `every notice says why and how to appeal, and lifting says it ended`() {
+        for (action in listOf("Warn", "RemovePhoto", "ResetName", "Restrict", "Suspend")) {
+            val text = ModerationNotices.text(action, "the reason", java.time.Instant.parse("2026-12-06T10:00:00Z"))
+            assertTrue(text.contains("Why: the reason"), action)
+            assertTrue(text.contains(ModerationNotices.APPEAL), action)
+            assertTrue(text.contains(ModerationNotices.DANGER), action)
+        }
+        assertTrue(ModerationNotices.text("Restrict", "r", java.time.Instant.parse("2026-12-06T10:00:00Z")).contains("2026-12-06T10:00:00Z"))
+        assertFalse(ModerationNotices.text("Unsuspend", "r", null).contains(ModerationNotices.APPEAL))
     }
 }

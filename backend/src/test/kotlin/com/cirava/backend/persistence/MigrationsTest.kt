@@ -38,7 +38,7 @@ class MigrationsTest {
                 Triple(rs.getString("version"), rs.getString("description"), rs.getBoolean("success") to rs.getObject("checksum"))
             }
         }
-        assertEquals(listOf("001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016", "017", "018", "019", "020", "021", "022", "023", "024", "025", "026", "027", "028", "029", "030"), rows.map { it.first })
+        assertEquals(listOf("001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016", "017", "018", "019", "020", "021", "022", "023", "024", "025", "026", "027", "028", "029", "030", "031"), rows.map { it.first })
         assertEquals("baseline", rows.first().second)
         assertTrue(rows.all { it.third.first })
         assertTrue(rows.all { it.third.second != null }, "checksums recorded")
@@ -86,7 +86,7 @@ class MigrationsTest {
         val truncate = assertThrows<SQLException> { db.transaction { tx -> tx.execute("TRUNCATE outbox_events") } }
         assertEquals("42501", truncate.sqlState)
         // The migration ledger and the spatial reference catalogue are readable, never writable, by the application.
-        assertEquals(30, db.read { tx -> tx.query("SELECT version FROM flyway_schema_history") { rs -> rs.getString(1) } }.size)
+        assertEquals(31, db.read { tx -> tx.query("SELECT version FROM flyway_schema_history") { rs -> rs.getString(1) } }.size)
         val ledger = assertThrows<SQLException> { db.transaction { tx -> tx.execute("DELETE FROM flyway_schema_history") } }
         assertEquals("42501", ledger.sqlState)
         val srs = assertThrows<SQLException> { db.transaction { tx -> tx.execute("DELETE FROM spatial_ref_sys WHERE srid = 4326") } }

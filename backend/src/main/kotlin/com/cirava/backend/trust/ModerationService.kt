@@ -26,8 +26,17 @@ class ModerationService(
     private val sessions: SessionService,
     private val email: TransactionalEmailProvider?,
     /** Who may moderate: names from configuration. Empty means nobody, so the tool refuses everything. */
-    private val moderators: Set<String>
+    private val moderators: Set<String>,
+    /** Where to alert the owner about overdue reports (CIRAVA_CONTACT_EMAIL); null sends no alert. */
+    private val ownerAlertEmail: String? = null
 ) {
+    /** When the last overdue alert went out; at most one a day (in memory: a restart may send one more). */
+    @Volatile private var lastOverdueAlert: Instant? = null
+
+    /** The person's own notice choice for one decision (owner R-4): notify, or a documented exception. */
+    data class Notice(val send: Boolean = true, val skipReason: String? = null) {
+        companion object { val Send = Notice() }
+    }
     private val log = LoggerFactory.getLogger(ModerationService::class.java)
 
     enum class Decision { Dismiss, Warn, RemovePhoto, ResetName, Restrict, Suspend, Escalate }
@@ -105,16 +114,21 @@ class ModerationService(
     }
 
     /**
-     * Decides a report. [reason] is required and is what the person is told when they are told anything. [days] is
-     * the length of a restriction. Escalate keeps the report open; Dismiss closes it as Dismissed; every other
-     * decision closes it as Actioned.
+     * Decides a report. [reason] is required and is the general explanation the person reads (emailed and in their data
+     * export); [note] is the moderator's private note, never shown to anyone else. [days] is the length of a restriction.
+     * Every decision that changes the account is emailed to the person (owner R-4) unless [notice] is a documented
+     * exception (a safety risk or an open investigation), whose reason is recorded. Escalate keeps the report open;
+     * Dismiss closes it as Dismissed and tells nobody; every other decision closes it as Actioned.
      */
-    suspend fun decide(moderator: String, reportId: UUID, decision: Decision, reason: String, days: Long? = null): Outcome {
+    suspend fun decide(moderator: String, reportId: UUID, decision: Decision, reason: String, days: Long? = null, note: String? = null, notice: Notice = Notice.Send): Outcome {
         if (!allowed(moderator)) return Outcome.Refused("not a moderator")
         val why = reason.trim()
         if (why.isEmpty() || why.length > 2000) return Outcome.Refused("a reason of 1 to 2000 characters is required")
         if (decision == Decision.Restrict && (days == null || days !in 1..90)) return Outcome.Refused("a restriction needs 1 to 90 days")
-        var mail: EmailMessage? = null
+        invalidNotice(notice)?.let { return it }
+        val private = note?.trim()?.takeIf { it.isNotEmpty() }
+        if (private != null && private.length > 2000) return Outcome.Refused("a note is at most 2000 characters")
+        var pending: Pair<UUID, EmailMessage>? = null
         val outcome = db.transaction { tx ->
             val now = clock.instant()
             val subject = tx.queryOne("SELECT subject_id FROM reports WHERE id = ? AND closed_at IS NULL FOR UPDATE", reportId) { it.getObject("subject_id") as UUID? }
@@ -123,8 +137,7 @@ class ModerationService(
             if (needsAccount && subject == null) return@transaction Outcome.Refused("the reported account no longer exists; dismiss instead")
             var until: Instant? = null
             when (decision) {
-                Decision.Dismiss, Decision.Escalate -> Unit
-                Decision.Warn -> mail = warningFor(tx, subject!!, why, now)
+                Decision.Dismiss, Decision.Escalate, Decision.Warn -> Unit
                 Decision.RemovePhoto -> tx.execute("DELETE FROM profile_photos WHERE account_id = ?", subject)
                 Decision.ResetName -> tx.execute("UPDATE accounts SET display_name = NULL, updated_at = ? WHERE id = ?", now, subject)
                 Decision.Restrict -> {
@@ -144,32 +157,39 @@ class ModerationService(
                 Decision.Dismiss -> close(tx, reportId, ReportStatuses.DISMISSED, now)
                 else -> close(tx, reportId, ReportStatuses.ACTIONED, now)
             }
-            record(tx, reportId, subject, decision.name, why, moderator, until, now)
+            val actionId = record(tx, reportId, subject, decision.name, why, moderator, until, now, private)
+            if (needsAccount) pending = noticeFor(tx, actionId, subject!!, decision.name, why, until, notice, now)
             Outcome.Done
         }
-        // Mail after commit, never inside the transaction; a failed warning email is logged, the decision stands.
-        mail?.let { m ->
-            val sent = runCatching { email?.send(m) }
-            // An exception or a provider's "failed" answer: logged by report id only (finding R-5).
-            if (sent.isFailure || sent.getOrNull() is com.cirava.backend.notifications.EmailSendResult.Failed) log.warn("moderation.warn_email_failed report={}", reportId)
-        }
+        pending?.let { (actionId, message) -> deliver(actionId, message) }
         if (outcome == Outcome.Done) log.info("moderation.decided report={} decision={}", reportId, decision)
         return outcome
     }
 
-    /** Ends a restriction or a suspension early. */
-    suspend fun lift(moderator: String, account: UUID, reason: String): Outcome {
+    /** Ends a restriction or a suspension early, and tells the person (unless a documented exception). */
+    suspend fun lift(moderator: String, account: UUID, reason: String, note: String? = null, notice: Notice = Notice.Send): Outcome {
         if (!allowed(moderator)) return Outcome.Refused("not a moderator")
         val why = reason.trim().ifEmpty { return Outcome.Refused("a reason is required") }
-        return db.transaction { tx ->
+        invalidNotice(notice)?.let { return it }
+        val private = note?.trim()?.takeIf { it.isNotEmpty() }
+        val pending = mutableListOf<Pair<UUID, EmailMessage>>()
+        val outcome = db.transaction { tx ->
             val now = clock.instant()
             val restricted = tx.execute("DELETE FROM account_restrictions WHERE account_id = ?", account) > 0
             val unlocked = tx.execute("UPDATE accounts SET state = 'active', locked_at = NULL, locked_reason = NULL, updated_at = ? WHERE id = ? AND state = 'locked'", now, account) > 0
             if (!restricted && !unlocked) return@transaction Outcome.Refused("that account is neither restricted nor suspended")
-            if (restricted) record(tx, null, account, "LiftRestriction", why, moderator, null, now)
-            if (unlocked) record(tx, null, account, "Unsuspend", why, moderator, null, now)
+            if (restricted) noticeFor(tx, record(tx, null, account, "LiftRestriction", why, moderator, null, now, private), account, "LiftRestriction", why, null, notice, now)?.let { pending += it }
+            if (unlocked) noticeFor(tx, record(tx, null, account, "Unsuspend", why, moderator, null, now, private), account, "Unsuspend", why, null, notice, now)?.let { pending += it }
             Outcome.Done
         }
+        pending.forEach { (id, m) -> deliver(id, m) }
+        return outcome
+    }
+
+    private fun invalidNotice(notice: Notice): Outcome? {
+        if (notice.send) return null
+        val r = notice.skipReason?.trim().orEmpty()
+        return if (r.isEmpty() || r.length > 500) Outcome.Refused("not notifying needs a documented reason (1 to 500 characters)") else null
     }
 
     /**
@@ -191,7 +211,22 @@ class ModerationService(
         )
         val late = overdueCount(tx, now.minus(overdue))
         if (late > 0) log.warn("moderation.overdue open_reports={} older_than_days={}", late, overdue.toDays())
+        removed to late
+    }.let { (removed, late) ->
+        alertOwnerIfOverdue(late, overdue)
         removed
+    }
+
+    /** Emails the owner once a day while reports wait longer than the review target (owner, 29 Nov 2026). A target, not a deadline. */
+    private suspend fun alertOwnerIfOverdue(late: Int, overdue: Duration) {
+        val to = ownerAlertEmail?.takeIf { it.isNotBlank() } ?: return
+        if (late == 0) return
+        val now = clock.instant()
+        lastOverdueAlert?.let { if (Duration.between(it, now) < Duration.ofDays(1)) return }
+        lastOverdueAlert = now
+        val sent = runCatching { email?.send(EmailMessage(to, "Cirava: reports waiting for review",
+            "$late report(s) have waited more than ${overdue.toDays()} days for review.\n\nOn the server: sudo cirava-moderate queue\n\nThis is a review target, not a deadline.", now)) }
+        if (sent.isFailure || sent.getOrNull() is com.cirava.backend.notifications.EmailSendResult.Failed) log.warn("moderation.overdue_alert_failed")
     }
 
     /** Open reports older than [before] (finding R-1). */
@@ -203,31 +238,71 @@ class ModerationService(
         const val REVIEW_TARGET_DAYS = 14L
     }
 
-    private fun warningFor(tx: Tx, account: UUID, why: String, now: Instant): EmailMessage? {
-        val address = tx.queryOne("SELECT email FROM accounts WHERE id = ?", account) { it.getString(1) } ?: return null
-        return EmailMessage(
-            to = address,
-            subject = "A message from Cirava about your account",
-            text = "We reviewed something on your Cirava account and found it goes against our terms of use.\n\n$why\n\n" +
-                "Please don't do this again; repeated or serious breaches can lead to your account being limited or closed. " +
-                "If you think this is a mistake, reply to this email.",
-            sentAt = now
-        )
+    /**
+     * The email for one decision about [account] (owner R-4), or null with the record marked: Skipped when the
+     * moderator documented an exception, or when the account has no verified address. Says what happened, the general
+     * reason, and how to appeal. Never the reporter, never the evidence, never the private note.
+     */
+    private fun noticeFor(tx: Tx, actionId: UUID, account: UUID, action: String, why: String, until: Instant?, notice: Notice, now: Instant): Pair<UUID, EmailMessage>? {
+        if (!notice.send) {
+            tx.execute("UPDATE moderation_actions SET notice = 'Skipped', notice_skip_reason = ? WHERE id = ?", notice.skipReason!!.trim(), actionId)
+            return null
+        }
+        val address = tx.queryOne("SELECT email FROM accounts WHERE id = ? AND email_verified_at IS NOT NULL", account) { it.getString(1) }
+        if (address == null) {
+            tx.execute("UPDATE moderation_actions SET notice = 'Skipped', notice_skip_reason = 'No verified email address' WHERE id = ?", actionId)
+            return null
+        }
+        return actionId to EmailMessage(address, "About your Cirava account", ModerationNotices.text(action, why, until), now)
+    }
+
+    /** Sends after the decision is committed; the record says Sent or Failed, and a failure is logged (R-5). */
+    private suspend fun deliver(actionId: UUID, message: EmailMessage) {
+        val sent = runCatching { email?.send(message) }
+        val failed = email == null || sent.isFailure || sent.getOrNull() is com.cirava.backend.notifications.EmailSendResult.Failed
+        if (failed) log.warn("moderation.notice_failed action={}", actionId)
+        db.transaction { tx -> tx.execute("UPDATE moderation_actions SET notice = ? WHERE id = ?", if (failed) "Failed" else "Sent", actionId) }
     }
 
     private fun close(tx: Tx, reportId: UUID, status: String, now: Instant) {
         tx.execute("UPDATE reports SET status = ?, closed_at = ?, updated_at = ? WHERE id = ?", status, now, now, reportId)
     }
 
-    private fun record(tx: Tx, reportId: UUID?, account: UUID?, action: String, reason: String, moderator: String, until: Instant?, now: Instant) {
+    private fun record(tx: Tx, reportId: UUID?, account: UUID?, action: String, reason: String, moderator: String, until: Instant?, now: Instant, note: String? = null): UUID {
+        val id = UUID.randomUUID()
         tx.execute(
-            "INSERT INTO moderation_actions (id, report_id, account_id, action, reason, moderator, until_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            UUID.randomUUID(), reportId, account, action, reason, moderator, until, now
+            "INSERT INTO moderation_actions (id, report_id, account_id, action, reason, moderator, until_at, created_at, private_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            id, reportId, account, action, reason, moderator, until, now, note
         )
+        return id
     }
 
     private fun countsBy(tx: Tx, column: String, id: UUID): Map<String, Int> =
         tx.query("SELECT status, count(*) AS n FROM reports WHERE $column = ? GROUP BY status", id) { it.getString("status") to it.getInt("n") }.toMap()
+}
+
+/** The words of each moderation notice (owner R-4, 29 Nov 2026). Pure, so every wording is tested. */
+object ModerationNotices {
+    const val APPEAL = "If you think we got this wrong, reply to this email within 30 days and someone will look at it again. " +
+        "We never tell anyone who made a report, and we don't share what was reported."
+    const val DANGER = "If you're in danger right now, call your local emergency number. Cirava doesn't contact emergency services."
+
+    fun text(action: String, reason: String, until: Instant?): String {
+        val what = when (action) {
+            "Warn" -> "We reviewed something on your Cirava account and found that it goes against our Terms of Use. This is a warning; " +
+                "repeated or serious breaches can lead to your account being limited or paused."
+            "RemovePhoto" -> "We removed your profile photo because it goes against our Terms of Use. You can choose another photo."
+            "ResetName" -> "We cleared your display name because it goes against our Terms of Use. You can choose another name."
+            "Restrict" -> "For a time, until ${until} (UTC), you can't start new direct conversations, add a profile photo or change your name. " +
+                "Everything else, including location sharing and safety features, keeps working."
+            "Suspend" -> "We've paused your Cirava account because of a serious or repeated breach of our Terms of Use. While it's paused you can't sign in."
+            "LiftRestriction" -> "The limit on your Cirava account has ended early. You can start conversations and change your photo and name again."
+            "Unsuspend" -> "Your Cirava account is active again. You can sign in."
+            else -> "We took an action on your Cirava account."
+        }
+        val tail = if (action == "LiftRestriction" || action == "Unsuspend") DANGER else "$APPEAL\n\n$DANGER"
+        return "$what\n\nWhy: $reason\n\n$tail"
+    }
 }
 
 /** Restrictions a moderator set (2026-11-29). */

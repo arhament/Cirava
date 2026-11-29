@@ -1,29 +1,47 @@
 #!/bin/sh
-# The owner's moderation tool, run on the production server (finding M-1, 29 Nov 2026).
+# The owner's moderation tool, run on the production server (finding M-1, 29 Nov 2026; reviewed again the same day).
 #
-# Install (owner, once; needs approval as a server change):
+# Install (owner, once; a server change that needs approval; see docs/ops/moderation-predeploy-checklist.md):
 #   sudo install -o root -g root -m 0750 cirava-moderate /usr/local/sbin/cirava-moderate
-#   echo "<login>" | sudo tee ~ubuntu/cirava/selfhost/secrets/moderators   # one login per line
+#   printf '%s\n' <login> | sudo tee ~ubuntu/cirava/selfhost/secrets/moderators >/dev/null   # one login per line
 #   sudo chown root:root ~ubuntu/cirava/selfhost/secrets/moderators && sudo chmod 0644 ~ubuntu/cirava/selfhost/secrets/moderators
-#   # per human moderator: their own login, not in the docker group, and only this command through sudo:
+#   # per human moderator: their own login and SSH key, NOT in the docker group, and only this command through sudo:
 #   echo "<login> ALL=(root) NOPASSWD: /usr/local/sbin/cirava-moderate" | sudo tee /etc/sudoers.d/cirava-moderate
+#   sudo chmod 0440 /etc/sudoers.d/cirava-moderate && sudo visudo -cf /etc/sudoers.d/cirava-moderate
 #
-# Use:  sudo cirava-moderate queue | show <id> [--photo] | claim <id> | decide <id> <decision> "<reason>" [--days N] | lift <account> "<reason>"
+# Use:  sudo cirava-moderate queue | show <report-id> [--photo] | claim <report-id>
+#                            | decide <report-id> <decision> "<reason>" [--days N] [--note "<private>"] [--no-notify "<why>"]
+#                            | lift <account-id> "<reason>" [--note "<private>"] [--no-notify "<why>"]
 #
-# The moderator recorded is the login that ran sudo, never a typed name; each use also goes to the host journal
-# (journalctl -t cirava-moderate), which the database cannot rewrite. A --photo is copied to a 0700 folder in the
-# moderator's home and removed from the container.
+# The moderator recorded is the login that ran sudo (SUDO_USER, set by sudo itself), never a typed name. Each use is
+# written to the host journal by root: `journalctl -t cirava-moderate _UID=0` (an entry from any other UID is not this
+# wrapper's). A --photo is copied to a 0700 folder in the moderator's home and removed from the container.
+#
+# Limit: anyone in the docker group, or with unrestricted sudo, is root on this server and can bypass this wrapper.
 set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
 who="${SUDO_USER:-}"
-if [ -z "$who" ] || [ "$who" = "root" ]; then echo "Run as: sudo cirava-moderate ..." >&2; exit 2; fi
+if [ "$(id -u)" -ne 0 ] || [ -z "$who" ] || [ "$who" = "root" ]; then echo "Run as: sudo cirava-moderate ..." >&2; exit 2; fi
+case "$who" in *[!a-z0-9_-]*) echo "Unexpected login name" >&2; exit 2;; esac
+uuid_re='^[0-9a-f]\{8\}-[0-9a-f]\{4\}-[0-9a-f]\{4\}-[0-9a-f]\{4\}-[0-9a-f]\{12\}$'
 container=cirava-backend-1
-logger -t cirava-moderate "user=$who args=$*"
-if [ "${1:-}" = "show" ] && [ "${3:-}" = "--photo" ]; then
+cmd="${1:-}"
+case "$cmd" in
+  queue) ;;
+  show|claim|decide|lift) echo "${2:-}" | grep -q "$uuid_re" || { echo "The second argument must be an id" >&2; exit 2; } ;;
+  *) echo "Commands: queue, show, claim, decide, lift" >&2; exit 2 ;;
+esac
+logger -t cirava-moderate "user=$who command=$cmd id=${2:-}"
+if [ "$cmd" = "show" ] && [ "${3:-}" = "--photo" ]; then
   tmp="/tmp/evidence-$$.jpg"
   docker exec -e CIRAVA_MODERATOR="$who" "$container" /app/bin/backend moderate show "$2" --photo "$tmp"
-  dir="$(getent passwd "$who" | cut -d: -f6)/cirava-evidence"
+  home="$(getent passwd "$who" | cut -d: -f6)"
+  [ -n "$home" ] && [ -d "$home" ] || { docker exec "$container" rm -f "$tmp"; echo "No home folder for $who" >&2; exit 2; }
+  dir="$home/cirava-evidence"
   install -d -o "$who" -m 0700 "$dir"
-  docker cp "$container:$tmp" "$dir/$2.jpg" >/dev/null 2>&1 && chown "$who" "$dir/$2.jpg" && chmod 0600 "$dir/$2.jpg" && echo "Saved to $dir/$2.jpg (delete it when done)"
+  if docker cp "$container:$tmp" "$dir/$2.jpg" >/dev/null 2>&1; then
+    chown "$who" "$dir/$2.jpg"; chmod 0600 "$dir/$2.jpg"; echo "Saved to $dir/$2.jpg (delete it when done)"
+  fi
   docker exec "$container" rm -f "$tmp"
   exit 0
 fi

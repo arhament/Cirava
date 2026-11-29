@@ -144,6 +144,7 @@ object TestInfra {
             tx.execute("DELETE FROM circles") // cascades memberships, invitations, circle events, safety
             tx.execute("DELETE FROM push_tokens")
             tx.execute("DELETE FROM location_history"); tx.execute("DELETE FROM location_publications"); tx.execute("DELETE FROM location_audit")
+            tx.execute("DELETE FROM moderation_actions"); tx.execute("DELETE FROM account_restrictions")
             tx.execute("DELETE FROM reports") // its account ids are set null, not cascaded (evidence outlives accounts)
             tx.execute("DELETE FROM accounts") // cascades devices, sessions, passkeys, audit, account-bound challenges
             tx.execute("DELETE FROM email_challenges"); tx.execute("DELETE FROM webauthn_challenges")
