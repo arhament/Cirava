@@ -1,6 +1,17 @@
-# Moderation security fixes: pre-deployment checklist (for the owner's approval)
+# Moderation security fixes: pre-deployment checklist (approved and carried out 29 Nov 2026)
 
-Nothing below has been done. Production runs backend `4a75fe6` (schema V030). This deploys master plus branch
+**Done, on the owner's approval.** A: backend `a09a954` deployed ~14:52 UTC (dump `cirava-20261129T144946Z.dump`, rollback
+`prebuilt/app.prev-4a75fe6`), V031 applied, health 200, the Xiaomi's next position accepted at 14:54:02; moderation
+refused everyone, including with the old `-e CIRAVA_MODERATORS` trick. C: wrapper installed `root:root 0750`. B: `secrets/moderators` =
+`arham`, `root:root 0644`, read-only in the container. D: login `arham` (groups `arham`, `users`), the owner's own
+ed25519 key `SHA256:S6LAuaMj…PU+J7o`, sudoers allowing only the wrapper (`visudo` OK). Verified as `arham`: `sudo -l` lists
+only the wrapper; `docker ps` denied; any other root command refused; `.env` unreadable; `queue` works; path traversal
+rejected; a typed `CIRAVA_MODERATOR` refused by sudo; journal entry `user=arham` from root. Not yet verified: a decision
+recorded as `arham` (no open report exists; none was invented), and the owner's own SSH login with the new key.
+
+Original plan follows.
+
+Nothing below had been done when this was written. Production runs backend `4a75fe6` (schema V030). This deploys master plus branch
 `feature/moderation-notices` (once merged): findings M-1, P-1, R-1, R-2, R-5 and the owner's decisions R-3, R-4 and the
 14-day target. One new migration, V031 (adds three nullable columns to `moderation_actions`; nothing rewritten).
 
