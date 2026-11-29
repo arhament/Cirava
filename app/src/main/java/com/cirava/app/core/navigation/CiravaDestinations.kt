@@ -121,6 +121,9 @@ object CiravaDestinations {
         /** Privacy & data (docs/adr/0051). */
         const val PRIVACY = "main/account/privacy"
 
+        /** People this person blocked (2026-11-29). */
+        const val BLOCKED = "main/you/blocked"
+
         /** The "You" hub: everything about this person, as one settings list. */
         const val YOU = "main/you"
 

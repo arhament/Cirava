@@ -35,6 +35,8 @@ fun Route.v1Routes(backend: Backend) {
         privacyRoutes(backend)
         billingRoutes(backend)
         profileRoutes(backend)
+        reportRoutes(backend)
+        blockRoutes(backend)
     }
 }
 

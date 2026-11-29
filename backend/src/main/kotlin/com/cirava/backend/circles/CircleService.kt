@@ -230,6 +230,8 @@ class CircleService(private val db: Db, private val outbox: OutboxWriter, privat
             if (recipient != null) {
                 if (recipient == actor) return@transaction invalid("You are already in this circle")
                 if (tx.queryOne("SELECT 1 FROM accounts WHERE id = ?", recipient) { 1 } == null) return@transaction invalid("That person does not have a Cirava account")
+                // Not from somebody the recipient blocked (policy B19, 2026-11-29); said without saying why.
+                if (com.cirava.backend.trust.BlockStore.blocks(tx, recipient, actor)) return@transaction invalid("That person can't be invited right now")
                 val existing = CircleStore.getMembership(tx, circleId, recipient)
                 if (existing != null && !existing.state.isTerminal) return@transaction invalid("That person already has a place in this circle")
             }

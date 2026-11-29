@@ -53,6 +53,11 @@ class DataExportService(private val db: Db, private val clock: Clock) {
 
         private val SECTIONS = listOf(
             Section("account", "SELECT id, email, display_name, state, created_at, email_verified_at, deletion_requested_at, deletion_scheduled_for FROM accounts WHERE id = ?"),
+            // Reports you made (2026-11-29): what, why, your words and where it stands. Not the evidence copy, and never
+            // reports about you (that would name the reporter).
+            // People you blocked (2026-11-29). Never in the blocked person's export.
+            Section("peopleYouBlocked", "SELECT blocked_id, created_at FROM blocks WHERE blocker_id = ? ORDER BY created_at"),
+            Section("reportsYouMade", "SELECT target, reason, details, status, created_at, closed_at FROM reports WHERE reporter_id = ? ORDER BY created_at"),
             // Your photo as the server keeps it (2026-11-29), base64 JPEG.
             Section("profilePhoto", "SELECT version, updated_at, encode(content, 'base64') AS jpeg_base64 FROM profile_photos WHERE account_id = ?"),
             Section("devices", "SELECT device_id, name, platform, app_version, first_seen_at, last_seen_at FROM devices WHERE account_id = ? ORDER BY first_seen_at"),

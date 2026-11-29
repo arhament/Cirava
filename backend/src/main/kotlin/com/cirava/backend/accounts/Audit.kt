@@ -13,7 +13,10 @@ import java.util.UUID
  */
 enum class AuditKind {
     AccountCreated, SignedIn, SignedOut, SessionRevoked, SessionsRevokedAll, RefreshReuseDetected,
-    PasskeyAdded, PasskeyRemoved, PasskeyRenamed, DeletionRequested, DeletionCancelled, AccountLocked
+    PasskeyAdded, PasskeyRemoved, PasskeyRenamed, DeletionRequested, DeletionCancelled, AccountLocked,
+    /** The account blocked or unblocked somebody (2026-11-29). Who is not recorded here; the block row says it. */
+    PersonBlocked,
+    PersonUnblocked
 }
 
 data class AuditEvent(val kind: AuditKind, val at: Instant, val deviceId: String?, val method: String?, val sessionId: UUID?)

@@ -237,6 +237,17 @@ class CallService(
         return find(tx, row.id)!!
     }
 
+    /**
+     * Ends a call ringing or live between [a] and [b] (a block, 2026-11-29), told to the other phone as an ordinary
+     * end. Returns (callId, the other person) for each.
+     */
+    fun endBetween(tx: Tx, a: UUID, b: UUID, now: Instant): List<Pair<UUID, UUID>> =
+        liveCallsOf(tx, setOf(a, b), now).filter { setOf(it.caller, it.callee) == setOf(a, b) }.map { row ->
+            close(tx, row, if (row.state == CallStates.RINGING) CallStates.CANCELLED else CallStates.ENDED, now, a)
+            wake(tx, row.id, b, CallEvents.ENDED)
+            row.id to b
+        }
+
     private fun close(tx: Tx, row: CallRow, state: String, at: Instant, by: UUID?) {
         tx.execute(
             "UPDATE calls SET state = ?, ended_at = ?, ended_by = ?, offer_sdp = NULL, answer_sdp = NULL WHERE id = ? AND state = ?",

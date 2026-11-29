@@ -1,5 +1,6 @@
 package com.cirava.app.features.messaging
 
+import androidx.compose.ui.platform.testTag
 import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
@@ -141,7 +142,22 @@ fun ConversationDetailContent(
                         }
                     }
                     MessageList(state.me, view, onRead, onRetry, onEdit, onDeleteForMe, onDeleteForEveryone, onReact, Modifier.weight(1f))
-                    Composer(conversationId, view, onSend, onDraft)
+                    val blocks = com.cirava.app.features.trust.rememberBlockDirectory()
+                    val blockedIds = blocks?.blocked?.collectAsStateWithLifecycle()?.value.orEmpty().map { it.account }.toSet()
+                    val partner = view.participants.firstOrNull { it.accountId != state.me }?.accountId
+                    val blockedPartner = view.summary.conversation.kind == com.cirava.app.domain.messaging.ConversationKind.Direct && partner != null && partner in blockedIds
+                    if (blockedPartner && partner != null) {
+                        // You blocked them (2026-11-29): no composer, and the way back is offered, not hidden.
+                        var unblocking by remember { mutableStateOf(false) }
+                        val partnerName = MessagingCopy.person(partner, state.me, view.labels).resolve()
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm).testTag("conversation.blocked")) {
+                            Text(stringResource(R.string.conversation_blocked_notice, partnerName), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { unblocking = true }) { Text(stringResource(R.string.unblock_action)) }
+                        }
+                        if (unblocking) com.cirava.app.features.trust.UnblockDialog(partner, partnerName, onDismiss = { unblocking = false }, directory = blocks)
+                    } else {
+                        Composer(conversationId, view, onSend, onDraft)
+                    }
                 }
             }
         }
@@ -215,10 +231,20 @@ private fun MessageList(
             }
         }
     }
+    var reporting by remember { mutableStateOf<Message?>(null) }
+    reporting?.let { message ->
+        val sender = MessagingCopy.person(message.senderId, me, view.labels).resolve()
+        com.cirava.app.features.trust.ReportSheet(
+            subject = com.cirava.app.features.trust.ReportSubject.Message(message.senderId, sender, message.conversationId.value, message.id.value, message.body),
+            onDismiss = { reporting = null }
+        )
+    }
     actions?.let { message ->
         MessageActionsDialog(
             message = message, me = me, canSend = view.canSend,
             onDismiss = { actions = null },
+            // Someone else's message that still says something (2026-11-29).
+            onReport = if (message.senderId != me && !message.isDeleted) ({ reporting = message; actions = null }) else null,
             onRetry = { onRetry(message.id); actions = null },
             onEdit = { text -> onEdit(message.id, text); actions = null },
             onDeleteForMe = { onDeleteForMe(message.id); actions = null },
@@ -303,7 +329,8 @@ private fun MessageRow(message: Message, me: AccountId, labels: Map<AccountId, P
 private fun MessageActionsDialog(
     message: Message, me: AccountId, canSend: Boolean,
     onDismiss: () -> Unit, onRetry: () -> Unit, onEdit: (String) -> Unit,
-    onDeleteForMe: () -> Unit, onDeleteForEveryone: () -> Unit, onReact: (String?) -> Unit
+    onDeleteForMe: () -> Unit, onDeleteForEveryone: () -> Unit, onReact: (String?) -> Unit,
+    onReport: (() -> Unit)? = null
 ) {
     val mine = message.senderId == me
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -331,6 +358,7 @@ private fun MessageActionsDialog(
                     if (mine && !message.isDeleted && canSend) TextButton(onClick = { editing = true }) { Text(stringResource(R.string.conversation_detail_edit)) }
                     TextButton(onClick = onDeleteForMe) { Text(stringResource(R.string.conversation_detail_delete_for_me)) }
                     if (mine && !message.isDeleted) TextButton(onClick = onDeleteForEveryone) { Text(stringResource(R.string.conversation_detail_delete_for_everyone)) }
+                    onReport?.let { TextButton(onClick = it, modifier = Modifier.testTag("message.report")) { Text(stringResource(R.string.report_message_action), color = MaterialTheme.colorScheme.error) } }
                 }
             }
         },

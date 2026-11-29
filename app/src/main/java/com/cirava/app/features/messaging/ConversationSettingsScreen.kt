@@ -1,5 +1,6 @@
 package com.cirava.app.features.messaging
 
+import androidx.compose.ui.platform.testTag
 import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
@@ -90,6 +91,10 @@ fun ConversationSettingsContent(
 ) {
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
     var labelling by rememberSaveable { mutableStateOf<String?>(null) }
+    var reportingAccount by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    var blockingAccount by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    val blocks = com.cirava.app.features.trust.rememberBlockDirectory()
+    val blockedIds = blocks?.blocked?.collectAsStateWithLifecycle()?.value.orEmpty().map { it.account.value }.toSet()
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding).verticalScroll(rememberScrollState())) {
             Row(
@@ -126,6 +131,16 @@ fun ConversationSettingsContent(
                         ) {
                             Text(shown, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                             if (m.accountId != state.me) TextButton(onClick = { labelling = m.accountId.value }) { Text(if (view.labels[m.accountId] == null) stringResource(R.string.conversation_settings_name) else stringResource(R.string.conversation_settings_rename)) }
+                            if (m.accountId != state.me) {
+                                val reportDescription = stringResource(R.string.report_person_action_description, shown)
+                                TextButton(onClick = { reportingAccount = m.accountId.value to shown }, modifier = Modifier.testTag("conversation.report." + m.accountId.value).semantics { contentDescription = reportDescription }) {
+                                    Text(stringResource(R.string.report_action))
+                                }
+                                val isBlocked = blockedIds.contains(m.accountId.value)
+                                TextButton(onClick = { blockingAccount = m.accountId.value to shown }, modifier = Modifier.testTag("conversation.block." + m.accountId.value)) {
+                                    Text(stringResource(if (isBlocked) R.string.unblock_action else R.string.block_action))
+                                }
+                            }
                         }
                     }
                     if (view.summary.conversation.kind == ConversationKind.Direct && view.summary.membership.state == ConversationMembershipState.Active) {
@@ -137,6 +152,27 @@ fun ConversationSettingsContent(
                         Text(stringResource(R.string.conversation_settings_to_leave_this_conversation_leave_the_cir), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.sm))
                     }
                     Text(MessagingCopy.PRIVATE_LIMITATION.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(CiravaSpacing.lg))
+                    blockingAccount?.let { (account, shown) ->
+                        val id = AccountId(account)
+                        if (blockedIds.contains(account)) com.cirava.app.features.trust.UnblockDialog(id, shown, onDismiss = { blockingAccount = null }, directory = blocks)
+                        else com.cirava.app.features.trust.BlockDialog(
+                            id, shown, sharingLocationWithThem = false,
+                            onDismiss = { blockingAccount = null },
+                            onAlsoReport = { reportingAccount = account to shown },
+                            directory = blocks
+                        )
+                    }
+                    reportingAccount?.let { (account, shown) ->
+                        val id = AccountId(account)
+                        com.cirava.app.features.trust.ReportSheet(
+                            subject = com.cirava.app.features.trust.ReportSubject.Person(
+                                id, shown,
+                                hasPhoto = com.cirava.app.data.people.PersonPhotos.photos.value.containsKey(account),
+                                hasName = com.cirava.app.domain.identity.PersonNames.directory[id] != null
+                            ),
+                            onDismiss = { reportingAccount = null }
+                        )
+                    }
                     labelling?.let { account ->
                         LabelDialog(current = view.labels[AccountId(account)], onDismiss = { labelling = null }, onSave = { onSetLabel(AccountId(account), it); labelling = null })
                     }

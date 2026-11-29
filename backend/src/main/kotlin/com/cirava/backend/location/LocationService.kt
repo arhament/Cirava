@@ -69,6 +69,8 @@ class LocationService(
         if (mine.state != MembershipState.Active) return@transaction CircleOutcome.Err(CircleError.Denied(DenialReason.MembershipNotActive))
         val theirs = CircleStore.getMembership(tx, circleId, recipient) ?: return@transaction CircleOutcome.Err(CircleError.Denied(DenialReason.TargetNotFound))
         if (theirs.state != MembershipState.Active) return@transaction CircleOutcome.Err(CircleError.Denied(DenialReason.TargetNotActiveMember))
+        // Not to somebody this person blocked (policy B9/#10, 2026-11-29): unblock first, then share by choice.
+        if (com.cirava.backend.trust.BlockStore.blocks(tx, actor, recipient)) return@transaction CircleOutcome.Err(CircleError.InvalidInput("Unblock this person before sharing your location with them."))
         LocationStore.findLiveGrant(tx, circleId, actor, recipient)?.let { existing ->
             if (GrantPolicy.isEffective(existing, now)) return@transaction CircleOutcome.Ok(existing)
             LocationStore.updateGrantState(tx, UUID.fromString(existing.id.value), GrantState.Expired, null)
@@ -97,6 +99,24 @@ class LocationService(
         CircleStore.appendEvent(tx, circleId, "LocationShareRevoked", actor, now, member = recipient)
         outbox.append(tx, "Circle", circleId.toString(), "LocationShareRevoked", """{"circleId":"$circleId","member":"$actor","recipient":"$recipient","grantId":"$grantId"}""")
         CircleOutcome.Ok(grant.copy(state = GrantState.Revoked, revokedAt = now))
+    }
+
+    /**
+     * Ends every live grant from [actor] to [recipient], in [tx] (a block, policy B9, 2026-11-29): the same steps as
+     * [revoke] for each, audited and announced. Returns (circle, recipient) of each grant ended.
+     */
+    fun revokeAllTo(tx: Tx, actor: UUID, recipient: UUID, now: java.time.Instant): List<Pair<UUID, UUID>> {
+        val live = tx.query(
+            "SELECT id, circle_id FROM location_grants WHERE granter = ? AND recipient = ? AND state = 'Granted' FOR UPDATE",
+            actor, recipient
+        ) { it.getObject("id", UUID::class.java) to it.getObject("circle_id", UUID::class.java) }
+        return live.map { (grantId, circleId) ->
+            LocationStore.updateGrantState(tx, grantId, GrantState.Revoked, now)
+            LocationStore.audit(tx, actor, actor, circleId, LocationAuditAction.ShareRevoked, now)
+            CircleStore.appendEvent(tx, circleId, "LocationShareRevoked", actor, now, member = recipient)
+            outbox.append(tx, "Circle", circleId.toString(), "LocationShareRevoked", """{"circleId":"$circleId","member":"$actor","recipient":"$recipient","grantId":"$grantId"}""")
+            circleId to recipient
+        }
     }
 
     /** Maintenance: grants past their end become Expired rows and their recipients are told. */

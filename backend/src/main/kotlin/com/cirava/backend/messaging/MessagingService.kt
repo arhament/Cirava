@@ -228,6 +228,9 @@ class MessagingService(
                 CircleStore.getMembership(tx, cid, other)?.state == MembershipState.Active
         }
         if (!allowed) return@transaction MessagingOutcome.Err(MessagingFailure.Denied(MessagingReasons.NOT_A_MEMBER))
+        if (com.cirava.backend.trust.BlockStore.between(tx, actor, other)) return@transaction MessagingOutcome.Err(MessagingFailure.Denied(MessagingReasons.PERSON_UNAVAILABLE))
+        // A moderator's restriction (2026-11-29): no new direct conversations until it ends.
+        if (com.cirava.backend.trust.Restrictions.active(tx, actor, now)) return@transaction MessagingOutcome.Err(MessagingFailure.Denied(MessagingReasons.ACCOUNT_RESTRICTED))
 
         val pairKey = DirectPairKey.of(AccountId(actor.toString()), AccountId(other.toString())).value
         val existing = ConversationStore.findDirect(tx, pairKey)
@@ -296,6 +299,7 @@ class MessagingService(
         val c = ConversationStore.get(tx, conversationId, forUpdate = true) ?: return@transaction notFound()
         val gate = authorize(tx, actor, Action.SendMessage, c)
         if (gate != null) return@transaction MessagingOutcome.Err(gate)
+        blockedDirect(tx, actor, c)?.let { return@transaction MessagingOutcome.Err(it) }
 
         ConversationStore.findByClientId(tx, conversationId, clientMessageId)?.let { already ->
             // Somebody else's id is a collision, not a takeover: refusing beats rewriting their message.
@@ -345,6 +349,7 @@ class MessagingService(
                 is MessagingOutcome.Err -> return@transaction found
             }
             if (message.isDeleted) return@transaction MessagingOutcome.Err(MessagingFailure.Conflict(MessagingReasons.ALREADY_DELETED))
+            blockedDirect(tx, actor, c)?.let { return@transaction MessagingOutcome.Err(it) }
             if (!ConversationStore.applyEdit(tx, message.id, ifRevision, body, now)) {
                 return@transaction MessagingOutcome.Err(MessagingFailure.Conflict(MessagingReasons.STALE_EDIT))
             }
@@ -380,6 +385,7 @@ class MessagingService(
             is MessagingOutcome.Err -> return@transaction found
         }
         if (message.isDeleted) return@transaction MessagingOutcome.Err(MessagingFailure.NotFound(MessagingReasons.MESSAGE_NOT_FOUND))
+        blockedDirect(tx, actor, c)?.let { return@transaction MessagingOutcome.Err(it) }
         val conversationId = UUID.fromString(c.id.value)
         if (emoji == null) ConversationStore.clearReaction(tx, message.id, actor) else ConversationStore.setReaction(tx, message.id, actor, emoji, now)
         val sequence = allocate(tx, conversationId)
@@ -521,6 +527,18 @@ class MessagingService(
 
     data class Upkeep(val closed: Int, val prunedChanges: Int, val droppedConversations: Int)
 
+    /**
+     * A message [actor] can see, for a report (2026-11-29): the conversation is readable to them, the message was sent
+     * after they joined (the history rule) and was not deleted for everyone. Null otherwise, never "forbidden".
+     */
+    fun visibleMessage(tx: Tx, actor: UUID, conversationId: UUID, clientMessageId: UUID): MessageRow? {
+        readable(tx, actor, conversationId) ?: return null
+        val me = ConversationStore.member(tx, conversationId, actor) ?: return null
+        val m = ConversationStore.findByClientId(tx, conversationId, clientMessageId) ?: return null
+        if (m.deletedAt != null || m.createdAt.isBefore(me.membership.joinedAt)) return null
+        return m
+    }
+
     // ---- helpers ------------------------------------------------------------------------------------
 
     /** The conversation, if this reader may see it at all; null is reported as absent, never forbidden. */
@@ -571,9 +589,20 @@ class MessagingService(
         val c = ConversationStore.get(tx, conversationId) ?: return notFound()
         authorize(tx, actor, Action.SendMessage, c)?.let { return MessagingOutcome.Err(it) }
         if (c.kind != ConversationKind.Direct) return MessagingOutcome.Err(MessagingFailure.Invalid(MessagingReasons.MALFORMED, "Calls are between two people, in a direct conversation."))
+        blockedDirect(tx, actor, c)?.let { return MessagingOutcome.Err(it) }
         val others = ConversationStore.activeMemberIds(tx, conversationId) - actor
         return if (others.size == 1) MessagingOutcome.Ok(others.single())
         else MessagingOutcome.Err(MessagingFailure.Denied(MessagingReasons.NOT_A_MEMBER))
+    }
+
+    /**
+     * A direct conversation where either person blocked the other takes no new words, edits, reactions or calls
+     * (2026-11-29). History stays readable. Circle conversations are unchanged (policy B5).
+     */
+    private fun blockedDirect(tx: Tx, actor: UUID, c: Conversation): MessagingFailure? {
+        if (c.kind != ConversationKind.Direct) return null
+        val others = ConversationStore.activeMemberIds(tx, UUID.fromString(c.id.value)) - actor
+        return if (others.any { com.cirava.backend.trust.BlockStore.between(tx, actor, it) }) MessagingFailure.Denied(MessagingReasons.PERSON_UNAVAILABLE) else null
     }
 
     private fun authorize(tx: Tx, actor: UUID, action: Action, c: Conversation): MessagingFailure? =

@@ -1,5 +1,8 @@
 package com.cirava.app.features.map
 
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,6 +86,28 @@ fun PersonScreen(
     val sharingUi = sharing?.ui?.collectAsStateWithLifecycle()?.value
     val view = personView(state.withNames(names), account)
     val visible = view.marker != null
+    var reporting by remember { mutableStateOf(false) }
+    var blockDialog by remember { mutableStateOf(false) }
+    val blocks = com.cirava.app.features.trust.rememberBlockDirectory()
+    val isBlocked = blocks?.blocked?.collectAsStateWithLifecycle()?.value.orEmpty().any { it.account == account }
+    if (blockDialog) {
+        if (isBlocked) com.cirava.app.features.trust.UnblockDialog(account, view.name, onDismiss = { blockDialog = false }, directory = blocks)
+        else com.cirava.app.features.trust.BlockDialog(
+            account, view.name,
+            sharingLocationWithThem = sharingUi?.given?.any { it.grant.recipient == account } == true,
+            onDismiss = { blockDialog = false },
+            onAlsoReport = { reporting = true },
+            directory = blocks
+        )
+    }
+    if (reporting) com.cirava.app.features.trust.ReportSheet(
+        subject = com.cirava.app.features.trust.ReportSubject.Person(
+            account, view.name,
+            hasPhoto = com.cirava.app.data.people.PersonPhotos.photos.collectAsStateWithLifecycle().value.containsKey(account.value),
+            hasName = com.cirava.app.domain.identity.PersonNames.directory[account] != null
+        ),
+        onDismiss = { reporting = false }
+    )
     val history by androidx.compose.runtime.produceState<com.cirava.app.domain.map.PersonHistory>(com.cirava.app.domain.map.PersonHistory.Loading, account, visible) {
         value = if (visible) map.history(account) else com.cirava.app.domain.map.PersonHistory.Unavailable
     }
@@ -103,7 +128,10 @@ fun PersonScreen(
         onNotifications = onNotifications,
         onStopSharing = { mine.forEach { sharing?.revoke(it.grant.id.value) } },
         onShare = { target, duration -> sharing?.share(target, duration.seconds) },
-        modifier = modifier
+        modifier = modifier,
+        onReport = { reporting = true },
+        onBlock = if (blocks != null) ({ blockDialog = true }) else null,
+        blocked = isBlocked
     )
 }
 
@@ -166,6 +194,11 @@ fun PersonContent(
     onStopSharing: () -> Unit,
     onShare: (Shareable, ShareDuration) -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens reporting for this person (2026-11-29); null hides it. */
+    onReport: (() -> Unit)? = null,
+    /** Opens Block, or Unblock when [blocked] (2026-11-29); null hides it. */
+    onBlock: (() -> Unit)? = null,
+    blocked: Boolean = false,
     /** Where they are in words, when not at a saved place and the phone could name it (2026-11-29). */
     address: String? = null,
     /** Their recent places (2026-11-29); shown only while they share with this viewer. */
@@ -176,7 +209,33 @@ fun PersonContent(
             modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = CiravaSpacing.lg, vertical = CiravaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(CiravaSpacing.md)
         ) {
-            BackLink(stringResource(R.string.person_back), onClick = onBack)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.weight(1f)) { BackLink(stringResource(R.string.person_back), onClick = onBack) }
+                // Report lives behind "More", not as a button on every screen (2026-11-29).
+                onReport?.let { report ->
+                    var menu by remember { mutableStateOf(false) }
+                    val moreDescription = stringResource(R.string.person_more_options, view.name)
+                    Box {
+                        androidx.compose.material3.IconButton(onClick = { menu = true }, modifier = Modifier.testTag("person.more").semantics { contentDescription = moreDescription }) {
+                            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.MoreVert, contentDescription = null)
+                        }
+                        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(stringResource(R.string.report_person_menu, view.name)) },
+                                onClick = { menu = false; report() },
+                                modifier = Modifier.testTag("person.report")
+                            )
+                            onBlock?.let { blockOrUnblock ->
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(stringResource(if (blocked) R.string.unblock_menu else R.string.block_menu, view.name)) },
+                                    onClick = { menu = false; blockOrUnblock() },
+                                    modifier = Modifier.testTag("person.block")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             val m = view.marker
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.md)) {
                 PersonAvatar(name = view.name, key = view.account.value, size = 72.dp, freshness = m?.freshness, dimmed = m == null)

@@ -1,6 +1,7 @@
 package com.cirava.backend.accounts
 
 import com.cirava.backend.persistence.Db
+import com.cirava.backend.persistence.Tx
 import com.cirava.contract.v1.DisplayNames
 import java.time.Clock
 import java.util.UUID
@@ -26,6 +27,8 @@ class ProfileService(private val db: Db, private val clock: Clock) {
 
     suspend fun set(actor: UUID, raw: String?): Outcome {
         val name = try { DisplayNames.normalize(raw) } catch (e: IllegalArgumentException) { return Outcome.Invalid(e.message ?: "That name can't be used.") }
+        // Removing a name is always allowed; choosing one is not while a moderator's restriction lasts (2026-11-29).
+        if (name != null && db.read { tx -> com.cirava.backend.trust.Restrictions.active(tx, actor, clock.instant()) }) return Outcome.Invalid("Your account can't change its name right now.")
         db.transaction { tx -> tx.execute("UPDATE accounts SET display_name = ?, updated_at = ? WHERE id = ?", name, clock.instant(), actor) }
         return Outcome.Ok(name)
     }
@@ -48,21 +51,34 @@ class ProfileService(private val db: Db, private val clock: Clock) {
     /** Who among the people [actor] may see has a photo, with its version. */
     suspend fun visiblePhotos(actor: UUID): Map<UUID, Long> = db.read { tx ->
         tx.query(
-            "SELECT a.id, p.version FROM accounts a JOIN profile_photos p ON p.account_id = a.id WHERE $VISIBLE_TO",
-            actor, actor, actor, actor
+            "SELECT a.id, p.version FROM accounts a JOIN profile_photos p ON p.account_id = a.id WHERE $VISIBLE_TO AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE bl.blocker_id = a.id AND bl.blocked_id = ?)",
+            actor, actor, actor, actor, actor
         ) { it.getObject("id", UUID::class.java) to it.getLong("version") }.toMap()
     }
 
     /** [subject]'s photo for [actor], or null: none, or not [actor]'s to see (the two look the same). */
-    suspend fun photo(actor: UUID, subject: UUID): Pair<Long, ByteArray>? = db.read { tx ->
+    suspend fun photo(actor: UUID, subject: UUID): Pair<Long, ByteArray>? = db.read { tx -> photoFor(tx, actor, subject) }
+
+    fun photoFor(tx: Tx, actor: UUID, subject: UUID): Pair<Long, ByteArray>? =
         tx.queryOne(
-            "SELECT p.version, p.content FROM accounts a JOIN profile_photos p ON p.account_id = a.id WHERE a.id = ? AND $VISIBLE_TO",
-            subject, actor, actor, actor, actor
+            "SELECT p.version, p.content FROM accounts a JOIN profile_photos p ON p.account_id = a.id WHERE a.id = ? AND $VISIBLE_TO AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE bl.blocker_id = a.id AND bl.blocked_id = ?)",
+            subject, actor, actor, actor, actor, actor
         ) { it.getLong("version") to it.getBytes("content") }
-    }
+
+    /** Whether [actor] may see [subject] at all (the name rule, docs/adr/0053), named or not (2026-11-29). */
+    fun canSee(tx: Tx, actor: UUID, subject: UUID): Boolean =
+        tx.queryOne("SELECT 1 FROM accounts a WHERE a.id = ? AND $VISIBLE_TO", subject, actor, actor, actor, actor) { it.getInt(1) } != null
+
+    /** [subject]'s display name as [actor] may see it, or null. */
+    fun nameFor(tx: Tx, actor: UUID, subject: UUID): String? =
+        tx.queryOne(
+            "SELECT a.display_name FROM accounts a WHERE a.id = ? AND a.display_name IS NOT NULL AND $VISIBLE_TO",
+            subject, actor, actor, actor, actor
+        ) { it.getString(1) }
 
     /** Replaces [actor]'s photo with [raw], re-encoded here: square, [PHOTO_SIDE] pixels, no metadata. */
     suspend fun setPhoto(actor: UUID, raw: ByteArray): PhotoOutcome {
+        if (db.read { tx -> com.cirava.backend.trust.Restrictions.active(tx, actor, clock.instant()) }) return PhotoOutcome.Invalid("Your account can't add a photo right now.")
         val clean = ProfilePhotos.normalize(raw) ?: return PhotoOutcome.Invalid("That photo can't be used. Choose a JPEG or PNG picture.")
         val now = clock.instant()
         val version = db.transaction { tx ->

@@ -51,7 +51,9 @@ data class YouDestinations(
     val emergencyContacts: (() -> Unit)? = null,
     val automations: (() -> Unit)? = null,
     val privacy: (() -> Unit)? = null,
-    val membership: (() -> Unit)? = null
+    val membership: (() -> Unit)? = null,
+    /** People this person blocked (2026-11-29). */
+    val blocked: (() -> Unit)? = null
 )
 
 /**
@@ -189,6 +191,7 @@ fun YouScreen(
                 ListCard {
                     ListRow(stringResource(R.string.you_notifications), icon = Icons.Filled.Notifications, onClick = go.notifications)
                     go.privacy?.let { ListRow(stringResource(R.string.you_privacy), icon = Icons.Filled.Lock, subtitle = stringResource(R.string.you_privacy_line), onClick = it) }
+                    go.blocked?.let { ListRow(stringResource(R.string.you_blocked), icon = Icons.Filled.Person, subtitle = stringResource(R.string.you_blocked_line), onClick = it, modifier = Modifier.testTag("you.blocked")) }
                     ListRow(stringResource(R.string.you_account), icon = Icons.Filled.Settings, onClick = go.account)
                     ListRow(stringResource(R.string.you_about), icon = Icons.Filled.Info, subtitle = stringResource(R.string.you_version, versionName), showChevron = false)
                 }

@@ -62,6 +62,11 @@ import java.util.UUID
  * (docs/adr/0032, 0036), instead of migrating at start.
  */
 fun main(args: Array<String>) {
+    // The owner's moderation tool (2026-11-29): run inside the backend container over SSH, never reachable by request.
+    if (args.firstOrNull() == "moderate") {
+        val config = BackendConfig.from(io.ktor.server.config.yaml.YamlConfig("application.yaml") ?: io.ktor.server.config.MapApplicationConfig())
+        kotlin.system.exitProcess(com.cirava.backend.trust.ModerateCommand.run(config, args.drop(1), System.out))
+    }
     if (args.firstOrNull() == "migrate") {
         val config = BackendConfig.from(io.ktor.server.config.yaml.YamlConfig("application.yaml") ?: io.ktor.server.config.MapApplicationConfig())
         val result = Db.migrate(config.database)
@@ -167,12 +172,18 @@ class Backend(
      * managed to send yet.
      */
     val messaging = com.cirava.backend.messaging.MessagingService(db, outboxWriter, clock)
+    /** Reports (2026-11-29): read only by the moderator tool. */
+    val reports = com.cirava.backend.trust.ReportService(db, clock, profiles, messaging)
 
     /**
      * Calls (docs/adr/0050): state and the two descriptions only; the media goes phone to phone. Placed
      * by whoever may write in the direct conversation, which messaging decides.
      */
     val calls = com.cirava.backend.calls.CallService(db, outboxWriter, clock, messaging, config.ice)
+    /** Blocking (2026-11-29, docs/security/blocking-policy.md). */
+    val blocks = com.cirava.backend.trust.BlockService(db, clock, profiles, locations, calls)
+    /** Moderation (2026-11-29): the owner's server-side tool; moderators come from CIRAVA_MODERATORS. */
+    val moderation = com.cirava.backend.trust.ModerationService(db, clock, sessions, email, com.cirava.backend.trust.ModerateCommand.moderatorsFromEnvironment())
 
     /**
      * Safety on the server (docs/adr/0045): the real implementation behind `SafetySyncGateway`, so an
@@ -386,6 +397,9 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
         backend.db.transaction { tx -> com.cirava.backend.events.OutboxRetention.prune(tx, backend.clock.instant()) }
         // The assistant's audit is identifiers only, and still not kept past thirty days (docs/adr/0049).
         backend.assistant.runUpkeep(Duration.ofDays(com.cirava.contract.v1.AssistantLimits.AUDIT_RETENTION_DAYS))
+        // Closed reports and their evidence go 180 days after closing (owner, R1, 2026-11-29).
+        backend.reports.runUpkeep()
+        backend.moderation.runUpkeep()
     }
     monitor.subscribe(ApplicationStopped) {
         workers.cancel()

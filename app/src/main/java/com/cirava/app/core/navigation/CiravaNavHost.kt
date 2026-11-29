@@ -987,7 +987,8 @@ fun CiravaNavHost(
                             emergencyContacts = emergencyContacts?.let { { navController.navigate(CiravaDestinations.Main.EMERGENCY_CONTACTS) } },
                             automations = automation?.let { { navController.navigate(CiravaDestinations.Main.AUTOMATIONS) } },
                             privacy = privacy?.let { { navController.navigate(CiravaDestinations.Main.PRIVACY) } },
-                            membership = membership?.let { { navController.navigate(CiravaDestinations.Main.MEMBERSHIP) } }
+                            membership = membership?.let { { navController.navigate(CiravaDestinations.Main.MEMBERSHIP) } },
+                            blocked = { navController.navigate(CiravaDestinations.Main.BLOCKED) }
                         ),
                         membershipBadge = membershipBadge,
                         displayName = people?.ownName?.collectAsStateWithLifecycle()?.value,
@@ -1020,6 +1021,10 @@ fun CiravaNavHost(
                             onConsumeMessage = vm::consumeMessage
                         )
                     }
+                }
+
+                composable(CiravaDestinations.Main.BLOCKED) {
+                    com.cirava.app.features.trust.BlockedPeopleScreen(onBack = { navController.popBackStack() })
                 }
 
                 composable(CiravaDestinations.Main.PRIVACY) {

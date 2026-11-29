@@ -276,6 +276,10 @@ object ConversationMemberStates {
 
 /** Why a messaging call was refused. Finer than the HTTP code, and free of internal detail. */
 object MessagingReasons {
+    /** Blocked in either direction (2026-11-29). Deliberately not "Blocked": the blocked person is not told. */
+    const val PERSON_UNAVAILABLE = "PersonUnavailable"
+    /** A moderator limited this account for a time (2026-11-29). */
+    const val ACCOUNT_RESTRICTED = "AccountRestricted"
     const val CONVERSATION_NOT_FOUND = "ConversationNotFound"
     const val MESSAGE_NOT_FOUND = "MessageNotFound"
     const val NOT_A_MEMBER = "NotAConversationMember"
