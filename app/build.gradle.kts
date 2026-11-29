@@ -65,6 +65,9 @@ android {
     // published page on the hosted server (infra/selfhost/site); no hosted server means no link.
     val privacyPolicy = if (releaseBackend.isEmpty()) "" else releaseBackend.trimEnd('/') + "/privacy"
     defaultConfig.buildConfigField("String", "PRIVACY_POLICY_URL", "\"$privacyPolicy\"")
+    // The terms of use (2026-11-29): bundled in the app as text, and published beside the privacy policy.
+    val termsOfUse = if (releaseBackend.isEmpty()) "" else releaseBackend.trimEnd('/') + "/terms"
+    defaultConfig.buildConfigField("String", "TERMS_URL", "\"$termsOfUse\"")
 
     buildTypes {
         debug {

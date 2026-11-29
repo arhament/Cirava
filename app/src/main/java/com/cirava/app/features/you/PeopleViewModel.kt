@@ -30,6 +30,7 @@ import javax.inject.Inject
 class PeopleViewModel @Inject constructor(
     private val directory: PeopleDirectory,
     private val blocks: com.cirava.app.data.trust.BlockDirectory,
+    private val terms: com.cirava.app.data.trust.TermsDirectory,
     identity: IdentityRepository,
     circles: CircleRepository,
     foreground: AppForegroundState
@@ -43,12 +44,12 @@ class PeopleViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             identity.sessionState.map { (it as? SessionState.Authenticated)?.session?.accountId }.distinctUntilChanged().collectLatest { me ->
-                if (me == null) { directory.clear(); blocks.clear(); return@collectLatest }
+                if (me == null) { directory.clear(); blocks.clear(); terms.clear(); return@collectLatest }
                 // Read again whenever anybody's standing changes, and on coming back to the app, where a name
                 // may have been chosen meanwhile. Until 2026-11-24 this followed the list of circles only: the
                 // person just confirmed stayed "Member b1db57" until Cirava was restarted.
                 combine(PeopleDirectory.standings(circles, me), foreground.isForeground) { s, f -> s to f }.distinctUntilChanged().collectLatest { (_, inForeground) ->
-                    if (inForeground) { directory.refresh(); blocks.refresh() }
+                    if (inForeground) { directory.refresh(); blocks.refresh(); runCatching { terms.refresh() } }
                 }
             }
         }

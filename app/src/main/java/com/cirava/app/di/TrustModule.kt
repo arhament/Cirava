@@ -8,6 +8,9 @@ import com.cirava.app.data.trust.BackendReportGateway
 import com.cirava.app.data.trust.BlockDirectory
 import com.cirava.app.data.trust.BlockGateway
 import com.cirava.app.data.trust.ReportGateway
+import com.cirava.app.data.trust.BackendTermsGateway
+import com.cirava.app.data.trust.TermsDirectory
+import com.cirava.app.data.trust.TermsGateway
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -28,6 +31,16 @@ object TrustModule {
     @Singleton
     fun provideBlockGateway(session: SessionAccess): BlockGateway =
         BackendAddress.configured()?.let { BackendBlockGateway(it, session) } ?: BlockGateway.None
+
+    /** Terms of use (2026-11-29). */
+    @Provides
+    @Singleton
+    fun provideTermsGateway(session: SessionAccess): TermsGateway =
+        BackendAddress.configured()?.let { BackendTermsGateway(it, session) } ?: TermsGateway.None
+
+    @Provides
+    @Singleton
+    fun provideTermsDirectory(gateway: TermsGateway): TermsDirectory = TermsDirectory(gateway)
 
     /** After a block: photos change (the blocked person's view), and the blocker's ended grants leave their list. */
     @Provides

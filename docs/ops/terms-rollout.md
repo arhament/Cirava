@@ -1,0 +1,40 @@
+# Terms of use: rollout (29 Nov 2026)
+
+The owner approved the final text (`docs/legal/terms-of-use.md`, version `2026-11-29`) on 29 Nov 2026. This is how it
+reaches people. Each server step needs the owner's yes; none has been done.
+
+## What is built (branch `feature/terms-final`)
+
+| Part | Where | State |
+|---|---|---|
+| Versions and acceptances | `V032__terms.sql` (`terms_versions` seeded with `2026-11-29`, `terms_acceptances`); also allows `ContactViewed` in `moderation_actions` | Additive; not deployed |
+| Status and acceptance | `GET /v1/terms` (public), `GET /v1/account/terms`, `POST /v1/account/terms/accept` | Not deployed |
+| Enforcement | `CIRAVA_TERMS_ENFORCED` (default `false`). On: new messages, edits, reactions, a display name, a photo, circle names, planner items and content-posting automations wait for acceptance (403, reason `TermsNotAccepted`) | Off everywhere |
+| Never gated | Reading, safety alerts and check-ins, location sharing, reports, blocks, the data export, account deletion, sign-in, calls, joining a circle, clearing your own name | Tested (`TermsFlowTest`) |
+| Record | The version and time; audit event `TermsAccepted`; in the person's export as `termsAccepted`; deleted with the account | Tested |
+| App | Bundled text (`assets/legal/terms-of-use.md`, a test keeps it identical to the approved file), asked once per launch while not accepted, unticked box, Accept / Not now, privacy policy link, You → Privacy & data → Terms of use | versionCode 7 |
+| Website | `infra/selfhost/site/terms.html` (built by `node infra/local/build-terms-page.mjs`), `/terms` in both Caddyfiles, privacy page and index updated | Repo only |
+| Moderation | `cirava-moderate contact <report-id> "<reason>"`: the reporter's email for a danger case (terms section 9), open reports only, recorded as `ContactViewed` | Wrapper and backend not deployed |
+
+## Order (each step needs the owner's yes)
+
+1. **Deploy the backend** with V032 (enforcement stays off). Same procedure as before: backup, `prebuilt/app.prev-<sha>`,
+   `up -d --build`, health, phones still update. Rollback: previous `prebuilt/app`; V032 only adds tables and widens one
+   CHECK, so the old backend runs on it unchanged.
+2. **Publish `/terms` and the updated privacy page**: copy `site/terms.html`, `site/privacy.html`, `site/index.html` and
+   the Caddyfile in use, then `docker compose ... restart caddy`. Keep `.prev` copies. Until then the app's privacy link
+   works and its terms are read from the app itself.
+3. **Install the new wrapper** (`sudo install -o root -g root -m 0750 cirava-moderate /usr/local/sbin/cirava-moderate`)
+   so `contact` is allowed.
+4. **Ship versionCode 7** to testers; it asks for acceptance and records it.
+5. **Turn enforcement on** only when the people using Cirava have an app that can show the terms (v7 or later):
+   `CIRAVA_TERMS_ENFORCED=true` in `.env`, then `up -d`. Before that, an older app would see a refusal it can only show
+   as the server's sentence ("Accept the terms of use to post…") with no way to accept. Turning it off again is the
+   same edit with `false`.
+
+## Changing the terms later
+
+Add a row to `terms_versions` in a new migration (`material = true` asks everyone again; `false` does not), replace the
+text in `docs/legal/terms-of-use.md`, copy it to the app's asset, change `TermsVersions.CURRENT`, rebuild the page,
+and ship the app before (or with) the server. An app older than the server's current version cannot accept: it tells
+the person to update.

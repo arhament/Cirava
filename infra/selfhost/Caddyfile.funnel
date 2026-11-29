@@ -17,7 +17,7 @@
 		file_server
 	}
 
-	@site path / /privacy /account-deletion /site.css
+	@site path / /privacy /terms /account-deletion /site.css
 	handle @site {
 		root * /srv/site
 		try_files {path}.html {path} /index.html

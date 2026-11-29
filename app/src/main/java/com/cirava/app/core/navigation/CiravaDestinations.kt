@@ -121,6 +121,9 @@ object CiravaDestinations {
         /** Privacy & data (docs/adr/0051). */
         const val PRIVACY = "main/account/privacy"
 
+        /** Terms of use (2026-11-29): read, accept, or see what was accepted. */
+        const val TERMS = "main/account/terms"
+
         /** People this person blocked (2026-11-29). */
         const val BLOCKED = "main/you/blocked"
 

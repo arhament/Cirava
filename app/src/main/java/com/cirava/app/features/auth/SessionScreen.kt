@@ -256,6 +256,9 @@ private fun historyLine(e: SecurityEvent): UiText {
         "DeletionRequested" -> line(R.string.session_history_deletion_requested, R.string.session_history_deletion_requested_on)
         "DeletionCancelled" -> line(R.string.session_history_deletion_cancelled, R.string.session_history_deletion_cancelled_on)
         "AccountLocked" -> res(R.string.session_history_account_locked)
+        "PersonBlocked" -> line(R.string.session_history_person_blocked, R.string.session_history_person_blocked_on)
+        "PersonUnblocked" -> line(R.string.session_history_person_unblocked, R.string.session_history_person_unblocked_on)
+        "TermsAccepted" -> line(R.string.session_history_terms_accepted, R.string.session_history_terms_accepted_on)
         // A kind this build doesn't know yet: its code, which is better than nothing.
         else -> UiText.Raw(e.kind)
     }

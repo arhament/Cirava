@@ -2392,4 +2392,27 @@
     <string name="blocked_empty">You haven\'t blocked anyone.</string>
     <string name="you_blocked">Blocked people</string>
     <string name="you_blocked_line">People who can\'t message or call you</string>
+    <!-- Terms of use (2026-11-29) -->
+    <string name="terms_back">Back</string>
+    <string name="terms_close">Close</string>
+    <string name="terms_read_privacy">Read the privacy policy</string>
+    <string name="terms_agree">I have read and agree to the Terms of Use</string>
+    <string name="terms_accept">Accept</string>
+    <string name="terms_not_now">Not now</string>
+    <string name="terms_until_you_accept">Until you accept, Cirava may not let you post messages, names, photos or plans. Reading, safety features, location sharing, reporting, blocking and your data controls always work.</string>
+    <string name="terms_accepted_on">You accepted version %1$s on %2$s.</string>
+    <string name="terms_saved">Thank you. Your acceptance was recorded.</string>
+    <string name="terms_outdated">These terms have been updated since this version of Cirava. Update the app to read and accept the new terms.</string>
+    <string name="terms_unreachable">Cirava couldn\'t be reached, so nothing was recorded. Try again.</string>
+    <string name="terms_refused">That didn\'t work. Try again.</string>
+    <string name="terms_no_server">This build isn\'t connected to a Cirava server, so there is nothing to accept.</string>
+    <string name="privacy_terms_row">Terms of use</string>
+    <string name="privacy_terms_accepted">Accepted %1$s</string>
+    <string name="privacy_terms_pending">Not accepted yet</string>
+    <string name="session_history_person_blocked">You blocked someone</string>
+    <string name="session_history_person_blocked_on">You blocked someone on %1$s</string>
+    <string name="session_history_person_unblocked">You unblocked someone</string>
+    <string name="session_history_person_unblocked_on">You unblocked someone on %1$s</string>
+    <string name="session_history_terms_accepted">Terms of use accepted</string>
+    <string name="session_history_terms_accepted_on">Terms of use accepted on %1$s</string>
 </resources>

@@ -53,6 +53,7 @@ interface ReportingEntryPoint {
     fun reportGateway(): ReportGateway
     fun blockDirectory(): com.cirava.app.data.trust.BlockDirectory
     fun peopleDirectory(): com.cirava.app.data.people.PeopleDirectory
+    fun termsDirectory(): com.cirava.app.data.trust.TermsDirectory
 }
 
 /**

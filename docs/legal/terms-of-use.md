@@ -1,7 +1,8 @@
 # Cirava Terms of Use
 
 <!--
-Status: FINAL TEXT FOR THE OWNER'S APPROVAL (29 Nov 2026). Not yet published or shown in the app.
+Status: APPROVED by the owner on 29 Nov 2026. Bundled in the app (app/src/main/assets/legal/terms-of-use.md must stay
+identical; a unit test checks) from versionCode 7. Published at /terms only once the owner approves publishing.
 Written from Cirava's actual behaviour with the owner's decisions; NOT reviewed by a lawyer. Sections 17 and 18 in
 particular should be read by someone qualified in Pakistani law before publication. Version id used by the app and
 server: 2026-11-29. Replaces docs/legal/terms-of-use-draft.md.

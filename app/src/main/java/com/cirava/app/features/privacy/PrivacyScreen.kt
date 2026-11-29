@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,7 +57,10 @@ fun PrivacyScreen(
     onRetry: () -> Unit,
     onExport: (write: suspend (String) -> Unit) -> Unit,
     onDeleteLocationData: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Terms of use (2026-11-29): what was accepted, or that nothing was yet; null when not known. */
+    terms: String? = null,
+    onOpenTerms: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -106,6 +110,18 @@ fun PrivacyScreen(
                         Text(stringResource(R.string.privacy_delete_my_location_trail))
                     }
                     Text(PrivacyCopy.ACCOUNT_NOTE.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            // The terms of use, always readable from the app (they are bundled), with what this person accepted.
+            if (onOpenTerms != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpenTerms).padding(vertical = CiravaSpacing.sm).testTag("privacy.terms"),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.privacy_terms_row), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                        terms?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
                 }
             }
             // The published policy, readable whatever state the server is in (Play requires it in the app).

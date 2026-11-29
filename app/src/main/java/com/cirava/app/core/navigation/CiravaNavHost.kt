@@ -188,6 +188,20 @@ fun CiravaNavHost(
         }
     }
 
+    // Terms of use (2026-11-29): asked once per launch while the current terms are not accepted, never over a call or
+    // a join link; "Not now" keeps everything working. No server (tests, a local build): never asked.
+    val termsDirectory = if (people != null) com.cirava.app.features.trust.rememberTermsDirectory() else null
+    val termsStatus = termsDirectory?.status?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(termsStatus, sessionState) {
+        val terms = termsDirectory ?: return@LaunchedEffect
+        if (sessionState !is SessionState.Authenticated || !terms.shouldAsk || pendingJoinLink != null) return@LaunchedEffect
+        navController.currentBackStackEntryFlow.first { it.destination.parent?.route == CiravaDestinations.Main.GRAPH }
+        val here = navController.currentDestination?.route
+        if (here == CiravaDestinations.Main.CALL || here == CiravaDestinations.Main.JOIN_CIRCLE || here == CiravaDestinations.Main.TERMS) return@LaunchedEffect
+        terms.markAsked()
+        navController.navigate(CiravaDestinations.Main.TERMS) { launchSingleTop = true }
+    }
+
     // An invitation link the app was opened with goes to the join screen wherever the app opened.
     // It used to be acted on only by the Circles tab, and the app opens on the Map: somebody who
     // tapped "join my circle" landed on a map and nothing happened until they found the right tab.
@@ -1023,6 +1037,10 @@ fun CiravaNavHost(
                     }
                 }
 
+                composable(CiravaDestinations.Main.TERMS) {
+                    com.cirava.app.features.trust.TermsScreen(onClose = { navController.popBackStack() })
+                }
+
                 composable(CiravaDestinations.Main.BLOCKED) {
                     com.cirava.app.features.trust.BlockedPeopleScreen(onBack = { navController.popBackStack() })
                 }
@@ -1038,7 +1056,12 @@ fun CiravaNavHost(
                             onBack = { vm.consumeMessage(); navController.popBackStack() },
                             onRetry = vm::refresh,
                             onExport = vm::export,
-                            onDeleteLocationData = vm::deleteLocationData
+                            onDeleteLocationData = vm::deleteLocationData,
+                            terms = termsStatus?.let { s ->
+                                if (s.upToDate) context.getString(com.cirava.app.R.string.privacy_terms_accepted, com.cirava.app.features.trust.termsAcceptedDate(s.acceptedAt) ?: s.currentVersion)
+                                else context.getString(com.cirava.app.R.string.privacy_terms_pending)
+                            },
+                            onOpenTerms = { navController.navigate(CiravaDestinations.Main.TERMS) { launchSingleTop = true } }
                         )
                     }
                 }
