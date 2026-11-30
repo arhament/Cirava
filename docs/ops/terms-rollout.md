@@ -23,7 +23,7 @@ reaches people. Each server step needs the owner's yes. Step 1 (backend) was don
    `2026-11-29`, no acceptances, `CIRAVA_TERMS_ENFORCED` absent (off), `GET /v1/terms` public, `GET /v1/account/terms`
    401 without sign-in. The Xiaomi (v7) then showed the terms prompt on a fresh launch; nothing was accepted for the owner.
    **Resolved 30 Nov:** the Xiaomi stored no location after 16:30 UTC because the phone's own location setting was
-   switched off at 16:37 UTC from the quick-settings panel (Android records the change as made by ),
+   switched off at 16:37 UTC from the quick-settings panel (Android records the change as made by `com.android.systemui`),
    not by Cirava, adb or the server. The sharing service stayed in the foreground, and v7 said so on the map: "Location is
    turned off on this phone, so nothing can be sent." Not caused by the deploy. The setting was left for the owner.
    Original step: **Deploy the backend** with V032 (enforcement stays off). Same procedure as before: backup, `prebuilt/app.prev-<sha>`,
