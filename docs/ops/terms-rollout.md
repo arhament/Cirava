@@ -22,10 +22,10 @@ reaches people. Each server step needs the owner's yes. Step 1 (backend) was don
    `cirava-20261129T163137Z.dump`, rollback `prebuilt/app.prev-a09a954`. Health 200, V032 applied, `terms_versions` =
    `2026-11-29`, no acceptances, `CIRAVA_TERMS_ENFORCED` absent (off), `GET /v1/terms` public, `GET /v1/account/terms`
    401 without sign-in. The Xiaomi (v7) then showed the terms prompt on a fresh launch; nothing was accepted for the owner.
-   **Open:** the Xiaomi stored no location point after 16:30 UTC (about 6 an hour before), although it kept checking in
-   (session refresh, push token, visibility every ~20 min). Its one publish after the restart (16:33) was answered 200.
-   The publish code did not change. Not explained yet: the app was force-stopped and relaunched at 16:33 to test the
-   prompt, the prompt was left open, and the phone left USB overnight (never measured on battery). Needs the phone.
+   **Resolved 30 Nov:** the Xiaomi stored no location after 16:30 UTC because the phone's own location setting was
+   switched off at 16:37 UTC from the quick-settings panel (Android records the change as made by ),
+   not by Cirava, adb or the server. The sharing service stayed in the foreground, and v7 said so on the map: "Location is
+   turned off on this phone, so nothing can be sent." Not caused by the deploy. The setting was left for the owner.
    Original step: **Deploy the backend** with V032 (enforcement stays off). Same procedure as before: backup, `prebuilt/app.prev-<sha>`,
    `up -d --build`, health, phones still update. Rollback: previous `prebuilt/app`; V032 only adds tables and widens one
    CHECK, so the old backend runs on it unchanged.
