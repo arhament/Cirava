@@ -1,7 +1,7 @@
 # Terms of use: rollout (29 Nov 2026)
 
 The owner approved the final text (`docs/legal/terms-of-use.md`, version `2026-11-29`) on 29 Nov 2026. This is how it
-reaches people. Each server step needs the owner's yes; none has been done.
+reaches people. Each server step needs the owner's yes. Step 1 (backend) was done on 29 Nov; the others have not been.
 
 ## What is built (branch `feature/terms-final`)
 
@@ -18,7 +18,15 @@ reaches people. Each server step needs the owner's yes; none has been done.
 
 ## Order (each step needs the owner's yes)
 
-1. **Deploy the backend** with V032 (enforcement stays off). Same procedure as before: backup, `prebuilt/app.prev-<sha>`,
+1. **Done 29 Nov 2026, 16:32 UTC, on the owner's yes:** master `585dae7` deployed (tarball sha256 `812a2dd8…`), dump
+   `cirava-20261129T163137Z.dump`, rollback `prebuilt/app.prev-a09a954`. Health 200, V032 applied, `terms_versions` =
+   `2026-11-29`, no acceptances, `CIRAVA_TERMS_ENFORCED` absent (off), `GET /v1/terms` public, `GET /v1/account/terms`
+   401 without sign-in. The Xiaomi (v7) then showed the terms prompt on a fresh launch; nothing was accepted for the owner.
+   **Open:** the Xiaomi stored no location point after 16:30 UTC (about 6 an hour before), although it kept checking in
+   (session refresh, push token, visibility every ~20 min). Its one publish after the restart (16:33) was answered 200.
+   The publish code did not change. Not explained yet: the app was force-stopped and relaunched at 16:33 to test the
+   prompt, the prompt was left open, and the phone left USB overnight (never measured on battery). Needs the phone.
+   Original step: **Deploy the backend** with V032 (enforcement stays off). Same procedure as before: backup, `prebuilt/app.prev-<sha>`,
    `up -d --build`, health, phones still update. Rollback: previous `prebuilt/app`; V032 only adds tables and widens one
    CHECK, so the old backend runs on it unchanged.
 2. **Publish `/terms` and the updated privacy page**: copy `site/terms.html`, `site/privacy.html`, `site/index.html` and
