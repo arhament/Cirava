@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -64,7 +65,9 @@ class BackendIdentityRepository @Inject constructor(
     private val clock: Clock,
     private val scope: CoroutineScope,
     api: Optional<IdentityApi>,
-    private val devices: DeviceDescriptorProvider
+    private val devices: DeviceDescriptorProvider,
+    /** Binds each session to this install (audit M1). Defaults to none for the device tests that build the repository by hand. */
+    private val deviceKeys: DeviceKeyStore = NoDeviceKeys
 ) : IdentityRepository, AccountRepository, SessionAccess {
 
     private val api: IdentityApi? = api.orElse(null)
@@ -120,7 +123,7 @@ class BackendIdentityRepository @Inject constructor(
         val attempt = mutex.withLock { emailAttempt } ?: return AuthAttemptState.Failed(AuthFailure.ExpiredCode)
         val digits = code.filter { it.isDigit() }
         if (digits.length != 6) return AuthAttemptState.Failed(AuthFailure.InvalidCode)
-        return when (val r = api.verifyEmail(attempt.challengeId, digits, attempt.device)) {
+        return when (val r = api.verifyEmail(attempt.challengeId, digits, attempt.device, deviceKey(attempt.device.deviceId))) {
             is ApiResult.Ok -> {
                 install(r.value.session)
                 mutex.withLock { emailAttempt = null }
@@ -164,7 +167,7 @@ class BackendIdentityRepository @Inject constructor(
     override suspend fun completePasskeySignIn(challengeId: String, credentialJson: String): AuthAttemptState {
         val api = api ?: return AuthAttemptState.Unavailable(UnavailableReason.NoBackend)
         val device = mutex.withLock { passkeyDevice } ?: return AuthAttemptState.Failed(AuthFailure.Unexpected)
-        return when (val r = api.authenticatePasskey(challengeId, credentialJson, device)) {
+        return when (val r = api.authenticatePasskey(challengeId, credentialJson, device, deviceKey(device.deviceId))) {
             is ApiResult.Ok -> {
                 install(r.value.session)
                 mutex.withLock { passkeyDevice = null }
@@ -184,6 +187,10 @@ class BackendIdentityRepository @Inject constructor(
         }
     }
 
+    /** The public key to bind the new session to; none if this device cannot make one (the session is then unbound, as before). */
+    private suspend fun deviceKey(deviceId: String): String? =
+        try { deviceKeys.publicKey(deviceId) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
     /** Persists a grant and flips the state. The store is written before the state so a crash cannot leave a signed-in UI with nothing behind it. */
     private suspend fun install(grant: SessionGrant) {
         val stored = grant.toStored()
@@ -193,18 +200,32 @@ class BackendIdentityRepository @Inject constructor(
             loaded = true
             state.value = SessionState.Authenticated(stored.session)
         }
+        // Keys made for earlier sessions, or for sign-in attempts that never finished, sign nothing any more.
+        forgetKeys(keep = stored.session.deviceId.value)
+    }
+
+    private suspend fun forgetKeys(keep: String?) {
+        try { deviceKeys.retainOnly(keep) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }
 
     /**
      * Local sign-out cannot fail: the server is told best-effort, then the state is
      * dropped, then the credential is wiped. A store that throws while clearing does
      * not keep the person signed in.
+     *
+     * The server is told with the newest token (audit L3): a refresh in flight is waited for first, briefly, and a
+     * logout refused because the token it carried was just replaced is retried once with the replacement. Otherwise
+     * the server session — its push token and last shared location — would outlive the sign-out.
      */
     override suspend fun signOut() {
-        val access = mutex.withLock { current?.accessToken }
         val api = api
-        if (api != null && access != null) {
-            try { api.logout(access) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        if (api != null) {
+            try {
+                withTimeoutOrNull(SIGN_OUT_WAIT.toMillis()) { tellServer(api) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
         mutex.withLock {
             loaded = true
@@ -218,6 +239,18 @@ class BackendIdentityRepository @Inject constructor(
             } catch (_: Exception) {
                 // Signed out regardless; the credential file is deleted before any keystore call.
             }
+        }
+        forgetKeys(keep = null)
+    }
+
+    private suspend fun tellServer(api: IdentityApi) {
+        refreshMutex.withLock { inFlight }?.let { pending -> withTimeoutOrNull(REFRESH_WAIT.toMillis()) { runCatching { pending.await() } } }
+        // Loaded first: a sign-out right after launch, before anything read the store, must still reach the server.
+        val access = mutex.withLock { if (!loaded) { state.value = evaluateStore(); loaded = true }; current?.accessToken } ?: return
+        val r = api.logout(access)
+        if (r is ApiResult.Refused && r.status == 401 && (r.reason == null || r.reason == WireReasons.SESSION_EXPIRED)) {
+            val retry = access(force = true, used = access)
+            if (retry is Access.Token) api.logout(retry.token)
         }
     }
 
@@ -281,21 +314,45 @@ class BackendIdentityRepository @Inject constructor(
             if (!force && stored.accessExpiresAt.isAfter(clock.instant().plus(REFRESH_AHEAD))) return Access.Token(stored.accessToken)
             inFlight ?: scope.async { exchange(stored) }.also { inFlight = it }
         }
-        return pending.await()
+        val result = pending.await()
+        // A forced refresh that hands back the very token the server just refused decided nothing (audit M4): no
+        // answer, a 409, 429 or 5xx. Sending it again would earn a second 401, read as a verdict, and sign the
+        // phone out on the phone while the server still holds the session. Offline is what is true.
+        return if (used != null && result is Access.Token && result.token === used) Access.Offline else result
     }
 
     /** One refresh of [stored], start to finish: the new pair is persisted before anyone is given it. */
     private suspend fun exchange(stored: StoredSession): Access = try {
-        val api = api
-        val r = if (api == null) null else try {
-            api.refresh(stored.refreshToken, stored.session.deviceId.value)
+        decide(stored)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        // Something unexpected (audit L4): no caller is given an exception, and nothing is decided about the session.
+        Access.Offline
+    } finally {
+        withContext(NonCancellable) { refreshMutex.withLock { inFlight = null } }
+    }
+
+    private suspend fun decide(stored: StoredSession): Access {
+        val api = api ?: return Access.Token(stored.accessToken)
+        val deviceId = stored.session.deviceId.value
+        // Signed by this install's key (audit M1). A key that exists but cannot sign now is a passing failure: the
+        // refresh is not sent at all, because unsigned it would read as a copy and end a session bound to that key.
+        val proof = try {
+            deviceKeys.prove(deviceId, stored.refreshToken.expose())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return stillLive(stored)
+        }
+        val r = try {
+            api.refresh(stored.refreshToken, deviceId, proof)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             ApiResult.Unreachable(e)
         }
-        when (r) {
-            null -> Access.Token(stored.accessToken)
+        return when (r) {
             is ApiResult.Ok -> adopt(stored, r.value.session.toStored())
             // No answer: the server may or may not have rotated. Keep the token sent; the server accepts it again
             // until the pair it may have issued is used. Never send an access token that is already dead.
@@ -309,8 +366,6 @@ class BackendIdentityRepository @Inject constructor(
                 else -> mutex.withLock { current }?.takeIf { it !== stored }?.let { Access.Token(it.accessToken) } ?: stillLive(stored)
             }
         }
-    } finally {
-        withContext(NonCancellable) { refreshMutex.withLock { inFlight = null } }
     }
 
     /**
@@ -351,6 +406,7 @@ class BackendIdentityRepository @Inject constructor(
             state.value = verdict
             runCatching { store.clear() }
         }
+        forgetKeys(keep = null)
     }
 
     // ---- account -----------------------------------------------------------------------------------------------
@@ -463,6 +519,12 @@ class BackendIdentityRepository @Inject constructor(
     companion object {
         /** Refresh this long before the access token expires, so a call in flight never carries a token about to die. */
         val REFRESH_AHEAD: Duration = Duration.ofSeconds(30)
+
+        /** How long a sign-out waits to tell the server, including a refresh in flight. The local sign-out never waits on it beyond this. */
+        val SIGN_OUT_WAIT: Duration = Duration.ofSeconds(10)
+
+        /** Of that, how long it waits for a refresh in flight before telling the server with the token it has. */
+        val REFRESH_WAIT: Duration = Duration.ofSeconds(5)
     }
 }
 

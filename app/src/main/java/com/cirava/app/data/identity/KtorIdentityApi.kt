@@ -113,12 +113,18 @@ class KtorIdentityApi(
         client.post(url("/v1/auth/email/start")) { jsonBody(EmailCodeStartRequest.serializer(), EmailCodeStartRequest(email, device)) }
     }
 
-    override suspend fun verifyEmail(challengeId: String, code: String, device: DeviceDescriptor) = call(SignInResponse.serializer()) {
-        client.post(url("/v1/auth/email/verify")) { jsonBody(EmailCodeVerifyRequest.serializer(), EmailCodeVerifyRequest(challengeId, code, device)) }
+    override suspend fun verifyEmail(challengeId: String, code: String, device: DeviceDescriptor, deviceKey: String?) = call(SignInResponse.serializer()) {
+        client.post(url("/v1/auth/email/verify")) {
+            deviceKey?.let { header(WireHeaders.DEVICE_KEY, it) }
+            jsonBody(EmailCodeVerifyRequest.serializer(), EmailCodeVerifyRequest(challengeId, code, device))
+        }
     }
 
-    override suspend fun refresh(refreshToken: Secret, deviceId: String) = call(RefreshResponse.serializer()) {
-        client.post(url("/v1/auth/refresh")) { jsonBody(RefreshRequest.serializer(), RefreshRequest(refreshToken.expose(), deviceId)) }
+    override suspend fun refresh(refreshToken: Secret, deviceId: String, proof: RefreshProof?) = call(RefreshResponse.serializer()) {
+        client.post(url("/v1/auth/refresh")) {
+            proof?.let { header(WireHeaders.DEVICE_KEY, it.publicKey); header(WireHeaders.REFRESH_PROOF, it.signature) }
+            jsonBody(RefreshRequest.serializer(), RefreshRequest(refreshToken.expose(), deviceId))
+        }
     }
 
     override suspend fun logout(accessToken: Secret) = call<Unit>(null) { client.post(url("/v1/auth/logout")) { bearer(accessToken) } }
@@ -151,8 +157,8 @@ class KtorIdentityApi(
         client.post(url("/v1/auth/passkeys/authenticate/options")) { jsonBody(PasskeyAuthenticationOptionsRequest.serializer(), PasskeyAuthenticationOptionsRequest(device)) }
     }
 
-    override suspend fun authenticatePasskey(challengeId: String, credentialJson: String, device: DeviceDescriptor) = call(SignInResponse.serializer()) {
-        client.post(url("/v1/auth/passkeys/authenticate")) { jsonBody(PasskeyAuthenticationRequest.serializer(), PasskeyAuthenticationRequest(challengeId, credentialJson, device)) }
+    override suspend fun authenticatePasskey(challengeId: String, credentialJson: String, device: DeviceDescriptor, deviceKey: String?) = call(SignInResponse.serializer()) {
+        client.post(url("/v1/auth/passkeys/authenticate")) { deviceKey?.let { header(WireHeaders.DEVICE_KEY, it) }; jsonBody(PasskeyAuthenticationRequest.serializer(), PasskeyAuthenticationRequest(challengeId, credentialJson, device)) }
     }
 
     override suspend fun renamePasskey(accessToken: Secret, credentialId: String, name: String) = call<Unit>(null) {

@@ -2,6 +2,7 @@ package com.cirava.backend.persistence
 
 import com.cirava.backend.testing.TestInfra
 import kotlinx.coroutines.test.runTest
+import org.flywaydb.core.Flyway
 import org.flywaydb.core.api.exception.FlywayValidateException
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -10,6 +11,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.assertThrows
+import java.nio.file.Files
+import java.nio.file.Paths
 import java.sql.SQLException
 import kotlin.math.abs
 
@@ -38,7 +41,7 @@ class MigrationsTest {
                 Triple(rs.getString("version"), rs.getString("description"), rs.getBoolean("success") to rs.getObject("checksum"))
             }
         }
-        assertEquals(listOf("001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016", "017", "018", "019", "020", "021", "022", "023", "024", "025", "026", "027", "028", "029", "030", "031", "032", "033"), rows.map { it.first })
+        assertEquals(listOf("001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016", "017", "018", "019", "020", "021", "022", "023", "024", "025", "026", "027", "028", "029", "030", "031", "032", "033", "034"), rows.map { it.first })
         assertEquals("baseline", rows.first().second)
         assertTrue(rows.all { it.third.first })
         assertTrue(rows.all { it.third.second != null }, "checksums recorded")
@@ -55,6 +58,41 @@ class MigrationsTest {
             }
         }
         assertEquals(0, Db.migrate(TestInfra.databaseConfig).migrationsExecuted)
+    }
+
+    @Test
+    fun `the previous backend still starts on a database that has the refresh migrations`() = runTest {
+        // A rollback of the code after V033/V034 ran (audit I1): the old build knows migrations up to 032 only. Flyway,
+        // configured exactly as Db.migrate configures it, must accept the newer applied versions instead of refusing to start.
+        val source = Paths.get(javaClass.classLoader.getResource("db/migration")!!.toURI())
+        val previous = Files.createTempDirectory("cirava-previous-migrations")
+        try {
+            Files.list(source).use { files ->
+                files.filter { val v = it.fileName.toString().substringAfter('V').substringBefore("__"); v.toInt() <= 32 }
+                    .forEach { Files.copy(it, previous.resolve(it.fileName)) }
+            }
+            assertEquals(32, Files.list(previous).use { it.count() }.toInt())
+            val config = TestInfra.databaseConfig
+            val flyway = Flyway.configure()
+                .dataSource(config.jdbcUrl, config.migrationUsername, config.migrationPassword)
+                .locations("filesystem:$previous")
+                .validateOnMigrate(true).validateMigrationNaming(true).baselineOnMigrate(false).cleanDisabled(true)
+                .load()
+            flyway.validate()
+            assertEquals(0, flyway.migrate().migrationsExecuted)
+        } finally {
+            Files.list(previous).use { files -> files.forEach { Files.delete(it) } }
+            Files.delete(previous)
+        }
+        // Everything the new migrations added is optional to the old code: nullable, or with a default.
+        val required = db.read { tx ->
+            tx.query(
+                """SELECT column_name FROM information_schema.columns WHERE table_name = 'sessions'
+                   AND column_name IN ('refresh_confirmed_at', 'previous_refresh_expires_at', 'refresh_replays', 'device_public_key')
+                   AND is_nullable = 'NO' AND column_default IS NULL"""
+            ) { it.getString(1) }
+        }
+        assertEquals(emptyList<String>(), required)
     }
 
     @Test
@@ -86,7 +124,7 @@ class MigrationsTest {
         val truncate = assertThrows<SQLException> { db.transaction { tx -> tx.execute("TRUNCATE outbox_events") } }
         assertEquals("42501", truncate.sqlState)
         // The migration ledger and the spatial reference catalogue are readable, never writable, by the application.
-        assertEquals(33, db.read { tx -> tx.query("SELECT version FROM flyway_schema_history") { rs -> rs.getString(1) } }.size)
+        assertEquals(34, db.read { tx -> tx.query("SELECT version FROM flyway_schema_history") { rs -> rs.getString(1) } }.size)
         val ledger = assertThrows<SQLException> { db.transaction { tx -> tx.execute("DELETE FROM flyway_schema_history") } }
         assertEquals("42501", ledger.sqlState)
         val srs = assertThrows<SQLException> { db.transaction { tx -> tx.execute("DELETE FROM spatial_ref_sys WHERE srid = 4326") } }

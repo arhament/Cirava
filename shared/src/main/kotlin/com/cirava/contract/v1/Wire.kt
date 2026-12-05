@@ -27,6 +27,19 @@ object WireHeaders {
     const val IDEMPOTENCY_KEY = "Idempotency-Key"
     const val AUTHORIZATION = "Authorization"
     const val RETRY_AFTER = "Retry-After"
+    /**
+     * At sign-in, and on every refresh: the install's EC P-256 public key, X.509 SubjectPublicKeyInfo, base64 (audit M1).
+     * On refresh it binds a session made before the app had keys; for a session already bound it is ignored.
+     */
+    const val DEVICE_KEY = "X-Cirava-Device-Key"
+    /** On refresh: the device key's ECDSA-SHA256 signature over "cirava-refresh-v1\n{deviceId}\n{refreshToken}", base64 DER. */
+    const val REFRESH_PROOF = "X-Cirava-Refresh-Proof"
+}
+
+/** What a device signs to prove a refresh is its own (audit M1): one definition, for the app that signs and the server that checks. */
+object RefreshProofs {
+    /** A fixed label, the device id and the token presented, each on its own line: neither field can run into the other. */
+    fun message(deviceId: String, refreshToken: String): ByteArray = "cirava-refresh-v1\n$deviceId\n$refreshToken".toByteArray(Charsets.UTF_8)
 }
 
 /** Stable error codes; the envelope's `code` field. */

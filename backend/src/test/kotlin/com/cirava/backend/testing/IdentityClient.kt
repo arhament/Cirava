@@ -7,6 +7,7 @@ import com.cirava.contract.v1.EmailCodeStartResponse
 import com.cirava.contract.v1.EmailCodeVerifyRequest
 import com.cirava.contract.v1.SessionGrant
 import com.cirava.contract.v1.SignInResponse
+import com.cirava.contract.v1.WireHeaders
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -45,13 +46,14 @@ object IdentityClient {
         return Regex("code is (\\d{6})").find(text)!!.groupValues[1]
     }
 
-    suspend fun verifyEmail(client: HttpClient, challengeId: String, code: String, device: DeviceDescriptor = device()): HttpResponse =
-        client.post("/v1/auth/email/verify") { contentType(ContentType.Application.Json); setBody(json.encodeToString(EmailCodeVerifyRequest.serializer(), EmailCodeVerifyRequest(challengeId, code, device))) }
+    /** [deviceKey] is sent as the app sends it: the install's public key, binding the session to it. */
+    suspend fun verifyEmail(client: HttpClient, challengeId: String, code: String, device: DeviceDescriptor = device(), deviceKey: String? = null): HttpResponse =
+        client.post("/v1/auth/email/verify") { contentType(ContentType.Application.Json); deviceKey?.let { header(WireHeaders.DEVICE_KEY, it) }; setBody(json.encodeToString(EmailCodeVerifyRequest.serializer(), EmailCodeVerifyRequest(challengeId, code, device))) }
 
     /** Full sign-in: start, read the code from the sink, verify. */
-    suspend fun signIn(client: HttpClient, sink: LocalSinkEmailProvider, email: String, device: DeviceDescriptor = device()): SignInResponse {
+    suspend fun signIn(client: HttpClient, sink: LocalSinkEmailProvider, email: String, device: DeviceDescriptor = device(), deviceKey: String? = null): SignInResponse {
         val started = startEmail(client, email, device)
-        val r = verifyEmail(client, started.challengeId, lastCode(sink, email), device)
+        val r = verifyEmail(client, started.challengeId, lastCode(sink, email), device, deviceKey)
         assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
         return r.parse(SignInResponse.serializer())
     }

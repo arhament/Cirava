@@ -18,7 +18,9 @@ enum class AuditKind {
     PersonBlocked,
     PersonUnblocked,
     /** The account accepted a version of the terms of use (2026-11-29); `method` holds the version. */
-    TermsAccepted
+    TermsAccepted,
+    /** A refresh with a token replaced moments ago while its successor was in use: refused, nothing changed (audit L1). */
+    RefreshRefused
 }
 
 data class AuditEvent(val kind: AuditKind, val at: Instant, val deviceId: String?, val method: String?, val sessionId: UUID?)

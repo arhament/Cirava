@@ -1040,6 +1040,8 @@
     <string name="session_history_sessions_revoked_all_on">Signed out everywhere else on %1$s</string>
     <string name="session_history_refresh_reuse">A session was ended because its credential was reused</string>
     <string name="session_history_refresh_reuse_on">A session was ended because its credential was reused on %1$s</string>
+    <string name="session_history_refresh_refused">An old sign-in credential was refused</string>
+    <string name="session_history_refresh_refused_on">An old sign-in credential was refused on %1$s</string>
     <string name="session_history_passkey_added">Passkey added</string>
     <string name="session_history_passkey_added_on">Passkey added on %1$s</string>
     <string name="session_history_passkey_removed">Passkey removed</string>

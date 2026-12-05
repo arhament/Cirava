@@ -250,6 +250,7 @@ private fun historyLine(e: SecurityEvent): UiText {
         "SessionRevoked" -> line(R.string.session_history_session_revoked, R.string.session_history_session_revoked_on)
         "SessionsRevokedAll" -> line(R.string.session_history_sessions_revoked_all, R.string.session_history_sessions_revoked_all_on)
         "RefreshReuseDetected" -> line(R.string.session_history_refresh_reuse, R.string.session_history_refresh_reuse_on)
+        "RefreshRefused" -> line(R.string.session_history_refresh_refused, R.string.session_history_refresh_refused_on)
         "PasskeyAdded" -> line(R.string.session_history_passkey_added, R.string.session_history_passkey_added_on)
         "PasskeyRemoved" -> line(R.string.session_history_passkey_removed, R.string.session_history_passkey_removed_on)
         "PasskeyRenamed" -> line(R.string.session_history_passkey_renamed, R.string.session_history_passkey_renamed_on)

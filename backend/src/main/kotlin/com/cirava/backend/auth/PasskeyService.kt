@@ -183,7 +183,7 @@ class PasskeyService(
         Options(id, converter.jsonConverter.writeValueAsString(options))
     }
 
-    suspend fun authenticate(challengeId: UUID, credentialJson: String, device: DeviceDescriptor): Authentication = db.transaction { tx ->
+    suspend fun authenticate(challengeId: UUID, credentialJson: String, device: DeviceDescriptor, devicePublicKey: String? = null): Authentication = db.transaction { tx ->
         if (!DeviceRepository.isValidId(device.deviceId)) return@transaction Authentication.Rejected(WireReasons.PASSKEY_INVALID)
         val now = clock.instant()
         val challenge = when (val read = consumeChallenge(tx, challengeId, "authentication", null, now)) {
@@ -228,7 +228,7 @@ class PasskeyService(
             AccountState.Active -> Unit
         }
         DeviceRepository.upsert(tx, account.id, device.deviceId, device.name, device.platform, device.appVersion, now)
-        Authentication.SignedIn(sessions.issue(tx, account.id, device.deviceId, METHOD), account.id)
+        Authentication.SignedIn(sessions.issue(tx, account.id, device.deviceId, METHOD, devicePublicKey), account.id)
     }
 
     suspend fun list(accountId: UUID): List<Passkey> = db.read { tx -> listForAccount(tx, accountId) }

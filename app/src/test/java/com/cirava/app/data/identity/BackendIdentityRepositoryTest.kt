@@ -33,6 +33,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -68,8 +69,8 @@ class BackendIdentityRepositoryTest {
         accessExpiresAt = accessExpiresAt
     )
 
-    private fun repository(store: FakeSecureCredentialStore, scope: TestScope, api: IdentityApi? = null) =
-        BackendIdentityRepository(store = store, clock = clock, scope = scope, api = Optional.ofNullable(api), devices = devices)
+    private fun repository(store: FakeSecureCredentialStore, scope: TestScope, api: IdentityApi? = null, keys: DeviceKeyStore = NoDeviceKeys) =
+        BackendIdentityRepository(store = store, clock = clock, scope = scope, api = Optional.ofNullable(api), devices = devices, deviceKeys = keys)
 
     // ---- local guarantees, unchanged from the pre-backend repository ------------------------------------------------
 
@@ -519,6 +520,221 @@ class BackendIdentityRepositoryTest {
         val printed = session(now.plusSeconds(3600)).toString()
         assertTrue(!printed.contains("refresh_1") && !printed.contains("access_1"))
     }
+
+    @Test
+    fun `the wire types never print their tokens either`() {
+        val grant = SessionGrant("sess_1", "acct_1", "dev_1", "Passkey", "access_secret_value", now, "refresh_secret_value", now, now)
+        val request = com.cirava.contract.v1.RefreshRequest("refresh_secret_value", "dev_1")
+        for (printed in listOf(grant.toString(), com.cirava.contract.v1.RefreshResponse(grant).toString(), request.toString(), RefreshProof("pk", "sig_value").toString())) {
+            assertTrue(printed, !printed.contains("secret_value") && !printed.contains("sig_value"))
+        }
+    }
+
+    // ---- the fixes for the final audit's findings (docs/security/refresh-token-fix-final-audit.md) --------------------
+
+    @Test
+    fun `M4 - a forced refresh that decides nothing is Offline, not a second 401 read as a sign-out`() = runTest {
+        // The server no longer accepts access_1 (a refresh whose answer was lost rotated it); the forced refresh then
+        // gets no decision: a 409, a 429 or a 5xx. Before the fix the call was retried with access_1, refused again,
+        // and that second 401 wiped the session on the phone while the server still held it.
+        for (refusal in listOf(
+            ApiResult.Refused(409, WireErrorCodes.CONFLICT, null, "superseded", null),
+            ApiResult.Refused(429, WireErrorCodes.RATE_LIMITED, null, "slow down", 30),
+            ApiResult.Refused(503, WireErrorCodes.UNAVAILABLE, null, "later", null)
+        )) {
+            val api = FakeIdentityApi()
+            api.refuseToken = "access_1"
+            api.refuseRefresh = refusal
+            val store = FakeSecureCredentialStore(session(now.plusSeconds(3600)))
+            val repo = repository(store, this, api)
+            assertEquals(refusal.status.toString(), AccountOutcome.Offline, repo.account())
+            assertEquals(listOf("account:access_1", "refresh:refresh_1:dev_1"), api.calls)
+            assertTrue(repo.sessionState.value is SessionState.Authenticated)
+            assertTrue("the session is kept for the next try", !store.cleared)
+        }
+        val api = FakeIdentityApi()
+        api.refuseToken = "access_1"
+        api.refreshUnreachable = true
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600)))
+        val repo = repository(store, this, api)
+        assertEquals(AccountOutcome.Offline, repo.account())
+        assertTrue(!store.cleared)
+        // When the network comes back, the same refresh token is presented and the phone carries on.
+        api.refreshUnreachable = false
+        assertTrue(repo.account() is AccountOutcome.Ok)
+        assertEquals("refresh:refresh_1:dev_1", api.calls.first { it.startsWith("refresh:") })
+    }
+
+    @Test
+    fun `L3 - sign-out waits for a refresh in flight and tells the server with the new token`() = runTest {
+        val api = FakeIdentityApi()
+        val answer = CompletableDeferred<Unit>()
+        api.refreshAnswer = answer
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.minusSeconds(5)))
+        val repo = repository(store, this, api)
+        val call = async { repo.account() }
+        advanceUntilIdle()
+        val signOut = async { repo.signOut() }
+        runCurrent() // not advanceUntilIdle: that would run the clock past the bounded wait
+        assertTrue("nothing is sent while the refresh is out", api.calls.none { it.startsWith("logout:") })
+        answer.complete(Unit)
+        signOut.await()
+        call.await()
+        assertTrue(api.calls.toString(), "logout:access_new" in api.calls)
+        assertTrue(api.calls.none { it == "logout:access_1" })
+        assertNull(store.read())
+        assertEquals(SessionState.Unauthenticated, repo.sessionState.value)
+    }
+
+    @Test
+    fun `L3 - a logout refused because its token was just replaced is sent again with the replacement`() = runTest {
+        val api = FakeIdentityApi()
+        api.refuseToken = "access_1"
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600)))
+        val repo = repository(store, this, api)
+        repo.signOut()
+        assertEquals(listOf("logout:access_1", "refresh:refresh_1:dev_1", "logout:access_new"), api.calls)
+        assertNull(store.read())
+        assertEquals(SessionState.Unauthenticated, repo.sessionState.value)
+    }
+
+    @Test
+    fun `L3 - sign-out happens on the phone even when the server never answers`() = runTest {
+        val api = FakeIdentityApi()
+        val answer = CompletableDeferred<Unit>()
+        api.refreshAnswer = answer
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.minusSeconds(5)))
+        val repo = repository(store, this, api)
+        val call = async { repo.account() }
+        advanceUntilIdle()
+        repo.signOut() // the refresh never answers: the wait is bounded
+        assertNull(store.read())
+        assertEquals(SessionState.Unauthenticated, repo.sessionState.value)
+        answer.complete(Unit)
+        assertEquals(AccountOutcome.SignedOut, call.await())
+        assertNull("the late pair is not brought back", store.read())
+    }
+
+    @Test
+    fun `L4 - something unexpected inside a refresh reaches no caller and decides nothing`() = runTest {
+        val api = FakeIdentityApi()
+        api.malformedRefresh = true
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.minusSeconds(5)))
+        val repo = repository(store, this, api)
+        val answers = (1..3).map { async { repo.account() } }.awaitAll()
+        assertTrue(answers.toString(), answers.all { it == AccountOutcome.Offline })
+        assertEquals(1, api.calls.count { it.startsWith("refresh:") })
+        assertTrue(repo.sessionState.value is SessionState.Authenticated)
+        assertTrue(!store.cleared)
+        // The coordinator is free again: the next call refreshes afresh.
+        api.malformedRefresh = false
+        assertTrue(repo.account() is AccountOutcome.Ok)
+    }
+
+    @Test
+    fun `M1 - an email sign-in binds the session to a key made for its device id`() = runTest {
+        val api = FakeIdentityApi()
+        val keys = SoftwareDeviceKeys()
+        val repo = repository(FakeSecureCredentialStore(), this, api, keys)
+        repo.startEmailSignIn("a@b.co")
+        val deviceId = api.calls.single().substringAfterLast(':')
+        repo.verifyEmailCode("123456")
+        assertEquals(keys.publicKey(deviceId), api.signInKeys.single())
+        assertEquals(setOf(deviceId), keys.deviceIds())
+    }
+
+    @Test
+    fun `M1 - a passkey sign-in binds the session too, and keys from earlier sessions are deleted`() = runTest {
+        val api = FakeIdentityApi()
+        val keys = SoftwareDeviceKeys()
+        keys.publicKey("an-earlier-device") // left over from a session signed out without the app running
+        val repo = repository(FakeSecureCredentialStore(), this, api, keys)
+        repo.startPasskeySignIn()
+        val deviceId = api.calls.single().substringAfterLast(':')
+        repo.completePasskeySignIn("chal-a", "{}")
+        assertEquals(keys.publicKey(deviceId), api.signInKeys.single())
+        assertEquals(setOf(deviceId), keys.deviceIds())
+    }
+
+    @Test
+    fun `M1 - every refresh is signed over its own token and device by the key`() = runTest {
+        val api = FakeIdentityApi()
+        val keys = SoftwareDeviceKeys()
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.minusSeconds(5)))
+        val repo = repository(store, this, api, keys)
+        assertTrue(repo.account() is AccountOutcome.Ok)
+        val proof = api.proofs.single()!!
+        assertEquals("a session from before device keys offers one, and the server binds it", keys.publicKey("dev_1"), proof.publicKey)
+        val verifier = java.security.Signature.getInstance("SHA256withECDSA")
+        verifier.initVerify(java.security.KeyFactory.getInstance("EC").generatePublic(java.security.spec.X509EncodedKeySpec(java.util.Base64.getDecoder().decode(proof.publicKey))))
+        verifier.update(com.cirava.contract.v1.RefreshProofs.message("dev_1", "refresh_1"))
+        assertTrue(verifier.verify(java.util.Base64.getDecoder().decode(proof.signature)))
+    }
+
+    @Test
+    fun `M1 - a key that cannot sign right now holds the refresh back instead of sending it unsigned`() = runTest {
+        val api = FakeIdentityApi()
+        val keys = SoftwareDeviceKeys()
+        keys.publicKey("dev_1")
+        keys.signingFails = true
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.minusSeconds(5)))
+        val repo = repository(store, this, api, keys)
+        assertEquals(AccountOutcome.Offline, repo.account())
+        assertTrue("an unsigned refresh of a bound session would read as a copy", api.calls.none { it.startsWith("refresh:") })
+        assertTrue(repo.sessionState.value is SessionState.Authenticated)
+        keys.signingFails = false
+        assertTrue(repo.account() is AccountOutcome.Ok)
+        assertTrue(api.proofs.single() != null)
+    }
+
+    @Test
+    fun `M1 - a device that cannot make keys refreshes unsigned, as before`() = runTest {
+        val api = FakeIdentityApi()
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.minusSeconds(5)))
+        val repo = repository(store, this, api, NoDeviceKeys)
+        assertTrue(repo.account() is AccountOutcome.Ok)
+        assertEquals(listOf<RefreshProof?>(null), api.proofs)
+    }
+
+    @Test
+    fun `M1 - signing out, and a verdict from the server, delete the device key`() = runTest {
+        val keys = SoftwareDeviceKeys()
+        keys.publicKey("dev_1")
+        repository(FakeSecureCredentialStore(session(now.plusSeconds(3600))), this, FakeIdentityApi(), keys).signOut()
+        assertEquals(emptySet<String>(), keys.deviceIds())
+
+        keys.publicKey("dev_1")
+        val api = FakeIdentityApi()
+        api.refuse = ApiResult.Refused(401, WireErrorCodes.UNAUTHORIZED, WireReasons.SESSION_REVOKED, "gone", null)
+        val repo = repository(FakeSecureCredentialStore(session(now.plusSeconds(3600))), this, api, keys)
+        assertEquals(AccountOutcome.SignedOut, repo.account())
+        assertEquals(emptySet<String>(), keys.deviceIds())
+    }
+}
+
+/** Device keys in memory, made the way the Keystore makes them (EC P-256), with a switch for a key that cannot sign. */
+private class SoftwareDeviceKeys : DeviceKeyStore {
+    private val keys = mutableMapOf<String, java.security.KeyPair>()
+    var signingFails = false
+
+    fun deviceIds(): Set<String> = keys.keys.toSet()
+
+    private fun key(deviceId: String) = keys.getOrPut(deviceId) {
+        java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    }
+
+    override suspend fun publicKey(deviceId: String): String? = java.util.Base64.getEncoder().encodeToString(key(deviceId).public.encoded)
+
+    override suspend fun prove(deviceId: String, refreshToken: String): RefreshProof? {
+        val pair = key(deviceId)
+        if (signingFails) throw IllegalStateException("keystore busy")
+        val signature = java.security.Signature.getInstance("SHA256withECDSA").run {
+            initSign(pair.private); update(com.cirava.contract.v1.RefreshProofs.message(deviceId, refreshToken)); sign()
+        }
+        return RefreshProof(java.util.Base64.getEncoder().encodeToString(pair.public.encoded), java.util.Base64.getEncoder().encodeToString(signature))
+    }
+
+    override suspend fun retainOnly(deviceId: String?) { keys.keys.retainAll { it == deviceId } }
 }
 
 /** In-memory store with switchable failure, so every repository branch is reachable. */
@@ -585,10 +801,26 @@ private class FakeIdentityApi : IdentityApi {
     private fun grant(deviceId: String, method: String) = SessionGrant("sess_new", "acct_9", deviceId, method, "access_new", now.plusSeconds(900), "refresh_new", now.plusSeconds(30L * 86_400), now)
 
     override suspend fun startEmail(email: String, device: DeviceDescriptor) = answer("start:$email:${device.deviceId}") { EmailCodeStartResponse("chal-1", now.plusSeconds(600), 6) }
-    override suspend fun verifyEmail(challengeId: String, code: String, device: DeviceDescriptor) = answer("verify:$challengeId:$code:${device.deviceId}") { SignInResponse(grant(device.deviceId, "EmailCode"), true) }
-    override suspend fun refresh(refreshToken: Secret, deviceId: String): ApiResult<RefreshResponse> {
+    /** The device key each sign-in sent, in order (null for none). */
+    val signInKeys = mutableListOf<String?>()
+    /** The proof each refresh carried, in order. */
+    val proofs = mutableListOf<RefreshProof?>()
+    /** Refreshes get no answer while set; other calls are unaffected. */
+    var refreshUnreachable = false
+    /** Refreshes answer with a grant the app cannot accept (it expires as it is issued). */
+    var malformedRefresh = false
+
+    override suspend fun verifyEmail(challengeId: String, code: String, device: DeviceDescriptor, deviceKey: String?): ApiResult<SignInResponse> {
+        signInKeys += deviceKey
+        return answer("verify:$challengeId:$code:${device.deviceId}") { SignInResponse(grant(device.deviceId, "EmailCode"), true) }
+    }
+    override suspend fun refresh(refreshToken: Secret, deviceId: String, proof: RefreshProof?): ApiResult<RefreshResponse> {
         refuseRefresh?.let { refuseRefresh = null; calls += "refresh:${refreshToken.expose()}:$deviceId"; return it }
-        val result = answer("refresh:${refreshToken.expose()}:$deviceId") { RefreshResponse(grant(deviceId, "Passkey")) }
+        if (refreshUnreachable) { calls += "refresh:${refreshToken.expose()}:$deviceId"; return ApiResult.Unreachable(java.io.IOException("no route")) }
+        proofs += proof
+        val result = answer("refresh:${refreshToken.expose()}:$deviceId") {
+            if (malformedRefresh) RefreshResponse(grant(deviceId, "Passkey").copy(refreshExpiresAt = now)) else RefreshResponse(grant(deviceId, "Passkey"))
+        }
         refreshAnswer?.await()
         return result
     }
@@ -610,7 +842,10 @@ private class FakeIdentityApi : IdentityApi {
     override suspend fun passkeyRegistrationOptions(accessToken: Secret) = answer("regOptions:${accessToken.expose()}") { PasskeyRegistrationOptionsResponse("chal-r", "{}") }
     override suspend fun registerPasskey(accessToken: Secret, challengeId: String, credentialJson: String, name: String) = answer("register:${accessToken.expose()}") { PasskeyRegistrationResponse(PasskeySummary("cred", name, now, null, false)) }
     override suspend fun passkeyAuthenticationOptions(device: DeviceDescriptor) = answer("authOptions:${device.deviceId}") { PasskeyAuthenticationOptionsResponse("chal-a", "{}") }
-    override suspend fun authenticatePasskey(challengeId: String, credentialJson: String, device: DeviceDescriptor) = answer("authenticate:$challengeId:${device.deviceId}") { SignInResponse(grant(device.deviceId, "Passkey"), false) }
+    override suspend fun authenticatePasskey(challengeId: String, credentialJson: String, device: DeviceDescriptor, deviceKey: String?): ApiResult<SignInResponse> {
+        signInKeys += deviceKey
+        return answer("authenticate:$challengeId:${device.deviceId}") { SignInResponse(grant(device.deviceId, "Passkey"), false) }
+    }
     override suspend fun renamePasskey(accessToken: Secret, credentialId: String, name: String) = answer("rename:$credentialId") { }
     override suspend fun removePasskey(accessToken: Secret, credentialId: String) = answer("remove:$credentialId") { }
 

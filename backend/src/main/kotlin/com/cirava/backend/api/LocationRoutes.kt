@@ -203,8 +203,10 @@ fun Route.locationRoutes(backend: Backend) {
                         RealtimeClientFrame.Ping -> connection.outbound.trySend(RealtimeServerFrame.Pong)
                         is RealtimeClientFrame.Auth -> Unit
                     }
-                    // A session revoked mid-connection is caught at the next frame; the hub is also told directly on revocation.
-                    if (sessions.authenticate(auth.accessToken) !is Authentication.Valid) { hub.close(connection, RealtimeServerFrame.Closing("SessionEnded")); break }
+                    // A session signed out, expired or locked mid-connection is caught at the next frame; the hub is also told
+                    // directly on revocation. The session is checked, not the access token the socket opened with: that token
+                    // expires after 15 minutes and is replaced on every refresh, neither of which ends the session.
+                    if (!sessions.isLive(actor.sessionId)) { hub.close(connection, RealtimeServerFrame.Closing("SessionEnded")); break }
                 }
             } finally {
                 // Closing the outbound channel lets the writer drain what is queued — the Closing frame above all —

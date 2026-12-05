@@ -50,13 +50,21 @@ data class SessionGrant(
     val refreshToken: String,
     @Serializable(InstantIso::class) val refreshExpiresAt: Instant,
     @Serializable(InstantIso::class) val issuedAt: Instant
-)
+) {
+    /** Never the tokens: a grant that reaches a log, a crash report or an assertion message must not leak them. */
+    override fun toString(): String =
+        "SessionGrant(sessionId=$sessionId, deviceId=$deviceId, method=$method, accessToken=<redacted>, accessExpiresAt=$accessExpiresAt, " +
+            "refreshToken=<redacted>, refreshExpiresAt=$refreshExpiresAt, issuedAt=$issuedAt)"
+}
 
 @Serializable
 data class SignInResponse(val session: SessionGrant, val accountCreated: Boolean)
 
 @Serializable
-data class RefreshRequest(val refreshToken: String, val deviceId: String)
+data class RefreshRequest(val refreshToken: String, val deviceId: String) {
+    /** Never the token. */
+    override fun toString(): String = "RefreshRequest(refreshToken=<redacted>, deviceId=$deviceId)"
+}
 
 @Serializable
 data class RefreshResponse(val session: SessionGrant)

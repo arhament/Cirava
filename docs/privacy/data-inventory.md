@@ -13,7 +13,8 @@ What the phone keeps (encrypted with a Keystore key, wiped at sign-out) is liste
 |---|---|---|---|---|---|
 | `accounts` | Email address, optional display name (visible to active circle-mates, to an owner or admin asked to confirm the person, and to somebody they asked to be their emergency contact; docs/adr/0053), state, deletion schedule | The person | Until deleted | Deleted (the root of every cascade) | `account` |
 | `devices` | Device id, name, platform, app version, first/last seen | The person | Until deleted | Cascade | `devices` |
-| `sessions` | Sign-in sessions: device, method, times; **hashes** of tokens | The person | Until revoked and expired | Cascade | `sessions` (no hashes) |
+| `sessions` | Sign-in sessions: device, method, times; **hashes** of tokens; the device's public key (not secret; it only checks the phone's signatures) | The person | Until revoked and expired | Cascade | `sessions` (no hashes, no key) |
+| `retired_refresh_tokens` | **Hashes** of refresh tokens a session has replaced, so a copy presented later is recognised | The person | Entries older than the refresh lifetime (30 days) are pruned at the session's next refresh; those of a session that no longer refreshes stay as long as its row | Cascade | Not exported (hashes of dead tokens) |
 | `email_challenges` | Email address and a **hash** of the sign-in code | Whoever asked for a code | 10 min, then purged | Deleted for the account's email at purge | Not exported (a hash of a used code) |
 | `webauthn_challenges` | Passkey ceremony challenges | The person | Minutes, then purged | Cascade | Not exported (single-use random bytes) |
 | `passkey_credentials` | Passkey public key material, name, dates | The person | Until removed | Cascade | `passkeys` (name and dates only) |

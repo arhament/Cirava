@@ -179,6 +179,29 @@ class RealtimeFlowTest {
         assertEquals(0, backend.realtime.connectionCount)
     }
 
+    @Test
+    fun `the stream outlives the access token it opened with, through expiry and refresh, and ends with the session`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana")
+        val anaWs = wsClient(this).open(ana)
+        // The access token the socket authenticated with expires, and the app's own refresh replaces it.
+        clock.advance(16 * 60)
+        val refreshed = client.post("/v1/auth/refresh") {
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(com.cirava.contract.v1.RefreshRequest.serializer(), com.cirava.contract.v1.RefreshRequest(ana.refreshToken, ana.deviceId)))
+        }
+        assertEquals(HttpStatusCode.OK, refreshed.status)
+        val next = refreshed.parse(com.cirava.contract.v1.RefreshResponse.serializer()).session
+        anaWs.sendFrame(RealtimeClientFrame.Ping)
+        assertTrue(anaWs.next() is RealtimeServerFrame.Pong, "neither the expiry nor the rotation ends the session (audit I5)")
+        assertEquals(1, backend.realtime.connectionCount)
+
+        assertEquals(HttpStatusCode.NoContent, client.post("/v1/auth/logout") { auth(next) }.status)
+        anaWs.sendFrame(RealtimeClientFrame.Ping)
+        var closing: RealtimeServerFrame? = null
+        withTimeout(5_000) { while (closing !is RealtimeServerFrame.Closing) { closing = anaWs.next() ?: break } }
+        assertTrue(closing is RealtimeServerFrame.Closing && closing.reason == "SessionEnded", "got $closing")
+    }
+
     /** Everything the stream says until it is quiet, of the one kind asked about. */
     private suspend inline fun <reified F : RealtimeServerFrame> DefaultClientWebSocketSession.heard(): List<F> {
         val all = ArrayList<F>()

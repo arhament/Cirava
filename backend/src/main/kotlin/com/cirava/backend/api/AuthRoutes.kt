@@ -8,6 +8,7 @@ import com.cirava.backend.auth.actor
 import com.cirava.backend.auth.authenticated
 import com.cirava.backend.infrastructure.BackendConfig
 import com.cirava.backend.notifications.LocalSinkEmailProvider
+import com.cirava.backend.sessions.DeviceKeys
 import com.cirava.backend.sessions.IssuedSession
 import com.cirava.backend.sessions.RefreshOutcome
 import com.cirava.backend.sessions.SessionService
@@ -38,8 +39,10 @@ import com.cirava.contract.v1.SessionGrant
 import com.cirava.contract.v1.SessionSummary
 import com.cirava.contract.v1.SessionsResponse
 import com.cirava.contract.v1.SignInResponse
+import com.cirava.contract.v1.WireHeaders
 import com.cirava.contract.v1.WireReasons
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -94,7 +97,7 @@ fun Route.authRoutes(backend: Backend) {
                 val request = call.receive<EmailCodeVerifyRequest>()
                 validateDevice(request.device)
                 val challengeId = parseUuid(request.challengeId) ?: throw ApiException(ErrorCode.Unauthorized, "That code isn't right.", reason = WireReasons.CODE_INVALID)
-                when (val outcome = emailCodes.verify(challengeId, request.code.trim(), request.device)) {
+                when (val outcome = emailCodes.verify(challengeId, request.code.trim(), request.device, deviceKey(call))) {
                     is EmailCodeService.Verification.SignedIn ->
                         call.respond(HttpStatusCode.OK, SignInResponse(outcome.session.toGrant(), outcome.created))
                     is EmailCodeService.Verification.Rejected -> throw ApiException(ErrorCode.Unauthorized, codeMessage(outcome.reason), reason = outcome.reason)
@@ -106,7 +109,10 @@ fun Route.authRoutes(backend: Backend) {
             post("/refresh") {
                 val request = call.receive<RefreshRequest>()
                 if (!DeviceRepository.isValidId(request.deviceId)) throw ApiException(ErrorCode.ValidationFailed, "The device description is not valid.")
-                when (val outcome = sessions.refresh(request.refreshToken, request.deviceId)) {
+                when (val outcome = sessions.refresh(
+                    request.refreshToken, request.deviceId, call.request.headers[WireHeaders.REFRESH_PROOF],
+                    call.request.headers[WireHeaders.DEVICE_KEY]?.takeIf { DeviceKeys.parse(it) != null }
+                )) {
                     is RefreshOutcome.Rotated -> call.respond(RefreshResponse(outcome.session.toGrant()))
                     is RefreshOutcome.Denied -> throw ApiException(ErrorCode.Unauthorized, refreshMessage(outcome.reason), reason = outcome.reason)
                     // Not a verdict on the session: a 401 here would sign out the install that holds the newer pair.
@@ -137,7 +143,7 @@ fun Route.authRoutes(backend: Backend) {
                 val request = call.receive<PasskeyAuthenticationRequest>()
                 validateDevice(request.device)
                 val challengeId = parseUuid(request.challengeId) ?: throw ApiException(ErrorCode.Unauthorized, "That passkey couldn't be checked.", reason = WireReasons.PASSKEY_INVALID)
-                when (val outcome = passkeys.authenticate(challengeId, request.credentialJson, request.device)) {
+                when (val outcome = passkeys.authenticate(challengeId, request.credentialJson, request.device, deviceKey(call))) {
                     is PasskeyService.Authentication.SignedIn -> call.respond(SignInResponse(outcome.session.toGrant(), accountCreated = false))
                     is PasskeyService.Authentication.Rejected -> throw ApiException(ErrorCode.Unauthorized, passkeyMessage(outcome.reason), reason = outcome.reason)
                     is PasskeyService.Authentication.Refused -> throw ApiException(ErrorCode.Forbidden, refusalMessage(outcome.reason), reason = outcome.reason)
@@ -250,6 +256,17 @@ private fun validateDevice(device: DeviceDescriptor) {
     if (!DeviceRepository.isValidId(device.deviceId) || device.name.length > 64 || device.platform.isEmpty() || device.platform.length > 16 || device.appVersion.length > 32) {
         throw ApiException(ErrorCode.ValidationFailed, "The device description is not valid.")
     }
+}
+
+/**
+ * The device key the app sent with a sign-in, or null when it sent none (an older app). One that is present but not an
+ * EC P-256 public key is refused rather than ignored, so a broken client is noticed instead of silently getting an
+ * unbound session.
+ */
+private fun deviceKey(call: ApplicationCall): String? {
+    val key = call.request.headers[WireHeaders.DEVICE_KEY] ?: return null
+    if (DeviceKeys.parse(key) == null) throw ApiException(ErrorCode.ValidationFailed, "The device key is not valid.")
+    return key
 }
 
 private fun parseUuid(text: String): UUID? = runCatching { UUID.fromString(text) }.getOrNull()

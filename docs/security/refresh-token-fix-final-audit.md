@@ -1,10 +1,37 @@
 # Final audit: refresh-token lost-answer fix
 
-- **What was audited:** branch `claude/nostalgic-lederberg-5d1edc`. The fix is commit `87e408b`, on top of master `d5aebab`. This audit adds tests and this report; it changes no production code.
+- **What was audited:** branch `claude/nostalgic-lederberg-5d1edc`. The fix is commit `87e408b`, on top of master `d5aebab`. This audit adds tests and this report; it changes no production code. The fixes for its findings came in the next commit and are summarised under "Fixes".
 - **Date:** 5 Dec 2026.
 - **Background:** the incident and the fix are described in [2026-12-refresh-reuse-signout.md](2026-12-refresh-reuse-signout.md).
 - **Scope:** the server's session refresh, migration V033, and the app's `BackendIdentityRepository` and its callers.
 - **How:** code reading, plus tests. Nothing was deployed or merged, and no production data or phone was touched.
+
+## Fixes (added 5 Dec 2026, after the audit)
+
+Every finding below was then fixed on the same branch, in the commit after `30c5e8e`. The findings are left as written; this table says what changed. Nothing was deployed or merged, and no production data or phone was touched.
+
+| Finding | Status | What changed | Tests |
+|---|---|---|---|
+| M1 device ID is not a proof | **Fixed** (for sessions with a key) | The app makes an EC P-256 key in the Android Keystore for each device ID (`KeystoreDeviceKeyStore`) and sends its public half with the sign-in (`X-Cirava-Device-Key`). Every refresh carries an ECDSA-SHA256 signature over `"cirava-refresh-v1\n{deviceId}\n{refreshToken}"` (`X-Cirava-Refresh-Proof`, `RefreshProofs.message`, shared by both sides). A refresh of a bound session without a valid signature, current or retired token alike, revokes it (`key_mismatch`). A session made by today's app has no key; it is bound on its first refresh from the updated app that offers a key with a valid signature. A malformed key at sign-in is a `400`. | `RefreshHardeningTest` (7 key tests), `DeviceKeysTest`, app `M1 -` tests |
+| M2 replays unbounded | **Fixed** | A lost-answer retry is refused once the retired token's own expiry has passed (`previous_refresh_expires_at`, never moved by a retry; for rows retired before V034, `refresh_rotated_at + 30 days`). More than 20 retries in a row revoke (`refresh_replay_limit`); an ordinary rotation resets the count. Each retry is logged (`session.refresh_retried`, session id and count only). | `RefreshHardeningTest` (cap, count reset, own expiry, legacy rows) |
+| M3 only one retired token remembered | **Fixed** | Every refresh token a session rotated away is kept as a hash in `retired_refresh_tokens` (V034). One presented again revokes the session (`refresh_reuse`). Entries older than the refresh lifetime are pruned on the next rotation: such a token would have expired anyway. Tokens replaced by a lost-answer retry are not kept: nobody ever held them. The table is in `docs/privacy/data-inventory.md`. | `RefreshHardeningTest` (history revokes, pruning); `RefreshAuditTest` and `RefreshRetryTest` updated: a two-generations-old token now revokes |
+| M4 forced refresh signs the phone out | **Fixed** | `access(force = true, used)` returns `Offline` when the refresh hands back the very token `used`. | app `M4 -` test (409, 429, 503, no answer) |
+| L1 refusals invisible | **Fixed** | A `409` writes a `RefreshRefused` audit entry (shown in Security history as "An old sign-in credential was refused") and a log line. | `RefreshHardeningTest` (history entry) |
+| L2 no backfill | **Fixed** | V034 confirms a live session whose `last_seen_at` is after its last rotation: proof the pair reached the phone. Sessions without that evidence stay unconfirmed, so a phone stuck mid-retry at deploy time is still not revoked. | Migration runs in every backend test; no separate test |
+| L3 sign-out during a refresh | **Fixed** | Sign-out waits up to 5 s for a refresh in flight, then logs out with the newest token. A logout refused as expired or unknown is retried once after a refresh. The whole server step is capped at 10 s; the local sign-out always happens. Device keys are deleted on sign-out and on any server verdict. Found while testing this: a sign-out before anything had read the stored session (right after launch) never told the server at all; it now reads the store first. | app `L3 -` tests (3) |
+| L4 exception reaches callers | **Fixed** | `exchange` turns anything unexpected into `Offline`: no caller gets an exception, nothing is decided about the session. | app `L4 -` test |
+| I1 rollback untested | **Tested** | A test runs Flyway exactly as `Db.migrate` does, with only migrations 001–032, against a database at 034: it validates and runs nothing. All new columns are nullable or have defaults. | `MigrationsTest` |
+| I2 `toString` prints tokens | **Fixed** | `SessionGrant`, `RefreshRequest` and the app's `RefreshProof` print `<redacted>`. | app "wire types never print their tokens" |
+| I5 realtime socket | **Fixed** | The socket checks `SessionService.isLive(sessionId)` on each client frame instead of the access token it opened with. Sign-out, expiry and locking still close it. | `RealtimeFlowTest` (outlives its token, ends with the session) |
+| I6 cause inferred | Unchanged | Cannot be fixed after the fact. | — |
+
+**What the fixes do not cover.** These are stated plainly rather than solved:
+
+- **Code running as the app on the phone can still use the key.** The Keystore stops the key being copied off the phone, not being used on it. Proof of possession turns "a copy of the tokens anywhere" into "control of this phone".
+- **Binding on first refresh is trust-on-first-use.** For a session made before keys, whoever refreshes first with a key binds it. If that was a thief, the phone's next refresh fails the signature and the session is revoked: the same signal the unbound session gives today, no weaker. New sign-ins are bound from the start.
+- **A lost key ends the session.** If the Keystore loses the key while the tokens remain (rare: both live in the app's own storage and go together), the next refresh cannot be signed and the server revokes with `key_mismatch`, which shows as a reuse event in the history. The person signs in again. A key that exists but cannot sign at that moment holds the refresh back instead (tested), so a passing Keystore error does not cause this.
+- **Rollback after the app ships keys.** The previous backend ignores the headers, so while rolled back, refreshes are not checked for a signature and the V034 columns are not maintained. After rolling forward again, `previous_refresh_expires_at` and `refresh_replays` can be stale for sessions rotated meanwhile: a lost-answer retry may then be refused as expired (the phone shows "expired", the server revokes nothing) or reach the cap sooner. Bound keys are kept and enforced again.
+- **Not established, unchanged:** production Postgres logging settings (I2); behaviour on a real phone. In particular, `KeystoreDeviceKeyStore` runs only on Android and is covered here by a software fake: run the instrumented suite on a phone before release.
 
 ## Recommendation
 
@@ -25,6 +52,8 @@ Conditions:
 3. Rehearse rollback once, locally or on the standby (I1).
 4. Fix M4 before or in the same app release that ships the app half.
 5. Track M1 to M3 as follow-up work. They are design limitations, most of them older than this fix. They are not regressions that block it.
+
+*Update after the fixes:* conditions 4 and 5 are met on this branch (see "Fixes"). The fixes add migration V034, so condition 1's backup covers V033 and V034 together, and the deploy order still holds: the server first, then an app that sends device keys. Run the instrumented suite on a phone before that app release. The fixes have not been re-audited by anyone else.
 
 ## Threat model and device binding
 
@@ -158,6 +187,26 @@ None.
 
 All counts are read from the JUnit XML, 5 Dec 2026.
 
+**After the fixes** (the "Fixes" section above):
+
+| Suite | Tests | Failures | Errors | Skipped |
+|---|---|---|---|---|
+| App unit tests (`:app:testDebugUnitTest`, 77 classes) | 641 | 0 | 0 | 0 |
+| — of which `BackendIdentityRepositoryTest` | 48 | 0 | 0 | 0 |
+| Backend (`:backend:test`, 51 classes, Testcontainers Postgres) | 506 | 0 | 0 | 0 |
+| — of which `RefreshHardeningTest` (new) | 14 | 0 | 0 | 0 |
+| — of which `DeviceKeysTest` (new) | 3 | 0 | 0 | 0 |
+| — of which `RefreshAuditTest` | 9 | 0 | 0 | 0 |
+| — of which `RefreshRetryTest` | 6 | 0 | 0 | 0 |
+| — of which `RealtimeFlowTest` | 11 | 0 | 0 | 0 |
+| — of which `MigrationsTest` (pins V034, rollback check) | 8 | 0 | 0 | 0 |
+
+The instrumented sources compile (`:app:compileDebugAndroidTestKotlin`), including the new `KeystoreDeviceKeyStoreTest`. **It was not run:** it needs a phone, and the phones were not touched.
+
+**The changed and new backend tests against the code before the fixes** (`30c5e8e`, temporary worktree, since removed). `RefreshAuditTest`, `RefreshRetryTest` and `RealtimeFlowTest` compile there; each fails exactly the test that encodes a fix: a two-generations-old token revokes (M3, in both refresh classes) and the socket outlives its access token (I5). Everything else passes on both versions. `RefreshHardeningTest`, `DeviceKeysTest` and the new app tests use types the old code does not have (the device key, the header names), so they cannot run against it and were not; that they fail without the fixes is reasoned from the code, not shown.
+
+**Before the audit's fixes:**
+
 **After the fix** (`87e408b` plus this audit's tests):
 
 | Suite | Tests | Failures | Errors | Skipped |
@@ -193,8 +242,10 @@ The two server tests that guard reuse detection (a retired token used after its 
 
 ## What this audit could not establish
 
-- That a refresh comes from the original phone. There is no proof-of-possession (M1).
+As first written; the fixes change the first and third points:
+
+- That a refresh comes from the original phone. There is no proof-of-possession (M1). *Now there is, for sessions with a device key; see "What the fixes do not cover".*
 - Production Postgres logging settings (I2).
-- Rollback against a database that already has V033 (I1).
+- Rollback against a database that already has V033 (I1). *Now tested with Flyway against V034; not rehearsed on a real deploy.*
 - Behaviour on a real phone (Xiaomi/HyperOS) under push wake-ups and the system killing the app. All the evidence is from unit and integration tests. The phones were not touched.
 - Which path caused the 4 Dec revocation (I6).

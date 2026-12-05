@@ -83,6 +83,19 @@ around would most like to have.
    now runs to completion even when its caller stops waiting, and is persisted before
    its token is used.
 
+   *Amended again 2026-12-05* (docs/security/refresh-token-fix-final-audit.md, "Fixes"):
+   a session is bound to an EC P-256 key the app makes in the Android Keystore for its
+   device id. The public half goes with the sign-in (`X-Cirava-Device-Key`); every
+   refresh of a bound session must carry a signature by it over
+   `RefreshProofs.message` (`X-Cirava-Refresh-Proof`), or the session is revoked
+   (`key_mismatch`). A session from an app without keys stays unbound until its first
+   refresh that offers a key, which binds it. A lost-answer retry is refused past the
+   retired token's own expiry and after 20 in a row (`refresh_replay_limit`). Every
+   refresh token a session rotated away is remembered (`retired_refresh_tokens`, V034,
+   pruned after the refresh lifetime) and revokes if it comes back. A refused stale
+   refresh is in the person's history (`RefreshRefused`). The realtime socket checks
+   that its session is live, not the access token it opened with.
+
 6. **Revocation is per device, everywhere else, or by the platform.**
    `GET /v1/sessions` lists live sessions with device name, platform, method and
    last-seen; `DELETE /v1/sessions/{id}` ends one; `POST /v1/sessions/revoke-all`

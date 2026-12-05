@@ -124,6 +124,14 @@ Results from 5 Dec 2026 (read from the JUnit XML):
   reason (it signed out), a 401 for a token another caller replaced (it signed out), and
   a 409 on refresh.
 
+## Follow-up
+
+The final audit of this fix ([refresh-token-fix-final-audit.md](refresh-token-fix-final-audit.md))
+found four medium and four low issues. All are fixed on this branch; see that document's
+"Fixes" section. The largest change is that a session is now bound to a Keystore key and
+every refresh must be signed by it, so the "same device" checks above are a proof and no
+longer just a matching string.
+
 ## Not done here
 
 - Nothing is deployed. The server change needs `V033` and a backend deploy, which needs

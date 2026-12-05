@@ -111,13 +111,15 @@ class RefreshRetryTest {
         clock.advance(15 * 60)
         val third = client.refresh(second.refreshToken, second.deviceId)
         assertEquals(HttpStatusCode.OK, third.status)
-        // The first token is two rotations old: nobody legitimate holds it.
-        clock.advance(5 * 60)
-        val stale = client.refresh(grant.refreshToken, grant.deviceId)
-        assertEquals(HttpStatusCode.Unauthorized, stale.status)
         // The second is the retired one and its successor has not been used yet: a lost answer.
+        clock.advance(5 * 60)
         val retried = client.refresh(second.refreshToken, second.deviceId)
         assertEquals(HttpStatusCode.OK, retried.status)
+        // The first token is two rotations old: nobody legitimate holds it, and presenting it is a copy (audit M3).
+        val stale = client.refresh(grant.refreshToken, grant.deviceId)
+        assertEquals(HttpStatusCode.Unauthorized, stale.status)
+        assertEquals(WireReasons.SESSION_REVOKED, stale.errorReason())
+        assertEquals(WireReasons.SESSION_REVOKED, client.account(retried.parse(RefreshResponse.serializer()).session).errorReason())
     }
 
     @Test

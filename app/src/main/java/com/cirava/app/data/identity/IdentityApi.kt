@@ -21,8 +21,10 @@ import com.cirava.contract.v1.SignInResponse
  */
 interface IdentityApi {
     suspend fun startEmail(email: String, device: DeviceDescriptor): ApiResult<EmailCodeStartResponse>
-    suspend fun verifyEmail(challengeId: String, code: String, device: DeviceDescriptor): ApiResult<SignInResponse>
-    suspend fun refresh(refreshToken: Secret, deviceId: String): ApiResult<RefreshResponse>
+    /** [deviceKey]: this install's public key for the new device id, binding the session to it (audit M1); null sends none. */
+    suspend fun verifyEmail(challengeId: String, code: String, device: DeviceDescriptor, deviceKey: String? = null): ApiResult<SignInResponse>
+    /** [proof]: the device key and its signature over this refresh; null for an install that has no key. */
+    suspend fun refresh(refreshToken: Secret, deviceId: String, proof: RefreshProof? = null): ApiResult<RefreshResponse>
     suspend fun logout(accessToken: Secret): ApiResult<Unit>
 
     suspend fun account(accessToken: Secret): ApiResult<AccountResponse>
@@ -35,7 +37,7 @@ interface IdentityApi {
     suspend fun passkeyRegistrationOptions(accessToken: Secret): ApiResult<PasskeyRegistrationOptionsResponse>
     suspend fun registerPasskey(accessToken: Secret, challengeId: String, credentialJson: String, name: String): ApiResult<PasskeyRegistrationResponse>
     suspend fun passkeyAuthenticationOptions(device: DeviceDescriptor): ApiResult<PasskeyAuthenticationOptionsResponse>
-    suspend fun authenticatePasskey(challengeId: String, credentialJson: String, device: DeviceDescriptor): ApiResult<SignInResponse>
+    suspend fun authenticatePasskey(challengeId: String, credentialJson: String, device: DeviceDescriptor, deviceKey: String? = null): ApiResult<SignInResponse>
     suspend fun renamePasskey(accessToken: Secret, credentialId: String, name: String): ApiResult<Unit>
     suspend fun removePasskey(accessToken: Secret, credentialId: String): ApiResult<Unit>
     suspend fun removeAllPasskeys(accessToken: Secret): ApiResult<com.cirava.contract.v1.PasskeyRevokeAllResponse>

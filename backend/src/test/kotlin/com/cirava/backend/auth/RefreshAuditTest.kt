@@ -128,15 +128,15 @@ class RefreshAuditTest {
         clock.advance(15 * 60)
         val third = client.refresh(second.refreshToken, second.deviceId).parse(RefreshResponse.serializer()).session
         assertNotEquals(second.refreshToken, third.refreshToken)
-        repeat(3) {
-            clock.advance(10)
-            val r = client.refresh(grant.refreshToken, grant.deviceId)
-            assertEquals(HttpStatusCode.Unauthorized, r.status, "never a pair for the first token")
-        }
-        // A token two generations old is no longer remembered, so it cannot be recognised as reuse:
-        // it is refused, and the session lives on (a limitation recorded in the audit, unchanged by this fix).
-        assertEquals(null, revokedReason(grant.sessionId))
-        assertEquals(HttpStatusCode.OK, client.account(third).status)
+        clock.advance(10)
+        val r = client.refresh(grant.refreshToken, grant.deviceId)
+        assertEquals(HttpStatusCode.Unauthorized, r.status, "never a pair for the first token")
+        // Two generations old, it is still remembered (retired_refresh_tokens, audit M3): presenting it is a copy, and the
+        // session goes, with the pair its holder was using.
+        assertEquals(WireReasons.SESSION_REVOKED, r.errorReason())
+        assertEquals("refresh_reuse", revokedReason(grant.sessionId))
+        assertEquals(WireReasons.SESSION_REVOKED, client.account(third).errorReason())
+        assertEquals(HttpStatusCode.Unauthorized, client.refresh(third.refreshToken, third.deviceId).status)
     }
 
     @Test

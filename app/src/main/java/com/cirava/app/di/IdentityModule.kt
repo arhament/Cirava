@@ -4,8 +4,10 @@ import android.os.Build
 import com.cirava.app.BuildConfig
 import com.cirava.app.data.identity.BackendIdentityRepository
 import com.cirava.app.data.identity.DeviceDescriptorProvider
+import com.cirava.app.data.identity.DeviceKeyStore
 import com.cirava.app.data.identity.IdentityApi
 import com.cirava.app.data.identity.KeystoreCredentialStore
+import com.cirava.app.data.identity.KeystoreDeviceKeyStore
 import com.cirava.app.data.identity.KtorIdentityApi
 import com.cirava.app.data.identity.SecureCredentialStore
 import com.cirava.app.domain.identity.AccountRepository
@@ -28,6 +30,9 @@ abstract class IdentityModule {
 
     @Binds
     abstract fun bindSecureCredentialStore(impl: KeystoreCredentialStore): SecureCredentialStore
+
+    @Binds
+    abstract fun bindDeviceKeyStore(impl: KeystoreDeviceKeyStore): DeviceKeyStore
 
     @Binds
     abstract fun bindIdentityRepository(impl: BackendIdentityRepository): IdentityRepository

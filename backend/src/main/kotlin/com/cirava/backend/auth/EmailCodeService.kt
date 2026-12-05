@@ -88,7 +88,7 @@ class EmailCodeService(
         }
     }
 
-    suspend fun verify(challengeId: UUID, code: String, device: DeviceDescriptor): Verification {
+    suspend fun verify(challengeId: UUID, code: String, device: DeviceDescriptor, devicePublicKey: String? = null): Verification {
         if (!DeviceRepository.isValidId(device.deviceId)) return Verification.Rejected(WireReasons.CODE_INVALID)
         val now = clock.instant()
         return db.transaction { tx ->
@@ -129,7 +129,7 @@ class EmailCodeService(
                 AccountState.Active -> Unit
             }
             DeviceRepository.upsert(tx, account.id, device.deviceId, device.name, device.platform, device.appVersion, now)
-            Verification.SignedIn(sessions.issue(tx, account.id, device.deviceId, METHOD), account, created)
+            Verification.SignedIn(sessions.issue(tx, account.id, device.deviceId, METHOD, devicePublicKey), account, created)
         }
     }
 
