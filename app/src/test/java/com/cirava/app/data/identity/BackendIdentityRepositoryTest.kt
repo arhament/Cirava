@@ -366,6 +366,87 @@ class BackendIdentityRepositoryTest {
         assertTrue(!store.cleared)
     }
 
+    // ---- cases the final audit asked for (docs/security/refresh-token-fix-final-audit.md) -----------------------------
+
+    @Test
+    fun `a pair that cannot be stored is not used, and the old token is kept for the retry`() = runTest {
+        val api = FakeIdentityApi()
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.minusSeconds(5)))
+        store.writeFailsWith = IllegalStateException("keystore wedged")
+        val repo = repository(store, this, api)
+        assertEquals(AccountOutcome.Offline, repo.account())
+        assertEquals("no call with a token a restart would not find", listOf("refresh:refresh_1:dev_1"), api.calls)
+        assertTrue(!store.cleared)
+        assertTrue(repo.sessionState.value is SessionState.Authenticated)
+
+        store.writeFailsWith = null
+        assertTrue(repo.account() is AccountOutcome.Ok)
+        assertEquals("the retry presents the only token ever stored", "refresh:refresh_1:dev_1", api.calls[1])
+        assertEquals("refresh_new", store.read()!!.refreshToken.expose())
+    }
+
+    @Test
+    fun `a 409 that never clears costs one refresh per call and no loop`() = runTest {
+        val api = FakeIdentityApi()
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.minusSeconds(5)))
+        val repo = repository(store, this, api)
+        repeat(3) {
+            api.refuseRefresh = ApiResult.Refused(409, WireErrorCodes.CONFLICT, null, "superseded", null)
+            assertEquals(AccountOutcome.Offline, repo.account())
+        }
+        assertEquals(3, api.calls.size)
+        assertTrue(api.calls.all { it == "refresh:refresh_1:dev_1" })
+        assertTrue(repo.sessionState.value is SessionState.Authenticated)
+    }
+
+    @Test
+    fun `after process death the next process presents whatever was stored last`() = runTest {
+        val api = FakeIdentityApi()
+        val answer = CompletableDeferred<Unit>()
+        api.refreshAnswer = answer
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.minusSeconds(5)))
+        val first = repository(store, this, api)
+        assertNull(withTimeoutOrNull(1_000) { first.account() })
+        // The process dies here, before the answer: nothing was stored.
+        val second = repository(store, this, FakeIdentityApi().also { it.calls.clear() })
+        assertEquals("refresh_1", store.read()!!.refreshToken.expose())
+        assertTrue(second.awaitSessionState() is SessionState.Authenticated)
+        answer.complete(Unit) // let the first repository's coroutine finish so the test scope can close
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a waiting caller still gets the new token when the caller that started the refresh is cancelled`() = runTest {
+        val api = FakeIdentityApi()
+        val answer = CompletableDeferred<Unit>()
+        api.refreshAnswer = answer
+        val repo = repository(FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.minusSeconds(5))), this, api)
+        val starter = async { repo.account() }
+        val waiter = async { repo.sessions() }
+        advanceUntilIdle()
+        starter.cancel()
+        answer.complete(Unit)
+        assertTrue(waiter.await() is AccountOutcome.Ok)
+        assertEquals(1, api.calls.count { it.startsWith("refresh:") })
+        assertEquals("sessions:access_new", api.calls.last())
+    }
+
+    @Test
+    fun `a refresh that lands after sign-out does not bring the session back`() = runTest {
+        val api = FakeIdentityApi()
+        val answer = CompletableDeferred<Unit>()
+        api.refreshAnswer = answer
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.minusSeconds(5)))
+        val repo = repository(store, this, api)
+        val call = async { repo.account() }
+        advanceUntilIdle()
+        repo.signOut()
+        answer.complete(Unit)
+        assertEquals(AccountOutcome.SignedOut, call.await())
+        assertNull(store.read())
+        assertEquals(SessionState.Unauthenticated, repo.sessionState.value)
+    }
+
     @Test
     fun `offline is offline - the session stays and the call says Offline`() = runTest {
         val api = FakeIdentityApi()
@@ -458,7 +539,13 @@ private class FakeSecureCredentialStore(
         return value
     }
 
-    override suspend fun write(stored: StoredSession) { value = stored }
+    /** When set, writes throw this and change nothing. */
+    var writeFailsWith: Exception? = null
+
+    override suspend fun write(stored: StoredSession) {
+        writeFailsWith?.let { throw it }
+        value = stored
+    }
 
     override suspend fun clear() {
         clearFailsWith?.let { throw it }
