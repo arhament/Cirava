@@ -1,7 +1,7 @@
 # Terms of use: rollout (29 Nov 2026)
 
 The owner approved the final text (`docs/legal/terms-of-use.md`, version `2026-11-29`) on 29 Nov 2026. This is how it
-reaches people. Each server step needs the owner's yes. Step 1 (backend) was done on 29 Nov and step 2 (pages) on 5 Dec; the others have not been.
+reaches people. Each server step needs the owner's yes. Steps 1 (backend, 29 Nov), 2 (pages), 3 (wrapper) and 5 (enforcement, both 5 Dec) are done; step 4 (Play) is the owner's.
 
 ## What is built (branch `feature/terms-final`)
 
@@ -37,10 +37,23 @@ reaches people. Each server step needs the owner's yes. Step 1 (backend) was don
    Original step: **Publish `/terms` and the updated privacy page**: copy `site/terms.html`, `site/privacy.html`, `site/index.html` and
    the Caddyfile in use, then `docker compose ... restart caddy`. Keep `.prev` copies. Until then the app's privacy link
    works and its terms are read from the app itself.
-3. **Install the new wrapper** (`sudo install -o root -g root -m 0750 cirava-moderate /usr/local/sbin/cirava-moderate`)
+3. **Done 5 Dec 2026, 01:30 UTC, on the owner's yes:** wrapper from master installed `root:root 0750` (diff: only `contact`);
+   previous kept at `/root/cirava-moderate.prev-20261205`. Checked as `arham`: `queue` works; `contact` with a made-up id is
+   refused by the server ("no open report") and records nothing; a non-id is rejected by the wrapper; the journal shows
+   `user=arham command=contact` from root.
+   Original step: **Install the new wrapper** (`sudo install -o root -g root -m 0750 cirava-moderate /usr/local/sbin/cirava-moderate`)
    so `contact` is allowed.
 4. **Ship versionCode 7** to testers; it asks for acceptance and records it.
-5. **Turn enforcement on** only when the people using Cirava have an app that can show the terms (v7 or later):
+5. **Done 5 Dec 2026, 01:33 UTC, on the owner's "do all":** only two active accounts exist and every live session is on the
+   two test phones, both on v7 (the Xiaomi checked by adb: versionCode 7). `.env` backed up as `.env.prev-20261205`,
+   `CIRAVA_TERMS_ENFORCED=true` added, `up -d`; health 200, the container reads `true`. Neither account has accepted yet,
+   so both are asked on their next launch and cannot post until they accept. Not yet seen refusing a real request on a
+   phone: the Xiaomi was found signed out (below). Rollback: set it to `false` (or restore `.env.prev-20261205`), `up -d`.
+   **Found 5 Dec:** the Xiaomi's session was revoked on 4 Dec 13:49 UTC with reason `refresh_reuse` (audit
+   `RefreshReuseDetected`): an already-used refresh token was presented again. That signed the phone out and is why no
+   location arrived after it. Unrelated to the terms work; the server log of that moment was lost when the backend was
+   recreated on 5 Dec. Needs its own investigation (a lost response to a refresh may be enough to end a session).
+   Original step: **Turn enforcement on** only when the people using Cirava have an app that can show the terms (v7 or later):
    `CIRAVA_TERMS_ENFORCED=true` in `.env`, then `up -d`. Before that, an older app would see a refusal it can only show
    as the server's sentence ("Accept the terms of use to post…") with no way to accept. Turning it off again is the
    same edit with `false`.
