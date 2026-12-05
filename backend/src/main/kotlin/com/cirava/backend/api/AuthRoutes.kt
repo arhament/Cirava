@@ -109,6 +109,8 @@ fun Route.authRoutes(backend: Backend) {
                 when (val outcome = sessions.refresh(request.refreshToken, request.deviceId)) {
                     is RefreshOutcome.Rotated -> call.respond(RefreshResponse(outcome.session.toGrant()))
                     is RefreshOutcome.Denied -> throw ApiException(ErrorCode.Unauthorized, refreshMessage(outcome.reason), reason = outcome.reason)
+                    // Not a verdict on the session: a 401 here would sign out the install that holds the newer pair.
+                    RefreshOutcome.Superseded -> throw ApiException(ErrorCode.Conflict, "This sign-in was renewed a moment ago. Use the newer one.")
                 }
             }
         }

@@ -163,22 +163,22 @@ class EmailSignInFlowTest {
         assertEquals(HttpStatusCode.Unauthorized, client.get("/v1/account") { auth(grant) }.status, "the old access token died with the rotation")
         assertEquals(HttpStatusCode.OK, client.get("/v1/account") { auth(next) }.status)
 
-        // Within the leeway a retry with the retired token is a lost response, not an attack: rotate again.
+        // The new pair is in use, so the retired token is no lost-answer retry. Within the leeway it is a stale
+        // caller: refused, with no new pair and nobody signed out (lost answers: RefreshRetryTest).
         clock.advance(30)
-        val retry = client.post("/v1/auth/refresh") { contentType(ContentType.Application.Json); setBody(refreshBody(grant.refreshToken)) }
-        assertEquals(HttpStatusCode.OK, retry.status)
-        val retried = retry.parse(RefreshResponse.serializer()).session
-        assertEquals(HttpStatusCode.Unauthorized, client.get("/v1/account") { auth(next) }.status, "the pair the lost answer carried is retired")
+        val stale = client.post("/v1/auth/refresh") { contentType(ContentType.Application.Json); setBody(refreshBody(grant.refreshToken)) }
+        assertEquals(HttpStatusCode.Conflict, stale.status)
+        assertEquals(HttpStatusCode.OK, client.get("/v1/account") { auth(next) }.status, "the pair in use survives")
 
         // Beyond the leeway the retired token means a copy exists: the whole session is revoked.
         clock.advance(120)
-        val reuse = client.post("/v1/auth/refresh") { contentType(ContentType.Application.Json); setBody(refreshBody(next.refreshToken)) }
+        val reuse = client.post("/v1/auth/refresh") { contentType(ContentType.Application.Json); setBody(refreshBody(grant.refreshToken)) }
         assertEquals(HttpStatusCode.Unauthorized, reuse.status)
         assertEquals(WireReasons.SESSION_REVOKED, reuse.errorReason())
-        val current = client.post("/v1/auth/refresh") { contentType(ContentType.Application.Json); setBody(refreshBody(retried.refreshToken)) }
+        val current = client.post("/v1/auth/refresh") { contentType(ContentType.Application.Json); setBody(refreshBody(next.refreshToken)) }
         assertEquals(HttpStatusCode.Unauthorized, current.status, "the legitimate holder is signed out too, and told")
         assertEquals(WireReasons.SESSION_REVOKED, current.errorReason())
-        assertEquals(WireReasons.SESSION_REVOKED, client.get("/v1/account") { auth(retried) }.errorReason())
+        assertEquals(WireReasons.SESSION_REVOKED, client.get("/v1/account") { auth(next) }.errorReason())
 
         val audit = client.get("/v1/account/audit") { auth(IdentityClient.signIn(client, sink, "refresh@example.com").session) }.parse(AuditResponse.serializer())
         assertTrue(audit.entries.any { it.kind == "RefreshReuseDetected" })

@@ -26,8 +26,14 @@ import java.util.UUID
  * signed token whose lifetime outlives the decision.
  *
  * Refresh rotation: every refresh retires the presented token and issues a new pair.
- * Presenting a retired token is evidence of a copy; within a short leeway it is
- * treated as a lost-response retry, beyond it the whole session is revoked.
+ * What the retired token means when it comes back depends on whether the new pair has
+ * been used (docs/security/2026-12-refresh-reuse-signout.md):
+ *  - not yet used: the answer that carried it was lost (a timeout, a dropped network, a
+ *    caller that stopped waiting, a process killed mid-call) and the phone is retrying
+ *    with the only token it has, however late. Rotate again; the unseen pair is dropped.
+ *  - used, within a short leeway: a stale caller on the same install. Refuse without
+ *    rotating and without revoking — nobody is handed a pair and nobody is signed out.
+ *  - used, beyond the leeway, or from another device: a copy exists. Revoke the session.
  */
 data class SessionRecord(
     val id: UUID,
@@ -40,7 +46,9 @@ data class SessionRecord(
     val refreshExpiresAt: Instant,
     val refreshGeneration: Int,
     val revokedAt: Instant?,
-    val revokedReason: String?
+    val revokedReason: String?,
+    /** When the pair from the latest rotation was first used; null until then (V033). */
+    val refreshConfirmedAt: Instant? = null
 )
 
 /** The authenticated caller. The only source of "who" for every protected route. */
@@ -58,6 +66,8 @@ sealed interface Authentication {
 sealed interface RefreshOutcome {
     data class Rotated(val session: IssuedSession) : RefreshOutcome
     data class Denied(val reason: String?) : RefreshOutcome
+    /** The token was replaced moments ago and its successor is in use: a stale caller. Nothing changed. */
+    data object Superseded : RefreshOutcome
 }
 
 data class SessionView(val record: SessionRecord, val deviceName: String, val platform: String)
@@ -96,6 +106,11 @@ class SessionService(private val db: Db, private val auth: BackendConfig.Auth, p
                 state == AccountState.Locked -> Authentication.Invalid(WireReasons.ACCOUNT_LOCKED)
                 state == AccountState.PendingDeletion -> Authentication.Invalid(WireReasons.ACCOUNT_PENDING_DELETION)
                 else -> {
+                    if (s.refreshConfirmedAt == null) {
+                        // The pair from the latest rotation has reached its holder. Keyed on this access token so a
+                        // request that read the row just before a concurrent rotation cannot confirm the next pair.
+                        tx.execute("UPDATE sessions SET refresh_confirmed_at = ? WHERE id = ? AND access_token_hash = ? AND refresh_confirmed_at IS NULL", now, s.id, hash)
+                    }
                     if (Duration.between(s.lastSeenAt, now) > TOUCH_INTERVAL) {
                         tx.execute("UPDATE sessions SET last_seen_at = ? WHERE id = ?", now, s.id)
                         DeviceRepository.touch(tx, s.accountId, s.deviceId, now)
@@ -119,20 +134,32 @@ class SessionService(private val db: Db, private val auth: BackendConfig.Auth, p
                 "SELECT *, refresh_rotated_at FROM sessions WHERE previous_refresh_token_hash = ? FOR UPDATE", hash
             ) { rs -> rs.toRecord() to rs.instantOrNull("refresh_rotated_at") } ?: return@transaction RefreshOutcome.Denied(null)
             val (session, rotatedAt) = retired
-            if (session.revokedAt == null && rotatedAt != null && Duration.between(rotatedAt, now) <= REUSE_LEEWAY && session.deviceId == deviceId) {
-                // A retry after a lost response: rotate again, which retires whichever pair the first answer carried.
-                return@transaction rotate(tx, session, deviceId, now)
+            if (session.revokedAt != null) return@transaction RefreshOutcome.Denied(WireReasons.SESSION_REVOKED)
+            if (session.deviceId == deviceId) {
+                if (session.refreshConfirmedAt == null) {
+                    // Nobody has used the pair the last rotation issued: its answer was lost on the way to this
+                    // install, which is retrying with the only token it has. Rotate again from the same retired
+                    // token, so a retry whose answer is lost too can itself be retried.
+                    return@transaction rotate(tx, session, deviceId, now, retirePresented = false)
+                }
+                if (rotatedAt != null && Duration.between(rotatedAt, now) <= REUSE_LEEWAY) {
+                    // The new pair is in use and this token was replaced moments ago: a caller that read it before
+                    // the rotation. Handing it a pair would retire the one in use; revoking would sign the phone out.
+                    return@transaction RefreshOutcome.Superseded
+                }
             }
-            // A copy of a retired token, presented late or from elsewhere: the session is compromised.
-            if (session.revokedAt == null) {
-                revokeInTx(tx, session, now, REASON_REFRESH_REUSE)
-                AuditLog.record(tx, session.accountId, AuditKind.RefreshReuseDetected, now, session.deviceId, session.method, session.id)
-            }
+            // A copy of a retired token, presented after its successor was used, or from elsewhere: compromised.
+            revokeInTx(tx, session, now, REASON_REFRESH_REUSE)
+            AuditLog.record(tx, session.accountId, AuditKind.RefreshReuseDetected, now, session.deviceId, session.method, session.id)
             RefreshOutcome.Denied(WireReasons.SESSION_REVOKED)
         }
     }
 
-    private fun rotate(tx: Tx, s: SessionRecord, deviceId: String, now: Instant): RefreshOutcome {
+    /**
+     * Issues a new pair for [s]. [retirePresented] false is the lost-answer retry: the token that was presented
+     * stays the retired one and the pair the lost answer carried is dropped, as nobody ever held it.
+     */
+    private fun rotate(tx: Tx, s: SessionRecord, deviceId: String, now: Instant, retirePresented: Boolean = true): RefreshOutcome {
         if (s.revokedAt != null) return RefreshOutcome.Denied(WireReasons.SESSION_REVOKED)
         if (!s.refreshExpiresAt.isAfter(now)) return RefreshOutcome.Denied(WireReasons.SESSION_EXPIRED)
         if (s.deviceId != deviceId) {
@@ -151,9 +178,11 @@ class SessionService(private val db: Db, private val auth: BackendConfig.Auth, p
         val refresh = Tokens.opaque()
         val accessExpires = now.plus(auth.accessTokenTtl)
         val refreshExpires = now.plus(auth.refreshTokenTtl)
+        val retired = if (retirePresented) "refresh_token_hash" else "previous_refresh_token_hash"
         tx.execute(
-            """UPDATE sessions SET previous_refresh_token_hash = refresh_token_hash, refresh_token_hash = ?, refresh_expires_at = ?,
-               access_token_hash = ?, access_expires_at = ?, refresh_generation = refresh_generation + 1, refresh_rotated_at = ?, last_seen_at = ?
+            """UPDATE sessions SET previous_refresh_token_hash = $retired, refresh_token_hash = ?, refresh_expires_at = ?,
+               access_token_hash = ?, access_expires_at = ?, refresh_generation = refresh_generation + 1, refresh_rotated_at = ?,
+               refresh_confirmed_at = NULL, last_seen_at = ?
                WHERE id = ?""",
             Tokens.hash(refresh), refreshExpires, Tokens.hash(access), accessExpires, now, now, s.id
         )
@@ -229,7 +258,8 @@ class SessionService(private val db: Db, private val auth: BackendConfig.Auth, p
             refreshExpiresAt = instant("refresh_expires_at"),
             refreshGeneration = getInt("refresh_generation"),
             revokedAt = instantOrNull("revoked_at"),
-            revokedReason = getString("revoked_reason")
+            revokedReason = getString("revoked_reason"),
+            refreshConfirmedAt = instantOrNull("refresh_confirmed_at")
         )
     }
 }

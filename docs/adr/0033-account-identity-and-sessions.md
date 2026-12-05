@@ -73,6 +73,16 @@ around would most like to have.
    `BackendIdentityRepository.withAccess`) so concurrent callers never race two
    refreshes into that detector.
 
+   *Amended 2026-12-05* (docs/security/2026-12-refresh-reuse-signout.md): the 60-second
+   window was too short — a phone whose answer was lost retries on its next job,
+   minutes or hours later, and was revoked. The test is now whether the new pair has
+   been used (`sessions.refresh_confirmed_at`, V033): unused, the retired token is a
+   lost-answer retry at any age and rotates again from the same retired token; used
+   and within 60 seconds, it is a stale caller and gets `409` with nothing changed;
+   used and later, or from another device, it revokes as before. The app's refresh
+   now runs to completion even when its caller stops waiting, and is persisted before
+   its token is used.
+
 6. **Revocation is per device, everywhere else, or by the platform.**
    `GET /v1/sessions` lists live sessions with device name, platform, method and
    last-seen; `DELETE /v1/sessions/{id}` ends one; `POST /v1/sessions/revoke-all`

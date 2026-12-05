@@ -28,9 +28,12 @@ import com.cirava.contract.v1.SessionsResponse
 import com.cirava.contract.v1.SignInResponse
 import com.cirava.contract.v1.WireErrorCodes
 import com.cirava.contract.v1.WireReasons
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -271,6 +274,98 @@ class BackendIdentityRepositoryTest {
         assertEquals(listOf("account:access_1", "refresh:refresh_1:dev_1", "account:access_new"), api.calls)
     }
 
+    // ---- a refresh whose answer is lost (docs/security/2026-12-refresh-reuse-signout.md) ----------------------------
+
+    @Test
+    fun `a refresh its caller stopped waiting for still lands, so the old token is never sent again`() = runTest {
+        // A push wake-up gives the circle refresh three seconds; a sleeping network takes longer. The server has
+        // already rotated by the time the caller gives up.
+        val api = FakeIdentityApi()
+        val answer = CompletableDeferred<Unit>()
+        api.refreshAnswer = answer
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.plusSeconds(10)))
+        val repo = repository(store, this, api)
+
+        assertNull(withTimeoutOrNull(3_000) { repo.account() })
+        answer.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals("the rotated pair is kept although nobody was waiting", "refresh_new", store.read()!!.refreshToken.expose())
+        assertTrue(repo.account() is AccountOutcome.Ok)
+        assertEquals(listOf("refresh:refresh_1:dev_1", "account:access_new"), api.calls)
+    }
+
+    @Test
+    fun `callers that arrive while a refresh is in flight share it`() = runTest {
+        val api = FakeIdentityApi()
+        val answer = CompletableDeferred<Unit>()
+        api.refreshAnswer = answer
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.plusSeconds(10)))
+        val repo = repository(store, this, api)
+
+        val first = async { repo.account() }
+        val second = async { repo.sessions() }
+        advanceUntilIdle()
+        answer.complete(Unit)
+        assertTrue(first.await() is AccountOutcome.Ok && second.await() is AccountOutcome.Ok)
+        assertEquals(1, api.calls.count { it.startsWith("refresh:") })
+    }
+
+    @Test
+    fun `a refresh with no answer does not spend an access token that is already dead`() = runTest {
+        val api = FakeIdentityApi()
+        api.unreachable = true
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.minusSeconds(5)))
+        val repo = repository(store, this, api)
+        assertEquals(AccountOutcome.Offline, repo.account())
+        assertEquals(listOf("refresh:refresh_1:dev_1"), api.calls)
+        assertTrue(repo.sessionState.value is SessionState.Authenticated)
+        assertEquals("refresh_1", store.read()!!.refreshToken.expose())
+    }
+
+    @Test
+    fun `a 401 naming no reason is retried through a refresh, not taken as a sign-out`() = runTest {
+        // An access token the server no longer knows: rotated by a refresh whose answer this caller never saw.
+        val api = FakeIdentityApi()
+        api.refuseOnce = ApiResult.Refused(401, WireErrorCodes.UNAUTHORIZED, null, "unknown token", null)
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600)))
+        val repo = repository(store, this, api)
+        assertTrue(repo.account() is AccountOutcome.Ok)
+        assertEquals(listOf("account:access_1", "refresh:refresh_1:dev_1", "account:access_new"), api.calls)
+        assertTrue(repo.sessionState.value is SessionState.Authenticated)
+    }
+
+    @Test
+    fun `a 401 for a token another caller has already replaced is retried with the new one, without a second refresh`() = runTest {
+        val api = FakeIdentityApi()
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600)))
+        val repo = repository(store, this, api)
+        val held = CompletableDeferred<Unit>()
+        api.holdAccount = held
+        api.refuseToken = "access_1"
+        // The first call goes out with access_1 and is held on its way to the server.
+        val first = async { repo.account() }
+        advanceUntilIdle()
+        // Meanwhile another caller is told its access expired, and refreshes.
+        assertTrue(repo.sessions() is AccountOutcome.Ok)
+        held.complete(Unit)
+        assertTrue(first.await() is AccountOutcome.Ok)
+        assertEquals(1, api.calls.count { it.startsWith("refresh:") })
+        assertEquals("account:access_new", api.calls.last())
+        assertTrue(repo.sessionState.value is SessionState.Authenticated)
+    }
+
+    @Test
+    fun `a refresh the server calls superseded keeps the session`() = runTest {
+        val api = FakeIdentityApi()
+        api.refuseRefresh = ApiResult.Refused(409, WireErrorCodes.CONFLICT, null, "superseded", null)
+        val store = FakeSecureCredentialStore(session(now.plusSeconds(3600), accessExpiresAt = now.minusSeconds(5)))
+        val repo = repository(store, this, api)
+        assertEquals(AccountOutcome.Offline, repo.account())
+        assertTrue(repo.sessionState.value is SessionState.Authenticated)
+        assertTrue(!store.cleared)
+    }
+
     @Test
     fun `offline is offline - the session stays and the call says Offline`() = runTest {
         val api = FakeIdentityApi()
@@ -382,11 +477,21 @@ private class FakeIdentityApi : IdentityApi {
     var fractional = false
     private val now: Instant get() = if (fractional) Instant.parse("2026-09-15T12:00:00.123456789Z") else Instant.parse("2026-09-15T12:00:00Z")
 
+    /** When set, a refresh is recorded (the server rotated) and its answer waits for this. */
+    var refreshAnswer: CompletableDeferred<Unit>? = null
+    /** Refuses the next refresh with this. */
+    var refuseRefresh: ApiResult.Refused? = null
+    /** When set, the next account call is recorded and held on its way to the server until this completes. */
+    var holdAccount: CompletableDeferred<Unit>? = null
+    /** Calls made with this access token are refused as expired: the server has moved on. */
+    var refuseToken: String? = null
+
     private fun <T> answer(call: String, value: () -> T): ApiResult<T> {
         calls += call
         if (unreachable) return ApiResult.Unreachable(java.io.IOException("no route"))
         refuseOnce?.let { refuseOnce = null; return it }
         refuse?.let { return it }
+        refuseToken?.let { if (call.endsWith(":$it")) return ApiResult.Refused(401, WireErrorCodes.UNAUTHORIZED, WireReasons.SESSION_EXPIRED, "expired", null) }
         return ApiResult.Ok(value())
     }
 
@@ -394,9 +499,22 @@ private class FakeIdentityApi : IdentityApi {
 
     override suspend fun startEmail(email: String, device: DeviceDescriptor) = answer("start:$email:${device.deviceId}") { EmailCodeStartResponse("chal-1", now.plusSeconds(600), 6) }
     override suspend fun verifyEmail(challengeId: String, code: String, device: DeviceDescriptor) = answer("verify:$challengeId:$code:${device.deviceId}") { SignInResponse(grant(device.deviceId, "EmailCode"), true) }
-    override suspend fun refresh(refreshToken: Secret, deviceId: String) = answer("refresh:${refreshToken.expose()}:$deviceId") { RefreshResponse(grant(deviceId, "Passkey")) }
+    override suspend fun refresh(refreshToken: Secret, deviceId: String): ApiResult<RefreshResponse> {
+        refuseRefresh?.let { refuseRefresh = null; calls += "refresh:${refreshToken.expose()}:$deviceId"; return it }
+        val result = answer("refresh:${refreshToken.expose()}:$deviceId") { RefreshResponse(grant(deviceId, "Passkey")) }
+        refreshAnswer?.await()
+        return result
+    }
     override suspend fun logout(accessToken: Secret) = answer("logout:${accessToken.expose()}") { }
-    override suspend fun account(accessToken: Secret) = answer("account:${accessToken.expose()}") { AccountResponse("acct_1", "a@b.co", "Active", now, null, emptyList()) }
+    override suspend fun account(accessToken: Secret): ApiResult<AccountResponse> {
+        val held = holdAccount ?: return answer("account:${accessToken.expose()}") { AccountResponse("acct_1", "a@b.co", "Active", now, null, emptyList()) }
+        holdAccount = null
+        calls += "account:${accessToken.expose()}"
+        held.await()
+        // The held call reaches the server only now, after the rotation: the server no longer knows the token.
+        return if (accessToken.expose() == refuseToken) ApiResult.Refused(401, WireErrorCodes.UNAUTHORIZED, null, "unknown token", null)
+        else ApiResult.Ok(AccountResponse("acct_1", "a@b.co", "Active", now, null, emptyList()))
+    }
     override suspend fun sessions(accessToken: Secret) = answer("sessions:${accessToken.expose()}") { SessionsResponse(listOf(SessionSummary("sess_1", "dev_1", "Test phone", "android", "Passkey", now, now, true))) }
     override suspend fun revokeSession(accessToken: Secret, sessionId: String) = answer("revoke:$sessionId:${accessToken.expose()}") { }
     override suspend fun revokeAllSessions(accessToken: Secret, keepCurrent: Boolean) = answer("revokeAll:${accessToken.expose()}") { RevokeAllResponse(1) }

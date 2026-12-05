@@ -25,12 +25,16 @@ import com.cirava.contract.v1.WireErrorCodes
 import com.cirava.contract.v1.WireReasons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -45,9 +49,10 @@ import javax.inject.Singleton
  * against the clock, and can be signed out offline; a store that cannot be trusted is
  * wiped (fail closed). What is new is the server: email-code and passkey sign-in,
  * and **one refresh path** — every authenticated call goes through [withAccess], which
- * refreshes the access token under a single mutex so concurrent callers never race
- * two refreshes (a race would trip the server's reuse detection and sign the person
- * out). A server verdict about the session (revoked, expired, locked, deletion) is
+ * refreshes the access token once for every concurrent caller, and finishes and
+ * stores that refresh even if they stop waiting (an abandoned rotation would leave
+ * the old token to be presented again and read as a copy — see
+ * docs/security/2026-12-refresh-reuse-signout.md). A server verdict about the session (revoked, expired, locked, deletion) is
  * applied here and only here; a network failure is never mistaken for one.
  *
  * Without a configured backend ([api] absent) every attempt answers
@@ -220,15 +225,26 @@ class BackendIdentityRepository @Inject constructor(
 
     /**
      * Runs [call] with a live access token, refreshing first when the token is about to
-     * expire and once more if the server says it expired anyway. Every other 401 is a
-     * verdict about the session and is applied to [sessionState].
+     * expire. A 401 that says the token expired, or names no reason (a token the server no
+     * longer knows: replaced by a refresh this caller did not see), goes back through the
+     * coordinator once — which uses a newer token if there is one and refreshes only if
+     * not — so the refresh's answer is the verdict. Every other 401 is a verdict about the
+     * session and is applied to [sessionState].
      */
     override suspend fun <T> withAccess(call: suspend (Secret) -> ApiResult<T>): AccountOutcome<T> {
         if (api == null) return AccountOutcome.Failed("Cirava's account service isn't configured on this build.")
-        var token = accessToken(forceRefresh = false) ?: return AccountOutcome.SignedOut
+        var token = when (val a = access(force = false, used = null)) {
+            is Access.Token -> a.token
+            Access.Offline -> return AccountOutcome.Offline
+            Access.SignedOut -> return AccountOutcome.SignedOut
+        }
         var result = call(token)
-        if (result is ApiResult.Refused && result.status == 401 && result.reason == WireReasons.SESSION_EXPIRED) {
-            token = accessToken(forceRefresh = true) ?: return AccountOutcome.SignedOut
+        if (result is ApiResult.Refused && result.status == 401 && (result.reason == WireReasons.SESSION_EXPIRED || result.reason == null)) {
+            token = when (val a = access(force = true, used = token)) {
+                is Access.Token -> a.token
+                Access.Offline -> return AccountOutcome.Offline
+                Access.SignedOut -> return AccountOutcome.SignedOut
+            }
             result = call(token)
         }
         return when (result) {
@@ -238,29 +254,86 @@ class BackendIdentityRepository @Inject constructor(
         }
     }
 
-    /** The current access token, refreshed under the coordinator when stale. Null when there is no session any more. */
-    private suspend fun accessToken(forceRefresh: Boolean): Secret? = refreshMutex.withLock {
-        val stored = mutex.withLock { if (!loaded) { state.value = evaluateStore(); loaded = true }; current } ?: return null
-        val now = clock.instant()
-        val fresh = !forceRefresh && stored.accessExpiresAt.isAfter(now.plus(REFRESH_AHEAD))
-        if (fresh) return stored.accessToken
-        val api = api ?: return stored.accessToken
-        when (val r = api.refresh(stored.refreshToken, stored.session.deviceId.value)) {
-            is ApiResult.Ok -> {
-                val next = r.value.session.toStored()
-                mutex.withLock {
-                    store.write(next)
-                    current = next
-                    state.value = SessionState.Authenticated(next.session)
+    private sealed interface Access {
+        class Token(val token: Secret) : Access
+        /** No usable token now, the session kept: a refresh got no answer and the one held has expired. */
+        data object Offline : Access
+        data object SignedOut : Access
+    }
+
+    /** The refresh in flight, shared by every caller that needs one while it runs. Guarded by [refreshMutex]. */
+    private var inFlight: Deferred<Access>? = null
+
+    /**
+     * A token to use: the held one while it is fresh, or, when [force]d or stale, the result of the single
+     * refresh in flight (docs/security/2026-12-refresh-reuse-signout.md). [used] is the token a call was just
+     * refused with: if it has already been replaced, the replacement is returned and nothing is refreshed.
+     *
+     * The refresh runs in the application [scope], not in the caller: once the request is sent the server may
+     * already have rotated, so a caller that stops waiting (a push's time budget, a stopped worker, a screen
+     * left) must not abandon the answer — the old token would then be presented again later, and read by the
+     * server as a copy.
+     */
+    private suspend fun access(force: Boolean, used: Secret?): Access {
+        val pending = refreshMutex.withLock {
+            val stored = mutex.withLock { if (!loaded) { state.value = evaluateStore(); loaded = true }; current } ?: return Access.SignedOut
+            if (used != null && stored.accessToken !== used) return Access.Token(stored.accessToken)
+            if (!force && stored.accessExpiresAt.isAfter(clock.instant().plus(REFRESH_AHEAD))) return Access.Token(stored.accessToken)
+            inFlight ?: scope.async { exchange(stored) }.also { inFlight = it }
+        }
+        return pending.await()
+    }
+
+    /** One refresh of [stored], start to finish: the new pair is persisted before anyone is given it. */
+    private suspend fun exchange(stored: StoredSession): Access = try {
+        val api = api
+        val r = if (api == null) null else try {
+            api.refresh(stored.refreshToken, stored.session.deviceId.value)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ApiResult.Unreachable(e)
+        }
+        when (r) {
+            null -> Access.Token(stored.accessToken)
+            is ApiResult.Ok -> adopt(stored, r.value.session.toStored())
+            // No answer: the server may or may not have rotated. Keep the token sent; the server accepts it again
+            // until the pair it may have issued is used. Never send an access token that is already dead.
+            is ApiResult.Unreachable -> stillLive(stored)
+            is ApiResult.Refused -> when {
+                r.status == 401 || r.status == 403 -> {
+                    if (mutex.withLock { current === stored }) applyVerdict(r.reason)
+                    Access.SignedOut
                 }
-                next.accessToken
-            }
-            is ApiResult.Unreachable -> stored.accessToken // offline: keep what we have; the call will report Offline
-            is ApiResult.Refused -> {
-                if (r.status == 401 || r.status == 403) { applyVerdict(r.reason); null } else stored.accessToken
+                // 409 (replaced a moment ago by a newer pair), 429, 5xx: nothing was decided about the session.
+                else -> mutex.withLock { current }?.takeIf { it !== stored }?.let { Access.Token(it.accessToken) } ?: stillLive(stored)
             }
         }
+    } finally {
+        withContext(NonCancellable) { refreshMutex.withLock { inFlight = null } }
     }
+
+    /**
+     * Stores [next] and makes it current — in that order, so a token is never used that a restart would not find.
+     * A pair that cannot be stored is not used: the old token stays, and the server accepts it again because the
+     * new pair was never used. A refresh that finishes after a sign-out, a verdict or a new sign-in is dropped.
+     */
+    private suspend fun adopt(stored: StoredSession, next: StoredSession): Access = mutex.withLock {
+        if (current !== stored) return@withLock current?.let { Access.Token(it.accessToken) } ?: Access.SignedOut
+        try {
+            store.write(next)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return@withLock Access.Offline
+        }
+        current = next
+        state.value = SessionState.Authenticated(next.session)
+        Access.Token(next.accessToken)
+    }
+
+    private fun stillLive(stored: StoredSession): Access =
+        if (stored.accessExpiresAt.isAfter(clock.instant())) Access.Token(stored.accessToken) else Access.Offline
 
     /** The server's word on this session, applied locally: the credential is wiped and the state says why. */
     private suspend fun applyVerdict(reason: String?) {
