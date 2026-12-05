@@ -51,6 +51,10 @@ sealed interface EmergencyContactsState {
     data class Content(
         val contacts: List<EmergencyContact>,
         val smsAvailable: Boolean,
+        /** Contacts without Cirava but with an address are emailed (5 Dec 2026). */
+        val emailAvailable: Boolean = false,
+        /** Contacts whose address asked not to be emailed; they are reached no other way unless texted. */
+        val emailStopped: Set<EmergencyContactId> = emptySet(),
         val requests: List<RequestRow>,
         val linkable: List<LinkableMember>,
         /** Alerts that reached me as somebody's contact, open first. */
@@ -107,6 +111,8 @@ class EmergencyContactsViewModel @Inject constructor(
                     list is ContactsResult.Ok -> EmergencyContactsState.Content(
                         contacts = list.value.contacts,
                         smsAvailable = list.value.smsAvailable,
+                        emailAvailable = list.value.emailAvailable,
+                        emailStopped = list.value.emailStopped,
                         requests = (requests as? ContactsResult.Ok)?.value?.let { rows(it) } ?: previous?.requests.orEmpty(),
                         linkable = linkable(list.value.contacts),
                         alertsForMe = (alerts as? ContactsResult.Ok)?.value?.let { alertRows(it) } ?: previous?.alertsForMe.orEmpty(),

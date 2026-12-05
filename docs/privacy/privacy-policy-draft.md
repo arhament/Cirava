@@ -18,7 +18,9 @@ they choose to share, check on each other, plan together, message and call.
 - *Your location*, only while you share it and only for the people you chose. We keep your latest
   point while you share, and a trail for [1 day]. You can delete the trail at any time.
 - *What you put in*: circle names, messages you write, tasks, lists, events, announcements, check-in
-  notes, automations, the names and numbers of emergency contacts you add.
+  notes, automations, the names, numbers and email addresses of emergency contacts you add. If you turn on
+  "tell my circle when I arrive" for a saved place, the place's name goes into that rule and into the message
+  your circle receives; the place's position stays on your phone.
 - *Records the service needs to work and to stay secure*: your devices and sign-ins, who viewed your
   location (so you can see it), safety alerts about you, call times (not their content).
 
@@ -26,7 +28,9 @@ they choose to share, check on each other, plan together, message and call.
 encrypted); your contacts book; advertising identifiers. We do not sell data and show no ads.
 
 **Who else receives data**, only where we have configured them: [Firebase Cloud Messaging] receives a
-token to wake your phone, never content; [Brevo] receives your email address to send sign-in codes;
+token to wake your phone, never content; [Brevo] receives your email address to send sign-in codes, and an emergency contact's email address, with
+your name and email address, when we tell that contact they were added or that you asked for help (never your
+location);
 [Google Maps Platform] receives map and place requests and, for route planning, a start and a
 destination; [Anthropic], only if the assistant is turned on, receives your question and simplified
 information about your circle — never coordinates, messages or contact details; an [SMS provider], if

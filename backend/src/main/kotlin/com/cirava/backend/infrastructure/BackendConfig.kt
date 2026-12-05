@@ -143,8 +143,12 @@ data class BackendConfig(
     }
 
     /** Transactional email (docs/adr/0033, 0036): `local` is the in-memory sink; `brevo` is the hosted provider. */
-    data class Email(val provider: String, val apiKey: String?, val fromAddress: String?, val fromName: String) {
-        override fun toString() = "Email(provider=$provider, fromAddress=$fromAddress, fromName=$fromName, apiKey=${if (apiKey == null) "absent" else "<redacted>"})"
+    data class Email(
+        val provider: String, val apiKey: String?, val fromAddress: String?, val fromName: String,
+        /** Safety alerts to emergency contacts who do not use Cirava (5 Dec 2026). On unless switched off. */
+        val contactAlerts: Boolean = true
+    ) {
+        override fun toString() = "Email(provider=$provider, fromAddress=$fromAddress, fromName=$fromName, contactAlerts=$contactAlerts, apiKey=${if (apiKey == null) "absent" else "<redacted>"})"
     }
 
     /**
@@ -271,7 +275,8 @@ data class BackendConfig(
                     provider = str("cirava.email.provider", "CIRAVA_EMAIL_PROVIDER", "local").lowercase(),
                     apiKey = env["CIRAVA_EMAIL_API_KEY"]?.takeIf { it.isNotBlank() },
                     fromAddress = str("cirava.email.fromAddress", "CIRAVA_EMAIL_FROM_ADDRESS", "").takeIf { it.isNotBlank() },
-                    fromName = str("cirava.email.fromName", "CIRAVA_EMAIL_FROM_NAME", "Cirava")
+                    fromName = str("cirava.email.fromName", "CIRAVA_EMAIL_FROM_NAME", "Cirava"),
+                    contactAlerts = bool("cirava.email.contactAlerts", "CIRAVA_CONTACT_EMAIL_ALERTS", true)
                 ),
                 location = Location(
                     realtime = str("cirava.location.realtime", "CIRAVA_REALTIME_MODE", "websocket").lowercase(),

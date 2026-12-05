@@ -109,7 +109,20 @@ interface SafetyHost {
     /** "I'm okay" on a running check-in: completes exactly that session. */
     fun completeSession(id: SafetySessionId)
     fun cancelSession(id: SafetySessionId)
-    fun requestHelp(audience: CircleId)
+    /**
+     * Asks [audience] for help. [shareLocation]: also let that circle see where the person is for the next hour,
+     * through an ordinary time-limited grant the person chose on the dialog (5 Dec 2026).
+     */
+    fun requestHelp(audience: CircleId, shareLocation: Boolean = false)
+
+    /** Whether the help dialog can offer "let them see where I am" on this build. */
+    val canShareLocationOnHelp: Boolean get() = false
+
+    /** One tap: "I'm at Home" (or "I'm here and okay") into [audience]'s chat (5 Dec 2026). */
+    fun sayImHere(audience: CircleId) {}
+
+    /** Whether this build can post the "I'm here" message. */
+    val canSayImHere: Boolean get() = false
 
     fun selectAlert(id: SafetyAlertId)
     fun acknowledge(id: SafetyAlertId)

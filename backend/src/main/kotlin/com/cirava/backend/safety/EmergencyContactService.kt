@@ -41,7 +41,12 @@ class EmergencyContactService(
     private val clock: Clock,
     private val sms: TransactionalSmsProvider = NoSmsProvider,
     /** So a verification request wakes the person asked. Absent only in tests that predate it. */
-    private val outbox: OutboxWriter? = null
+    private val outbox: OutboxWriter? = null,
+    /**
+     * Email for contacts who don't use Cirava (5 Dec 2026). Null where this deployment has no email provider
+     * or has switched contact email off: such a contact is then recorded as awaiting a channel, as before.
+     */
+    private val emailChannel: ContactEmailChannel? = null
 ) {
     private val log = LoggerFactory.getLogger(EmergencyContactService::class.java)
 
@@ -106,6 +111,31 @@ class EmergencyContactService(
         }
         EmergencyContactStore.insert(tx, contact)
         Outcome.Ok(contact)
+    }.also { noticeAfterCommit(owner, it) }
+
+    /** Whether this deployment can email contacts who don't use Cirava, so no screen promises a channel it lacks. */
+    val emailAvailable: Boolean get() = emailChannel != null
+
+    /** The owner's contacts whose address asked Cirava to stop emailing it, so the owner can see why. */
+    suspend fun emailStopped(owner: UUID): Set<String> {
+        val channel = emailChannel ?: return emptySet()
+        return db.read { tx ->
+            EmergencyContactStore.listFor(tx, owner)
+                .filter { c -> c.account == null && c.email?.let { channel.isStopped(tx, it) } == true }
+                .map { it.id.value }.toSet()
+        }
+    }
+
+    /**
+     * The one-time notice to an email-only contact, after the row is committed and never inside the transaction
+     * (a provider call does not belong in a database lock). It can never undo the save: a contact whose notice
+     * failed is still a contact, and the next edit tries the address again.
+     */
+    private suspend fun noticeAfterCommit(owner: UUID, outcome: Outcome<EmergencyContact>) {
+        val channel = emailChannel ?: return
+        val contact = (outcome as? Outcome.Ok)?.value ?: return
+        runCatching { channel.noticeIfOwed(owner, contact) }
+            .onFailure { log.info("safety.contact_notice contact={} reason={}", contact.id.value, it::class.simpleName) }
     }
 
     suspend fun edit(owner: UUID, id: String, displayName: String?, phone: String?, email: String?): Outcome<EmergencyContact> =
@@ -126,7 +156,7 @@ class EmergencyContactService(
             }
             EmergencyContactStore.updateDetails(tx, updated)
             Outcome.Ok(updated)
-        }
+        }.also { noticeAfterCommit(owner, it) }
 
     suspend fun remove(owner: UUID, id: String): Outcome<Unit> = db.transaction { tx ->
         val contactId = runCatching { UUID.fromString(id) }.getOrNull() ?: return@transaction Outcome.Refused(Failure.NotFound)
@@ -261,6 +291,13 @@ class EmergencyContactService(
         }
         if (contacts.isEmpty()) return 0
 
+        // Who the message is about. A contact outside the circle has no other way to know, and "Someone asked
+        // for help" is a message nobody can act on (5 Dec 2026). The owner chose these people for this moment.
+        val sender = emailChannel?.let { ch -> db.read { tx -> ch.sender(tx, owner) } }
+        val name = subjectName ?: sender?.displayName ?: db.read { tx ->
+            tx.queryOne("SELECT display_name FROM accounts WHERE id = ?", owner) { it.getString(1) }
+        }
+
         var carried = 0
         for (contact in contacts) {
             // A contact who uses Cirava is reached in the app (recovery audit R9). Before this they
@@ -282,21 +319,7 @@ class EmergencyContactService(
                 log.info("safety.contact_delivery alert={} contact={} status={} channel=app", alertId, contact.id.value, DeliveryStatus.Sent)
                 continue
             }
-            val number = contact.phone
-            val result = if (number == null) {
-                // No phone and no account: only an email, which no channel here carries yet. The row
-                // says so rather than claiming a message nobody could send.
-                SmsSendResult.NoProvider
-            } else {
-                runCatching { sms.send(SmsMessage(number, messageFor(alert, subjectName), clock.instant())) }
-                    .getOrElse { SmsSendResult.RetryableFailure(it::class.simpleName ?: "SendThrew") }
-            }
-            val (status, reason) = when (result) {
-                is SmsSendResult.Accepted -> DeliveryStatus.Sent to null
-                is SmsSendResult.RetryableFailure -> DeliveryStatus.Failed to "Retryable:${result.reason.take(40)}"
-                is SmsSendResult.PermanentFailure -> DeliveryStatus.Failed to "Permanent:${result.reason.take(40)}"
-                SmsSendResult.NoProvider -> DeliveryStatus.AwaitingRemoteCapability to null
-            }
+            val (status, reason) = carryOutside(contact, alert, name, sender)
             if (status == DeliveryStatus.Sent) carried++
             db.transaction { tx ->
                 // The contact may have been deleted while this was in flight. The delivery row is
@@ -309,6 +332,48 @@ class EmergencyContactService(
             log.info("safety.contact_delivery alert={} contact={} status={}", alertId, contact.id.value, status)
         }
         return carried
+    }
+
+    /**
+     * Reaches a contact who does not use Cirava: by text where this deployment can send one and a number exists;
+     * otherwise, or when the text did not go, by email where an address exists. With no channel at all the row
+     * says nobody tried (`AwaitingRemoteCapability`) rather than claiming a message nobody could send.
+     */
+    private suspend fun carryOutside(
+        contact: EmergencyContact,
+        alert: SafetyAlert,
+        name: String?,
+        sender: ContactEmailChannel.Sender?
+    ): Pair<DeliveryStatus, String?> {
+        val number = contact.phone
+        val text: SmsSendResult = if (number == null) {
+            SmsSendResult.NoProvider
+        } else {
+            runCatching { sms.send(SmsMessage(number, messageFor(alert, name), clock.instant())) }
+                .getOrElse { SmsSendResult.RetryableFailure(it::class.simpleName ?: "SendThrew") }
+        }
+        if (text is SmsSendResult.Accepted) return DeliveryStatus.Sent to null
+
+        val channel = emailChannel
+        if (contact.email != null && channel != null && sender != null) {
+            when (val r = channel.sendAlert(contact, alert, sender)) {
+                ContactEmailChannel.Result.Sent -> {
+                    log.info("safety.contact_delivery alert={} contact={} channel=email", alert.id.value, contact.id.value)
+                    return DeliveryStatus.Sent to null
+                }
+                // Reported only when no text was tried: a text failure says more to the owner.
+                ContactEmailChannel.Result.Stopped ->
+                    if (text is SmsSendResult.NoProvider) return DeliveryStatus.Failed to EMAIL_STOPPED
+                is ContactEmailChannel.Result.Failed ->
+                    if (text is SmsSendResult.NoProvider) return DeliveryStatus.Failed to "Retryable:Email:${r.reason.take(30)}"
+            }
+        }
+        return when (text) {
+            is SmsSendResult.Accepted -> DeliveryStatus.Sent to null
+            is SmsSendResult.RetryableFailure -> DeliveryStatus.Failed to "Retryable:${text.reason.take(40)}"
+            is SmsSendResult.PermanentFailure -> DeliveryStatus.Failed to "Permanent:${text.reason.take(40)}"
+            SmsSendResult.NoProvider -> DeliveryStatus.AwaitingRemoteCapability to null
+        }
     }
 
     /**
@@ -332,6 +397,9 @@ class EmergencyContactService(
 
     companion object {
         const val AGGREGATE = "EmergencyContact"
+
+        /** The delivery reason for an address that asked Cirava to stop emailing it. */
+        const val EMAIL_STOPPED = "Permanent:EmailStopped"
 
         /** One wake-up per contact an alert reached in the app; the payload names exactly who. */
         const val ALERT_AGGREGATE = "EmergencyContactAlert"

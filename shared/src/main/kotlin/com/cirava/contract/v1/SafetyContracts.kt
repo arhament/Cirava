@@ -230,7 +230,9 @@ data class EmergencyContactDto(
     val verification: String,
     @Serializable(InstantIso::class) val verifiedAt: Instant? = null,
     @Serializable(InstantIso::class) val createdAt: Instant,
-    @Serializable(InstantIso::class) val updatedAt: Instant
+    @Serializable(InstantIso::class) val updatedAt: Instant,
+    /** This contact's address asked Cirava to stop emailing it (5 Dec 2026), so email won't reach them. */
+    val emailStopped: Boolean = false
 )
 
 @Serializable
@@ -238,7 +240,9 @@ data class EmergencyContactsResponse(
     val contacts: List<EmergencyContactDto>,
     /** What this deployment can actually do, so the app never offers a channel it has no provider for. */
     val smsAvailable: Boolean,
-    @Serializable(InstantIso::class) val serverTime: Instant
+    @Serializable(InstantIso::class) val serverTime: Instant,
+    /** Whether this deployment emails contacts who don't use Cirava (5 Dec 2026). Absent from older servers: false. */
+    val emailAvailable: Boolean = false
 )
 
 @Serializable

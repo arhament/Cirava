@@ -153,6 +153,7 @@ object TestInfra {
             tx.execute("DELETE FROM accounts") // cascades devices, sessions, passkeys, audit, account-bound challenges
             tx.execute("DELETE FROM email_challenges"); tx.execute("DELETE FROM webauthn_challenges")
             tx.execute("DELETE FROM outbox_events"); tx.execute("DELETE FROM idempotency_keys")
+            tx.execute("DELETE FROM contact_email_tokens"); tx.execute("DELETE FROM contact_email_stops")
         }
     }
 }

@@ -935,8 +935,12 @@ fun CiravaNavHost(
                     // Back on the place means the map is no longer moving it, moved or not.
                     LaunchedEffect(Unit) { map.cancelPick() }
                     val detail by places.detail.collectAsStateWithLifecycle()
+                    val placeAlerts by places.alerts.collectAsStateWithLifecycle()
                     PlaceDetailScreen(
                         place = detail,
+                        alerts = placeAlerts,
+                        onSetAlert = { circle, arrive, on, text -> places.setPlaceAlert(id, circle, arrive, on, text) },
+                        onRetryAlerts = { places.reloadPlaceAlerts() },
                         onBack = { navController.popBackStack() },
                         onDirections = { p -> openDirections(p.coordinate, p.name) },
                         onRename = { name -> places.rename(id, name) },

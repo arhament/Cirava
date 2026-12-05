@@ -6,6 +6,8 @@ import com.cirava.app.domain.place.Place
 import com.cirava.app.domain.place.PlaceId
 import com.cirava.app.domain.place.PlaceKind
 import com.cirava.app.domain.place.PlaceStoreStatus
+import com.cirava.app.domain.circle.CircleId
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 data class PlacesListState(
@@ -39,4 +41,12 @@ interface PlacesHost {
 
     /** Discards an unreadable store. Only from an explicit, explained tap. */
     fun resetStore()
+
+    /** "Tell my circle when I arrive / leave" for the selected place ([PlaceAlerts]). */
+    val alerts: StateFlow<PlaceAlertsState> get() = MutableStateFlow(PlaceAlertsState.Unavailable)
+
+    /** Turns one switch on or off. [message] is the sentence shown beside it, sent to the circle each time. */
+    fun setPlaceAlert(place: PlaceId, circle: CircleId, arrive: Boolean, on: Boolean, message: String) {}
+
+    fun reloadPlaceAlerts() {}
 }

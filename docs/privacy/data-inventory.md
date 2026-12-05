@@ -58,8 +58,10 @@ What the phone keeps (encrypted with a Keystore key, wiped at sign-out) is liste
 | `safety_alerts` | Alerts: cause, state, resolution | The subject | 72 h after resolution | Cascade | `safetyAlerts` |
 | `safety_acknowledgements` | Who acknowledged an alert | The acknowledger | With the alert | Cascade | `safetyAcknowledgements` |
 | `safety_deliveries` | Whether an alert reached each member | The recipient | With the alert | Cascade | Not exported (delivery machinery about other people's alerts) |
-| `emergency_contacts` | Contacts a person listed: name, phone, email, verification | The owner | Until removed | Cascade as owner; a linked contact's account is unlinked (V019) | `emergencyContacts`, `listedYouAsContact` |
+| `emergency_contacts` | Contacts a person listed: name, phone, email, verification; for an email-only contact, the SHA-256 of the address the one-time notice went to and when (2026-12-05) | The owner | Until removed | Cascade as owner; a linked contact's account is unlinked (V019) | `emergencyContacts`, `listedYouAsContact` |
 | `emergency_contact_deliveries` | Whether an alert reached a contact | The alert's subject | With the alert | With the contact | Not exported (delivery machinery) |
+| `contact_email_tokens` | One random stop-link token per email sent to a contact who doesn't use Cirava, as a SHA-256, with the SHA-256 of that address; never the address (2026-12-05) | The contact (not a Cirava user) | 365 days, then purged by the maintenance pass | Not tied to an account: purged by age | Not exported (no account to export to) |
+| `contact_email_stops` | Addresses (SHA-256 only) that asked Cirava to stop emergency emails, and when (2026-12-05) | The contact (not a Cirava user) | While the request stands; the stop page turns it back on | The contact, from the stop page | Not exported (no account to export to) |
 | `driving_summaries` | Drives: times, duration, distance; never a route | The driver | 90 days | Cascade | `drivingSummaries` |
 | `driving_presence` | Whether someone is in driving mode and the one circle they let see it; never where or how fast | The driver | Until changed; one row | Cascade | `drivingPresence` |
 | `automations` | Rules: trigger, conditions, action | The owner | Until deleted | Cascade | `automations` |

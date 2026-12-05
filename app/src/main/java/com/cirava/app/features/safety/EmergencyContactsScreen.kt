@@ -126,12 +126,9 @@ fun EmergencyContactsContent(
                         Text(stringResource(R.string.emergency_contacts_couldn_t_refresh_this_is_what_cirava_las), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     Text(
-                        if (state.smsAvailable) stringResource(R.string.emergency_contacts_contacts_who_use_cirava_are_told_in_the_2)
-                        // It said contacts who use Cirava "can still be reached in the app" -- nothing reaches
-                        // them yet (recovery audit R9), so the screen must not promise it.
-                        // Since R9 a contact who uses Cirava is reached in the app, so "doesn't reach your
-                        // contacts" stopped being true; only contacts reachable solely by text or email wait.
-                        else stringResource(R.string.emergency_contacts_contacts_who_use_cirava_are_told_in_the),
+                        // Since R9 contacts who use Cirava are told in the app; since 5 Dec 2026 others with an
+                        // address are emailed. The line names only the channels this deployment really has.
+                        deliveryHeader(state.smsAvailable, state.emailAvailable).resolve(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -172,7 +169,9 @@ fun EmergencyContactsContent(
                             onRemove = { removing = contact },
                             onMove = { by -> onMove(contact, by) },
                             onAskToConfirm = { onAskToConfirm(contact) },
-                            smsAvailable = state.smsAvailable
+                            smsAvailable = state.smsAvailable,
+                            emailAvailable = state.emailAvailable,
+                            emailStopped = contact.id in state.emailStopped
                         )
                     }
                     if (state.contacts.size < EmergencyContact.MAX_CONTACTS) {
@@ -183,6 +182,7 @@ fun EmergencyContactsContent(
                         ContactEditor(
                             draft = d,
                             linkable = state.linkable,
+                            emailAvailable = state.emailAvailable,
                             onChange = { draft = it },
                             onDismiss = { draft = null },
                             onSave = {
@@ -218,14 +218,16 @@ private fun ContactCard(
     onRemove: () -> Unit,
     onMove: (Int) -> Unit,
     onAskToConfirm: () -> Unit,
-    smsAvailable: Boolean
+    smsAvailable: Boolean,
+    emailAvailable: Boolean = false,
+    emailStopped: Boolean = false
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(CiravaSpacing.md), verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
             Text("$position. ${contact.displayName}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             val channels = listOfNotNull(contact.phone, contact.email, contact.account?.let { stringResource(R.string.emergency_contacts_uses_cirava) })
             Text(channels.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(verificationLine(contact, smsAvailable).resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(verificationLine(contact, smsAvailable, emailAvailable, emailStopped).resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.xs)) {
                 TextButton(onClick = { onMove(-1) }, enabled = !isFirst) { Text(stringResource(R.string.emergency_contacts_up)) }
                 TextButton(onClick = { onMove(1) }, enabled = !isLast) { Text(stringResource(R.string.emergency_contacts_down)) }
@@ -267,12 +269,34 @@ private fun ContactAlertCard(row: ContactAlertRow) {
     }
 }
 
+/** What reaches contacts who do not use Cirava, naming only channels this deployment has. */
+internal fun deliveryHeader(smsAvailable: Boolean, emailAvailable: Boolean): UiText = when {
+    smsAvailable && emailAvailable -> res(R.string.emergency_contacts_header_text_and_email)
+    emailAvailable -> res(R.string.emergency_contacts_header_email_only)
+    smsAvailable -> res(R.string.emergency_contacts_contacts_who_use_cirava_are_told_in_the_2)
+    else -> res(R.string.emergency_contacts_contacts_who_use_cirava_are_told_in_the)
+}
+
 /** Never says a contact agreed unless they did: "we will try" and "they agreed" are different promises. */
-internal fun verificationLine(contact: EmergencyContact, smsAvailable: Boolean): UiText = when (contact.verification) {
+internal fun verificationLine(
+    contact: EmergencyContact,
+    smsAvailable: Boolean,
+    emailAvailable: Boolean = false,
+    emailStopped: Boolean = false
+): UiText = when (contact.verification) {
     EmergencyContactVerification.Unverified ->
         if (contact.account == null) {
-            if (smsAvailable && contact.phone != null) res(R.string.emergency_contacts_verification_not_asked_texted)
-            else res(R.string.emergency_contacts_verification_not_asked_no_texting)
+            // The same order the server tries: a text first, an email when there is no text to send.
+            val texted = smsAvailable && contact.phone != null
+            val emailable = emailAvailable && contact.email != null
+            when {
+                texted -> res(R.string.emergency_contacts_verification_not_asked_texted)
+                emailable && emailStopped -> res(R.string.emergency_contacts_verification_email_stopped)
+                emailable -> res(R.string.emergency_contacts_verification_not_asked_emailed)
+                // Reachable now if the person adds the one thing this deployment can use.
+                emailAvailable && contact.email == null -> res(R.string.emergency_contacts_verification_add_an_email)
+                else -> res(R.string.emergency_contacts_verification_not_asked_no_texting)
+            }
         }
         else res(R.string.emergency_contacts_verification_not_asked)
     EmergencyContactVerification.Pending -> res(R.string.emergency_contacts_verification_pending)
@@ -286,7 +310,8 @@ private fun ContactEditor(
     linkable: List<LinkableMember>,
     onChange: (Draft) -> Unit,
     onDismiss: () -> Unit,
-    onSave: () -> Unit
+    onSave: () -> Unit,
+    emailAvailable: Boolean = false
 ) {
     val nameOk = draft.name.isNotBlank() && draft.name.trim().length <= EmergencyContact.MAX_NAME
     val phoneOk = draft.phone.isBlank() || draft.phone.trim().length in 3..EmergencyContact.MAX_PHONE
@@ -304,7 +329,11 @@ private fun ContactEditor(
                 )
                 OutlinedTextField(
                     value = draft.email, onValueChange = { onChange(draft.copy(email = it)) }, label = { Text(stringResource(R.string.emergency_contacts_email_optional)) }, singleLine = true,
-                    isError = !emailOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                    isError = !emailOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    // Said before saving, not after: adding an address sends that person a note (5 Dec 2026).
+                    supportingText = if (emailAvailable && draft.email.isNotBlank() && draft.link == null && draft.editing?.account == null) {
+                        { Text(stringResource(R.string.emergency_contacts_email_notice_hint)) }
+                    } else null
                 )
                 if (draft.editing == null && linkable.isNotEmpty()) {
                     Text(stringResource(R.string.emergency_contacts_do_they_use_cirava_link_them_so_they_can), style = MaterialTheme.typography.bodySmall)

@@ -33,7 +33,11 @@ interface EmergencyContactsGateway {
 data class ContactList(
     val contacts: List<EmergencyContact>,
     /** Whether this deployment can send an SMS at all, so the screen never implies a channel it lacks. */
-    val smsAvailable: Boolean
+    val smsAvailable: Boolean,
+    /** Whether this deployment emails contacts who have an address and no Cirava account (5 Dec 2026). */
+    val emailAvailable: Boolean = false,
+    /** Contacts whose address asked Cirava, through the link in an email, not to be emailed again. */
+    val emailStopped: Set<EmergencyContactId> = emptySet()
 )
 
 data class IncomingContactRequest(val contactId: EmergencyContactId, val owner: AccountId, val askedAt: Instant)

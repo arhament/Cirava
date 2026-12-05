@@ -4,6 +4,7 @@ import com.cirava.app.core.text.raw
 import com.cirava.app.core.text.res
 import com.cirava.app.core.text.UiText
 import com.cirava.app.R
+import com.cirava.app.data.location.cloud.EmergencyLocationShare
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cirava.app.domain.circle.CircleId
@@ -64,7 +65,11 @@ class SafetyViewModel @Inject constructor(
     private val service: SafetyService,
     private val preferences: SafetyPreferencesStore,
     private val clock: Clock,
-    private val places: PlaceRepository
+    private val places: PlaceRepository,
+    /** "Let them see where I am" on the help dialog (5 Dec 2026). Null in tests that predate it. */
+    private val emergencyShare: com.cirava.app.data.location.cloud.EmergencyLocationShare? = null,
+    /** "I'm here" into the circle chat (5 Dec 2026). Null in tests that predate it. */
+    private val imHere: com.cirava.app.data.safety.ImHereCheckIn? = null
 ) : ViewModel(), SafetyHost {
 
     /**
@@ -189,9 +194,31 @@ class SafetyViewModel @Inject constructor(
 
     override fun cancelSession(id: SafetySessionId) = act { service.cancel(it, id).report { res(R.string.safety_vm_check_in_cancelled) } }
 
-    override fun requestHelp(audience: CircleId) = act {
+    override val canShareLocationOnHelp: Boolean get() = emergencyShare?.available == true
+
+    override fun requestHelp(audience: CircleId, shareLocation: Boolean) = act { me ->
+        // The alert first and on its own: nothing about locations may delay asking for help.
+        val outcome = service.requestHelp(me, audience)
         // The copy reads what the server actually answered per person, rather than asserting it.
-        service.requestHelp(it, audience).report { alert -> SafetyCopy.helpRecorded(alert) }
+        outcome.report { alert -> SafetyCopy.helpRecorded(alert) }
+        val share = emergencyShare
+        if (shareLocation && share != null && outcome is SafetyOutcome.Ok) {
+            val shared = runCatching { share.shareWith(me, audience) }.getOrElse { EmergencyLocationShare.Outcome(0, 1) }
+            val current = (messageFlow.value as? SafetyMessage.Success)?.text ?: return@act
+            messageFlow.value = SafetyMessage.Success(res(R.string.safety_vm_help_and_location, current, SafetyCopy.helpLocation(shared)))
+        }
+    }
+
+    override val canSayImHere: Boolean get() = imHere != null
+
+    override fun sayImHere(audience: CircleId) = act { me ->
+        val post = imHere ?: return@act
+        val circleName = circles.getCircle(audience)?.displayName
+        messageFlow.value = when (val r = runCatching { post.post(me, audience) }.getOrElse { com.cirava.app.data.safety.ImHereCheckIn.Outcome.Failed }) {
+            is com.cirava.app.data.safety.ImHereCheckIn.Outcome.Posted ->
+                SafetyMessage.Success(if (circleName != null) res(R.string.safety_vm_im_here_sent, circleName, r.text) else res(R.string.safety_vm_im_here_sent_no_name, r.text))
+            com.cirava.app.data.safety.ImHereCheckIn.Outcome.Failed -> SafetyMessage.Failure(res(R.string.safety_vm_im_here_failed))
+        }
     }
 
     override fun selectAlert(id: SafetyAlertId) { selected.value = id }

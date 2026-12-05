@@ -38,6 +38,7 @@ fun Route.v1Routes(backend: Backend) {
         reportRoutes(backend)
         blockRoutes(backend)
         termsRoutes(backend)
+        contactEmailRoutes(backend)
     }
 }
 

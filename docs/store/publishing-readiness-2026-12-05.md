@@ -21,7 +21,7 @@ One checklist across listing, Data Safety, permissions, legal, signing, stabilit
 | # | Blocker | Why it blocks | Who |
 |---|---|---|---|
 | B1 | **Refresh-token sign-outs.** The fix is on branch `claude/nostalgic-lederberg-5d1edc` (`3bb735a`, V033–V034). It is not merged or deployed | A lost refresh answer signed the Xiaomi out on 4 Dec. Testers who are silently signed out stop sharing, and their circle sees them go stale. A 14-day test with this bug would mostly measure the bug | Owner: approve the merge and the deploy (that branch was not touched here) |
-| B2 | **Emergency contacts without Cirava get nothing** (no SMS provider; email not wired) | The listing must not imply otherwise. The app's emergency-contact screen must say it plainly until email delivery ships (proposed ★1 in `docs/product/cirava-vs-life360.md`) | Owner: approve ★1; then me |
+| B2 | **Emergency contacts without Cirava get nothing** (no SMS provider; email not wired) | The listing must not imply otherwise. The app's emergency-contact screen must say it plainly until email delivery ships (proposed ★1 in `docs/product/cirava-vs-life360.md`) | Built on branch `claude/suspicious-lalande-14dba4` (5 Dec): email to contacts, with notice and stop link. Closes when the owner merges and deploys it, after B1 |
 | B3 | Play developer account, app created, Play App Signing at first upload | Nothing can be uploaded without it | Owner (US$25) |
 | B4 | App-signing certificate fingerprints added to `assetlinks.json`, the Maps and Firebase key restrictions and `CIRAVA_WEBAUTHN_ORIGINS` after the first upload | Otherwise maps and passkeys fail on copies installed from Play | Owner sends the fingerprints; then me, plus a server deploy approval |
 | B5 | Declarations: background location, precise location (mandatory 27 Jan 2027), foreground services (location, camera, microphone), full-screen intent; **with videos** | Review rejects without them | Owner records and submits; texts drafted in `play-requirements-2026-11-24.md` |
@@ -48,7 +48,7 @@ Legend: ✅ done (evidence named) · 🟡 built, not proven or not submitted · 
 |---|---|---|
 | Answers drafted row by row | 🟡 | `docs/privacy/play-data-safety.md`; summary table in `final-play-readiness-2026-11-29.md` §7. Reports, blocks and terms acceptance (V028–V032) are "App activity → other actions"; check that they are listed |
 | Owner confirmations | ⬜ | "User-initiated sharing" for location and photos; the on-phone geocoder treated as a service provider; battery needs no row |
-| If ★1 ships | ❌ | Emergency contacts' **email addresses** sent to Brevo to deliver alerts. Brevo is a service provider, but the data-inventory row and the privacy policy must name the new use before release |
+| ★1 email to contacts | 🟡 | Built on the branch (5 Dec). The data inventory, privacy policy draft and `play-data-safety.md` now name it: contacts' emails go to Brevo as a service provider, with the owner's name and email, never a location. Re-check the form when the branch is merged |
 | Account deletion URL | ✅ | `/account-deletion` live; in-app deletion seen |
 
 ### Permissions justification
@@ -109,8 +109,9 @@ Legend: ✅ done (evidence named) · 🟡 built, not proven or not submitted · 
 ## 3. Owner actions, in order
 
 1. Approve and merge the refresh-token fix (B1), then approve its production deploy.
-2. Decide on the gap plan in `docs/product/cirava-vs-life360.md` (at least ★1 or a plain warning on the
-   emergency-contacts screen, B2).
+2. Review and approve the ★1–★4 branch (`claude/suspicious-lalande-14dba4`, B2). It deploys only after B1, because
+   its migration is V035. Before that deploy, publish the updated privacy text (contacts' emails to Brevo; place
+   names in arrive/leave messages) on the live `/privacy` page.
 3. Create the Play developer account (US$25), create the app, upload the internal-testing AAB, accept Play App Signing,
    and send the app-signing fingerprints (B3, B4).
 4. Record the videos and submit the declarations, Data Safety, content rating ("users interact", "shares location"),

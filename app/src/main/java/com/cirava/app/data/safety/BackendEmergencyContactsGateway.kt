@@ -134,7 +134,12 @@ class BackendEmergencyContactsGateway(
 
     // ---- mapping -----------------------------------------------------------------------------------
 
-    private fun EmergencyContactsResponse.toList() = ContactList(contacts.mapNotNull { it.toDomainOrNull() }, smsAvailable)
+    private fun EmergencyContactsResponse.toList() = ContactList(
+        contacts = contacts.mapNotNull { it.toDomainOrNull() },
+        smsAvailable = smsAvailable,
+        emailAvailable = emailAvailable,
+        emailStopped = contacts.filter { it.emailStopped }.map { EmergencyContactId(it.contactId) }.toSet()
+    )
 
     private fun EmergencyContactDto.toDomain(): EmergencyContact = toDomainOrNull() ?: throw IllegalStateException("Unreadable contact")
 

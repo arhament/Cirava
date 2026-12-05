@@ -54,7 +54,7 @@ diagnostics or crash logs (no crash reporting in the app), advertising ID.
 | Provider | What it receives | Configured |
 |---|---|---|
 | Firebase Cloud Messaging (Google) | A push token; data-only wake-ups with ids, never content (`FcmPushSender`) | App: yes. Server: needs the service-account key |
-| Brevo | Email address and the sign-in code | Yes |
+| Brevo | Email address and the sign-in code; an emergency contact's email address with the owner's name and email, in the notice and alert emails to contacts who don't use Cirava (never a location; branch of 5 Dec 2026) | Yes |
 | Google Maps Platform | Map tiles, place searches and navigation from the phone; route requests from the server | Yes (restricted keys) |
 | Android geocoder (Google Play services on most phones) | A rounded position of a person the viewer may already see, to name the street; nothing else | Yes (no key; part of Android) |
 | Hosting provider | Stores the server's database | When the server exists |

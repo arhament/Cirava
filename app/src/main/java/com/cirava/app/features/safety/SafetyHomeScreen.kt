@@ -5,11 +5,14 @@ import com.cirava.app.core.text.resolve
 import com.cirava.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +24,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,10 +34,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cirava.app.core.design.CiravaElevation
@@ -81,7 +88,10 @@ fun SafetyHomeScreen(
         onCompleteSession = host::completeSession,
         onCancelSession = host::cancelSession,
         onResolveAlert = { id -> host.resolve(id, SafetyAlertResolution.ConfirmedOkay) },
-        onRequestHelp = host::requestHelp,
+        onRequestHelp = { host.requestHelp(it) },
+        onRequestHelpSharing = { circle, share -> host.requestHelp(circle, share) },
+        canShareLocation = host.canShareLocationOnHelp,
+        onSayImHere = if (host.canSayImHere) host::sayImHere else null,
         onOpenAlert = onOpenAlert,
         onOpenSettings = onOpenSettings,
         onReset = host::resetStore,
@@ -104,6 +114,12 @@ fun SafetyHomeContent(
     onOpenAlert: (SafetyAlertId) -> Unit,
     onOpenSettings: () -> Unit,
     onReset: () -> Unit,
+    /** Ask for help with the "see where I am" choice (5 Dec 2026). Null: the plain [onRequestHelp]. */
+    onRequestHelpSharing: ((CircleId, Boolean) -> Unit)? = null,
+    /** Whether the help dialog may offer to share the person's location for an hour. */
+    canShareLocation: Boolean = false,
+    /** One tap "I'm here" into a circle's chat (5 Dec 2026). Null: no button. */
+    onSayImHere: ((CircleId) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
@@ -123,7 +139,7 @@ fun SafetyHomeContent(
                     retryLabel = stringResource(R.string.safety_home_clear_safety_records),
                     onRetry = onReset
                 )
-                is SafetyOverviewState.Content -> OverviewContent(state, remoteDeliveryAvailable, onStartCheckIn, onCompleteSession, onCancelSession, onResolveAlert, onRequestHelp, onOpenAlert)
+                is SafetyOverviewState.Content -> OverviewContent(state, remoteDeliveryAvailable, onStartCheckIn, onCompleteSession, onCancelSession, onResolveAlert, onRequestHelpSharing ?: { c, _ -> onRequestHelp(c) }, onOpenAlert, canShareLocation, onSayImHere)
             }
         }
     }
@@ -137,10 +153,13 @@ private fun OverviewContent(
     onCompleteSession: (SafetySessionId) -> Unit,
     onCancelSession: (SafetySessionId) -> Unit,
     onResolveAlert: (SafetyAlertId) -> Unit,
-    onRequestHelp: (CircleId) -> Unit,
-    onOpenAlert: (SafetyAlertId) -> Unit
+    onRequestHelp: (CircleId, Boolean) -> Unit,
+    onOpenAlert: (SafetyAlertId) -> Unit,
+    canShareLocation: Boolean = false,
+    onSayImHere: ((CircleId) -> Unit)? = null
 ) {
     var helpDialog by remember { mutableStateOf(false) }
+    var imHereDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -176,6 +195,15 @@ private fun OverviewContent(
             OutlinedButton(onClick = { helpDialog = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.safety_home_ask_for_help)) }
         }
 
+        // The everyday check-in: not a timer, just "I got here". One circle: one tap. Several: say which.
+        if (onSayImHere != null && state.audiences.isNotEmpty()) {
+            OutlinedButton(
+                onClick = { if (state.audiences.size == 1) onSayImHere(state.audiences.first().circle.id) else imHereDialog = true },
+                modifier = Modifier.fillMaxWidth().testTag("safety.imHere")
+            ) { Text(stringResource(R.string.safety_home_im_here)) }
+            Text(stringResource(R.string.safety_home_im_here_detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
         Text(SafetyCopy.EMERGENCY_LINE.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         if (state.recentSessions.isNotEmpty() || state.recentAlerts.isNotEmpty()) {
@@ -186,7 +214,8 @@ private fun OverviewContent(
                     stringResource(R.string.safety_home_alert_title_state, SafetyCopy.alertTitle(row).resolve(), SafetyCopy.alertState(row.alert).resolve()),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clickable { onOpenAlert(row.alert.id) }
+                    // A full-width row at least 48 dp tall: it was a bare line of text, hard to hit.
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onOpenAlert(row.alert.id) }.wrapContentHeight(Alignment.CenterVertically)
                 )
             }
             state.recentSessions.forEach { session ->
@@ -200,8 +229,29 @@ private fun OverviewContent(
         AskForHelpDialog(
             remoteDeliveryAvailable = remoteDeliveryAvailable,
             audiences = state.audiences,
-            onConfirm = { circle -> helpDialog = false; onRequestHelp(circle) },
+            canShareLocation = canShareLocation,
+            onConfirm = { circle, share -> helpDialog = false; onRequestHelp(circle, share) },
             onDismiss = { helpDialog = false }
+        )
+    }
+
+    if (imHereDialog && onSayImHere != null) {
+        // Tapping a circle sends to it: the button already said what will happen.
+        AlertDialog(
+            onDismissRequest = { imHereDialog = false },
+            title = { Text(stringResource(R.string.safety_home_im_here_which_circle)) },
+            text = {
+                Column {
+                    state.audiences.forEach { option ->
+                        TextButton(
+                            onClick = { imHereDialog = false; onSayImHere(option.circle.id) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) { Text(option.circle.displayName, modifier = Modifier.fillMaxWidth()) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { imHereDialog = false }) { Text(stringResource(R.string.safety_home_not_now)) } }
         )
     }
 }
@@ -281,12 +331,15 @@ private fun AlertCard(row: AlertRow, onOpen: (SafetyAlertId) -> Unit, actionLabe
 internal fun AskForHelpDialog(
     audiences: List<AudienceOption>,
     remoteDeliveryAvailable: Boolean,
-    onConfirm: (CircleId) -> Unit,
-    onDismiss: () -> Unit
+    onConfirm: (CircleId, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    /** Offer "let them see where I am for the next hour" (on by default: in a moment of need, being found matters). */
+    canShareLocation: Boolean = false
 ) {
     // The person's choice outlives the list: until they choose, the first circle is offered; once
     // they have, a vanished choice is cleared and said, never swapped for another circle.
     var chosen by remember { mutableStateOf<CircleId?>(null) }
+    var share by remember { mutableStateOf(true) }
     val chosenGone = chosen != null && audiences.none { it.circle.id == chosen }
     val selected = if (chosenGone) null else audiences.firstOrNull { it.circle.id == chosen } ?: audiences.firstOrNull()
     AlertDialog(
@@ -326,6 +379,27 @@ internal fun AskForHelpDialog(
                     } else {
                         Text(stringResource(R.string.safety_home_circle_named, selected.circle.displayName), style = MaterialTheme.typography.bodyMedium)
                     }
+                    if (canShareLocation) {
+                        val shareLabel = stringResource(R.string.safety_home_share_location_for_an_hour, selected.circle.displayName)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .toggleable(value = share, role = Role.Switch, onValueChange = { share = it })
+                                .testTag("safety.help.shareLocation")
+                        ) {
+                            Text(shareLabel, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            // The row carries the toggle and its name; the switch itself is only the picture of it.
+                            Switch(checked = share, onCheckedChange = null)
+                        }
+                        Text(
+                            stringResource(R.string.safety_home_share_location_for_an_hour_detail),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 SafetyCopy.remoteLimitation(remoteDeliveryAvailable)?.let {
                     Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -333,7 +407,7 @@ internal fun AskForHelpDialog(
             }
         },
         confirmButton = {
-            if (selected != null) Button(onClick = { onConfirm(selected.circle.id) }) { Text(stringResource(R.string.safety_home_yes_ask_for_help)) }
+            if (selected != null) Button(onClick = { onConfirm(selected.circle.id, canShareLocation && share) }) { Text(stringResource(R.string.safety_home_yes_ask_for_help)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(if (selected == null) stringResource(R.string.safety_home_close) else stringResource(R.string.safety_home_not_now)) } }
     )

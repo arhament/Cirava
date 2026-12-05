@@ -195,7 +195,21 @@ class Backend(
     /** Whether this deployment can actually send an SMS, so no screen offers a channel it lacks. */
     val smsAvailable: Boolean = smsProvider != null
 
-    val emergencyContacts = com.cirava.backend.safety.EmergencyContactService(db, clock, smsProvider ?: com.cirava.backend.notifications.NoSmsProvider, outboxWriter)
+    /**
+     * Email to emergency contacts who don't use Cirava (5 Dec 2026), over the same provider as sign-in codes.
+     * The stop link points at this server's public origin: the WebAuthn relying party in production (always the
+     * public host, checked at start-up), the configured plain origin locally.
+     */
+    val contactEmail: com.cirava.backend.safety.ContactEmailChannel? =
+        if (!config.email.contactAlerts) null else com.cirava.backend.safety.ContactEmailChannel(
+            db, clock, email,
+            publicBase = config.auth.webAuthn.let { w ->
+                if (w.rpId == "localhost") w.origins.firstOrNull { it.startsWith("http") }?.trimEnd('/') ?: "http://localhost:8080"
+                else "https://${w.rpId}"
+            }
+        )
+
+    val emergencyContacts = com.cirava.backend.safety.EmergencyContactService(db, clock, smsProvider ?: com.cirava.backend.notifications.NoSmsProvider, outboxWriter, contactEmail)
 
     val safety = com.cirava.backend.safety.SafetyService(db, outboxWriter, clock, emergencyContacts).also { s ->
         // The other half of `arrivals`: a trip reaching Arriving or Completed ends a session that
@@ -375,6 +389,8 @@ fun Application.installBackend(backend: Backend, sink: OutboxSink) {
         // surviving a reinstall is worth something, short enough that a year of somebody's routine is
         // not sitting there waiting to be asked for.
         backend.driving.runUpkeep(Duration.ofDays(com.cirava.contract.v1.DrivingLimits.RETENTION_DAYS))
+        // Stop links older than a year are forgotten; a stop already recorded is kept (5 Dec 2026).
+        backend.contactEmail?.purgeTokens()
         // Automation rides the same pass (docs/adr/0046): the rules whose scheduled moment has come,
         // then execution-record retention. No new timer and no Android loop — a rule about "after
         // 18:00" does not need a tighter cadence than five minutes, and a second scheduler is a second

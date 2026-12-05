@@ -62,6 +62,17 @@ object SafetyCopy {
         else -> res(R.string.safety_copy_help_sent)
     }
 
+    /**
+     * What happened to "let them see where I am" (5 Dec 2026). Says exactly that: a grant that could not be made
+     * is said, because a person who believes they are visible and is not may wait for help that is looking elsewhere.
+     */
+    fun helpLocation(outcome: com.cirava.app.data.location.cloud.EmergencyLocationShare.Outcome): UiText = when {
+        outcome.shared == 0 && outcome.failed == 0 -> res(R.string.safety_copy_help_location_nobody)
+        outcome.shared == 0 -> res(R.string.safety_copy_help_location_failed)
+        outcome.failed == 0 -> res(R.string.safety_copy_help_location_shared)
+        else -> UiText.Plural(R.plurals.safety_copy_help_location_partly, outcome.failed, outcome.failed)
+    }
+
     val EMERGENCY_LINE: UiText = res(R.string.safety_copy_emergency_line)
 
     /** The help dialog when the last circle that could be asked has gone while it was open. */

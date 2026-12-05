@@ -212,10 +212,11 @@ fun Route.safetyRoutes(backend: Backend) {
                     val actor = call.actor
                     call.respond(
                         EmergencyContactsResponse(
-                            contacts = contacts.list(actor.accountId).map { it.toDto() },
+                            contacts = contacts.emailStopped(actor.accountId).let { stopped -> contacts.list(actor.accountId).map { it.toDto(stopped) } },
                             // So the app never offers a channel this deployment has no provider for.
                             smsAvailable = backend.smsAvailable,
-                            serverTime = backend.clock.instant()
+                            serverTime = backend.clock.instant(),
+                            emailAvailable = contacts.emailAvailable
                         )
                     )
                 }
@@ -237,7 +238,7 @@ fun Route.safetyRoutes(backend: Backend) {
                     val request = decode(ReorderEmergencyContactsRequest.serializer(), call.receiveText())
                     when (val r = contacts.reorder(actor.accountId, request.orderedIds)) {
                         is EmergencyContactService.Outcome.Ok ->
-                            call.respond(EmergencyContactsResponse(r.value.map { it.toDto() }, backend.smsAvailable, backend.clock.instant()))
+                            call.respond(EmergencyContactsResponse(contacts.emailStopped(actor.accountId).let { s -> r.value.map { it.toDto(s) } }, backend.smsAvailable, backend.clock.instant(), contacts.emailAvailable))
                         is EmergencyContactService.Outcome.Refused -> throw r.failure.toApi()
                     }
                 }
@@ -296,7 +297,7 @@ fun Route.safetyRoutes(backend: Backend) {
     }
 }
 
-private fun com.cirava.app.domain.safety.EmergencyContact.toDto() = EmergencyContactDto(
+private fun com.cirava.app.domain.safety.EmergencyContact.toDto(stopped: Set<String> = emptySet()) = EmergencyContactDto(
     contactId = id.value,
     accountId = account?.value,
     displayName = displayName,
@@ -306,7 +307,8 @@ private fun com.cirava.app.domain.safety.EmergencyContact.toDto() = EmergencyCon
     verification = verification.name,
     verifiedAt = verifiedAt,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    emailStopped = id.value in stopped
 )
 
 /**

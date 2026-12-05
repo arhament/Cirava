@@ -26,6 +26,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
@@ -412,16 +413,110 @@ class EmergencyContactFlowTest {
         assertEquals(setOf(DeliveryStatus.Failed, DeliveryStatus.Sent), rows.values.map { it.first }.toSet())
     }
 
+    // ---- email to contacts who don't use Cirava (5 Dec 2026) ----------------------------------------
+
+    private fun stopToken(text: String): String =
+        Regex("""/v1/contact-email/([A-Za-z0-9_-]+)""").find(text)?.groupValues?.get(1) ?: error("no stop link in: $text")
+
+    private suspend fun HttpClient.setName(grant: SessionGrant, name: String) {
+        val r = put("/v1/account/profile") {
+            auth(grant); contentType(ContentType.Application.Json)
+            setBody("""{"displayName":"$name"}""")
+        }
+        assertTrue(r.status.value in 200..299, r.bodyAsText())
+    }
+
     @Test
-    fun `a contact reachable only by email is awaiting capability, not failed`() = TestInfra.app(backend) {
+    fun `an email-only contact is told once that they were added, then emailed when help is asked for`() = TestInfra.app(backend) {
         val ana = signIn(client, "ana"); val ben = signIn(client, "ben")
         val family = client.family(ana, ben)
-        // No channel carries email yet. The row says nobody tried rather than implying a failure.
-        client.addContact(ana, name = "Aunt", phone = null, email = "aunt@example.com")
+        client.setName(ana, "Ana")
+        assertTrue(client.contacts(ana).emailAvailable, "this deployment can email contacts, and says so")
+        client.addContact(ana, name = "Aunt", phone = null, email = "Aunt@Example.com")
+
+        // The notice: who added them, what they will get, how to stop. Exactly one.
+        val notice = sink.messagesFor("Aunt@Example.com").single()
+        assertTrue(notice.subject.contains("Ana added you as an emergency contact"), notice.subject)
+        assertTrue(notice.text.contains("does not contact emergency services"), "never implies an ambulance")
+        stopToken(notice.text)
 
         val alertId = client.sos(ana, family)
-        assertEquals(DeliveryStatus.AwaitingRemoteCapability, deliveries(alertId).values.single().first)
-        assertTrue(smsSink.all().isEmpty(), "and no SMS was attempted")
+        assertEquals(DeliveryStatus.Sent, deliveries(alertId).values.single().first, "the provider took it; nothing more is claimed")
+        val alert = sink.messagesFor("Aunt@Example.com").last()
+        assertTrue(alert.subject.contains("Ana asked for help"), alert.subject)
+        assertTrue(alert.text.contains("ana@example.com"), "says who, so the contact can reach them")
+        assertTrue(alert.text.contains("has not contacted emergency services"))
+        assertFalse(Regex("""-?\d{1,3}\.\d{3,}""").containsMatchIn(alert.text), "and carries no coordinates")
+        assertTrue(smsSink.all().isEmpty(), "no number, so no text was tried")
+        assertEquals(2, sink.messagesFor("Aunt@Example.com").size)
+
+        // A repeat of the same alert (the sweep runs every pass) sends nothing again.
+        backend.emergencyContacts.escalate(backend.db.read { tx -> SafetyStore.getAlert(tx, alertId)!! }, null)
+        assertEquals(2, sink.messagesFor("Aunt@Example.com").size)
+    }
+
+    @Test
+    fun `renaming a contact does not repeat the notice, a new address gets one`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana")
+        val aunt = client.addContact(ana, name = "Aunt", phone = null, email = "aunt@example.com").parse(EmergencyContactResponse.serializer()).contact
+        suspend fun edit(body: EditEmergencyContactRequest) = client.post("/v1/safety/contacts/${aunt.contactId}") {
+            auth(ana); contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(EditEmergencyContactRequest.serializer(), body))
+        }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
+
+        edit(EditEmergencyContactRequest(displayName = "Auntie"))
+        assertEquals(1, sink.messagesFor("aunt@example.com").size, "same address: told once")
+        edit(EditEmergencyContactRequest(email = "aunt.new@example.com"))
+        assertEquals(1, sink.messagesFor("aunt.new@example.com").size, "a new address is told too")
+    }
+
+    @Test
+    fun `a contact who uses Cirava is not emailed, even with an address saved`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val cat = signIn(client, "cat")
+        val before = sink.messagesFor("cat-private@example.com").size
+        client.addContact(ana, name = "Cat", phone = null, email = "cat-private@example.com", accountId = cat.accountId)
+        assertEquals(before, sink.messagesFor("cat-private@example.com").size, "asked in the app instead")
+    }
+
+    @Test
+    fun `stop means stop, for everyone who lists the address, and the owner can see it`() = TestInfra.app(backend) {
+        val ana = signIn(client, "ana"); val ben = signIn(client, "ben"); val dan = signIn(client, "dan")
+        val family = client.family(ana, ben)
+        client.addContact(ana, name = "Aunt", phone = null, email = "aunt@example.com")
+        val token = stopToken(sink.messagesFor("aunt@example.com").single().text)
+
+        // Opening the link changes nothing: mail scanners open links by themselves.
+        val page = client.get("/v1/contact-email/$token")
+        assertEquals(HttpStatusCode.OK, page.status)
+        assertTrue(page.bodyAsText().contains("Stop Cirava emergency emails"))
+        assertFalse(client.contacts(ana).contacts.single().emailStopped)
+
+        val stopped = client.post("/v1/contact-email/$token") {
+            contentType(ContentType.Application.FormUrlEncoded); setBody("action=stop")
+        }
+        assertEquals(HttpStatusCode.OK, stopped.status)
+        assertTrue(stopped.bodyAsText().contains("won't email this address again"))
+        assertTrue(client.contacts(ana).contacts.single().emailStopped, "the owner learns this contact can't be reached by email")
+
+        // An alert now records the refusal instead of sending, and no notice reaches the address from anybody else.
+        val alertId = client.sos(ana, family)
+        assertEquals(DeliveryStatus.Failed to EmergencyContactService.EMAIL_STOPPED, deliveries(alertId).values.single())
+        client.addContact(dan, name = "Aunt", phone = null, email = "AUNT@example.com ")
+        assertEquals(1, sink.messagesFor("aunt@example.com").size, "nothing after the stop")
+        assertTrue(sink.messagesFor("AUNT@example.com").isEmpty(), "not even a notice for somebody else listing the same inbox")
+
+        // And it can be undone from the same page.
+        client.post("/v1/contact-email/$token") { contentType(ContentType.Application.FormUrlEncoded); setBody("action=resume") }
+        assertFalse(client.contacts(ana).contacts.single().emailStopped)
+    }
+
+    @Test
+    fun `an unknown or malformed stop link changes nothing and says it has expired`() = TestInfra.app(backend) {
+        assertEquals(HttpStatusCode.NotFound, client.get("/v1/contact-email/${"x".repeat(43)}").status)
+        val r = client.post("/v1/contact-email/not-a-token") { contentType(ContentType.Application.FormUrlEncoded); setBody("action=stop") }
+        assertEquals(HttpStatusCode.NotFound, r.status)
+        assertTrue(r.bodyAsText().contains("expired"))
+        assertEquals(0, backend.db.read { tx -> tx.queryOne("SELECT count(*) FROM contact_email_stops") { it.getInt(1) } })
     }
 
     @Test

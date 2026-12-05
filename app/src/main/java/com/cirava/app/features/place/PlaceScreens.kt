@@ -7,12 +7,14 @@ import com.cirava.app.R
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +28,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,9 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.cirava.app.domain.circle.CircleId
 import com.cirava.app.core.design.CiravaElevation
 import com.cirava.app.core.design.CiravaSpacing
 import com.cirava.app.core.design.component.CiravaStateContainer
@@ -193,7 +199,11 @@ fun PlaceDetailScreen(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     /** Turn-by-turn to this place in the phone's maps app. Null offers no button. */
-    onDirections: ((Place) -> Unit)? = null
+    onDirections: ((Place) -> Unit)? = null,
+    /** "Tell my circle when I arrive / leave" ([PlaceAlerts]). Unavailable shows nothing. */
+    alerts: PlaceAlertsState = PlaceAlertsState.Unavailable,
+    onSetAlert: (circle: CircleId, arrive: Boolean, on: Boolean, message: String) -> Unit = { _, _, _, _ -> },
+    onRetryAlerts: () -> Unit = {}
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         if (place == null) {
@@ -223,6 +233,11 @@ fun PlaceDetailScreen(
             place.address?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             onDirections?.let { go ->
                 Button(onClick = { go(place) }, modifier = Modifier.testTag("place.directions")) { Text(stringResource(R.string.directions_open)) }
+            }
+
+            if (alerts != PlaceAlertsState.Unavailable) {
+                HorizontalDivider()
+                PlaceAlertsSection(place, alerts, onSetAlert, onRetryAlerts)
             }
 
             HorizontalDivider()
@@ -265,6 +280,74 @@ fun PlaceDetailScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+/**
+ * One switch per circle and direction. Each switch names the circle and the exact message, so turning it on
+ * is an informed choice rather than a setting whose effect has to be guessed.
+ */
+@Composable
+private fun PlaceAlertsSection(
+    place: Place,
+    alerts: PlaceAlertsState,
+    onSetAlert: (CircleId, Boolean, Boolean, String) -> Unit,
+    onRetry: () -> Unit
+) {
+    val arrived = stringResource(R.string.place_alerts_arrived_message, place.name)
+    val left = stringResource(R.string.place_alerts_left_message, place.name)
+    Column(verticalArrangement = Arrangement.spacedBy(CiravaSpacing.xs), modifier = Modifier.testTag("place.alerts")) {
+        Text(stringResource(R.string.place_alerts_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        when (alerts) {
+            PlaceAlertsState.Unavailable -> Unit
+            PlaceAlertsState.Loading -> Text(stringResource(R.string.emergency_contacts_loading), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            is PlaceAlertsState.Failed -> {
+                Text(alerts.reason.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.place_alerts_try_again)) }
+            }
+            is PlaceAlertsState.Content -> {
+                if (alerts.rows.isEmpty()) {
+                    Text(stringResource(R.string.place_alerts_no_circles), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                alerts.rows.forEach { row ->
+                    AlertSwitch(
+                        label = stringResource(R.string.place_alerts_arrive, row.circleName),
+                        checked = row.arrive,
+                        enabled = !alerts.busy,
+                        tag = "place.alerts.arrive.${row.circleId.value}"
+                    ) { on -> onSetAlert(row.circleId, true, on, arrived) }
+                    AlertSwitch(
+                        label = stringResource(R.string.place_alerts_leave, row.circleName),
+                        checked = row.leave,
+                        enabled = !alerts.busy,
+                        tag = "place.alerts.leave.${row.circleId.value}"
+                    ) { on -> onSetAlert(row.circleId, false, on, left) }
+                }
+                if (alerts.rows.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.place_alerts_detail, arrived, left),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlertSwitch(label: String, checked: Boolean, enabled: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CiravaSpacing.sm),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .testTag(tag)
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

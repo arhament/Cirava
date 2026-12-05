@@ -44,6 +44,11 @@ expects on day one*: SOS that reaches people who don't use the app and shows whe
 and history. It also loses heavily on platform reach. iOS is the largest gap, but it is a separate product effort,
 not a feature (see §3).
 
+**Update, 5 Dec 2026.** ★1–★4 below are now built on a branch (see "Built this round" in §2). The verdicts above
+describe the app people have today and change only when the owner approves the merge and the deploy. Once live, SOS
+moves to On par for contacts reached by email and for location (still no SMS, crash detection or dispatch), and
+places to On par for "tell my circle", still Behind on alerts that others set up for a person.
+
 ---
 
 ## 1. Detailed comparison
@@ -168,12 +173,36 @@ separate product. Rows marked ★ are proposed for this round.
 | 12 | Driver reports (speed, braking, phone use) | Medium | L | Conflicts with Cirava's choice to keep no speeds or routes; build only if the owner changes that rule |
 | — | Dispatch, roadside, insurance, trackers | — | — | Out of scope: these need contracted partners or hardware |
 
-### Proposed plan for this round (to be confirmed by the owner)
+### Built this round (5 Dec 2026, branch `claude/suspicious-lalande-14dba4`; not merged, not deployed)
 
-Build ★1–★4 on one branch, with backend and app tests, keeping all suites green; update the privacy inventory, the
-privacy policy draft and the Play Data Safety answers for ★1, since contacts' email addresses now leave the server
-through Brevo. Nothing is deployed and nothing is merged without the owner's approval. Gaps 5–12 stay in this document
-as the roadmap.
+The owner approved ★1–★4 and a usability review. All four are built with tests. None of it reaches a phone or the
+server until the owner approves a merge and a deploy, and the backend part must deploy **after** the refresh-token fix
+(V033/V034 on `claude/nostalgic-lederberg-5d1edc`), because its migration is V035.
+
+| # | What shipped on the branch | Where it differs from the proposal |
+|---|---|---|
+| ★1 | The server emails a contact who has an address and no Cirava account. Order: a text first when a number exists and texting is configured, otherwise the email. The contact gets one notice when added ("*X* added you as an emergency contact on Cirava", saying Cirava does not contact emergency services), then an email per alert (who, why, when in UTC, the owner's email to reply to; **no location**). Every email has a stop link; the link's page changes nothing until a button is pressed, because mail scanners open links. A stop is stored as a hash of the address and applies to every owner. The owner sees "They asked Cirava not to email them" on that contact. The app's contacts screen now says which channels this deployment really has, and the add/edit dialog says the contact will get one email. Can be switched off with `CIRAVA_CONTACT_EMAIL_ALERTS=false` | None |
+| ★2 | "Ask for help" has a switch, on by default: "Let *circle* see where I am for the next hour". Sending the alert comes first; the grant follows, to each active member, and turns sharing on. The result says how many can see the person, or that it failed and to tell them directly. A longer grant that already exists is kept (the server never shortens one) | None |
+| ★3 | A saved place's screen has "Tell *circle* when I arrive" and "…when I leave" switches per circle. On creates the rule (or re-enables a matching one); off deletes it; a rule the person wrote in the builder with the same trigger counts as on. Deleting the place deletes these rules | **The message names the place.** The rule sends "Arrived at *Home*" / "Left *Home*" into the circle chat. The existing "notify the circle" action deliberately names nothing, which made the alert almost useless. So the place's *name* now reaches the server inside the rule and the message; its coordinate still never leaves the phone. The switch shows the exact sentence before it is turned on, and the delete-place text no longer says the place "was never anywhere else" |
+| ★4 | Safety screen: "Send “I'm here”" posts "I'm at *Home*." or "I'm here and okay." to the circle's chat. With one circle it is one tap; with several it asks which | **No "approximate area".** It names a saved place only when the phone saw itself arrive there (the geofence watcher's own state), and otherwise names nothing. Reverse-geocoding a position into text would put an address in a chat message the person did not write |
+
+### Usability review of existing features (5 Dec 2026)
+
+Read through the screens these changes touch, looking for what would confuse or mislead a person. Fixed on the branch:
+
+- The alert screen said "This alert carries no location", which ★2 makes untrue; it now says the person may have
+  shared for an hour and to check the map.
+- The emergency-contacts screen promised nothing to a contact with only an email, and gave no next step for a
+  phone-only contact when texting is off. Each contact's line now says how they will be reached, or what to add.
+- The add/edit contact dialog now says, before saving, that a contact without Cirava gets one email.
+- Arrival alerts existed only behind a four-step automation builder; ★3 puts them where people look, on the place.
+- "Check-in" meant only the timed safety check-in; the everyday "I got here" had no button (★4).
+- The "Recent" alert rows on the Safety screen were bare lines of text, hard to tap; they are now full-width 48 dp rows.
+
+Found and not fixed (follow-ups): emergency contacts are reordered with Up/Down buttons, one step at a time; the
+automations builder names places "a place" because place names are private to the phone; nobody has done a TalkBack
+walkthrough of the new switches yet (they are built as single toggleable rows with a name, which is the accessible
+pattern, but that is not the same as testing it).
 
 ---
 
