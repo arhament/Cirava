@@ -1,7 +1,7 @@
 # Terms of use: rollout (29 Nov 2026)
 
 The owner approved the final text (`docs/legal/terms-of-use.md`, version `2026-11-29`) on 29 Nov 2026. This is how it
-reaches people. Each server step needs the owner's yes. Step 1 (backend) was done on 29 Nov; the others have not been.
+reaches people. Each server step needs the owner's yes. Step 1 (backend) was done on 29 Nov and step 2 (pages) on 5 Dec; the others have not been.
 
 ## What is built (branch `feature/terms-final`)
 
@@ -29,7 +29,12 @@ reaches people. Each server step needs the owner's yes. Step 1 (backend) was don
    Original step: **Deploy the backend** with V032 (enforcement stays off). Same procedure as before: backup, `prebuilt/app.prev-<sha>`,
    `up -d --build`, health, phones still update. Rollback: previous `prebuilt/app`; V032 only adds tables and widens one
    CHECK, so the old backend runs on it unchanged.
-2. **Publish `/terms` and the updated privacy page**: copy `site/terms.html`, `site/privacy.html`, `site/index.html` and
+2. **Done 5 Dec 2026, 01:27 UTC, on the owner's yes:** `site/terms.html`, `site/privacy.html`, `site/index.html` and
+   `Caddyfile.funnel` (the one in use) copied from master `47a06fc`; backups `*.prev-20261205` beside each. `caddy validate`
+   passed, Caddy restarted. Public `/`, `/privacy`, `/terms`, `/account-deletion` all 200; served `/terms` is byte-identical
+   to the repo page (version 2026-11-29, 19 sections); no unfilled template. The live privacy page had not yet had the
+   reports/blocks wording from 29 Nov; it has now. Rollback: copy each `.prev-20261205` back and restart Caddy.
+   Original step: **Publish `/terms` and the updated privacy page**: copy `site/terms.html`, `site/privacy.html`, `site/index.html` and
    the Caddyfile in use, then `docker compose ... restart caddy`. Keep `.prev` copies. Until then the app's privacy link
    works and its terms are read from the app itself.
 3. **Install the new wrapper** (`sudo install -o root -g root -m 0750 cirava-moderate /usr/local/sbin/cirava-moderate`)
