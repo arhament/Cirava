@@ -512,9 +512,9 @@ class EmergencyContactFlowTest {
 
     @Test
     fun `an unknown or malformed stop link changes nothing and says it has expired`() = TestInfra.app(backend) {
-        assertEquals(HttpStatusCode.NotFound, client.get("/v1/contact-email/${"x".repeat(43)}").status)
+        client.get("/v1/contact-email/${"x".repeat(43)}").let { assertEquals(HttpStatusCode.Gone, it.status); assertTrue(it.bodyAsText().contains("expired")) }
         val r = client.post("/v1/contact-email/not-a-token") { contentType(ContentType.Application.FormUrlEncoded); setBody("action=stop") }
-        assertEquals(HttpStatusCode.NotFound, r.status)
+        assertEquals(HttpStatusCode.Gone, r.status)
         assertTrue(r.bodyAsText().contains("expired"))
         assertEquals(0, backend.db.read { tx -> tx.queryOne("SELECT count(*) FROM contact_email_stops") { it.getInt(1) } })
     }

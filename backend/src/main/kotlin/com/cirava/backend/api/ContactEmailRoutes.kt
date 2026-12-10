@@ -75,6 +75,7 @@ private suspend fun ApplicationCall.page(state: ContactEmailChannel.LinkState, c
         button{font-size:1rem;padding:.75rem 1.25rem;min-height:48px;border-radius:.5rem;border:1px solid #444;background:#fff;cursor:pointer}</style>
         </head><body>$body</body></html>""".trimIndent(),
         ContentType.Text.Html.withParameter("charset", "utf-8"),
-        if (state == ContactEmailChannel.LinkState.Unknown) HttpStatusCode.NotFound else HttpStatusCode.OK
+        // 410, not 404: the API's 404 handler would replace this page with a JSON error a person can't read.
+        if (state == ContactEmailChannel.LinkState.Unknown) HttpStatusCode.Gone else HttpStatusCode.OK
     )
 }
