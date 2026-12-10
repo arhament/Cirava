@@ -28,7 +28,7 @@ encrypted); your contacts book; advertising identifiers. We do not sell data and
 **Who else receives data**, only where we have configured them: [Firebase Cloud Messaging] receives a
 token to wake your phone, never content; [Brevo] receives your email address to send sign-in codes;
 [Google Maps Platform] receives map and place requests and, for route planning, a start and a
-destination; [Anthropic], only if the assistant is turned on, receives your question and simplified
+destination; [Anthropic or Google (Gemini) — name the one configured], only if the assistant is turned on, receives your question and simplified
 information about your circle — never coordinates, messages or contact details; an [SMS provider], if
 configured, receives an emergency contact's number when an alert is sent to them.
 

@@ -3,6 +3,7 @@
 **Status:** Accepted (Phase 19). The provider is implemented and **off** in every deployment
 until the owner configures and approves it (cost and data processing are theirs to accept).
 **Date:** 2026-10-29
+**Extended by:** ADR 0055 (2026-12-10). Google Gemini is a second provider (`CIRAVA_ASSISTANT_PROVIDER=gemini`) behind the same boundary.
 
 ## Context
 

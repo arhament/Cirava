@@ -274,6 +274,7 @@ fun Application.module() {
     val routing = config.routing.apiKey?.let { com.cirava.backend.routing.GoogleRoutesProvider(it, outbound) }
     val assistantModel = when (config.assistant.provider) {
         "anthropic" -> com.cirava.backend.assistant.AnthropicAssistantModel.create(config.assistant.apiKey!!, config.assistant.model)
+        "gemini" -> com.cirava.backend.assistant.GeminiAssistantModel.create(outbound, config.assistant.apiKey!!, config.assistant.model)
         else -> null
     }
     val play = if (config.billing.configured) {

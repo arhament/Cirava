@@ -125,10 +125,17 @@ set a budget alert (*Billing → Budgets*) of a few dollars.
 coturn runs in the kit with the secret `generate-secrets.sh` makes; the backend hands phones short-lived
 credentials. Nothing to sign up for. Open the ports listed in step 1.
 
-## 7. Anthropic (optional, paid)
+## 7. Assistant (optional): Gemini (free tier) or Anthropic (paid)
 
-console.anthropic.com → API key → set a monthly spend limit → `ANTHROPIC_API_KEY` and
+**Gemini:** aistudio.google.com → *Get API key* → create a key → `GEMINI_API_KEY` and
+`CIRAVA_ASSISTANT_PROVIDER=gemini` in the server's `.env`. The default model is `gemini-3.5-flash-lite`.
+On the free tier, Google uses the content to improve its products, so turn on billing for the key before
+real people's questions go through it (docs/adr/0055).
+
+**Anthropic:** console.anthropic.com → API key → set a monthly spend limit → `ANTHROPIC_API_KEY` and
 `CIRAVA_ASSISTANT_PROVIDER=anthropic` in the server's `.env`.
+
+Either key goes on the server only, never in the app or `local.properties`.
 
 ## 8. Google Play Console (US$25 once)
 

@@ -4,7 +4,8 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * The language model behind the assistant, seen only through what the tool loop needs
- * (docs/adr/0049 decision 9). Production is [AnthropicAssistantModel]; tests script one.
+ * (docs/adr/0049 decision 9). Production is [AnthropicAssistantModel] or [GeminiAssistantModel]
+ * (docs/adr/0055); tests script one.
  *
  * Nothing here can reach a Cirava service: the model asks for a tool by name, and
  * [AssistantService] decides whether and how it runs.

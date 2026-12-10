@@ -59,5 +59,5 @@ diagnostics or crash logs (no crash reporting in the app), advertising ID.
 | Android geocoder (Google Play services on most phones) | A rounded position of a person the viewer may already see, to name the street; nothing else | Yes (no key; part of Android) |
 | Hosting provider | Stores the server's database | When the server exists |
 | TURN relay (ours, coturn) | Encrypted call media it cannot read | Built into `infra/selfhost` |
-| Anthropic (assistant) | The question and reduced circle information — never coordinates, ids, messages or contact details | **No** — re-answer before enabling |
+| Anthropic or Google Gemini (assistant, whichever is configured) | The question and reduced circle information — never coordinates, ids, messages or contact details | **No** — re-answer before enabling. Gemini's free tier uses content to improve Google's products; use a billing-enabled key for real users (docs/adr/0055) |
 | SMS provider | A contact's phone number and the alert text | **No** — re-answer before enabling |

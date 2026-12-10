@@ -95,9 +95,9 @@ data class BackendConfig(
     }
 
     /**
-     * The assistant (docs/adr/0049). `none` unless the owner has configured a provider: the key is a
-     * backend secret from the environment only, and its use costs money per question, so it is never on
-     * by default anywhere.
+     * The assistant (docs/adr/0049, 0055). `none` unless the owner has configured a provider: `anthropic`
+     * (key in ANTHROPIC_API_KEY) or `gemini` (key in GEMINI_API_KEY). The key is a backend secret from the
+     * environment only, and its use can cost money per question, so it is never on by default anywhere.
      */
     data class Assistant(val provider: String, val apiKey: String?, val model: String) {
         val configured: Boolean get() = provider != "none"
@@ -105,7 +105,11 @@ data class BackendConfig(
 
         companion object {
             const val DEFAULT_MODEL = "claude-opus-5-5"
+            /** Stable, on Gemini's free tier, and Google's pick for new projects (checked 2026-12-10, docs/adr/0055). */
+            const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
             val NONE = Assistant("none", null, DEFAULT_MODEL)
+
+            fun defaultModel(provider: String) = if (provider == "gemini") DEFAULT_GEMINI_MODEL else DEFAULT_MODEL
         }
     }
 
@@ -281,11 +285,14 @@ data class BackendConfig(
                         maxPointsPerAccount = int("cirava.location.historyMaxPoints", "CIRAVA_LOCATION_HISTORY_MAX_POINTS", 400).toLong()
                     )
                 ),
-                assistant = Assistant(
-                    provider = str("cirava.assistant.provider", "CIRAVA_ASSISTANT_PROVIDER", "none").lowercase(),
-                    apiKey = env["ANTHROPIC_API_KEY"]?.takeIf { it.isNotBlank() },
-                    model = str("cirava.assistant.model", "CIRAVA_ASSISTANT_MODEL", Assistant.DEFAULT_MODEL)
-                ),
+                assistant = str("cirava.assistant.provider", "CIRAVA_ASSISTANT_PROVIDER", "none").lowercase().let { provider ->
+                    Assistant(
+                        provider = provider,
+                        // Each provider reads only its own key, so a key left from the other one is never sent anywhere.
+                        apiKey = env[if (provider == "gemini") "GEMINI_API_KEY" else "ANTHROPIC_API_KEY"]?.takeIf { it.isNotBlank() },
+                        model = str("cirava.assistant.model", "CIRAVA_ASSISTANT_MODEL", Assistant.defaultModel(provider))
+                    )
+                },
                 billing = Billing(
                     provider = str("cirava.billing.provider", "CIRAVA_BILLING_PROVIDER", "none").lowercase(),
                     playServiceAccountJson = env["CIRAVA_PLAY_SERVICE_ACCOUNT_JSON"]?.takeIf { it.isNotBlank() }
@@ -341,7 +348,12 @@ data class BackendConfig(
         when (assistant.provider) {
             "none" -> Unit
             "anthropic" -> if (assistant.apiKey == null) throw ConfigurationException("CIRAVA_ASSISTANT_PROVIDER=anthropic needs ANTHROPIC_API_KEY")
-            else -> throw ConfigurationException("CIRAVA_ASSISTANT_PROVIDER must be none or anthropic")
+            "gemini" -> {
+                if (assistant.apiKey == null) throw ConfigurationException("CIRAVA_ASSISTANT_PROVIDER=gemini needs GEMINI_API_KEY")
+                // The model id becomes part of the request path.
+                if (!Regex("[a-z0-9][a-z0-9.-]{0,63}").matches(assistant.model)) throw ConfigurationException("CIRAVA_ASSISTANT_MODEL is not a Gemini model id")
+            }
+            else -> throw ConfigurationException("CIRAVA_ASSISTANT_PROVIDER must be none, anthropic or gemini")
         }
         when (sms.provider) {
             "none" -> Unit

@@ -117,6 +117,7 @@ any column; a purge that fails rolls back entirely and is retried on the next pa
 | `CIRAVA_DB_PASSWORD` | Backend env + database | Restart with the new value after changing the role's password |
 | `CIRAVA_FCM_SERVICE_ACCOUNT_JSON` | Backend env | None, if the new key is for the same project |
 | `ANTHROPIC_API_KEY` | Backend env | None; questions in flight fail and are shown as failures |
+| `GEMINI_API_KEY` | Backend env (key from Google AI Studio) | None; questions in flight fail and are shown as failures. Delete the old key in AI Studio afterwards |
 | `CIRAVA_TURN_SECRET` | Backend env + TURN server | Credentials already issued (1 h) stop working on the TURN side |
 | Release keystore | The owner's custody only | Cannot be rotated for an existing Play listing without Play App Signing's key upgrade |
 

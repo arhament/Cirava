@@ -128,6 +128,30 @@ MIIB
     }
 
     @Test
+    fun `the assistant is off by default and each provider reads only its own key`() {
+        assertEquals("none", BackendConfig.from(yaml, env = emptyMap()).assistant.provider)
+
+        val gemini = BackendConfig.from(yaml, env = mapOf("CIRAVA_ASSISTANT_PROVIDER" to "gemini", "GEMINI_API_KEY" to "gemini-test-key", "ANTHROPIC_API_KEY" to "anthropic-test-key"))
+        assertEquals("gemini", gemini.assistant.provider)
+        assertEquals("gemini-test-key", gemini.assistant.apiKey)
+        assertEquals(BackendConfig.Assistant.DEFAULT_GEMINI_MODEL, gemini.assistant.model)
+        assertFalse(gemini.toString().contains("gemini-test-key"))
+
+        val anthropic = BackendConfig.from(yaml, env = mapOf("CIRAVA_ASSISTANT_PROVIDER" to "anthropic", "GEMINI_API_KEY" to "gemini-test-key", "ANTHROPIC_API_KEY" to "anthropic-test-key"))
+        assertEquals("anthropic-test-key", anthropic.assistant.apiKey)
+        assertEquals(BackendConfig.Assistant.DEFAULT_MODEL, anthropic.assistant.model)
+
+        val chosen = BackendConfig.from(yaml, env = mapOf("CIRAVA_ASSISTANT_PROVIDER" to "Gemini", "GEMINI_API_KEY" to "k", "CIRAVA_ASSISTANT_MODEL" to "gemini-3.8-flash"))
+        assertEquals("gemini-3.8-flash", chosen.assistant.model)
+
+        // A Gemini provider without its own key is refused, even with the other provider's key present.
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = mapOf("CIRAVA_ASSISTANT_PROVIDER" to "gemini", "ANTHROPIC_API_KEY" to "anthropic-test-key")) }
+        // The model id is part of the request path, so anything that is not a plain id is refused.
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = mapOf("CIRAVA_ASSISTANT_PROVIDER" to "gemini", "GEMINI_API_KEY" to "k", "CIRAVA_ASSISTANT_MODEL" to "../files?x=1")) }
+        assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = mapOf("CIRAVA_ASSISTANT_PROVIDER" to "openai")) }
+    }
+
+    @Test
     fun `malformed values are refused rather than defaulted`() {
         assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = mapOf("CIRAVA_PROFILE" to "prod-ish")) }
         assertThrows<ConfigurationException> { BackendConfig.from(yaml, env = mapOf("PORT" to "eighty")) }

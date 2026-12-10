@@ -32,12 +32,12 @@ if (devBackend) fail(`developer backend address (${devBackend.replace(/\/\/([^:/
 fail('no private-LAN address (192.168.*, 10.*, 172.16-31.*) in an http origin', !/https?:\/\/(192\.168\.|10\.\d+\.|172\.(1[6-9]|2\d|3[01])\.)\d/.test(blob));
 // With a port or a path: OkHttp carries a bare "http://localhost" as a parsing default, which is not an address.
 fail('no emulator or localhost origin with a port or path', !/https?:\/\/(10\.0\.2\.2|localhost|127\.0\.0\.1)(:\d+|\/\w)/.test(blob));
-fail('no backend-only secret names with values', !/(ANTHROPIC_API_KEY|TWILIO_AUTH_TOKEN|CIRAVA_EMAIL_API_KEY|CIRAVA_TURN_SECRET|CIRAVA_PLAY_RTDN_SECRET)\s*[=:]\s*\S{8,}/.test(blob));
+fail('no backend-only secret names with values', !/(ANTHROPIC_API_KEY|GEMINI_API_KEY|TWILIO_AUTH_TOKEN|CIRAVA_EMAIL_API_KEY|CIRAVA_TURN_SECRET|CIRAVA_PLAY_RTDN_SECRET)\s*[=:]\s*\S{8,}/.test(blob));
 fail('no Anthropic key', !/sk-ant-[A-Za-z0-9_-]{20,}/.test(blob));
 fail('no Twilio account SID', !/\bAC[0-9a-f]{32}\b/.test(blob));
 fail('no service-account private key', !/-----BEGIN (RSA )?PRIVATE KEY-----|"private_key"\s*:/.test(blob));
 fail('no local test account address', !/device-[a-z-]+@example\.com/.test(blob));
-for (const k of ['ANTHROPIC_API_KEY', 'TWILIO_AUTH_TOKEN', 'CIRAVA_EMAIL_API_KEY', 'CIRAVA_TURN_SECRET']) {
+for (const k of ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'TWILIO_AUTH_TOKEN', 'CIRAVA_EMAIL_API_KEY', 'CIRAVA_TURN_SECRET']) {
   const v = prop(k); if (v && v.length >= 8) fail(`${k} value from local.properties is absent`, !blob.includes(v));
 }
 const mapsKeys = [...new Set(blob.match(/AIza[0-9A-Za-z_-]{35}/g) ?? [])];
