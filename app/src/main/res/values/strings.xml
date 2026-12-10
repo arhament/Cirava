@@ -499,7 +499,7 @@
     <string name="permission_prompt_share_your_location_with_your_circle">Share your location with your circle</string>
     <string name="cirava_nav_host_on">On</string>
     <string name="assistant_no_answer">No answer</string>
-    <string name="assistant_answers_are_written_by_an_ai_model_anthr">Answers are written by an AI model (Anthropic\'s Claude) on Cirava\'s server</string>
+    <string name="assistant_answers_are_written_by_gemini">Answers are written by Google Gemini, an AI model, through Cirava\'s server</string>
     <string name="assistant_nothing_you_type_here_would_be_answered">Nothing you type here would be answered, so there is nowhere to type it.</string>
     <string name="assistant_the_assistant_isn_t_set_up_on_this_serve">The assistant isn\'t set up on this server</string>
     <string name="assistant_checking_whether_the_assistant_is_availa">Checking whether the assistant is available…</string>

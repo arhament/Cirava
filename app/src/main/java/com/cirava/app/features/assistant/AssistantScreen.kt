@@ -116,7 +116,7 @@ private fun Conversation(
         ) {
             item {
                 DegradedBanner(
-                    message = stringResource(R.string.assistant_answers_are_written_by_an_ai_model_anthr),
+                    message = stringResource(R.string.assistant_answers_are_written_by_gemini),
                     detail = stringResource(R.string.assistant_ai_detail)
                 )
             }
@@ -153,7 +153,8 @@ private fun ExchangeView(exchange: AssistantExchange, state: AssistantState, onC
             is AssistantReply.Answered -> {
                 val r = reply.response
                 Text(stringResource(R.string.assistant_assistant), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (r.text.isNotBlank()) Text(r.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                val shown = withoutMemberRefs(r.text)
+                if (shown.isNotBlank()) Text(shown, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 AssistantCopy.outcomeNote(r.outcome, r.grounded)?.let {
                     Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -289,3 +290,11 @@ object AssistantCopy {
         else -> res(R.string.assistant_copy_reason_other)
     }
 }
+
+/**
+ * The server removes member refs (`[m1]`) from answers; this also removes them on the phone, so an
+ * answer from a server that predates that fix never shows one. Card refs (`[c2]`) stay.
+ */
+internal fun withoutMemberRefs(text: String): String =
+    text.replace(Regex("""\s*\(\s*\[?m\d+\]?\s*\)|\s*\[m\d+\]"""), "")
+        .replace(Regex(" {2,}"), " ").replace(Regex(" ([,.;:!?])"), "$1").trim()

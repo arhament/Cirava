@@ -143,7 +143,7 @@ class AssistantService(
     }
 
     private fun done(model: AssistantModel, text: String, outcome: String, grounded: Boolean, ctx: AssistantContext) =
-        AssistantOutcome.Ok(AskAssistantResponse(text.trim(), outcome, grounded, ctx.cards, model.id, clock.instant()))
+        AssistantOutcome.Ok(AskAssistantResponse(withoutMemberRefs(text), outcome, grounded, ctx.cards, model.id, clock.instant()))
 
     private sealed interface Validated {
         data class Good(val circleId: UUID, val turns: List<ModelTurn>, val labels: Map<String, String>, val zone: ZoneId) : Validated
@@ -195,7 +195,7 @@ class AssistantService(
 
             Every statement about a person's location or a trip says how old the information is, for example "updated 4 minutes ago", and treats Aging or Stale information as possibly out of date. You never receive coordinates or addresses: each location, trip, check-in, alert, event and task is shown to the person on a card. Point to a card by writing its ref in square brackets, like [c2].
 
-            Refer to the person asking as "you". Refer to others by the label a tool gave, if any; otherwise as "a circle member". Never invent a name.
+            Refer to the person asking as "you". Refer to others by the label a tool gave, if any; otherwise as "a circle member". Never invent a name. Member refs such as m1 or m2 identify people for you only: never write them in your answer.
 
             Safety: an alert in Cirava means circle members were notified inside the app. Cirava never contacts police, ambulance or any emergency service, and you must never say or imply that it did. If someone may be in danger, tell the person to contact local emergency services themselves.
 
@@ -207,3 +207,13 @@ class AssistantService(
         """.trimIndent()
     }
 }
+
+/**
+ * Member refs (`m1`, `m2`) name people to the model only; the person sees labels and cards. A model can
+ * still copy one into its answer ("Arham ([m1]) is…"), so they are removed before the answer leaves the
+ * server. Card refs (`[c2]`) are kept: they point at cards the phone shows.
+ */
+internal fun withoutMemberRefs(text: String): String =
+    text.replace(MEMBER_REF, "").replace(Regex(" {2,}"), " ").replace(Regex(" ([,.;:!?])"), "$1").trim()
+
+private val MEMBER_REF = Regex("""\s*\(\s*\[?m\d+\]?\s*\)|\s*\[m\d+\]""")
